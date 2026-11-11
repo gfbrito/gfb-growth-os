@@ -18,7 +18,11 @@ RUN npm run build
 FROM nginx:1.27-alpine AS runner
 
 COPY --from=builder /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# O entrypoint do nginx gera default.conf a partir do template (envsubst)
+COPY templates/default.conf.template /etc/nginx/templates/default.conf.template
+ENV BACKEND_HOST=backend
+# Só BACKEND_HOST é substituído; variáveis do nginx ($host, $uri...) ficam intactas
+ENV NGINX_ENVSUBST_FILTER=BACKEND_HOST
 
 EXPOSE 80
 

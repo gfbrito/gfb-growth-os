@@ -3,6 +3,13 @@ server {
     server_name localhost;
 
     root /usr/share/nginx/html;
+
+    # Upload de mídia em chunks
+    client_max_body_size 50m;
+
+    # DNS interno do Docker; resolve o backend em tempo de execução
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $backend_upstream http://${BACKEND_HOST}:3001;
     index index.html;
 
     # Gzip compression
@@ -21,7 +28,7 @@ server {
 
     # Proxy API requests to backend container
     location /api/ {
-        proxy_pass http://backend:3001;
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
@@ -30,15 +37,35 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Server-Sent Events (/api/events/stream) não podem ser bufferizados
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+
+    # Rotas públicas servidas pelo backend: redirect de lançamento (/l/:slug),
+    # snippet de tracking (/s/:pixel.js) e health check
+    location ~ ^/(l|s)/ {
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /health {
+        proxy_pass $backend_upstream;
     }
 
     # Proxy WebSockets & SSE
     location /socket.io/ {
-        proxy_pass http://backend:3001;
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "Upgrade";
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # Single Page Application fallback
