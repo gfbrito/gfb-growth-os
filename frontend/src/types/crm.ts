@@ -16,7 +16,6 @@ export type WhatsAppSubTab =
   | 'groups'
   | 'chat'
   | 'heater'
-  | 'warming'
   | 'radar';
 
 export interface ChatTarget {

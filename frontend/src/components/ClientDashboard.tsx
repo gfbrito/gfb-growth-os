@@ -276,7 +276,7 @@ export function ClientDashboard({ clientData, onNavigateToTab, clientName = 'Cli
                 <strong style={{ fontSize: '1.1rem' }}>523</strong>
               </div>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Mais de 180 dias sem compras. Reativáveis via campanhas de aquecimento anti-ban.
+                Mais de 180 dias sem compras. Reativáveis com campanhas de reativação.
               </p>
             </div>
           </div>

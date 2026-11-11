@@ -115,9 +115,6 @@ export function ClientWhatsApp({
   const [newInstanceName, setNewInstanceName] = useState('');
   const [newInstancePhone, setNewInstancePhone] = useState('');
 
-  // Warming Network state
-  const [warmingData, setWarmingData] = useState<any>(null);
-  const [isWarmingStepping, setIsWarmingStepping] = useState(false);
 
   // LeadRadar state
   const [radarNiche, setRadarNiche] = useState('Acupuntura');
@@ -142,11 +139,6 @@ export function ClientWhatsApp({
     fetch('/api/whatsapp/instances')
       .then((res) => res.json())
       .then((data) => setInstances(data.instances || []))
-      .catch((err) => console.error(err));
-
-    fetch('/api/whatsapp/warming')
-      .then((res) => res.json())
-      .then((data) => setWarmingData(data))
       .catch((err) => console.error(err));
   };
 
@@ -325,35 +317,6 @@ export function ClientWhatsApp({
       .catch((err) => console.error(err));
   };
 
-  // Warming Network Actions
-  const handleToggleWarmingPair = (pairId: string) => {
-    fetch(`/api/whatsapp/warming/pairs/${pairId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-      .then((res) => res.json())
-      .then(() => {
-        fetch('/api/whatsapp/warming')
-          .then((r) => r.json())
-          .then((d) => setWarmingData(d));
-      });
-  };
-
-  const handleTriggerWarmStep = (pairId: string) => {
-    setIsWarmingStepping(true);
-    fetch(`/api/whatsapp/warming/pairs/${pairId}/step`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    })
-      .then((res) => res.json())
-      .then(() => {
-        fetch('/api/whatsapp/warming')
-          .then((r) => r.json())
-          .then((d) => setWarmingData(d));
-      })
-      .finally(() => setIsWarmingStepping(false));
-  };
 
   // LeadRadar Actions
   const handleSearchRadar = () => {
@@ -425,16 +388,14 @@ export function ClientWhatsApp({
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               {waSubTab === 'groups' && 'Grupos VIP & Lançamentos'}
               {waSubTab === 'chat' && 'Inbox Omnichannel de Atendimento'}
-              {waSubTab === 'heater' && 'Chips & Anti-Ban SendGate'}
-              {waSubTab === 'warming' && 'Aquecimento P2P (Warming Network)'}
+              {waSubTab === 'heater' && 'Chips (Instâncias WhatsApp)'}
               {waSubTab === 'radar' && 'LeadRadar Prospecção B2B'}
             </span>
           </div>
           <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '4px', letterSpacing: '-0.02em' }}>
             {waSubTab === 'groups' && 'Gestão de Grupos VIP & Link Rotativo'}
             {waSubTab === 'chat' && 'Inbox WhatsApp & Atendimento em Tempo Real'}
-            {waSubTab === 'heater' && 'Isolamento de Chips & SendGate Anti-Ban'}
-            {waSubTab === 'warming' && 'Rede Distribuída de Aquecimento P2P'}
+            {waSubTab === 'heater' && 'Chips & Limites de Envio'}
             {waSubTab === 'radar' && 'LeadRadar B2B — Radar de Prospecção'}
           </h2>
         </div>
@@ -835,12 +796,6 @@ export function ClientWhatsApp({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
                     <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Score de Aquecimento</div>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-green)' }}>
-                        {inst.warmingScore} / 100
-                      </div>
-                    </div>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Risco de Ban</div>
                       <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                         {inst.banRiskScore || 8}% (Seguro)
@@ -960,143 +915,6 @@ export function ClientWhatsApp({
             )}
           </div>
         </div>
-      )}
-
-      {/* SUBTAB 4: AQUECIMENTO P2P (WARMING NETWORK) */}
-      {waSubTab === 'warming' && (
-        !warmingData ? (
-          <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-            Carregando rede de aquecimento P2P...
-          </div>
-        ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Big numbers overview */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-            <div className="glass-panel" style={{ padding: '20px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Pares P2P em Aquecimento</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--accent-cyan)' }}>
-                {warmingData.totalActivePairs} Ativos
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginTop: '4px' }}>
-                Troca contínua de textos, áudios e reações
-              </div>
-            </div>
-
-            <div className="glass-panel" style={{ padding: '20px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Mensagens Trocadas na Rede</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, color: '#fff' }}>
-                {warmingData.totalExchangedMessages} msgs
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-                Simulação de comportamento humano
-              </div>
-            </div>
-
-            <div className="glass-panel" style={{ padding: '20px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Score Médio de Reputação</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--accent-green)' }}>
-                {warmingData.averageReputationScore} / 100
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '4px' }}>
-                Pronto para campanhas e lançamentos
-              </div>
-            </div>
-          </div>
-
-          {/* Pairs List */}
-          <div className="glass-panel" style={{ padding: '22px' }}>
-            <h4 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Radio size={18} color="var(--accent-cyan)" />
-              Pares de Aquecimento Ativos (Diálogos Pré-Programados)
-            </h4>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {warmingData.pairs.map((pair: any) => {
-                const isActive = pair.status === 'ACTIVE';
-                return (
-                  <div
-                    key={pair.id}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.03)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '12px',
-                      padding: '18px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '14px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span className={isActive ? 'badge badge-green' : 'badge badge-amber'}>
-                          {pair.status}
-                        </span>
-                        <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>{pair.conversationTopic}</span>
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Dia {pair.dayInSchedule} de 14</span>
-                      </div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        <strong>{pair.chipA}</strong> ({pair.phoneA}) ↔ <strong>{pair.chipB}</strong> ({pair.phoneB})
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                        Última interação: {pair.lastInteractionTime} • Total trocado: {pair.totalExchangedMessages} msgs
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <button
-                        onClick={() => handleTriggerWarmStep(pair.id)}
-                        disabled={isWarmingStepping || !isActive}
-                        className="btn btn-primary"
-                        style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <Play size={13} /> Disparar Passo de Diálogo
-                      </button>
-                      <button
-                        onClick={() => handleToggleWarmingPair(pair.id)}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.78rem' }}
-                      >
-                        {isActive ? <Pause size={13} /> : <Play size={13} />}
-                        {isActive ? 'Pausar Par' : 'Ativar Par'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Live Recent Logs */}
-          <div className="glass-panel" style={{ padding: '22px' }}>
-            <h4 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: '12px' }}>Feed de Diálogos Naturais em Tempo Real</h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {warmingData.recentLogs.map((log: any) => (
-                <div
-                  key={log.id}
-                  style={{
-                    background: 'rgba(0,0,0,0.25)',
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: '0.78rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span className="badge badge-cyan">{log.senderChip} → {log.receiverChip}</span>
-                    <span style={{ color: '#fff' }}>{log.content}</span>
-                  </div>
-                  <span style={{ color: 'var(--text-dim)', fontSize: '0.7rem' }}>{log.timestamp}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-        )
       )}
 
       {/* SUBTAB 5: LEADRADAR B2B */}
@@ -1299,7 +1117,7 @@ export function ClientWhatsApp({
           <div className="glass-panel-elevated" style={{ width: '420px', padding: '28px' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>Nova Instância de WhatsApp</h3>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Cadastre um novo número para esteira de atendimento ou aquecimento P2P.
+              Cadastre um novo número para a esteira de atendimento.
             </p>
 
             <form onSubmit={handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

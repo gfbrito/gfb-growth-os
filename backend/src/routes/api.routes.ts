@@ -76,9 +76,6 @@ import {
   openChat,
   sendChatMessage,
   previewSendGate,
-  getWarmingNetwork,
-  toggleWarmingPair,
-  triggerWarmingStep,
   searchLeadRadar,
   importLeadRadar,
 } from "../modules/whatsapp/whatsapp.controller.js";
@@ -404,7 +401,7 @@ router.post("/api/launches/:id/webhooks/:webhookId/test", testWebhook);
 router.get("/api/launches/:id/webhooks/:webhookId/deliveries", listWebhookDeliveries);
 
 
-// WhatsApp & Aquecedor Routes
+// WhatsApp Routes
 router.get("/api/whatsapp/instances", listInstances);
 router.post("/api/whatsapp/instances", createInstance);
 router.patch("/api/whatsapp/instances/:instanceKey", toggleInstanceStatus);
@@ -413,9 +410,6 @@ router.get("/api/whatsapp/chats", listChats);
 router.post("/api/whatsapp/chats/open", openChat);
 router.post("/api/whatsapp/chats/send", sendChatMessage);
 router.post("/api/whatsapp/sendgate/preview", previewSendGate);
-router.get("/api/whatsapp/warming", getWarmingNetwork);
-router.patch("/api/whatsapp/warming/pairs/:pairId", toggleWarmingPair);
-router.post("/api/whatsapp/warming/pairs/:pairId/step", triggerWarmingStep);
 router.get("/api/whatsapp/leadradar", searchLeadRadar);
 router.post("/api/whatsapp/leadradar/import", importLeadRadar);
 

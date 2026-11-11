@@ -525,26 +525,10 @@ model WhatsAppInstance {
   proxy          String?
   lastActive     String? @map("last_active")
 
-  warmingLogs WarmingLog[]
 
   @@map("whatsapp_instances")
 }
 
-model WarmingLog {
-  id            String   @id @default(cuid())
-  instanceId    String   @map("instance_id")
-  targetPhone   String   @map("target_phone")
-  messageType   String   @default("TEXT")
-  content       String
-  isCrossTenant Boolean  @default(false) @map("is_cross_tenant")
-  status        String   @default("SENT")
-  sentAt        DateTime @default(now()) @map("sent_at")
-
-  instance WhatsAppInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-
-  @@index([instanceId, sentAt])
-  @@map("warming_logs")
-}
 
 model ChatConversation {
   id              String   @id @default(cuid())

@@ -5,9 +5,11 @@ import {
   ArrowLeft,
   ChevronRight,
   LogOut,
+  Users,
+  KeyRound,
 } from 'lucide-react';
-import { AlertBanner } from './components/AlertBanner';
 import { ClientList } from './components/ClientList';
+import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
 import { ClientRegistration } from './components/ClientRegistration';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
@@ -21,7 +23,7 @@ import { ClientMiniClickUp } from './components/ClientMiniClickUp';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { type AuthUser, isClientUser, logout } from './auth';
 
-type AgencyView = 'clients' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'new-client' | 'edit-client' | 'client-portal';
 
 export function App({ user }: { user: AuthUser }) {
   // O perfil vem do usuário logado. Operadores da agência usam a mesma visão da agência;
@@ -29,7 +31,10 @@ export function App({ user }: { user: AuthUser }) {
   const clientUser = isClientUser(user);
   const userRole: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT' =
     user.growthRole === 'CLIENT_OWNER' || user.growthRole === 'CLIENT_ATTENDANT' ? user.growthRole : 'MASTER_AGENCY';
-  const [agencyView, setAgencyView] = useState<AgencyView>('client-portal');
+  // Agência abre na carteira de clientes; usuário de cliente vai direto ao portal dele
+  const [agencyView, setAgencyView] = useState<AgencyView>(clientUser ? 'client-portal' : 'clients');
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const canManageUsers = ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(user.role);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [activeClient, setActiveClient] = useState<any>(null);
 
@@ -55,16 +60,6 @@ export function App({ user }: { user: AuthUser }) {
         .catch((err) => console.error('Error fetching client:', err));
       return;
     }
-    fetch('/api/clients')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => {
-        const list = Array.isArray(data) ? data : (data.clients || []);
-        if (list.length > 0 && !activeClient) {
-          const defaultClient = list.find((c: any) => c.slug?.includes('ar-advocacia')) || list[0];
-          setActiveClient(defaultClient);
-        }
-      })
-      .catch((err) => console.error('Error fetching clients:', err));
   }, []);
 
   const handleClientSaved = () => {
@@ -96,9 +91,6 @@ export function App({ user }: { user: AuthUser }) {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
-      {/* Top Alert Banner */}
-      <AlertBanner onResolve={() => {}} />
-
       {/* Global Top Navbar (Dark GFB Theme) */}
       <header
         style={{
@@ -155,6 +147,7 @@ export function App({ user }: { user: AuthUser }) {
           {/* Active Section Indicator & Breadcrumbs */}
           {agencyView === 'client-portal' && activeClient ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {!clientUser && (<>
               <button
                 onClick={goToAgency}
                 style={{
@@ -175,6 +168,7 @@ export function App({ user }: { user: AuthUser }) {
                 Clientes
               </button>
               <ChevronRight size={13} color="#64748B" />
+              </>)}
               <span style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
                 {activeClient.tradeName || activeClient.name}
               </span>
@@ -192,43 +186,63 @@ export function App({ user }: { user: AuthUser }) {
                 {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab.toUpperCase()}
               </span>
             </div>
-          ) : (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '5px 14px',
-                background: 'rgba(14, 165, 233, 0.08)',
-                border: '1px solid rgba(14, 165, 233, 0.2)',
-                borderRadius: '6px',
-              }}
-            >
-              <LayoutDashboard size={14} color="#0EA5E9" />
-              <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#F8FAFC' }}>
-                Portal da Agência · Carteira de Clientes
-              </span>
-            </div>
-          )}
+          ) : !clientUser ? (
+            <nav style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
+              {[
+                { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
+                { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
+              ]
+                .filter((t) => t.show)
+                .map((t) => {
+                  const active = agencyView === t.id || (t.id === 'clients' && (agencyView === 'new-client' || agencyView === 'edit-client'));
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setAgencyView(t.id)}
+                      aria-current={active ? 'page' : undefined}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        color: active ? '#F8FAFC' : 'var(--text-muted)',
+                        background: active ? 'rgba(14, 165, 233, 0.12)' : 'transparent',
+                        border: `1px solid ${active ? 'rgba(14, 165, 233, 0.3)' : 'transparent'}`,
+                      }}
+                    >
+                      <Icon size={14} color={active ? '#0EA5E9' : 'currentColor'} />
+                      {t.label}
+                    </button>
+                  );
+                })}
+            </nav>
+          ) : null}
         </div>
 
         {/* Right Status & Profile */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div className="badge badge-green" title="Meta Conversions API">
-            <span className="status-dot status-dot-green animate-pulse" />
-            CAPI 9/9 · EMQ 8.8
-          </div>
-          <div className="badge badge-cyan" title="Anti-Ban SendGate">
-            <span className="status-dot" style={{ background: '#0EA5E9' }} />
-            SendGate P2P
-          </div>
-
           {/* Usuário logado */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
             <div style={{ textAlign: 'right', lineHeight: 1.2 }}>
               <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
               <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowChangePassword(true)}
+              title="Trocar minha senha"
+              aria-label="Trocar minha senha"
+              style={{ padding: '5px 8px' }}
+            >
+              <KeyRound size={14} />
+            </button>
             <button
               type="button"
               className="btn btn-secondary"
@@ -307,6 +321,16 @@ export function App({ user }: { user: AuthUser }) {
       ) : (
         <main style={{ flex: 1, padding: '32px 28px' }}>
           <ErrorBoundary>
+            {clientUser && !activeClient && (
+              <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                  {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
+                </h2>
+                {!user.clientId && (
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Peça para a agência vincular seu usuário a um cliente.</p>
+                )}
+              </div>
+            )}
             {agencyView === 'clients' && (
               <ClientList
                 onNewClient={() => {
@@ -322,6 +346,7 @@ export function App({ user }: { user: AuthUser }) {
                 }}
               />
             )}
+            {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
             {agencyView === 'new-client' && (
               <ClientRegistration
                 onClientCreated={handleClientSaved}
@@ -341,6 +366,7 @@ export function App({ user }: { user: AuthUser }) {
           </ErrorBoundary>
         </main>
       )}
+      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
     </div>
   );
 }

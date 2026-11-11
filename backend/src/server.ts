@@ -15,6 +15,7 @@ import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
+import { userRoutes } from "./modules/users/users.routes.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, enforceClientScope, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
@@ -166,6 +167,7 @@ app.use(trackingRoutes);
 app.use(webhookRoutes);
 app.use(clientRoutes);
 app.use(organicRoutes);
+app.use(userRoutes);
 app.use(apiRoutes);
 
 // Static frontend serving fallback (both ports 3000 and 3001 work seamlessly)

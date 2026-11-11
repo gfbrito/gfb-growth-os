@@ -4,7 +4,6 @@ import { MockChatMessage } from "../../services/domainTypes.js";
 import { prisma, toJson, fromJson } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
 import { sendGateService } from "../../services/sendGateService.js";
-import { warmingNetworkService } from "../../services/warmingNetworkService.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { eventBus } from "../../services/eventBus.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
@@ -77,7 +76,6 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
 
   // Prevenção automática e tarefas de sistema (spec 10.1 & A5.1)
   if (inst.status === "DISCONNECTED") {
-    warmingNetworkService.handleChipDisconnect(instanceKey);
     // await defensivo: o serviço de tarefas pode ter virado assíncrono na migração
     await ensureSystemTask({
       // Chip compartilhado (sem cliente) gera tarefa interna da agência
@@ -337,35 +335,6 @@ export async function previewSendGate(req: Request, res: Response): Promise<void
     canSendNow: plan.canSendNow,
     diagnostic: plan.reason,
   });
-}
-
-// ==================== WARMING NETWORK P2P ====================
-
-export async function getWarmingNetwork(req: Request, res: Response): Promise<void> {
-  const data = warmingNetworkService.getWarmingStatus();
-  res.json(data);
-}
-
-export async function toggleWarmingPair(req: Request, res: Response): Promise<void> {
-  const pairId = String(req.params.pairId);
-  const { status } = req.body;
-
-  try {
-    const pair = warmingNetworkService.togglePairStatus(pairId, status);
-    res.json({ success: true, pair });
-  } catch (err: any) {
-    res.status(404).json({ error: err.message });
-  }
-}
-
-export async function triggerWarmingStep(req: Request, res: Response): Promise<void> {
-  const pairId = String(req.params.pairId);
-  try {
-    const log = warmingNetworkService.triggerSimulatedWarmStep(pairId);
-    res.json({ success: true, log });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
 }
 
 // ==================== LEADRADAR B2B SEARCH ====================

@@ -41,32 +41,41 @@ interface OrganicPanelProps {
   client: any;
 }
 
+/** Sem conta do Instagram vinculada não há o que mostrar: orienta a vincular no cadastro. */
 export function OrganicPanel({ client }: OrganicPanelProps) {
-  const clientId = client?.id || 'cli_ar_advocacia';
-  const clientName = client?.tradeName || client?.name || 'AR Advocacia Empresarial';
+  const accounts = client?.selectedInstagramAccounts;
+  if (!Array.isArray(accounts) || accounts.length === 0) {
+    return (
+      <div className="glass-panel" style={{ maxWidth: '560px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
+        <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+          Nenhuma conta do Instagram vinculada
+        </h2>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+          Conecte o token da Meta e selecione as contas do Instagram no cadastro do cliente para ver as métricas orgânicas.
+        </p>
+      </div>
+    );
+  }
+  return <OrganicPanelContent client={client} />;
+}
 
-  // Selected Instagram Account
-  const igAccounts = client?.selectedInstagramAccounts && client.selectedInstagramAccounts.length > 0
-    ? client.selectedInstagramAccounts
-    : [
-        { id: '17841400000000001', username: 'aradvocaciaoficial', name: 'AR Advocacia Oficial' },
-        { id: '17841400000000002', username: 'arparaquemproduz', name: 'AR Para Quem Produz' },
-      ];
+function OrganicPanelContent({ client }: OrganicPanelProps) {
+  const clientId = client.id;
+  const clientName = client.tradeName || client.name;
 
-  const [selectedIgAccount, setSelectedIgAccount] = useState<string>(
-    igAccounts[0]?.id || '17841400000000001'
-  );
+  // Contas do Instagram vinculadas ao cliente
+  const igAccounts = client.selectedInstagramAccounts;
+
+  const [selectedIgAccount, setSelectedIgAccount] = useState<string>(igAccounts[0]?.id);
 
   useEffect(() => {
-    if (igAccounts && igAccounts.length > 0) {
-      if (!igAccounts.some((a: any) => a.id === selectedIgAccount)) {
-        setSelectedIgAccount(igAccounts[0]?.id || '17841400000000001');
-      }
+    if (!igAccounts.some((a: any) => a.id === selectedIgAccount)) {
+      setSelectedIgAccount(igAccounts[0]?.id);
     }
   }, [client?.id]);
 
   const currentAccountObj = igAccounts.find((a: any) => a.id === selectedIgAccount) || igAccounts[0];
-  const currentUsername = currentAccountObj?.username || 'aradvocaciaoficial';
+  const currentUsername = currentAccountObj?.username || '';
 
   // Sub-tabs & Period State (Foto 5)
   const [activeSubTab, setActiveSubTab] = useState<OrganicTab>('visao_geral');

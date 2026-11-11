@@ -74,8 +74,7 @@ export const CRM_SUB_ITEMS: { id: CrmSubTab; label: string; icon: React.Componen
 export const WHATSAPP_SUB_ITEMS: { id: WhatsAppSubTab; label: string; icon: React.ComponentType<{ size?: number; color?: string; className?: string }>; badge?: string }[] = [
   { id: 'groups', label: 'Lançamentos', icon: Users },
   { id: 'chat', label: 'Chat WhatsApp (Inbox)', icon: MessageSquare },
-  { id: 'heater', label: 'Chips & Anti-Ban SendGate', icon: Flame },
-  { id: 'warming', label: 'Aquecimento P2P (Warming)', icon: Radio },
+  { id: 'heater', label: 'Chips (Instâncias)', icon: Flame },
   { id: 'radar', label: 'LeadRadar B2B', icon: Search },
 ];
 
@@ -149,7 +148,7 @@ export function ClientSidebar({
     {
       id: 'whatsapp' as ClientNavTab,
       label: 'WHATSAPP',
-      desc: 'Grupos, Chat & Aquecedor',
+      desc: 'Grupos, Chat & Chips',
       icon: MessageSquare,
     },
     {
@@ -224,45 +223,6 @@ export function ClientSidebar({
               </span>
               <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>SaaS Dedicado</span>
             </div>
-          </div>
-        </div>
-
-        {/* CAPI & WhatsApp Operational Status Chips */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '6px 10px',
-              borderRadius: '8px',
-              background: 'rgba(255, 255, 255, 0.03)',
-              fontSize: '0.72rem',
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-              <Radio size={12} color="var(--accent-green)" />
-              Meta CAPI Gateway
-            </span>
-            <span style={{ color: 'var(--accent-green)', fontWeight: 700 }}>9/9 Ativo (EMQ 8.8)</span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '6px 10px',
-              borderRadius: '8px',
-              background: 'rgba(255, 255, 255, 0.03)',
-              fontSize: '0.72rem',
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-              <Flame size={12} color="#F59E0B" />
-              Score Aquecedor
-            </span>
-            <span style={{ color: '#F59E0B', fontWeight: 700 }}>88/100 (Seguro)</span>
           </div>
         </div>
 

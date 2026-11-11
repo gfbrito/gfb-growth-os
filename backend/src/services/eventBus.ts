@@ -14,7 +14,6 @@ export interface SystemEvent {
     | "CAPI_DISPATCHED"
     | "TASK_UPDATED"
     | "CSV_IMPORTED"
-    | "WARMING_STEP"
     | "INSTANCE_STATUS_CHANGED";
   payload: any;
   timestamp: string;
