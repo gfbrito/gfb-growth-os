@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { SyncStatusBar } from './SyncStatusBar';
 import {
   Info,
   Download,
@@ -82,6 +83,7 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
   const [selectedPeriod, setSelectedPeriod] = useState<string>('30d');
   const [showMode, setShowMode] = useState<'organico' | 'total'>('organico');
   const [loading, setLoading] = useState<boolean>(true);
+  const [periodoInfo, setPeriodoInfo] = useState<{ label: string; comparadoCom: string } | null>(null);
 
   // Modals state
   const [isReportOpen, setIsReportOpen] = useState<boolean>(false);
@@ -112,7 +114,7 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
 
   const [demografia, setDemografia] = useState<DemographicData | null>(null);
   const [onlineFollowers, setOnlineFollowers] = useState<OnlineFollowerHour[]>([]);
-  const [melhorHorario, setMelhorHorario] = useState<string>('19:00');
+  const [melhorHorario, setMelhorHorario] = useState<string>('—');
   const [dicaHorario, setDicaHorario] = useState<string>('');
 
   const [comments, setComments] = useState<OrganicComment[]>([]);
@@ -120,17 +122,17 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
   const [commentsRespondidos, setCommentsRespondidos] = useState<number>(0);
   const [commentsPct, setCommentsPct] = useState<number>(0);
   const [pendentesLead, setPendentesLead] = useState<number>(0);
-  const [tempoMedioResposta, setTempoMedioResposta] = useState<string>('1h 45min');
+  const [tempoMedioResposta, setTempoMedioResposta] = useState<string>('—');
 
-  const [taxaAcertoPct, setTaxaAcertoPct] = useState<number>(50);
+  const [taxaAcertoPct, setTaxaAcertoPct] = useState<number>(0);
   const [metasSemanais, setMetasSemanais] = useState<any>({ postsFeed: 2, reels: 3, carrosseis: 1, stories: 20 });
   const [semanasConstancia, setSemanasConstancia] = useState<any[]>([]);
-  const [conversaoPerfil, setConversaoPerfil] = useState<any>({ seguidoresPorMilAlcancados: 7.2, cliquesBioPorMil: 4.5 });
+  const [conversaoPerfil, setConversaoPerfil] = useState<any>({ seguidoresPorMilAlcancados: 0, cliquesBioPorMil: 0 });
 
   const [diagnostico, setDiagnostico] = useState<any>({
-    diagnosticoGeral: 'PERFEITO',
-    versaoApi: 'v20.0 / v26.0',
-    horarioVerificacao: new Date().toISOString(),
+    diagnosticoGeral: 'NUNCA SINCRONIZADO',
+    versaoApi: '',
+    horarioVerificacao: null,
     endpoints: [],
   });
 
@@ -145,6 +147,7 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
       if (resVg.ok) {
         const d = await resVg.json();
         setPerfil(d.perfil);
+        setPeriodoInfo(d.periodo || null);
         setKpis(d.kpis);
         setAcoes(d.acoesOQueFazerAgora || d.acoes || []);
         setFormatos(d.quebraPorFormato || d.formatos || []);
@@ -159,7 +162,7 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
       if (resCont.ok) {
         const d = await resCont.json();
         setPosts(d.conteudos || []);
-        setMedianaEngajamento(d.medianaEngajamento || 3.5);
+        setMedianaEngajamento(d.medianaEngajamento ?? 0);
         setTemasDisponiveis(d.temasDisponiveis || []);
       }
 
@@ -194,7 +197,7 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
         const d = await resPub.json();
         setDemografia(d.demografia);
         setOnlineFollowers(d.onlineFollowers || []);
-        setMelhorHorario(d.melhorHorario || '19:00');
+        setMelhorHorario(d.onlineFollowers?.length ? d.melhorHorario : '—');
         setDicaHorario(d.dicaHorario || '');
       }
 
@@ -207,21 +210,21 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
         setCommentsRespondidos(d.respondidos || 0);
         setCommentsPct(d.pctRespondidos || 0);
         setPendentesLead(d.pendentesLead || 0);
-        setTempoMedioResposta(d.tempoMedioResposta || '1h 45min');
+        setTempoMedioResposta(d.tempoMedioResposta || '—');
       }
 
       // 8. Desempenho
       const resDes = await fetch(`/api/organic/${clientId}/desempenho${q}`);
       if (resDes.ok) {
         const d = await resDes.json();
-        setTaxaAcertoPct(d.taxaAcertoPct || 50);
+        setTaxaAcertoPct(d.taxaAcertoPct ?? 0);
         setMetasSemanais(d.metasSemanais || { postsFeed: 2, reels: 3, carrosseis: 1, stories: 20 });
         setSemanasConstancia(d.semanas || []);
-        setConversaoPerfil(d.conversaoPerfil || { seguidoresPorMilAlcancados: 7.2, cliquesBioPorMil: 4.5 });
+        setConversaoPerfil(d.conversaoPerfil || { seguidoresPorMilAlcancados: 0, cliquesBioPorMil: 0 });
       }
 
       // 9. Diagnóstico
-      const resDiag = await fetch(`/api/organic/${clientId}/diagnostico`);
+      const resDiag = await fetch(`/api/organic/${clientId}/diagnostico?ig=${selectedIgAccount}`);
       if (resDiag.ok) {
         const d = await resDiag.json();
         setDiagnostico(d);
@@ -236,6 +239,11 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
   useEffect(() => {
     fetchAllData();
   }, [clientId, selectedIgAccount, selectedPeriod]);
+
+  // Recarrega a tela quando um download termina (ref evita recriar o callback a cada render)
+  const fetchAllRef = useRef(fetchAllData);
+  fetchAllRef.current = fetchAllData;
+  const refreshAfterSync = useCallback(() => fetchAllRef.current(), []);
 
   // Handle reply comment
   const handleResponderComentario = async (commentId: string) => {
@@ -310,6 +318,9 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
 
       {/* 2. ACCOUNT SELECTION & PERIOD FILTER BAR (Foto 5 no Dark Theme) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        {/* Status do download dos dados na Meta */}
+        <SyncStatusBar clientId={clientId} igUserId={selectedIgAccount} onFinished={refreshAfterSync} />
+
         {/* Row 1: CONTA DO INSTAGRAM */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -384,7 +395,14 @@ function OrganicPanelContent({ client }: OrganicPanelProps) {
               borderRadius: '20px',
             }}
           >
-            Personalizado: <strong style={{ color: '#F8FAFC' }}>12/10/2026 a 10/11/2026</strong> <span style={{ color: '#64748B' }}>comparado com 12/09–11/10</span>
+            {periodoInfo ? (
+              <>
+                <strong style={{ color: '#F8FAFC' }}>{periodoInfo.label}</strong>{' '}
+                <span style={{ color: '#64748B' }}>comparado com {periodoInfo.comparadoCom}</span>
+              </>
+            ) : (
+              '—'
+            )}
           </span>
         </div>
 

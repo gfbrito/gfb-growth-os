@@ -1267,83 +1267,55 @@ function PostRankingSection({ posts = [] }: { posts: OrganicPost[] }) {
 // ============================================================================
 // MAIN COMPONENT: ORGANIC OVERVIEW
 // ============================================================================
+/** Variação vs. período anterior; sem histórico suficiente, avisa em vez de inventar. */
+function VarTag({ v }: { v: number | null | undefined }) {
+  if (v === null || v === undefined) {
+    return <span style={{ color: '#64748B', fontWeight: 500 }}>sem comparação</span>;
+  }
+  const up = v >= 0;
+  return (
+    <span style={{ color: up ? '#34D399' : '#F87171', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+      {up ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />} {Math.abs(v).toFixed(1).replace('.', ',')}%
+    </span>
+  );
+}
+
 export function OrganicOverview({
   kpis,
   acoes = [],
   formatos = [],
   curvaDiaria = [],
   posts = [],
-  correlacaoAnuncios12Semanas = [
-    { semana: '24/08', seguidoresNovos: 180, alcanceAnuncios: 25000 },
-    { semana: '31/08', seguidoresNovos: 145, alcanceAnuncios: 22000 },
-    { semana: '07/09', seguidoresNovos: 110, alcanceAnuncios: 16000 },
-    { semana: '14/09', seguidoresNovos: 60, alcanceAnuncios: 8000 },
-    { semana: '21/09', seguidoresNovos: 75, alcanceAnuncios: 10500 },
-    { semana: '28/09', seguidoresNovos: 120, alcanceAnuncios: 18000 },
-    { semana: '05/10', seguidoresNovos: 140, alcanceAnuncios: 21000 },
-    { semana: '12/10', seguidoresNovos: 160, alcanceAnuncios: 26000 },
-    { semana: '19/10', seguidoresNovos: 125, alcanceAnuncios: 20000 },
-    { semana: '26/10', seguidoresNovos: 145, alcanceAnuncios: 22000 },
-    { semana: '02/11', seguidoresNovos: 165, alcanceAnuncios: 28000 },
-    { semana: '09/11', seguidoresNovos: 25, alcanceAnuncios: 4000 },
-  ],
-  correlacaoTexto = 'As semanas com mais alcance de anúncios neste perfil costumam ter mais seguidores novos. (correlação 0,59 em 11 semanas fechadas; com 95% de confiança, entre 0,02 e 0,87; r² de 0,35; valor p de 0,04: há correlação). Correlação não é causa; não prova que os anúncios trouxeram os seguidores.',
-  toquesLinksBotao = [{ botao: 'Ligar', toques: 1, pct: 100 }],
+  correlacaoAnuncios12Semanas = [],
+  correlacaoTexto = '',
+  toquesLinksBotao = [],
   onNavigateTab,
 }: OrganicOverviewProps) {
   // Safe KPI extractions
-  const segTotal = kpis?.seguidores?.total ?? 5241;
-  const segGanhos = kpis?.seguidores?.ganhos ?? 615;
-  const segPerdidos = kpis?.seguidores?.perdidos ?? 35;
+  const segTotal = kpis?.seguidores?.total ?? 0;
+  const segGanhos = kpis?.seguidores?.ganhos ?? 0;
+  const segPerdidos = kpis?.seguidores?.perdidos ?? 0;
 
-  const alcValor = kpis?.alcance?.valor ?? 2258;
-  const alcMediana = kpis?.alcance?.medianaPorPost ?? 120;
-  const alcVar = kpis?.alcance?.variacaoPct ?? 99.6;
+  const alcValor = kpis?.alcance?.valor ?? 0;
+  const alcMediana = kpis?.alcance?.medianaPorPost ?? 0;
+  const alcVar = kpis?.alcance?.variacaoPct ?? null;
 
-  const contasEngValor = kpis?.contasEngajadas?.valor ?? 2470;
-  const contasEngVar = kpis?.contasEngajadas?.variacaoPct ?? 152.8;
+  const contasEngValor = kpis?.contasEngajadas?.valor ?? 0;
+  const contasEngVar = kpis?.contasEngajadas?.variacaoPct ?? null;
 
-  const interacoesValor = kpis?.interacoes?.valor ?? 418;
-  const interacoesVar = kpis?.interacoes?.variacaoPct ?? 429.1;
+  const interacoesValor = kpis?.interacoes?.valor ?? 0;
+  const interacoesVar = kpis?.interacoes?.variacaoPct ?? null;
 
-  const taxaEngValor = kpis?.taxaEngajamento?.valor ?? 18.51;
-  const taxaEngVar = kpis?.taxaEngajamento?.variacaoPct ?? 165.0;
+  const taxaEngValor = kpis?.taxaEngajamento?.valor ?? 0;
+  const taxaEngVar = kpis?.taxaEngajamento?.variacaoPct ?? null;
 
-  const pctNaoSeg = (kpis as any)?.foraDaBolhaPct?.valor ?? kpis?.pctNaoSeguidores?.valor ?? 96.1;
-  const pctNaoSegVar = (kpis as any)?.foraDaBolhaPct?.variacaoPct ?? -1.0;
+  const pctNaoSeg = (kpis as any)?.foraDaBolhaPct?.valor ?? kpis?.pctNaoSeguidores?.valor ?? 0;
+  const pctNaoSegVar = (kpis as any)?.foraDaBolhaPct?.variacaoPct ?? null;
 
   const cliquesBioValor = kpis?.cliquesBio?.valor ?? null;
 
   // Actions fallback
-  const displayAcoes =
-    acoes.length > 0
-      ? acoes
-      : [
-          {
-            id: 'a1',
-            tipo: 'COMENTARIOS_PENDENTES',
-            titulo: 'Responder 1 possível lead nos comentários',
-            subtitulo: 'o comentário mais antigo espera há 18 d 8 h',
-            prioridade: 1,
-            link: '/organico/comentarios',
-          },
-          {
-            id: 'a2',
-            tipo: 'CADENCIA_ATRASADA',
-            titulo: 'Último post há 4 dias',
-            subtitulo: 'o habitual do perfil é publicar a cada 2 dias · melhor horário: por volta das 20h',
-            prioridade: 2,
-            link: '/organico/conteudos',
-          },
-          {
-            id: 'a3',
-            tipo: 'CANDIDATOS_ANUNCIO',
-            titulo: '5 publicações com bom engajamento ainda sem anúncio',
-            subtitulo: 'candidatas a virar anúncio ou impulsionamento',
-            prioridade: 3,
-            link: '/organico/ranking',
-          },
-        ];
+  const displayAcoes = acoes;
 
   // Formatos fallback matching Image 5
   const displayFormatos =
@@ -1482,7 +1454,7 @@ export function OrganicOverview({
             {pctNaoSeg !== null ? `${pctNaoSeg.toFixed(1).replace('.', ',')}%` : '–'}
           </div>
           <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#F87171', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <ArrowDownRight size={12} /> {Math.abs(pctNaoSegVar).toFixed(1).replace('.', ',')}%
+            <VarTag v={pctNaoSegVar} />
             <span style={{ color: '#FBBF24', background: 'rgba(251, 191, 36, 0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 600 }}>
               inclui anúncios
             </span>
@@ -1508,7 +1480,7 @@ export function OrganicOverview({
             {taxaEngValor.toFixed(2).replace('.', ',')}%
           </div>
           <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '2px' }}>
-            <ArrowUpRight size={12} /> {taxaEngVar.toFixed(1).replace('.', ',')}%
+            <VarTag v={taxaEngVar} />
           </div>
         </div>
 
@@ -1531,7 +1503,7 @@ export function OrganicOverview({
             {formatNumber(alcValor)}
           </div>
           <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '2px', flexWrap: 'wrap' }}>
-            <ArrowUpRight size={12} /> {alcVar.toFixed(1).replace('.', ',')}%
+            <VarTag v={alcVar} />
             {alcMediana !== null && (
               <span style={{ color: '#64748B', fontWeight: 400, marginLeft: '3px' }}>
                 mediana {alcMediana}
@@ -1559,7 +1531,7 @@ export function OrganicOverview({
             {formatNumber(contasEngValor)}
           </div>
           <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <ArrowUpRight size={12} /> {contasEngVar.toFixed(1).replace('.', ',')}%
+            <VarTag v={contasEngVar} />
             <span style={{ color: '#FBBF24', background: 'rgba(251, 191, 36, 0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '9px', fontWeight: 600 }}>
               inclui anúncios
             </span>
@@ -1585,7 +1557,7 @@ export function OrganicOverview({
             {formatNumber(interacoesValor)}
           </div>
           <div style={{ fontSize: '10.5px', fontWeight: 600, color: '#34D399', display: 'flex', alignItems: 'center', gap: '2px' }}>
-            <ArrowUpRight size={12} /> {interacoesVar.toFixed(1).replace('.', ',')}%
+            <VarTag v={interacoesVar} />
           </div>
         </div>
 

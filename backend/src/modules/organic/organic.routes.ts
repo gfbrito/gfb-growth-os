@@ -1,5 +1,8 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from "express";
 import { getOrganicData, saveOrganicData } from "./organic.store.js";
+import { resolvePeriod, computeKpis, midiasNoPeriodo, historicoNoPeriodo, brtDate } from "./organic.metrics.js";
+import { getSyncStatus, syncInstagramAccount, triggerClientSync, isSyncRunning } from "./organic.sync.js";
+import { prisma } from "../../services/prisma.js";
 import {
   identificarCandidatosAnuncio,
   gerarAcoesOQueFazerAgora,
@@ -36,8 +39,17 @@ router.get("/api/organic/:clientId/visao-geral", asyncHandler(async (req: Reques
   const username = (req.query.user as string) || "";
 
   const data = await getOrganicData(clientId, igUserId, username);
+  const periodo = resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data);
   const { candidatos } = identificarCandidatosAnuncio(data.midias);
   const acoes = gerarAcoesOQueFazerAgora(data.comentarios, data.midias, candidatos);
+  const kpisPeriodo = computeKpis(data, periodo);
+  const historico = historicoNoPeriodo(data, periodo);
+  // Quebra por formato considera só o que foi publicado no período
+  data.midias = midiasNoPeriodo(data.midias, periodo);
+  data.stories = data.stories.filter((s) => {
+    const d = brtDate(s.timestamp);
+    return d >= periodo.from && d <= periodo.to;
+  });
 
   // Quebra por formato consolidada
   const formatos = [
@@ -90,35 +102,22 @@ router.get("/api/organic/:clientId/visao-geral", asyncHandler(async (req: Reques
       followsCount: data.followsCount,
       mediaCount: data.mediaCount,
     },
+    periodo: { de: periodo.from, ate: periodo.to, label: periodo.label, comparadoCom: periodo.prevLabel },
     kpis: {
-      ...data.kpis,
-      pctNaoSeguidores: data.kpis.foraDaBolhaPct,
-      foraDaBolhaPct: data.kpis.foraDaBolhaPct,
+      ...kpisPeriodo,
+      pctNaoSeguidores: kpisPeriodo.foraDaBolhaPct,
+      foraDaBolhaPct: kpisPeriodo.foraDaBolhaPct,
     },
     acoesOQueFazerAgora: acoes,
     acoes,
-    historicoDiario: data.historicoDiario,
-    curvaDiaria: data.historicoDiario,
+    historicoDiario: historico,
+    curvaDiaria: historico,
     quebraPorFormato: (data as any).quebraPorFormato || formatos,
     formatos: (data as any).quebraPorFormato || formatos,
-    correlacaoAnuncios12Semanas: (data as any).correlacaoAnuncios12Semanas || [
-      { semana: "24/08", seguidoresNovos: 180, alcanceAnuncios: 25000 },
-      { semana: "31/08", seguidoresNovos: 145, alcanceAnuncios: 22000 },
-      { semana: "07/09", seguidoresNovos: 110, alcanceAnuncios: 16000 },
-      { semana: "14/09", seguidoresNovos: 60, alcanceAnuncios: 8000 },
-      { semana: "21/09", seguidoresNovos: 75, alcanceAnuncios: 10500 },
-      { semana: "28/09", seguidoresNovos: 120, alcanceAnuncios: 18000 },
-      { semana: "05/10", seguidoresNovos: 140, alcanceAnuncios: 21000 },
-      { semana: "12/10", seguidoresNovos: 160, alcanceAnuncios: 26000 },
-      { semana: "19/10", seguidoresNovos: 125, alcanceAnuncios: 20000 },
-      { semana: "26/10", seguidoresNovos: 145, alcanceAnuncios: 22000 },
-      { semana: "02/11", seguidoresNovos: 165, alcanceAnuncios: 28000 },
-      { semana: "09/11", seguidoresNovos: 25, alcanceAnuncios: 4000 }
-    ],
-    correlacaoTexto: (data as any).correlacaoTexto || "As semanas com mais alcance de anúncios neste perfil costumam ter mais seguidores novos. (correlação 0,59 em 11 semanas fechadas; com 95% de confiança, entre 0,02 e 0,87; r² de 0,35; valor p de 0,04: há correlação). Correlação não é causa; não prova que os anúncios trouxeram os seguidores.",
-    toquesLinksBotao: (data as any).toquesLinksBotao || [
-      { botao: "Ligar", toques: 1, pct: 100 }
-    ],
+    // Correlação com anúncios depende da sincronização de anúncios (ainda não implementada)
+    correlacaoAnuncios12Semanas: [],
+    correlacaoTexto: "",
+    toquesLinksBotao: [],
   });
 }));
 
@@ -131,6 +130,7 @@ router.get("/api/organic/:clientId/conteudos", asyncHandler(async (req: Request,
   const { formato, tema, busca, ordenacao } = req.query;
 
   const data = await getOrganicData(clientId, igUserId);
+  data.midias = midiasNoPeriodo(data.midias, resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data));
   let filtradas = [...data.midias];
 
   if (formato && formato !== "TODOS") {
@@ -252,6 +252,7 @@ router.get("/api/organic/:clientId/ranking", asyncHandler(async (req: Request, r
   const igUserId = (req.query.ig as string) || "ig_default";
 
   const data = await getOrganicData(clientId, igUserId);
+  data.midias = midiasNoPeriodo(data.midias, resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data));
   const { candidatos, cortePercentil } = identificarCandidatosAnuncio(
     data.midias || [],
     data.preferencias?.alcanceMinimoRanking || 50
@@ -303,6 +304,7 @@ router.get("/api/organic/:clientId/reels", asyncHandler(async (req: Request, res
   const igUserId = (req.query.ig as string) || "ig_default";
 
   const data = await getOrganicData(clientId, igUserId);
+  data.midias = midiasNoPeriodo(data.midias, resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data));
   const reels = data.midias.filter((m) => m.mediaProductType === "REELS");
 
   // Faixas de duração: até 15s, 15-30s, 30-60s, 60-90s, >90s (Seção 6.11)
@@ -388,12 +390,18 @@ router.get("/api/organic/:clientId/stories", asyncHandler(async (req: Request, r
   const igUserId = (req.query.ig as string) || "ig_default";
 
   const data = await getOrganicData(clientId, igUserId);
+  const per = resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data);
+  data.stories = data.stories.filter((st) => {
+    const d = brtDate(st.timestamp);
+    return d >= per.from && d <= per.to;
+  });
 
   res.json({
     stories: data.stories.map((s) => {
-      const views = s.views || 1000;
-      const exits = s.exits || 40;
-      const taxaSaida = Number(((exits / views) * 100).toFixed(1));
+      // Sem views/saídas reportadas pela Meta, não inventa taxa de saída
+      const views = s.views || 0;
+      const exits = s.exits || 0;
+      const taxaSaida = views > 0 ? Number(((exits / views) * 100).toFixed(1)) : 0;
       return {
         ...s,
         taxaSaidaPct: taxaSaida,
@@ -460,7 +468,18 @@ router.get("/api/organic/:clientId/comentarios", asyncHandler(async (req: Reques
     respondidos,
     pctRespondidos,
     pendentesLead,
-    tempoMedioResposta: "1h 45min",
+    tempoMedioResposta: (() => {
+      const tempos = data.comentarios
+        .filter((c) => c.respondidoEm && !c.doPerfil)
+        .map((c) => new Date(c.respondidoEm!).getTime() - new Date(c.timestamp).getTime())
+        .filter((ms) => ms > 0);
+      if (!tempos.length) return "—";
+      const min = Math.round(tempos.reduce((a, b) => a + b, 0) / tempos.length / 60000);
+      if (min < 60) return `${min}min`;
+      const h = Math.floor(min / 60);
+      if (h < 24) return `${h}h ${min % 60}min`;
+      return `${Math.floor(h / 24)}d ${h % 24}h`;
+    })(),
   });
 }));
 
@@ -515,20 +534,17 @@ router.get("/api/organic/:clientId/desempenho", asyncHandler(async (req: Request
   const data = await getOrganicData(clientId, igUserId);
 
   // Taxa de acerto global: % de posts acima da mediana
-  const mediana = data.kpis.taxaEngajamento.valor;
+  const per = resolvePeriod(req.query.periodo as string, data.historicoDiario[0]?.data);
+  const kpisPer = computeKpis(data, per);
+  const mediana = kpisPer.taxaEngajamento.valor;
   const postsComEngajamento = data.midias.map((m) => ((m.totalInteractions || 0) / (m.reach || 1)) * 100);
   const acimaDaMediana = postsComEngajamento.filter((t) => t >= mediana).length;
   const taxaAcertoPct =
-    postsComEngajamento.length > 0 ? Number(((acimaDaMediana / postsComEngajamento.length) * 100).toFixed(1)) : 50;
+    postsComEngajamento.length > 0 ? Number(((acimaDaMediana / postsComEngajamento.length) * 100).toFixed(1)) : 0;
 
   // Constância das últimas 4 semanas
   const metas = data.preferencias?.metasSemanais || { feed: 2, reels: 3, carousel: 1, storiesPorDia: 3 };
-  const semanas = [
-    { semana: "Semana 4 (Atual)", feed: 2, reels: 3, carrossel: 1, stories: 22, cumpriuTodas: true },
-    { semana: "Semana 3", feed: 1, reels: 3, carrossel: 2, stories: 21, cumpriuTodas: false },
-    { semana: "Semana 2", feed: 2, reels: 4, carrossel: 1, stories: 25, cumpriuTodas: true },
-    { semana: "Semana 1", feed: 3, reels: 3, carrossel: 1, stories: 24, cumpriuTodas: true },
-  ];
+  const semanas = semanasDeConstancia(data, metas);
 
   res.json({
     taxaAcertoPct,
@@ -536,8 +552,8 @@ router.get("/api/organic/:clientId/desempenho", asyncHandler(async (req: Request
     metasSemanais: metas,
     semanas,
     conversaoPerfil: {
-      seguidoresPorMilAlcancados: Number((((data.kpis?.seguidores?.ganhos || 0) / (data.kpis?.alcance?.valor || 1)) * 1000).toFixed(1)),
-      cliquesBioPorMil: data.kpis?.cliquesBio?.valor ? Number(((data.kpis.cliquesBio.valor / (data.kpis.alcance.valor || 1)) * 1000).toFixed(1)) : 0,
+      seguidoresPorMilAlcancados: kpisPer.alcance.valor ? Number(((kpisPer.seguidores.ganhos / kpisPer.alcance.valor) * 1000).toFixed(1)) : 0,
+      cliquesBioPorMil: kpisPer.alcance.valor ? Number(((kpisPer.cliquesBio.valor / kpisPer.alcance.valor) * 1000).toFixed(1)) : 0,
     },
   });
 }));
@@ -556,10 +572,13 @@ router.get("/api/organic/:clientId/boletim/:mes", asyncHandler(async (req: Reque
   res.json({
     mes: mes || "Novembro/2026",
     perfil: data.username,
-    kpis: data.kpis,
+    kpis: computeKpis(data, resolvePeriod("mes_passado")),
     top3Posts: sorted.slice(0, 3),
-    temaCampeao: "Joias & Coleções (Utilidade 142 por mil)",
-    semanasComMetaCumprida: "3 de 4 semanas",
+    temaCampeao: temaCampeao(data.midias),
+    semanasComMetaCumprida: (() => {
+      const sem = semanasDeConstancia(data, data.preferencias?.metasSemanais || { feed: 2, reels: 3, carousel: 1, storiesPorDia: 3 });
+      return `${sem.filter((x) => x.cumpriuTodas).length} de ${sem.length} semanas`;
+    })(),
     dataEmissao: new Date().toLocaleDateString("pt-BR"),
   });
 }));
@@ -569,24 +588,95 @@ router.get("/api/organic/:clientId/boletim/:mes", asyncHandler(async (req: Reque
 // ==========================================
 router.get("/api/organic/:clientId/diagnostico", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
-  
-  // Checklist de endpoints da Meta conforme Seção 1.3
-  const endpoints = [
-    { nome: "Perfil Básico (/me?fields=id,username)", status: "OK", detalhes: "200 OK — Identificador retornado com sucesso." },
-    { nome: "Insights da Conta (/insights?metric=reach,views)", status: "OK", detalhes: "200 OK — Métricas diárias ativas." },
-    { nome: "Insights por Formato (breakdown=media_product_type)", status: "OK", detalhes: "200 OK — FEED, REELS e STORY separados." },
-    { nome: "Demografia do Público (breakdown=age,gender,city)", status: "OK", detalhes: "200 OK — Retratos demográficos sincronizados." },
-    { nome: "Publicações & Mídias (/media?fields=caption,...)", status: "OK", detalhes: "200 OK — Lista de posts e carrosséis acessível." },
-    { nome: "Comentários das Publicações (/comments)", status: "OK", detalhes: "200 OK — Permissão instagram_manage_comments ativa." },
-    { nome: "Stories Ativos (/stories)", status: "OK", detalhes: "200 OK — Coleta a cada 60 min pronta." },
-  ];
+  const igUserId = (req.query.ig as string) || "";
+  // Resultado real das chamadas à Meta feitas na última sincronização
+  const st = igUserId ? await getSyncStatus(clientId, igUserId) : null;
+  const endpoints = ((st?.checks as any[]) || []).map((c) => ({ nome: c.nome, status: c.status, detalhes: c.detalhes }));
+  const erros = endpoints.filter((e) => e.status === "ERRO").length;
+  const parciais = endpoints.filter((e) => e.status === "PARCIAL").length;
 
   res.json({
-    diagnosticoGeral: "PERFEITO",
-    versaoApi: "v20.0 / v26.0",
-    horarioVerificacao: new Date().toISOString(),
+    diagnosticoGeral: !endpoints.length ? "NUNCA SINCRONIZADO" : erros ? "COM ERROS" : parciais ? "PARCIAL" : "PERFEITO",
+    versaoApi: process.env.META_GRAPH_API_VERSION || "v20.0",
+    horarioVerificacao: st?.lastSyncedAt ?? null,
     endpoints,
   });
 }));
+
+// ==========================================
+// 10. Sincronização com a Meta
+// ==========================================
+router.get("/api/organic/:clientId/sync-status", asyncHandler(async (req: Request, res: Response) => {
+  const clientId = String(req.params.clientId);
+  const igUserId = String(req.query.ig || "");
+  if (!igUserId) return res.status(400).json({ error: "Informe a conta do Instagram (?ig=)" });
+  res.json(await getSyncStatus(clientId, igUserId));
+}));
+
+router.post("/api/organic/:clientId/sync", asyncHandler(async (req: Request, res: Response) => {
+  const clientId = String(req.params.clientId);
+  const igUserId = String(req.query.ig || req.body?.ig || "");
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { selectedInstagramAccounts: true } });
+  if (!client) return res.status(404).json({ error: "Cliente não encontrado" });
+  if (igUserId) {
+    const vinculada = ((client.selectedInstagramAccounts as any[]) || []).some((a) => a.id === igUserId);
+    if (!vinculada) return res.status(400).json({ error: "Conta do Instagram não vinculada a este cliente" });
+    if (!isSyncRunning(clientId, igUserId)) {
+      syncInstagramAccount(clientId, igUserId).catch(() => {});
+    }
+  } else {
+    triggerClientSync(clientId);
+  }
+  res.status(202).json({ started: true });
+}));
+
+// ==========================================
+// Auxiliares
+// ==========================================
+type Metas = { feed: number; reels: number; carousel: number; storiesPorDia: number };
+
+/** Últimas 4 semanas (seg–dom, horário de Brasília) com o que foi publicado vs. metas. */
+function semanasDeConstancia(data: Awaited<ReturnType<typeof getOrganicData>>, metas: Metas) {
+  const hoje = new Date(Date.now() - 3 * 3600_000);
+  const diaSemana = (hoje.getUTCDay() + 6) % 7; // 0 = segunda
+  const inicioSemana = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - diaSemana));
+  const out = [];
+  for (let w = 0; w < 4; w++) {
+    const ini = new Date(inicioSemana.getTime() - w * 7 * 86400_000).toISOString().slice(0, 10);
+    const fim = new Date(inicioSemana.getTime() - w * 7 * 86400_000 + 6 * 86400_000).toISOString().slice(0, 10);
+    const dentro = (iso: string) => {
+      const d = brtDate(iso);
+      return d >= ini && d <= fim;
+    };
+    const posts = data.midias.filter((m) => dentro(m.timestamp));
+    const feed = posts.filter((m) => m.mediaProductType === "FEED").length;
+    const reels = posts.filter((m) => m.mediaProductType === "REELS").length;
+    const carrossel = posts.filter((m) => m.mediaProductType === "CAROUSEL").length;
+    const stories = data.stories.filter((s) => dentro(s.timestamp)).length;
+    out.push({
+      semana: w === 0 ? `Semana atual (${ini.slice(8, 10)}/${ini.slice(5, 7)})` : `Semana de ${ini.slice(8, 10)}/${ini.slice(5, 7)}`,
+      feed,
+      reels,
+      carrossel,
+      stories,
+      cumpriuTodas: feed >= metas.feed && reels >= metas.reels && carrossel >= metas.carousel && stories >= metas.storiesPorDia * 7,
+    });
+  }
+  return out;
+}
+
+/** Tema com mais alcance médio por publicação (temas definidos manualmente nas publicações). */
+function temaCampeao(midias: Array<{ tema?: string; reach?: number | null }>): string | null {
+  const porTema = new Map<string, { soma: number; n: number }>();
+  for (const m of midias) {
+    if (!m.tema) continue;
+    const t = porTema.get(m.tema) || { soma: 0, n: 0 };
+    t.soma += m.reach || 0;
+    t.n++;
+    porTema.set(m.tema, t);
+  }
+  const melhor = [...porTema.entries()].sort((a, b) => b[1].soma / b[1].n - a[1].soma / a[1].n)[0];
+  return melhor ? `${melhor[0]} (alcance médio ${Math.round(melhor[1].soma / melhor[1].n)})` : null;
+}
 
 export const organicRoutes = router;

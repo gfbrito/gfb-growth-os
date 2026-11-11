@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from "express";
 import { Prisma, Client } from "@prisma/client";
+import { triggerClientSync } from "../organic/organic.sync.js";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 
 const router = Router();
@@ -305,6 +306,11 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
       .json({ error: "Já existe um cliente com esse nome nesta organização" });
   }
 
+  // Com token e Instagram vinculados, já começa a baixar os dados do orgânico
+  if (newClient.metaToken && Array.isArray(newClient.selectedInstagramAccounts) && newClient.selectedInstagramAccounts.length) {
+    triggerClientSync(newClient.id);
+  }
+
   res.status(201).json({
     client: serializeClient(newClient),
     message: "Cliente cadastrado com sucesso",
@@ -326,6 +332,16 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
     where: { id: existing.id },
     data: { ...buildUpdateData(req.body || {}), updatedAt: nowIso() },
   });
+
+  // Token ou contas do Instagram alterados: sincroniza de novo
+  if (
+    (req.body.metaToken !== undefined || req.body.selectedInstagramAccounts !== undefined) &&
+    updated.metaToken &&
+    Array.isArray(updated.selectedInstagramAccounts) &&
+    updated.selectedInstagramAccounts.length
+  ) {
+    triggerClientSync(updated.id);
+  }
 
   res.json({
     client: serializeClient(updated),

@@ -37,6 +37,21 @@ export function OrganicDiagnosticModal({
   onRefresh,
   loading = false,
 }: OrganicDiagnosticModalProps) {
+  const erros = diagnostico.endpoints.filter((e) => e.status === 'ERRO').length;
+  const parciais = diagnostico.endpoints.filter((e) => e.status === 'PARCIAL').length;
+  const geral = !diagnostico.endpoints.length
+    ? { titulo: 'Ainda não sincronizado', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.08)', border: 'rgba(148, 163, 184, 0.2)' }
+    : erros
+    ? { titulo: `${erros} de ${diagnostico.endpoints.length} etapas com erro`, color: '#F87171', bg: 'rgba(244, 63, 94, 0.08)', border: 'rgba(244, 63, 94, 0.25)' }
+    : parciais
+    ? { titulo: `${parciais} etapa(s) parcial(is)`, color: '#FBBF24', bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.25)' }
+    : { titulo: `Todas as ${diagnostico.endpoints.length} etapas funcionando`, color: '#34D399', bg: 'rgba(16, 185, 129, 0.1)', border: 'rgba(16, 185, 129, 0.25)' };
+  const corStatus = (st: string) =>
+    st === 'ERRO'
+      ? { color: '#F87171', bg: 'rgba(244, 63, 94, 0.1)' }
+      : st === 'PARCIAL'
+      ? { color: '#FBBF24', bg: 'rgba(245, 158, 11, 0.1)' }
+      : { color: '#10B981', bg: 'rgba(16, 185, 129, 0.1)' };
   if (!isOpen) return null;
 
   return (
@@ -150,37 +165,27 @@ export function OrganicDiagnosticModal({
             style={{
               padding: '14px 18px',
               borderRadius: '10px',
-              background: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(16, 185, 129, 0.25)',
+              background: geral.bg,
+              border: `1px solid ${geral.border}`,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <CheckCircle2 size={20} color="#10B981" />
+              <CheckCircle2 size={20} color={geral.color} />
               <div>
-                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#34D399' }}>
-                  Todos os 7 Endpoints Operacionais (Status: {diagnostico.diagnosticoGeral})
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: geral.color }}>
+                  {geral.titulo}
                 </div>
                 <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '2px' }}>
-                  Meta Graph API Versão {diagnostico.versaoApi} · Última checagem: {new Date(diagnostico.horarioVerificacao).toLocaleTimeString('pt-BR')}
+                  {diagnostico.horarioVerificacao
+                    ? `Meta Graph API ${diagnostico.versaoApi} · Última sincronização: ${new Date(diagnostico.horarioVerificacao).toLocaleString('pt-BR')}`
+                    : 'Os resultados aparecem aqui depois da primeira sincronização.'}
                 </div>
               </div>
             </div>
 
-            <span
-              style={{
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                color: '#10B981',
-                padding: '3px 8px',
-                borderRadius: '4px',
-                background: 'rgba(16, 185, 129, 0.2)',
-              }}
-            >
-              LATÊNCIA: 142ms
-            </span>
           </div>
 
           {/* Endpoints checklist */}
@@ -218,10 +223,11 @@ export function OrganicDiagnosticModal({
                     gap: '4px',
                     fontSize: '0.72rem',
                     fontWeight: 700,
-                    color: '#10B981',
-                    background: 'rgba(16, 185, 129, 0.1)',
+                    color: corStatus(ep.status).color,
+                    background: corStatus(ep.status).bg,
                     padding: '2px 8px',
                     borderRadius: '4px',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   <CheckCircle2 size={12} /> {ep.status}

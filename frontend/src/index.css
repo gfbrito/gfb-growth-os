@@ -370,3 +370,4 @@ textarea::placeholder {
 
 @keyframes gfb-spin { to { transform: rotate(360deg); } }
 .animate-spin { animation: gfb-spin 0.9s linear infinite; }
+@keyframes gfb-indeterminate { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }

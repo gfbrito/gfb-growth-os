@@ -839,6 +839,19 @@ model OrganicStore {
   data      Json
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  // ---- Sincronização com a API do Instagram (organic.sync.ts) ----
+  /// IDLE | RUNNING | DONE | ERROR
+  syncStatus    String    @default("IDLE") @map("sync_status")
+  /// Etapa atual, em português, para mostrar na tela (ex: "Publicações 40/120")
+  syncStage     String?   @map("sync_stage")
+  syncProgress  Int       @default(0) @map("sync_progress")
+  syncTotal     Int       @default(0) @map("sync_total")
+  syncStartedAt DateTime? @map("sync_started_at")
+  lastSyncedAt  DateTime? @map("last_synced_at")
+  lastError     String?   @map("last_error")
+  /// Resultado real de cada chamada à Meta na última sincronização (tela Diagnóstico)
+  syncChecks    Json?     @map("sync_checks")
+
   @@id([clientId, igUserId])
   @@map("organic_stores")
 }

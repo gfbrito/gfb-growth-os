@@ -32,6 +32,9 @@ export interface OrganicStoreData {
     novosSeguidores: number;
     foraDaBolhaPct: number;
     podeMudar?: boolean; // últimos 2 dias (Regra 14.12)
+    contasEngajadas?: number;
+    cliquesBio?: number;
+    perdidos?: number;
   }>;
   midias: IgMidia[];
   stories: IgStory[];
