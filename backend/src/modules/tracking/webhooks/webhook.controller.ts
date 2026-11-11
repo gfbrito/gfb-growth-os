@@ -3,7 +3,17 @@ import { prisma } from "../../../services/prisma.js";
 import { logger } from "../../../utils/logger.js";
 import { metaCapiService } from "../capi/metaCapiService.js";
 import { sha256, normalizeEmail, normalizePhoneBR } from "../normalize.js";
-import { OrderStatus, RecoveryStatus, RecoveryType } from "@prisma/client";
+import { nowIso, genId } from "../../../services/db.js";
+
+/** Status de pedido (Order.status é String; mesmos valores do CRM + CANCELED). */
+type OrderStatus = "CONFIRMED" | "PENDING" | "REFUNDED" | "CHARGEBACK" | "CANCELED";
+const OrderStatus = {
+  CONFIRMED: "CONFIRMED",
+  PENDING: "PENDING",
+  REFUNDED: "REFUNDED",
+  CHARGEBACK: "CHARGEBACK",
+  CANCELED: "CANCELED",
+} as const;
 
 /**
  * Normalizes payment platform status into system standard OrderStatus
@@ -72,16 +82,26 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
     }
 
     const clientId = pixel.clientId;
+    const productName: string =
+      payload.Product?.product_name || payload.product?.product_name || payload.product_name || "Produto Kiwify";
 
-    // Use Prisma transaction with advisory lock on email to protect against Order Bump race conditions
-    await prisma.$transaction(async (tx) => {
-      // 1. Transactional lock on email hash
-      if (email) {
-        await tx.$queryRawUnsafe(
-          `SELECT pg_advisory_xact_lock(hashtext('lead_lock_' || lower(trim($1))))`,
-          email
-        );
+    // Transação com advisory lock por contato para proteger contra race de Order Bump.
+    // O disparo CAPI (HTTP externo) acontece DEPOIS do commit, fora da transação.
+    const result = await prisma.$transaction(async (tx) => {
+      // 1. Lock transacional por e-mail (ou telefone)
+      const lockKey = email || phone;
+      if (lockKey) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lead_lock_${clientId}_${lockKey}`}))`;
       }
+
+      // Idempotência: pedido já existente para (cliente, plataforma, id externo)
+      const existingOrder = await tx.order.findUnique({
+        where: {
+          clientId_platform_platformOrderId: { clientId, platform: "KIWIFY", platformOrderId: orderId },
+        },
+      });
+      const alreadyConfirmed = existingOrder?.status === OrderStatus.CONFIRMED;
+      const countsAsNewPurchase = orderStatus === OrderStatus.CONFIRMED && !alreadyConfirmed;
 
       // 2. Lookup existing checkout intent to recover fbp and fbc
       let fbp: string | null = null;
@@ -106,33 +126,38 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
       }
 
       // 3. Find or Create Lead
-      let lead = await tx.lead.findFirst({
-        where: {
-          clientId,
-          OR: [
-            ...(email ? [{ email }] : []),
-            ...(phone ? [{ phoneE164: phone }] : []),
-          ],
-        },
-      });
+      const now = nowIso();
+      const contactOr = [
+        ...(email ? [{ email: { equals: email, mode: "insensitive" as const } }] : []),
+        ...(phone ? [{ phone }] : []),
+      ];
+      let lead = contactOr.length
+        ? await tx.lead.findFirst({ where: { clientId, OR: contactOr } })
+        : null;
 
       if (!lead) {
         lead = await tx.lead.create({
           data: {
+            id: genId("lead"),
             clientId,
-            name,
-            email,
-            emailHash: email ? sha256(email) : null,
-            phoneE164: phone,
-            phoneHash: phone ? sha256(phone) : null,
+            name: name || (phone ? `Contato ${phone}` : "Novo Lead"),
+            email: email || "",
+            phone: phone || "",
             temperature: "HOT",
-            stage: orderStatus === OrderStatus.CONFIRMED ? "BUYER" : "LEAD",
-            totalSpentCents: orderStatus === OrderStatus.CONFIRMED ? grossAmountCents : BigInt(0),
-            purchaseCount: orderStatus === OrderStatus.CONFIRMED ? 1 : 0,
-            rfmPoints: orderStatus === OrderStatus.CONFIRMED ? 50 : 10,
+            stage: countsAsNewPurchase ? "BUYER" : "LEAD",
+            totalSpentCents: countsAsNewPurchase ? grossAmountCents : BigInt(0),
+            purchaseCount: countsAsNewPurchase ? 1 : 0,
+            rfmPoints: countsAsNewPurchase ? 50 : 10,
+            lastSeen: now,
+            firstSeen: now,
+            attributionSource: "KIWIFY Checkout",
+            fbp,
+            fbc,
+            createdAt: now,
+            updatedAt: now,
           },
         });
-      } else if (orderStatus === OrderStatus.CONFIRMED) {
+      } else if (countsAsNewPurchase) {
         // Increment buyer stats
         lead = await tx.lead.update({
           where: { id: lead.id },
@@ -143,13 +168,16 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
             totalSpentCents: { increment: grossAmountCents },
             purchaseCount: { increment: 1 },
             rfmPoints: { increment: 50 },
-            lastSeenAt: new Date(),
+            lastSeen: now,
+            updatedAt: now,
+            ...(fbp ? { fbp } : {}),
+            ...(fbc ? { fbc } : {}),
           },
         });
       }
 
       // 4. Save Lead Identity if fbc or fbp exists
-      if (lead && (fbc || fbp || resolvedExternalId)) {
+      if (fbc || fbp || resolvedExternalId) {
         await tx.leadIdentity.create({
           data: {
             leadId: lead.id,
@@ -161,115 +189,123 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
         });
       }
 
-      // 5. Handle Recoveries
+      // 5. Handle Recoveries (RecoveryItem não tem leadId: casa por e-mail/telefone do contato)
+      const recoveryContactOr = [
+        ...(lead.email ? [{ customerEmail: { equals: lead.email, mode: "insensitive" as const } }] : []),
+        ...(lead.phone ? [{ customerPhone: lead.phone }] : []),
+      ];
       if (orderStatus === OrderStatus.CONFIRMED) {
         // Automatically close open recoveries for this lead
-        await tx.recovery.updateMany({
-          where: {
-            leadId: lead.id,
-            status: { in: [RecoveryStatus.PENDING, RecoveryStatus.IN_PROGRESS] },
-          },
+        if (recoveryContactOr.length) {
+          await tx.recoveryItem.updateMany({
+            where: {
+              clientId,
+              status: { in: ["PENDING", "CONTACTED"] },
+              OR: recoveryContactOr,
+            },
+            data: { status: "RECOVERED" },
+          });
+        }
+      } else if (orderStatus === OrderStatus.PENDING && !existingOrder) {
+        // Open Recovery opportunity (Pix/Boleto pendente). Obs: checkoutUrl/pixCode
+        // não têm coluna em RecoveryItem e não são persistidos.
+        await tx.recoveryItem.create({
           data: {
-            status: RecoveryStatus.RECOVERED_BY_SALE,
-            resolvedAt: new Date(),
-          },
-        });
-      } else if (orderStatus === OrderStatus.PENDING) {
-        // Open Recovery opportunity
-        const paymentMethod = payload.payment_method || "pix";
-        const recoveryType =
-          paymentMethod === "boleto" ? RecoveryType.BOLETO_PENDING : RecoveryType.PIX_PENDING;
-
-        await tx.recovery.create({
-          data: {
+            id: genId("rec"),
             clientId,
-            leadId: lead.id,
-            type: recoveryType,
-            status: RecoveryStatus.PENDING,
+            customerName: lead.name,
+            customerPhone: lead.phone,
+            customerEmail: lead.email,
+            productName,
             amountCents: grossAmountCents,
-            checkoutUrl: payload.boleto_url || payload.pix_code_url || null,
-            pixCode: payload.pix_code || null,
+            type: "PENDING_PIX_BOLETO",
+            status: "PENDING",
+            platform: "KIWIFY",
+            createdAt: now,
           },
         });
       }
 
       // 6. Record or Update Order
-      const order = await tx.order.upsert({
-        where: {
-          clientId_platform_platformOrderId: {
-            clientId,
-            platform: "KIWIFY",
-            platformOrderId: orderId,
-          },
-        },
-        update: {
-          status: orderStatus,
-          grossAmountCents,
-        },
-        create: {
-          clientId,
-          leadId: lead.id,
-          platform: "KIWIFY",
-          platformOrderId: orderId,
-          status: orderStatus,
-          grossAmountCents,
-          netAmountCents: grossAmountCents, // can be updated when fee is known
-          paymentMethod: payload.payment_method || null,
-          capiIdxMatched: capiIdx,
-          isAttributedToAds: !!(fbc || trackingParams.utm_source),
-          adCampaignId: trackingParams.utm_campaign || null,
-        },
-      });
+      const order = existingOrder
+        ? await tx.order.update({
+            where: { id: existingOrder.id },
+            data: { status: orderStatus, grossAmountCents },
+          })
+        : await tx.order.create({
+            data: {
+              id: genId("ord"),
+              clientId,
+              leadId: lead.id,
+              leadName: lead.name,
+              leadEmail: lead.email,
+              productName,
+              platform: "KIWIFY",
+              platformOrderId: orderId,
+              status: orderStatus,
+              grossAmountCents,
+              netAmountCents: grossAmountCents, // can be updated when fee is known
+              paymentMethod: payload.payment_method || null,
+              capiIdxMatched: capiIdx,
+              isAttributedToAds: !!(fbc || trackingParams.utm_source),
+              adCampaignName: trackingParams.utm_campaign || null,
+              createdAt: now,
+              capiStatus: "PENDING",
+            },
+          });
 
-      // 7. Dispatch Meta CAPI Purchase Event if confirmed
-      if (orderStatus === OrderStatus.CONFIRMED && pixel.capiToken) {
-        const eventId = `pur_kiwi_${orderId}`;
+      return { order, fbp, fbc, resolvedExternalId, countsAsNewPurchase };
+    });
 
-        try {
-          const capiResponse = await metaCapiService.sendEventsBatch(
-            pixel.pixelId,
-            pixel.capiToken,
-            [
-              {
-                eventName: "Purchase",
-                eventId,
-                actionSource: "website",
-                userData: {
-                  email,
-                  phone,
-                  name,
-                  fbp,
-                  fbc,
-                  externalId: resolvedExternalId,
-                },
-                customData: {
-                  currency: "BRL",
-                  value: Number(grossAmountCents) / 100,
-                  order_id: orderId,
-                },
+    // 7. Dispatch Meta CAPI Purchase Event if confirmed (apenas na primeira confirmação)
+    const { order, fbp, fbc, resolvedExternalId, countsAsNewPurchase } = result;
+    if (countsAsNewPurchase && pixel.capiToken) {
+      const eventId = `pur_kiwi_${orderId}`;
+
+      try {
+        const capiResponse = await metaCapiService.sendEventsBatch(
+          pixel.pixelId,
+          pixel.capiToken,
+          [
+            {
+              eventName: "Purchase",
+              eventId,
+              actionSource: "website",
+              userData: {
+                email,
+                phone,
+                name,
+                fbp,
+                fbc,
+                externalId: resolvedExternalId,
               },
-            ],
-            pixel.testCode || undefined
-          );
-
-          if (capiResponse) {
-            await tx.order.update({
-              where: { id: order.id },
-              data: {
-                capiStatus: "SENT",
-                capiFbTraceId: capiResponse.fbtrace_id,
+              customData: {
+                currency: "BRL",
+                value: Number(grossAmountCents) / 100,
+                order_id: orderId,
               },
-            });
-          }
-        } catch (err: any) {
-          logger.error({ err: err.message, orderId }, "Failed to send CAPI Purchase event");
-          await tx.order.update({
+            },
+          ],
+          pixel.testCode || undefined
+        );
+
+        if (capiResponse) {
+          await prisma.order.update({
             where: { id: order.id },
-            data: { capiStatus: "FAILED" },
+            data: {
+              capiStatus: "SENT",
+              capiFbTraceId: capiResponse.fbtrace_id,
+            },
           });
         }
+      } catch (err: any) {
+        logger.error({ err: err.message, orderId }, "Failed to send CAPI Purchase event");
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { capiStatus: "FAILED" },
+        });
       }
-    });
+    }
 
     logger.info({ orderId, orderStatus }, "Kiwify webhook processed successfully");
   } catch (err: any) {

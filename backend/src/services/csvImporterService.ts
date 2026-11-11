@@ -4,7 +4,7 @@
  * (Kiwify, Hotmart, Eduzz, ActiveCampaign, etc.), sanitização E.164 e merge no Identity Graph.
  */
 
-import { mockDb, MockLead, MockOrder } from "./mockDb.js";
+import { prisma, nowIso, genId } from "./db.js";
 import { identityService } from "./identityService.js";
 import { eventBus } from "./eventBus.js";
 
@@ -181,7 +181,7 @@ export class CsvImporterService {
    */
   public async processStreamBatch(
     rows: Array<Record<string, string>>,
-    clientId: string = "cli_bruna_ppp"
+    clientId: string
   ): Promise<CsvImportSummary> {
     const startTime = Date.now();
     let createdCount = 0;
@@ -220,54 +220,60 @@ export class CsvImporterService {
           continue;
         }
 
-        // Verifica existência prévia
-        const existingLead = mockDb.leads.find((l) => {
-          const emailMatch = item.email && l.email.toLowerCase() === item.email.toLowerCase();
-          const phoneMatch = item.phone && l.phone === item.phone;
-          return emailMatch || phoneMatch;
+        // Resolve ou cria através do Identity Graph + registra o pedido (atômico por linha)
+        const result = await prisma.$transaction(async (tx) => {
+          const resolved = await identityService.resolveOrCreateLeadTx(tx, {
+            clientId,
+            name: item.name,
+            email: item.email,
+            phone: item.phone,
+            sourceTag: `Importação CSV (${detectedPlatform})`,
+          });
+
+          // Se houver dados de compra/produto na linha, cria o pedido
+          if (item.product || item.amount) {
+            const amountCents = item.amount ? BigInt(Math.round(item.amount * 100)) : BigInt(9700);
+            await tx.order.create({
+              data: {
+                id: genId("ord_csv"),
+                clientId,
+                leadId: resolved.lead.id,
+                leadName: resolved.lead.name,
+                leadEmail: resolved.lead.email,
+                productName: item.product || "Curso MTC Avançado",
+                grossAmountCents: amountCents,
+                status: "CONFIRMED",
+                platform: detectedPlatform,
+                isAttributedToAds: false,
+                createdAt: item.date || nowIso(),
+                capiStatus: "SENT",
+              },
+            });
+
+            // Atualiza RFM e temperatura do Lead
+            const updated = await tx.lead.update({
+              where: { id: resolved.lead.id },
+              data: {
+                temperature: "HOT",
+                stage: "BUYER",
+                purchaseCount: { increment: 1 },
+                totalSpentCents: { increment: amountCents },
+                rfmPoints: { increment: 50 },
+                updatedAt: nowIso(),
+              },
+            });
+            return { lead: updated, created: resolved.created, hasOrder: true };
+          }
+          return { lead: resolved.lead, created: resolved.created, hasOrder: false };
         });
 
-        const isNew = !existingLead;
-
-        // Resolve ou cria através do Identity Graph
-        const lead = identityService.resolveOrCreateLead({
-          clientId,
-          name: item.name,
-          email: item.email,
-          phone: item.phone,
-          sourceTag: `Importação CSV (${detectedPlatform})`,
-        });
-
+        const { lead } = result;
+        const isNew = result.created;
+        if (result.hasOrder) ordersCreatedCount++;
         if (isNew) {
           createdCount++;
         } else {
           mergedCount++;
-        }
-
-        // Se houver dados de compra/produto na linha, cria o pedido
-        if (item.product || item.amount) {
-          const amountCents = item.amount ? BigInt(Math.round(item.amount * 100)) : BigInt(9700);
-          mockDb.orders.unshift({
-            id: `ord_csv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            clientId,
-            leadName: lead.name,
-            leadEmail: lead.email,
-            productName: item.product || "Curso MTC Avançado",
-            grossAmountCents: amountCents,
-            status: "CONFIRMED",
-            platform: detectedPlatform,
-            isAttributedToAds: false,
-            createdAt: item.date || new Date().toISOString(),
-            capiStatus: "SENT",
-          });
-          ordersCreatedCount++;
-
-          // Atualiza RFM e temperatura do Lead
-          lead.temperature = "HOT";
-          lead.stage = "BUYER";
-          lead.purchaseCount += 1;
-          lead.totalSpentCents += amountCents;
-          lead.rfmPoints += 50;
         }
 
         // Amostra dos 5 primeiros leads para prévia visual no frontend

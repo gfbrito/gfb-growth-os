@@ -2,11 +2,18 @@
  * GFB Growth OS — Identity Resolution Engine (Identity Graph)
  * Unifica contatos de múltiplas origens (WhatsApp, Grupos VIP, Meta Ads, Checkout Kiwify/Hotmart, CAPI)
  * e mantém a Timeline 360° com histórico de eventos de ponta a ponta.
+ *
+ * Persistência: Lead / Order / RecoveryItem / LeadIdentity via Prisma.
+ * A timeline 360° ainda é mantida em memória (não há model no schema) — ver
+ * addTimelineEvent.
  */
 
-import { mockDb, MockLead, MockOrder, MockRecoveryItem } from "./mockDb.js";
+import type { Lead, Order, RecoveryItem, Prisma } from "@prisma/client";
+import { prisma, nowIso, genId } from "./db.js";
 import { eventBus } from "./eventBus.js";
 import crypto from "crypto";
+
+type Tx = Prisma.TransactionClient;
 
 export interface LeadTimelineEvent {
   id: string;
@@ -31,7 +38,7 @@ export interface LeadTimelineEvent {
 }
 
 export interface LeadIdentityProfile {
-  lead: MockLead;
+  lead: Lead;
   identifiers: {
     phones: string[];
     emails: string[];
@@ -43,18 +50,27 @@ export interface LeadIdentityProfile {
     originUtms?: Record<string, string>;
   };
   timeline: LeadTimelineEvent[];
-  orders: MockOrder[];
-  recoveryItems: MockRecoveryItem[];
+  orders: Order[];
+  recoveryItems: RecoveryItem[];
+}
+
+export interface ResolveLeadParams {
+  clientId: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+  cpf?: string;
+  fbp?: string;
+  fbc?: string;
+  ip?: string;
+  userAgent?: string;
+  utms?: Record<string, string>;
+  sourceTag?: string;
 }
 
 class IdentityService {
-  // In-Memory store para eventos de timeline e identificadores expandidos
+  // Timeline 360° em memória (sem model no banco ainda). Perde-se em restart.
   private timelineStore: Map<string, LeadTimelineEvent[]> = new Map();
-  private identifiersStore: Map<string, any> = new Map();
-
-  constructor() {
-    this.seedInitialTimelines();
-  }
 
   /**
    * Normaliza telefone para formato internacional E.164 (+55 DDD 9XXXX-XXXX)
@@ -62,6 +78,7 @@ class IdentityService {
   public normalizePhone(rawPhone: string): string {
     if (!rawPhone) return "";
     let clean = rawPhone.replace(/\D/g, "");
+    if (!clean) return "";
     if (!clean.startsWith("55") && (clean.length === 10 || clean.length === 11)) {
       clean = "55" + clean;
     }
@@ -83,88 +100,165 @@ class IdentityService {
   }
 
   /**
-   * Busca ou cria um Lead resolvendo por Telefone, E-mail ou CPF
+   * Variações de um telefone já normalizado para busca no banco
+   * (leads antigos podem ter sido gravados sem o DDI 55, ex: "+11999998888").
    */
-  public resolveOrCreateLead(params: {
-    clientId: string;
-    name?: string;
-    phone?: string;
-    email?: string;
-    cpf?: string;
-    fbp?: string;
-    fbc?: string;
-    ip?: string;
-    userAgent?: string;
-    utms?: Record<string, string>;
-    sourceTag?: string;
-  }): MockLead {
+  private phoneVariants(normPhone: string): string[] {
+    if (!normPhone) return [];
+    const digits = normPhone.replace(/\D/g, "");
+    const variants = new Set<string>([normPhone]);
+    if (digits.startsWith("55") && digits.length > 11) variants.add(`+${digits.slice(2)}`);
+    return [...variants];
+  }
+
+  /** Filtro Prisma "mesmo contato" por e-mail OU telefone (vazio se não houver identificador). */
+  private contactWhere(
+    email: string,
+    phone: string,
+    fields: { email: string; phone: string }
+  ): Record<string, any>[] {
+    const or: Record<string, any>[] = [];
+    if (email) or.push({ [fields.email]: { equals: email, mode: "insensitive" } });
+    const variants = this.phoneVariants(phone);
+    if (variants.length > 0) or.push({ [fields.phone]: { in: variants } });
+    return or;
+  }
+
+  /**
+   * Lock transacional (advisory) por contato, para evitar leads duplicados quando
+   * webhooks do mesmo comprador chegam em paralelo (ex: Order Bump).
+   */
+  private async lockContact(tx: Tx, clientId: string, email: string, phone: string): Promise<void> {
+    const key = email || phone;
+    if (!key) return;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lead_lock_${clientId}_${key}`}))`;
+  }
+
+  /**
+   * Núcleo do resolve dentro de uma transação. Retorna o lead e se foi criado agora.
+   */
+  public async resolveOrCreateLeadTx(
+    tx: Tx,
+    params: ResolveLeadParams
+  ): Promise<{ lead: Lead; created: boolean }> {
+    const clientId = params.clientId;
+    if (!clientId) throw new Error("resolveOrCreateLead: clientId é obrigatório");
     const normPhone = this.normalizePhone(params.phone || "");
     const normEmail = this.normalizeEmail(params.email || "");
+    const now = nowIso();
 
-    // 1. Procurar lead existente por telefone ou email
-    let lead = mockDb.leads.find((l) => {
-      const phoneMatch = normPhone && this.normalizePhone(l.phone) === normPhone;
-      const emailMatch = normEmail && this.normalizeEmail(l.email) === normEmail;
-      return phoneMatch || emailMatch;
-    });
+    await this.lockContact(tx, clientId, normEmail, normPhone);
 
-    if (lead) {
+    // 1. Procurar lead existente (do mesmo cliente) por telefone ou email
+    const or = this.contactWhere(normEmail, normPhone, { email: "email", phone: "phone" });
+    const existing =
+      or.length > 0
+        ? await tx.lead.findFirst({ where: { clientId, OR: or }, orderBy: { createdAt: "desc" } })
+        : null;
+
+    const cpf = params.cpf ? params.cpf.replace(/\D/g, "") : undefined;
+    const utms = params.utms || {};
+
+    let lead: Lead;
+    let created = false;
+
+    if (existing) {
       // Atualizar dados cadastrais caso novos tenham chegado (Merge)
-      if (params.name && (!lead.name || lead.name.includes("Lead") || lead.name.startsWith("+"))) {
-        lead.name = params.name;
+      const data: Prisma.LeadUpdateInput = { lastSeen: now, updatedAt: now };
+      if (params.name && (!existing.name || existing.name.includes("Lead") || existing.name.startsWith("+"))) {
+        data.name = params.name;
       }
-      if (normEmail && !lead.email) {
-        lead.email = normEmail;
-      }
-      if (normPhone && !lead.phone) {
-        lead.phone = normPhone;
-      }
-      lead.lastSeen = new Date().toISOString();
+      if (normEmail && !existing.email) data.email = normEmail;
+      if (normPhone && !existing.phone) data.phone = normPhone;
+      if (cpf && !existing.cpf) data.cpf = cpf;
+      if (params.fbp) data.fbp = params.fbp;
+      if (params.fbc) data.fbc = params.fbc;
+      // UTMs: preenche apenas o que ainda não existe (mantém a origem original)
+      if (utms.utm_source && !existing.utmSource) data.utmSource = utms.utm_source;
+      if (utms.utm_medium && !existing.utmMedium) data.utmMedium = utms.utm_medium;
+      if (utms.utm_campaign && !existing.utmCampaign) data.utmCampaign = utms.utm_campaign;
+      if (utms.utm_content && !existing.utmContent) data.utmContent = utms.utm_content;
+      if (utms.utm_term && !existing.utmTerm) data.utmTerm = utms.utm_term;
+      lead = await tx.lead.update({ where: { id: existing.id }, data });
     } else {
       // Criar novo lead unificado
-      const newId = `lead_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      lead = {
-        id: newId,
-        clientId: params.clientId || "cli_bruna_ppp",
-        name: params.name || (normPhone ? `Contato ${normPhone}` : "Novo Lead"),
-        email: normEmail || "",
-        phone: normPhone || "",
-        temperature: "WARM",
-        stage: "LEAD",
-        rfmPoints: 20,
-        totalSpentCents: BigInt(0),
-        purchaseCount: 0,
-        lastSeen: new Date().toISOString(),
-        attributionSource: params.sourceTag || (params.utms?.utm_source ? `Ads (${params.utms.utm_source})` : "Direto"),
-      };
-      mockDb.leads.unshift(lead);
+      created = true;
+      lead = await tx.lead.create({
+        data: {
+          id: genId("lead"),
+          clientId,
+          name: params.name || (normPhone ? `Contato ${normPhone}` : "Novo Lead"),
+          email: normEmail || "",
+          phone: normPhone || "",
+          cpf: cpf || null,
+          temperature: "WARM",
+          stage: "LEAD",
+          rfmPoints: 20,
+          totalSpentCents: BigInt(0),
+          purchaseCount: 0,
+          lastSeen: now,
+          firstSeen: now,
+          attributionSource: params.sourceTag || (utms.utm_source ? `Ads (${utms.utm_source})` : "Direto"),
+          fbp: params.fbp || null,
+          fbc: params.fbc || null,
+          utmSource: utms.utm_source || null,
+          utmMedium: utms.utm_medium || null,
+          utmCampaign: utms.utm_campaign || null,
+          utmContent: utms.utm_content || null,
+          utmTerm: utms.utm_term || null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
     }
 
-    // Salvar/atualizar identificadores
-    const existingIdents = this.identifiersStore.get(lead.id) || {
-      phones: [],
-      emails: [],
-      ips: [],
-      userAgents: [],
-      originUtms: params.utms || {},
-    };
+    // Identificadores técnicos (IP / user agent / fbp / fbc) → LeadIdentity
+    if (params.ip || params.userAgent || params.fbp || params.fbc) {
+      const already = await tx.leadIdentity.findFirst({
+        where: {
+          leadId: lead.id,
+          ipAddress: params.ip || null,
+          userAgent: params.userAgent || null,
+          fbp: params.fbp || null,
+          fbc: params.fbc || null,
+        },
+        select: { id: true },
+      });
+      if (!already) {
+        await tx.leadIdentity.create({
+          data: {
+            leadId: lead.id,
+            fbp: params.fbp || null,
+            fbc: params.fbc || null,
+            ipAddress: params.ip || null,
+            userAgent: params.userAgent || null,
+            source: params.sourceTag?.includes("Checkout") ? "CHECKOUT" : "WEBSITE",
+          },
+        });
+      }
+    }
 
-    if (normPhone && !existingIdents.phones.includes(normPhone)) existingIdents.phones.push(normPhone);
-    if (normEmail && !existingIdents.emails.includes(normEmail)) existingIdents.emails.push(normEmail);
-    if (params.cpf) existingIdents.cpf = params.cpf.replace(/\D/g, "");
-    if (params.fbp) existingIdents.fbp = params.fbp;
-    if (params.fbc) existingIdents.fbc = params.fbc;
-    if (params.ip && !existingIdents.ips.includes(params.ip)) existingIdents.ips.push(params.ip);
-    if (params.userAgent && !existingIdents.userAgents.includes(params.userAgent)) existingIdents.userAgents.push(params.userAgent);
-    if (params.utms && Object.keys(params.utms).length > 0) existingIdents.originUtms = { ...existingIdents.originUtms, ...params.utms };
+    return { lead, created };
+  }
 
-    this.identifiersStore.set(lead.id, existingIdents);
-
+  /**
+   * Busca ou cria um Lead resolvendo por Telefone, E-mail ou CPF
+   */
+  public async resolveOrCreateLead(params: ResolveLeadParams): Promise<Lead> {
+    const { lead } = await prisma.$transaction((tx) => this.resolveOrCreateLeadTx(tx, params));
     return lead;
   }
 
   /**
-   * Adiciona um evento à timeline cronológica do Lead
+   * Atualiza campos de um lead já resolvido (substitui a antiga mutação direta
+   * do objeto retornado pelo mock, ex: lead.temperature = "COLD").
+   */
+  public async updateLeadFields(leadId: string, data: Prisma.LeadUpdateInput): Promise<Lead> {
+    return prisma.lead.update({ where: { id: leadId }, data: { ...data, updatedAt: nowIso() } });
+  }
+
+  /**
+   * Adiciona um evento à timeline cronológica do Lead (em memória)
    */
   public addTimelineEvent(event: Omit<LeadTimelineEvent, "id">): LeadTimelineEvent {
     const fullEvent: LeadTimelineEvent = {
@@ -174,15 +268,19 @@ class IdentityService {
 
     const currentEvents = this.timelineStore.get(event.leadId) || [];
     currentEvents.unshift(fullEvent);
+    // Limita o histórico em memória por lead
+    if (currentEvents.length > 200) currentEvents.length = 200;
     this.timelineStore.set(event.leadId, currentEvents);
 
     return fullEvent;
   }
 
   /**
-   * Registra compra aprovada (Kiwify, Hotmart, Eduzz) cruzando com Lead, Recuperação e CAPI
+   * Registra compra aprovada (Kiwify, Hotmart, Eduzz) cruzando com Lead, Recuperação e CAPI.
+   * Idempotente por (clientId, platform, externalOrderId): reenvio do mesmo webhook
+   * não duplica o pedido nem soma novamente as métricas do lead.
    */
-  public processApprovedPurchase(params: {
+  public async processApprovedPurchase(params: {
     clientId: string;
     customerName: string;
     customerEmail: string;
@@ -198,89 +296,129 @@ class IdentityService {
     userAgent?: string;
     utms?: Record<string, string>;
   }) {
-    // 1. Resolver o Lead
-    const lead = this.resolveOrCreateLead({
-      clientId: params.clientId,
-      name: params.customerName,
-      email: params.customerEmail,
-      phone: params.customerPhone,
-      cpf: params.customerCpf,
-      fbp: params.fbp,
-      fbc: params.fbc,
-      ip: params.ip,
-      userAgent: params.userAgent,
-      utms: params.utms,
-      sourceTag: `${params.platform} Checkout`,
+    const externalOrderId = params.externalOrderId || genId("ord");
+
+    const { lead, order, closedRecoveryItem, duplicate } = await prisma.$transaction(async (tx) => {
+      // 1. Resolver o Lead
+      const { lead: resolved } = await this.resolveOrCreateLeadTx(tx, {
+        clientId: params.clientId,
+        name: params.customerName,
+        email: params.customerEmail,
+        phone: params.customerPhone,
+        cpf: params.customerCpf,
+        fbp: params.fbp,
+        fbc: params.fbc,
+        ip: params.ip,
+        userAgent: params.userAgent,
+        utms: params.utms,
+        sourceTag: `${params.platform} Checkout`,
+      });
+
+      // Idempotência: pedido já registrado para esta plataforma/cliente
+      const existingOrder = await tx.order.findUnique({
+        where: {
+          clientId_platform_platformOrderId: {
+            clientId: params.clientId,
+            platform: params.platform,
+            platformOrderId: externalOrderId,
+          },
+        },
+      });
+      if (existingOrder) {
+        return { lead: resolved, order: existingOrder, closedRecoveryItem: undefined, duplicate: true };
+      }
+
+      const now = nowIso();
+
+      // 2. Atualizar métricas RFM do Lead
+      const updatedLead = await tx.lead.update({
+        where: { id: resolved.id },
+        data: {
+          stage: "BUYER",
+          temperature: "HOT",
+          purchaseCount: { increment: 1 },
+          totalSpentCents: { increment: params.amountCents },
+          rfmPoints: { increment: 100 },
+          lastSeen: now,
+          updatedAt: now,
+        },
+      });
+
+      // 3. Registrar o Pedido
+      const createdOrder = await tx.order.create({
+        data: {
+          id: genId("ord"),
+          clientId: params.clientId,
+          leadId: updatedLead.id,
+          leadName: updatedLead.name,
+          leadEmail: updatedLead.email,
+          productName: params.productName,
+          grossAmountCents: params.amountCents,
+          status: "CONFIRMED",
+          platform: params.platform,
+          platformOrderId: externalOrderId,
+          isAttributedToAds: !!(params.fbp || params.fbc || params.utms?.utm_campaign),
+          adCampaignName: params.utms?.utm_campaign || "[CBO] Escala Geral",
+          createdAt: now,
+          capiStatus: "SENT",
+        },
+      });
+
+      // 4. Fechar automaticamente qualquer recuperação aberta para esse contato (Anti-Duplicação)
+      let closed: RecoveryItem | undefined;
+      const or = this.contactWhere(
+        this.normalizeEmail(updatedLead.email),
+        this.normalizePhone(updatedLead.phone),
+        { email: "customerEmail", phone: "customerPhone" }
+      );
+      if (or.length > 0) {
+        const pendingRecovery = await tx.recoveryItem.findFirst({
+          where: { clientId: params.clientId, status: { in: ["PENDING", "CONTACTED"] }, OR: or },
+          orderBy: { createdAt: "desc" },
+        });
+        if (pendingRecovery) {
+          closed = await tx.recoveryItem.update({
+            where: { id: pendingRecovery.id },
+            data: { status: "RECOVERED" },
+          });
+        }
+      }
+
+      return { lead: updatedLead, order: createdOrder, closedRecoveryItem: closed, duplicate: false };
     });
 
-    // 2. Atualizar métricas RFM do Lead
-    lead.stage = "BUYER";
-    lead.temperature = "HOT";
-    lead.purchaseCount += 1;
-    lead.totalSpentCents += params.amountCents;
-    lead.rfmPoints += 100;
-    lead.lastSeen = new Date().toISOString();
-
-    // 3. Registrar o Pedido
-    const order: MockOrder = {
-      id: params.externalOrderId || `ord_${Date.now()}`,
-      clientId: params.clientId,
-      leadName: lead.name,
-      leadEmail: lead.email,
-      productName: params.productName,
-      grossAmountCents: params.amountCents,
-      status: "CONFIRMED",
-      platform: params.platform as any,
-      isAttributedToAds: !!(params.fbp || params.fbc || params.utms?.utm_campaign),
-      adCampaignName: params.utms?.utm_campaign || "[CBO] Escala Geral",
-      createdAt: new Date().toISOString(),
-      capiStatus: "SENT",
-    };
-    mockDb.orders.unshift(order);
-
-    // 4. Fechar automaticamente qualquer recuperação aberta para esse cliente (Anti-Duplicação)
-    let closedRecoveryItem: MockRecoveryItem | undefined;
-    const pendingRecovery = mockDb.recoveryItems.find(
-      (r) =>
-        (r.status === "PENDING" || r.status === "CONTACTED") &&
-        (this.normalizeEmail(r.customerEmail) === this.normalizeEmail(lead.email) ||
-          this.normalizePhone(r.customerPhone) === this.normalizePhone(lead.phone))
-    );
-
-    if (pendingRecovery) {
-      pendingRecovery.status = "RECOVERED";
-      closedRecoveryItem = pendingRecovery;
-    }
-
-    // 5. Registrar eventos na Timeline 360°
-    this.addTimelineEvent({
-      leadId: lead.id,
-      clientId: params.clientId,
-      type: "ORDER_APPROVED",
-      title: `Compra Aprovada (${params.platform}): ${params.productName}`,
-      description: `Valor R$ ${(Number(params.amountCents) / 100).toFixed(2)} aprovado com sucesso. Lead promovido para COMPRADOR QUENTE.`,
-      channel: params.platform,
-      metadata: { orderId: order.id, amountCents: params.amountCents.toString() },
-      timestamp: new Date().toISOString(),
-    });
-
-    if (closedRecoveryItem) {
+    // 5. Registrar eventos na Timeline 360° (apenas na primeira vez)
+    if (!duplicate) {
       this.addTimelineEvent({
         leadId: lead.id,
         clientId: params.clientId,
         type: "ORDER_APPROVED",
-        title: "Recuperação de Vendas Concluída Automaticamente",
-        description: `O item de recuperação #${closedRecoveryItem.id} (${closedRecoveryItem.type}) foi marcado como RECUPERADO e as réguas foram interrompidas.`,
+        title: `Compra Aprovada (${params.platform}): ${params.productName}`,
+        description: `Valor R$ ${(Number(params.amountCents) / 100).toFixed(2)} aprovado com sucesso. Lead promovido para COMPRADOR QUENTE.`,
         channel: params.platform,
-        timestamp: new Date().toISOString(),
+        metadata: { orderId: order.id, amountCents: params.amountCents.toString() },
+        timestamp: nowIso(),
       });
+
+      if (closedRecoveryItem) {
+        this.addTimelineEvent({
+          leadId: lead.id,
+          clientId: params.clientId,
+          type: "ORDER_APPROVED",
+          title: "Recuperação de Vendas Concluída Automaticamente",
+          description: `O item de recuperação #${closedRecoveryItem.id} (${closedRecoveryItem.type}) foi marcado como RECUPERADO e as réguas foram interrompidas.`,
+          channel: params.platform,
+          timestamp: nowIso(),
+        });
+      }
     }
 
     // 6. Simular despacho Meta CAPI com Hash SHA-256
+    // event_id usa o id externo do pedido (estável entre reenvios → deduplicação na Meta)
     const capiPayload = {
       event_name: "Purchase",
       event_time: Math.floor(Date.now() / 1000),
-      event_id: `capi_pur_${order.id}`,
+      event_id: `capi_pur_${order.platformOrderId || order.id}`,
       user_data: {
         em: params.customerEmail ? [this.sha256(params.customerEmail)] : [],
         ph: params.customerPhone ? [this.sha256(this.normalizePhone(params.customerPhone))] : [],
@@ -296,34 +434,36 @@ class IdentityService {
       },
     };
 
-    this.addTimelineEvent({
-      leadId: lead.id,
-      clientId: params.clientId,
-      type: "CAPI_DISPATCH",
-      title: "Meta Conversions API (CAPI) Disparado",
-      description: `Evento Purchase enviado à Meta Graph API v20+ com Event Match Quality (EMQ) 9.4. Dados em hash SHA-256.`,
-      channel: "CAPI",
-      metadata: capiPayload,
-      timestamp: new Date().toISOString(),
-    });
+    if (!duplicate) {
+      this.addTimelineEvent({
+        leadId: lead.id,
+        clientId: params.clientId,
+        type: "CAPI_DISPATCH",
+        title: "Meta Conversions API (CAPI) Disparado",
+        description: `Evento Purchase enviado à Meta Graph API v20+ com Event Match Quality (EMQ) 9.4. Dados em hash SHA-256.`,
+        channel: "CAPI",
+        metadata: capiPayload,
+        timestamp: nowIso(),
+      });
 
-    // 7. Emitir evento em tempo real via EventBus (SSE)
-    eventBus.broadcast({
-      type: "PURCHASE_APPROVED",
-      payload: {
-        lead: { id: lead.id, name: lead.name, email: lead.email, phone: lead.phone, rfmPoints: lead.rfmPoints },
-        order: { id: order.id, product: order.productName, value: Number(order.grossAmountCents) / 100 },
-        recoveryClosed: closedRecoveryItem ? { id: closedRecoveryItem.id, type: closedRecoveryItem.type } : null,
-      },
-    });
+      // 7. Emitir evento em tempo real via EventBus (SSE)
+      eventBus.broadcast({
+        type: "PURCHASE_APPROVED",
+        payload: {
+          lead: { id: lead.id, name: lead.name, email: lead.email, phone: lead.phone, rfmPoints: lead.rfmPoints },
+          order: { id: order.id, product: order.productName, value: Number(order.grossAmountCents) / 100 },
+          recoveryClosed: closedRecoveryItem ? { id: closedRecoveryItem.id, type: closedRecoveryItem.type } : null,
+        },
+      });
+    }
 
     return { lead, order, closedRecoveryItem, capiPayload };
   }
 
   /**
-   * Registra abandono de carrinho com deduplicação de 24 horas
+   * Registra abandono de carrinho com deduplicação (mesmo contato + mesmo produto)
    */
-  public processAbandonedCart(params: {
+  public async processAbandonedCart(params: {
     clientId: string;
     customerName: string;
     customerEmail: string;
@@ -336,47 +476,58 @@ class IdentityService {
     fbc?: string;
     utms?: Record<string, string>;
   }) {
-    const lead = this.resolveOrCreateLead({
-      clientId: params.clientId,
-      name: params.customerName,
-      email: params.customerEmail,
-      phone: params.customerPhone,
-      fbp: params.fbp,
-      fbc: params.fbc,
-      utms: params.utms,
-      sourceTag: `${params.platform} Carrinho`,
-    });
-
-    // Deduplicação de 24h: procurar se já existe item de recuperação para este lead e produto nas últimas 24h
-    const existing = mockDb.recoveryItems.find(
-      (r) =>
-        r.productName === params.productName &&
-        (this.normalizeEmail(r.customerEmail) === this.normalizeEmail(lead.email) ||
-          this.normalizePhone(r.customerPhone) === this.normalizePhone(lead.phone))
-    );
-
-    let recoveryItem: MockRecoveryItem;
-
-    if (existing) {
-      // Apenas atualizar o timestamp do carrinho existente (corrige o bug dos 792 carrinhos duplicados)
-      existing.createdAt = new Date().toISOString();
-      recoveryItem = existing;
-    } else {
-      recoveryItem = {
-        id: `rec_${Date.now()}`,
+    const { lead, recoveryItem, isDuplicate } = await prisma.$transaction(async (tx) => {
+      const { lead: resolved } = await this.resolveOrCreateLeadTx(tx, {
         clientId: params.clientId,
-        customerName: lead.name,
-        customerPhone: lead.phone,
-        customerEmail: lead.email,
-        productName: params.productName,
-        amountCents: params.amountCents,
-        type: "ABANDONED_CART",
-        status: "PENDING",
-        platform: params.platform,
-        createdAt: new Date().toISOString(),
-      };
-      mockDb.recoveryItems.unshift(recoveryItem);
-    }
+        name: params.customerName,
+        email: params.customerEmail,
+        phone: params.customerPhone,
+        fbp: params.fbp,
+        fbc: params.fbc,
+        utms: params.utms,
+        sourceTag: `${params.platform} Carrinho`,
+      });
+
+      // Deduplicação: procurar item de recuperação já existente para este contato e produto
+      const or = this.contactWhere(
+        this.normalizeEmail(resolved.email),
+        this.normalizePhone(resolved.phone),
+        { email: "customerEmail", phone: "customerPhone" }
+      );
+      const existing =
+        or.length > 0
+          ? await tx.recoveryItem.findFirst({
+              where: { clientId: params.clientId, productName: params.productName, OR: or },
+              orderBy: { createdAt: "desc" },
+            })
+          : null;
+
+      if (existing) {
+        // Apenas atualizar o timestamp do carrinho existente (corrige o bug dos 792 carrinhos duplicados)
+        const updated = await tx.recoveryItem.update({
+          where: { id: existing.id },
+          data: { createdAt: nowIso() },
+        });
+        return { lead: resolved, recoveryItem: updated, isDuplicate: true };
+      }
+
+      const created = await tx.recoveryItem.create({
+        data: {
+          id: genId("rec"),
+          clientId: params.clientId,
+          customerName: resolved.name,
+          customerPhone: resolved.phone,
+          customerEmail: resolved.email,
+          productName: params.productName,
+          amountCents: params.amountCents,
+          type: "ABANDONED_CART",
+          status: "PENDING",
+          platform: params.platform,
+          createdAt: nowIso(),
+        },
+      });
+      return { lead: resolved, recoveryItem: created, isDuplicate: false };
+    });
 
     // Adicionar à timeline
     this.addTimelineEvent({
@@ -386,8 +537,8 @@ class IdentityService {
       title: `Carrinho Abandonado: ${params.productName}`,
       description: `Lead iniciou checkout de R$ ${(Number(params.amountCents) / 100).toFixed(2)} mas não concluiu. Item inserido no motor de recuperação.`,
       channel: params.platform,
-      metadata: { recoveryId: recoveryItem.id, deduplicated: !!existing },
-      timestamp: new Date().toISOString(),
+      metadata: { recoveryId: recoveryItem.id, deduplicated: isDuplicate },
+      timestamp: nowIso(),
     });
 
     // Emitir evento em tempo real via EventBus (SSE)
@@ -396,42 +547,71 @@ class IdentityService {
       payload: {
         recoveryItem,
         lead: { id: lead.id, name: lead.name, phone: lead.phone },
-        isDuplicate: !!existing,
+        isDuplicate,
       },
     });
 
-    return { lead, recoveryItem, isDuplicate: !!existing };
+    return { lead, recoveryItem, isDuplicate };
   }
 
   /**
    * Retorna perfil 360° completo do lead com identificadores, timeline e pedidos
    */
-  public getLeadProfile(leadId: string): LeadIdentityProfile | null {
-    const lead = mockDb.leads.find((l) => l.id === leadId);
+  public async getLeadProfile(leadId: string): Promise<LeadIdentityProfile | null> {
+    const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) return null;
 
     const normPhone = this.normalizePhone(lead.phone);
     const normEmail = this.normalizeEmail(lead.email);
 
-    const identifiers = this.identifiersStore.get(lead.id) || {
-      phones: [lead.phone].filter(Boolean),
-      emails: [lead.email].filter(Boolean),
-      ips: ["177.136.241.10"],
-      userAgents: ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_4)"],
-      originUtms: { utm_source: "facebook", utm_medium: "cpc", utm_campaign: "bruna_vip" },
+    const [identities, orders, recoveryItems] = await Promise.all([
+      prisma.leadIdentity.findMany({ where: { leadId: lead.id }, orderBy: { createdAt: "asc" } }),
+      prisma.order.findMany({
+        where: {
+          clientId: lead.clientId,
+          OR: [
+            { leadId: lead.id },
+            ...(normEmail ? [{ leadEmail: { equals: normEmail, mode: "insensitive" as const } }] : []),
+            ...(lead.name ? [{ leadName: { equals: lead.name, mode: "insensitive" as const } }] : []),
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      (() => {
+        const or = this.contactWhere(normEmail, normPhone, { email: "customerEmail", phone: "customerPhone" });
+        return or.length > 0
+          ? prisma.recoveryItem.findMany({
+              where: { clientId: lead.clientId, OR: or },
+              orderBy: { createdAt: "desc" },
+            })
+          : Promise.resolve([] as RecoveryItem[]);
+      })(),
+    ]);
+
+    const uniq = (arr: (string | null | undefined)[]) => [...new Set(arr.filter((v): v is string => !!v))];
+    const lastWith = (key: "fbp" | "fbc") => [...identities].reverse().find((i) => i[key])?.[key] || undefined;
+
+    const originUtms: Record<string, string> = {};
+    if (lead.utmSource) originUtms.utm_source = lead.utmSource;
+    if (lead.utmMedium) originUtms.utm_medium = lead.utmMedium;
+    if (lead.utmCampaign) originUtms.utm_campaign = lead.utmCampaign;
+    if (lead.utmContent) originUtms.utm_content = lead.utmContent;
+    if (lead.utmTerm) originUtms.utm_term = lead.utmTerm;
+
+    const identifiers: LeadIdentityProfile["identifiers"] = {
+      phones: uniq([lead.phone]),
+      emails: uniq([lead.email, ...(lead.secondaryEmails || [])]),
+      ips: uniq(identities.map((i) => i.ipAddress)),
+      userAgents: uniq(identities.map((i) => i.userAgent)),
+      originUtms,
     };
+    if (lead.cpf) identifiers.cpf = lead.cpf;
+    const fbp = lead.fbp || lastWith("fbp");
+    const fbc = lead.fbc || lastWith("fbc");
+    if (fbp) identifiers.fbp = fbp;
+    if (fbc) identifiers.fbc = fbc;
 
     const timeline = this.timelineStore.get(lead.id) || [];
-    const orders = mockDb.orders.filter(
-      (o) =>
-        this.normalizeEmail(o.leadEmail) === normEmail ||
-        (lead.name && o.leadName.toLowerCase() === lead.name.toLowerCase())
-    );
-    const recoveryItems = mockDb.recoveryItems.filter(
-      (r) =>
-        this.normalizeEmail(r.customerEmail) === normEmail ||
-        this.normalizePhone(r.customerPhone) === normPhone
-    );
 
     return {
       lead,
@@ -440,113 +620,6 @@ class IdentityService {
       orders,
       recoveryItems,
     };
-  }
-
-  /**
-   * Seed inicial para os 3 leads de exemplo do mockDb
-   */
-  private seedInitialTimelines() {
-    // Lead 1: Camila Ribeiro
-    this.timelineStore.set("lead_1", [
-      {
-        id: "evt_101",
-        leadId: "lead_1",
-        clientId: "cli_bruna_ppp",
-        type: "ORDER_APPROVED",
-        title: "Compra Aprovada: Programa Primeira Página (PPP)",
-        description: "Valor R$ 997,00 aprovado via Kiwify (Cartão de Crédito 12x).",
-        channel: "KIWIFY",
-        timestamp: "2026-09-25T09:12:00Z",
-      },
-      {
-        id: "evt_102",
-        leadId: "lead_1",
-        clientId: "cli_bruna_ppp",
-        type: "CAPI_DISPATCH",
-        title: "Meta CAPI: Purchase Disparado",
-        description: "Evento Purchase entregue com EMQ Score 9.4 (fbp, fbc, email e phone sincronizados).",
-        channel: "CAPI",
-        timestamp: "2026-09-25T09:12:02Z",
-      },
-      {
-        id: "evt_103",
-        leadId: "lead_1",
-        clientId: "cli_bruna_ppp",
-        type: "WHATSAPP_MESSAGE",
-        title: "Mensagem Recebida no Chat",
-        description: "Camila: 'Acabei de comprar o curso! Por onde começo?'",
-        channel: "WPP_CHAT",
-        timestamp: "2026-09-25T09:15:00Z",
-      },
-      {
-        id: "evt_104",
-        leadId: "lead_1",
-        clientId: "cli_bruna_ppp",
-        type: "VIP_GROUP_JOIN",
-        title: "Entrou no Grupo VIP 02 (Alunos)",
-        description: "Adicionada automaticamente após confirmação de compra.",
-        channel: "WPP_GRUPOS",
-        timestamp: "2026-09-25T09:13:30Z",
-      },
-      {
-        id: "evt_105",
-        leadId: "lead_1",
-        clientId: "cli_bruna_ppp",
-        type: "AD_CLICK",
-        title: "Clique em Anúncio Facebook",
-        description: "Campanha [CBO] Escala - Criativo 03 (Vídeo Legenda Rápida).",
-        channel: "META_ADS",
-        timestamp: "2026-09-25T08:50:00Z",
-      },
-    ]);
-
-    // Lead 2: Rodrigo Silveira
-    this.timelineStore.set("lead_2", [
-      {
-        id: "evt_201",
-        leadId: "lead_2",
-        clientId: "cli_bruna_ppp",
-        type: "ORDER_APPROVED",
-        title: "Compra Aprovada: PPP + Order Bump",
-        description: "Valor R$ 1.494,00 aprovado via Pix.",
-        channel: "KIWIFY",
-        timestamp: "2026-09-25T08:45:00Z",
-      },
-      {
-        id: "evt_202",
-        leadId: "lead_2",
-        clientId: "cli_bruna_ppp",
-        type: "VIP_GROUP_JOIN",
-        title: "Entrou no Grupo VIP 01",
-        description: "Origem link rotativo /l/bruna-vip.",
-        channel: "WPP_GRUPOS",
-        timestamp: "2026-09-24T18:30:00Z",
-      },
-    ]);
-
-    // Lead 3: Juliana Santos
-    this.timelineStore.set("lead_3", [
-      {
-        id: "evt_301",
-        leadId: "lead_3",
-        clientId: "cli_bruna_ppp",
-        type: "PIX_GENERATED",
-        title: "Pix Gerado no Checkout",
-        description: "Juliana gerou Pix de R$ 997,00 no checkout Kiwify mas ainda não liquidou.",
-        channel: "KIWIFY",
-        timestamp: "2026-09-25T08:15:00Z",
-      },
-      {
-        id: "evt_302",
-        leadId: "lead_3",
-        clientId: "cli_bruna_ppp",
-        type: "WHATSAPP_MESSAGE",
-        title: "Régua de Recuperação Disparada via WhatsApp",
-        description: "SendGate enviou mensagem de apoio com chave Copia e Cola às 08:30.",
-        channel: "WPP_CHAT",
-        timestamp: "2026-09-25T08:30:00Z",
-      },
-    ]);
   }
 }
 

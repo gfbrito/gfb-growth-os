@@ -2,6 +2,7 @@
  * Testes de Caracterização — Fluxo de Infoproduto Existente
  * Captura e congela os contratos e esquemas de payload de Purchase e InitiateCheckout
  * para garantir que nenhuma alteração futura cause qualquer regressão.
+ * Requer DATABASE_URL apontando para um Postgres migrado (identityService usa Prisma).
  */
 
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import assert from "node:assert/strict";
 };
 
 import { identityService } from "../../services/identityService.js";
+import { prisma } from "../../services/db.js";
 import { buildMetaUserData, sha256, normalizePhoneBR } from "../tracking/normalize.js";
 
 async function runCharacterizationTests() {
@@ -39,7 +41,7 @@ async function runCharacterizationTests() {
     },
   };
 
-  const purchaseResult = identityService.processApprovedPurchase(purchaseParams);
+  const purchaseResult = await identityService.processApprovedPurchase(purchaseParams);
   const payload = purchaseResult.capiPayload;
 
   // Asserções estritas do contrato de Purchase existente
@@ -74,7 +76,7 @@ async function runCharacterizationTests() {
     fbp: "fb.1.1710000000.987654321",
   };
 
-  const abandonResult = identityService.processAbandonedCart(abandonParams);
+  const abandonResult = await identityService.processAbandonedCart(abandonParams);
 
   assert.equal(abandonResult.recoveryItem.productName, "Ebook Escala 10k");
   assert.equal(abandonResult.recoveryItem.type, "ABANDONED_CART");
@@ -112,7 +114,9 @@ async function runCharacterizationTests() {
   console.log("✅ Todos os Testes de Caracterização passaram com 100% de integridade!\n");
 }
 
-runCharacterizationTests().catch((err) => {
-  console.error("❌ Falha nos Testes de Caracterização:", err);
-  process.exit(1);
-});
+runCharacterizationTests()
+  .catch((err) => {
+    console.error("❌ Falha nos Testes de Caracterização:", err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

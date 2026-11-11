@@ -2,16 +2,192 @@
  * GFB Growth OS — Motor de Regras e Gatilhos de Conversão WhatsApp
  * Detecção em duas camadas (palavras-chave + IA com limiar de confiança),
  * travas estritas de unicidade por ciclo, regras de Purchase e fila de revisão.
+ *
+ * Persistência: Prisma (ConversionRule, ConversionReviewQueueItem,
+ * ConversionAuditLog, DispatchedRule, Lead, Client).
  */
 
-import { mockDb, MockLead } from "../../services/mockDb.js";
+import { Prisma, ConversionRule as ConversionRuleRow } from "@prisma/client";
+import { prisma } from "../../services/db.js";
 import {
   ConversionRule,
   ConversionReviewQueueItem,
+  ConversionClientRef,
+  ConversionLeadRef,
   MetaMessagingEvent,
   ALLOWED_MESSAGING_EVENTS,
+  LOCAL_BUSINESS_DEFAULT_STAGES,
+  createDefaultLocalBusinessRules,
 } from "./conversion.types.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
+
+// ==========================================
+// Helpers de persistência (regras, unicidade, fila)
+// ==========================================
+
+/** Converte a linha do Prisma para o formato de regra que a API sempre devolveu. */
+export function toConversionRule(row: ConversionRuleRow): ConversionRule {
+  return {
+    id: row.id,
+    clientId: row.clientId,
+    name: row.name,
+    isActive: row.isActive,
+    stage: row.stage,
+    metaEvent: row.metaEvent as ConversionRule["metaEvent"],
+    keywords: row.keywords,
+    allowedSender: row.allowedSender as ConversionRule["allowedSender"],
+    defaultValueCents: row.defaultValueCents,
+    extractValueFromMessage: row.extractValueFromMessage,
+    dashboardMetric: row.dashboardMetric as ConversionRule["dashboardMetric"],
+    closesCycle: row.closesCycle,
+    requiresConfirmation: row.requiresConfirmation,
+    // null no banco => campo ausente no JSON, como no mock
+    ...(row.isPrimaryForStage !== null ? { isPrimaryForStage: row.isPrimaryForStage } : {}),
+  };
+}
+
+/** Converte uma regra de domínio para o payload de criação do Prisma. */
+export function conversionRuleToData(rule: ConversionRule): Prisma.ConversionRuleCreateManyInput {
+  return {
+    id: rule.id,
+    clientId: rule.clientId,
+    name: rule.name,
+    isActive: rule.isActive,
+    stage: rule.stage,
+    metaEvent: rule.metaEvent,
+    keywords: rule.keywords,
+    allowedSender: rule.allowedSender,
+    defaultValueCents: rule.defaultValueCents,
+    extractValueFromMessage: rule.extractValueFromMessage,
+    dashboardMetric: rule.dashboardMetric,
+    closesCycle: rule.closesCycle,
+    requiresConfirmation: rule.requiresConfirmation,
+    isPrimaryForStage: rule.isPrimaryForStage ?? null,
+  };
+}
+
+/**
+ * Cria (de forma idempotente) as regras padrão de NEGOCIO_LOCAL quando o cliente
+ * ainda não tem nenhuma regra. Substitui o pré-seed do mock: os ids são
+ * determinísticos (rule_nl_*_<clientId>), então chamadas concorrentes não duplicam.
+ */
+export async function ensureDefaultRulesForClient(client: Pick<ConversionClientRef, "id" | "businessType">): Promise<void> {
+  if (client.businessType !== "NEGOCIO_LOCAL") return;
+  const count = await prisma.conversionRule.count({ where: { clientId: client.id } });
+  if (count > 0) return;
+  await prisma.conversionRule.createMany({
+    data: createDefaultLocalBusinessRules(client.id).map(conversionRuleToData),
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * Ordena as regras pela ordem das etapas do funil do cliente (o Postgres não
+ * garante a ordem de inserção que o array do mock tinha).
+ */
+export function sortRulesByStage(rules: ConversionRule[], stages?: string[] | null): ConversionRule[] {
+  const order: readonly string[] = stages && stages.length > 0 ? stages : LOCAL_BUSINESS_DEFAULT_STAGES;
+  const idx = (stage: string) => {
+    const i = order.indexOf(stage);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return rules
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => idx(a.r.stage) - idx(b.r.stage) || a.i - b.i)
+    .map(({ r }) => r);
+}
+
+/** Lista as regras do cliente (criando as padrão de NEGOCIO_LOCAL se não houver nenhuma). */
+export async function listClientRules(
+  client: Pick<ConversionClientRef, "id" | "businessType" | "stages">,
+  where: Omit<Prisma.ConversionRuleWhereInput, "clientId"> = {}
+): Promise<ConversionRule[]> {
+  await ensureDefaultRulesForClient(client);
+  const rows = await prisma.conversionRule.findMany({
+    where: { ...where, clientId: client.id },
+    orderBy: { id: "asc" },
+  });
+  return sortRulesByStage(rows.map(toConversionRule), client.stages);
+}
+
+/** Antigo mockDb.hasRuleDispatched — consulta a tabela dispatched_rules. */
+export async function hasRuleDispatched(leadId: string, ruleId: string, cycle: number = 1): Promise<boolean> {
+  const row = await prisma.dispatchedRule.findUnique({
+    where: { leadId_ruleId_cycle: { leadId, ruleId, cycle } },
+    select: { leadId: true },
+  });
+  return row !== null;
+}
+
+/**
+ * Antigo mockDb.registerDispatchedRule — atômico.
+ * INSERT ... ON CONFLICT DO NOTHING (createMany + skipDuplicates) na PK composta:
+ * devolve true se esta chamada registrou, false se já tinha sido disparada no ciclo.
+ * (Equivalente a tratar P2002 como "já disparado", mas sem abortar transações.)
+ */
+export async function registerDispatchedRule(leadId: string, ruleId: string, cycle: number = 1): Promise<boolean> {
+  try {
+    const result = await prisma.dispatchedRule.createMany({
+      data: [{ leadId, ruleId, cycle }],
+      skipDuplicates: true,
+    });
+    return result.count > 0;
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return false;
+    throw err;
+  }
+}
+
+/** Persiste o avanço de ciclo do lead (updateMany: não explode se o lead não existir). */
+export async function persistLeadCycle(lead: ConversionLeadRef, newCycle: number): Promise<void> {
+  lead.currentCycle = newCycle;
+  await prisma.lead.updateMany({
+    where: { id: lead.id },
+    data: { currentCycle: newCycle, updatedAt: new Date().toISOString() },
+  });
+}
+
+/** Rail que o roteador usaria para o lead (usado nos logs de itens não enviados). */
+function railForLead(lead: ConversionLeadRef) {
+  return lead.ctwaClid ? "BUSINESS_MESSAGING" : lead.fbc ? "WEB_REUSED" : "UNTRACKED";
+}
+
+/** Grava item na fila de revisão + log de auditoria NOT_SENT numa única transação. */
+async function queueForReview(
+  item: ConversionReviewQueueItem,
+  log: {
+    id: string;
+    lead: ConversionLeadRef;
+    rule: ConversionRule;
+    event: string;
+    amountCents: bigint;
+    reason: string;
+    eventId: string;
+    simulated: boolean;
+  }
+): Promise<void> {
+  await prisma.$transaction([
+    prisma.conversionReviewQueueItem.create({ data: { ...item } }),
+    prisma.conversionAuditLog.create({
+      data: {
+        id: log.id,
+        clientId: item.clientId,
+        leadId: log.lead.id,
+        leadName: log.lead.name,
+        ruleId: log.rule.id,
+        ruleName: log.rule.name,
+        timestamp: new Date().toISOString(),
+        event: log.event,
+        amountCents: log.amountCents,
+        rail: railForLead(log.lead),
+        status: "NOT_SENT",
+        reason: log.reason,
+        eventId: log.eventId,
+        simulated: log.simulated,
+      },
+    }),
+  ]);
+}
 
 export interface RuleEvaluationResult {
   ruleId: string;
@@ -85,7 +261,7 @@ export class RuleEngineService {
    */
   public async evaluateMessage(params: {
     clientId: string;
-    lead: MockLead;
+    lead: ConversionLeadRef;
     messageText: string;
     sender: "LEAD" | "ATTENDANT";
     forceConfirmation?: boolean;
@@ -93,16 +269,14 @@ export class RuleEngineService {
   }): Promise<RuleEvaluationResult[]> {
     const { clientId, lead, messageText, sender } = params;
 
-    const client = mockDb.clients.find((c) => c.id === clientId);
+    const client = await prisma.client.findUnique({ where: { id: clientId } });
     if (!client || !client.conversionTrackingEnabled) {
       // Flag desligada: zero evento novo saindo
       return [];
     }
 
     const cycle = lead.currentCycle || 1;
-    const clientRules = mockDb.conversionRules.filter(
-      (r) => r.clientId === clientId && r.isActive
-    );
+    const clientRules = await listClientRules(client, { isActive: true });
 
     const results: RuleEvaluationResult[] = [];
 
@@ -112,8 +286,8 @@ export class RuleEngineService {
         continue;
       }
 
-      // 2. Trava de Unicidade Obrigatória por ciclo (Restrição única no banco e memória)
-      if (mockDb.hasRuleDispatched(lead.id, rule.id, cycle)) {
+      // 2. Trava de Unicidade Obrigatória por ciclo (PK composta em dispatched_rules)
+      if (await hasRuleDispatched(lead.id, rule.id, cycle)) {
         continue; // Já disparou neste ciclo
       }
 
@@ -145,40 +319,32 @@ export class RuleEngineService {
 
       // Se confiança estiver abaixo do limiar -> Fila de Revisão Humana
       if (!aiResult.confirmed) {
-        const queueItem: ConversionReviewQueueItem = {
-          id: `rev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          leadId: lead.id,
-          leadName: lead.name,
-          ruleId: rule.id,
-          ruleName: rule.name,
-          detectedText: messageText,
-          proposedEvent: rule.metaEvent,
-          proposedValueCents: finalValueCents,
-          confidenceScore: aiResult.confidence,
-          status: "PENDING",
-          createdAt: new Date().toISOString(),
-        };
-
-        mockDb.conversionReviewQueue.unshift(queueItem);
-
-        // Registra no log de auditoria
-        mockDb.conversionAuditLogs.unshift({
-          id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          leadId: lead.id,
-          leadName: lead.name,
-          ruleId: rule.id,
-          ruleName: rule.name,
-          timestamp: new Date().toISOString(),
-          event: rule.metaEvent,
-          amountCents: finalValueCents,
-          rail: lead.ctwaClid ? "BUSINESS_MESSAGING" : lead.fbc ? "WEB_REUSED" : "UNTRACKED",
-          status: "NOT_SENT",
-          reason: `Baixa confiança IA (${Math.round(aiResult.confidence * 100)}%) — Encaminhado para fila de revisão`,
-          eventId: `wa_${lead.id}_${rule.id}_${cycle}`,
-          simulated: client.simulationMode,
-        });
+        await queueForReview(
+          {
+            id: `rev_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            clientId,
+            leadId: lead.id,
+            leadName: lead.name,
+            ruleId: rule.id,
+            ruleName: rule.name,
+            detectedText: messageText,
+            proposedEvent: rule.metaEvent,
+            proposedValueCents: finalValueCents,
+            confidenceScore: aiResult.confidence,
+            status: "PENDING",
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            lead,
+            rule,
+            event: rule.metaEvent,
+            amountCents: finalValueCents,
+            reason: `Baixa confiança IA (${Math.round(aiResult.confidence * 100)}%) — Encaminhado para fila de revisão`,
+            eventId: `wa_${lead.id}_${rule.id}_${cycle}`,
+            simulated: client.simulationMode,
+          }
+        );
 
         results.push({
           ruleId: rule.id,
@@ -199,42 +365,36 @@ export class RuleEngineService {
 
         if (!hasValueGreaterThanZero || !hasConfirmation) {
           // Purchase sem valor ou sem confirmação NÃO sai e cai na fila de revisão
-          const queueItem: ConversionReviewQueueItem = {
-            id: `rev_pur_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-            clientId,
-            leadId: lead.id,
-            leadName: lead.name,
-            ruleId: rule.id,
-            ruleName: rule.name,
-            detectedText: messageText,
-            proposedEvent: "Purchase",
-            proposedValueCents: finalValueCents,
-            confidenceScore: aiResult.confidence,
-            status: "PENDING",
-            createdAt: new Date().toISOString(),
-          };
-          mockDb.conversionReviewQueue.unshift(queueItem);
-
           const blockReason = !hasValueGreaterThanZero
             ? "Purchase sem valor maior que zero — Requer confirmação e valor"
             : "Purchase exige confirmação humana ou botão Marcar Venda";
 
-          mockDb.conversionAuditLogs.unshift({
-            id: `log_pur_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-            clientId,
-            leadId: lead.id,
-            leadName: lead.name,
-            ruleId: rule.id,
-            ruleName: rule.name,
-            timestamp: new Date().toISOString(),
-            event: "Purchase",
-            amountCents: finalValueCents,
-            rail: lead.ctwaClid ? "BUSINESS_MESSAGING" : lead.fbc ? "WEB_REUSED" : "UNTRACKED",
-            status: "NOT_SENT",
-            reason: blockReason,
-            eventId: `wa_${lead.id}_${rule.id}_${cycle}`,
-            simulated: client.simulationMode,
-          });
+          await queueForReview(
+            {
+              id: `rev_pur_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+              clientId,
+              leadId: lead.id,
+              leadName: lead.name,
+              ruleId: rule.id,
+              ruleName: rule.name,
+              detectedText: messageText,
+              proposedEvent: "Purchase",
+              proposedValueCents: finalValueCents,
+              confidenceScore: aiResult.confidence,
+              status: "PENDING",
+              createdAt: new Date().toISOString(),
+            },
+            {
+              id: `log_pur_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+              lead,
+              rule,
+              event: "Purchase",
+              amountCents: finalValueCents,
+              reason: blockReason,
+              eventId: `wa_${lead.id}_${rule.id}_${cycle}`,
+              simulated: client.simulationMode,
+            }
+          );
 
           results.push({
             ruleId: rule.id,
@@ -249,7 +409,14 @@ export class RuleEngineService {
         }
       }
 
-      // 6. Disparo via Roteador de Envio
+      // 6. Registra a trava de unicidade ANTES do envio (atômico): se outra requisição
+      // concorrente já registrou este lead+regra+ciclo, não dispara de novo.
+      const claimed = await registerDispatchedRule(lead.id, rule.id, cycle);
+      if (!claimed) {
+        continue;
+      }
+
+      // 7. Disparo via Roteador de Envio
       if (rule.metaEvent !== "NONE") {
         const dispatchResult = await conversionRouterService.routeAndDispatch({
           client,
@@ -259,12 +426,9 @@ export class RuleEngineService {
           amountCents: finalValueCents,
         });
 
-        // Registrar no tracker de unicidade
-        mockDb.registerDispatchedRule(lead.id, rule.id, cycle);
-
         // Se a regra encerra o ciclo de atendimento, avançar o ciclo do lead
         if (rule.closesCycle) {
-          lead.currentCycle = cycle + 1;
+          await persistLeadCycle(lead, cycle + 1);
         }
 
         results.push({
@@ -277,9 +441,8 @@ export class RuleEngineService {
         });
       } else {
         // Regra que apenas move o funil ou métrica sem enviar para a Meta
-        mockDb.registerDispatchedRule(lead.id, rule.id, cycle);
         if (rule.closesCycle) {
-          lead.currentCycle = cycle + 1;
+          await persistLeadCycle(lead, cycle + 1);
         }
         results.push({
           ruleId: rule.id,
@@ -299,23 +462,25 @@ export class RuleEngineService {
    */
   public async handleStageChanged(params: {
     clientId: string;
-    lead: MockLead;
+    lead: ConversionLeadRef;
     newStage: string;
     confirmation?: boolean;
     valueCents?: bigint;
   }): Promise<RuleEvaluationResult | null> {
     const { clientId, lead, newStage } = params;
 
-    lead.stage = newStage as any;
+    lead.stage = newStage;
+    await prisma.lead.updateMany({
+      where: { id: lead.id },
+      data: { stage: newStage, updatedAt: new Date().toISOString() },
+    });
 
-    const client = mockDb.clients.find((c) => c.id === clientId);
+    const client = await prisma.client.findUnique({ where: { id: clientId } });
     if (!client || !client.conversionTrackingEnabled) {
       return null;
     }
 
-    const clientRules = mockDb.conversionRules.filter(
-      (r) => r.clientId === clientId && r.stage === newStage && r.isActive
-    );
+    const clientRules = await listClientRules(client, { stage: newStage, isActive: true });
 
     if (clientRules.length === 0) return null;
 
@@ -324,58 +489,54 @@ export class RuleEngineService {
 
     const cycle = lead.currentCycle || 1;
 
+    const alreadyDispatched: RuleEvaluationResult = {
+      ruleId: primaryRule.id,
+      ruleName: primaryRule.name,
+      triggered: false,
+      metaEvent: primaryRule.metaEvent,
+      amountCents: BigInt(0),
+      reason: "ALREADY_DISPATCHED_IN_CYCLE",
+    };
+
     // Verifica trava de unicidade
-    if (mockDb.hasRuleDispatched(lead.id, primaryRule.id, cycle)) {
-      return {
-        ruleId: primaryRule.id,
-        ruleName: primaryRule.name,
-        triggered: false,
-        metaEvent: primaryRule.metaEvent,
-        amountCents: BigInt(0),
-        reason: "ALREADY_DISPATCHED_IN_CYCLE",
-      };
+    if (await hasRuleDispatched(lead.id, primaryRule.id, cycle)) {
+      return alreadyDispatched;
     }
 
     // Se for Purchase, requer confirmação e valor > 0
-    let finalValueCents = params.valueCents ?? primaryRule.defaultValueCents;
+    const finalValueCents = params.valueCents ?? primaryRule.defaultValueCents;
 
     if (primaryRule.metaEvent === "Purchase") {
       const hasValue = finalValueCents > BigInt(0);
       const isConfirmed = Boolean(params.confirmation);
 
       if (!hasValue || !isConfirmed) {
-        const queueItem: ConversionReviewQueueItem = {
-          id: `rev_stg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          leadId: lead.id,
-          leadName: lead.name,
-          ruleId: primaryRule.id,
-          ruleName: primaryRule.name,
-          detectedText: `Lead movido para etapa '${newStage}'`,
-          proposedEvent: "Purchase",
-          proposedValueCents: finalValueCents,
-          confidenceScore: 1.0,
-          status: "PENDING",
-          createdAt: new Date().toISOString(),
-        };
-        mockDb.conversionReviewQueue.unshift(queueItem);
-
-        mockDb.conversionAuditLogs.unshift({
-          id: `log_stg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          leadId: lead.id,
-          leadName: lead.name,
-          ruleId: primaryRule.id,
-          ruleName: primaryRule.name,
-          timestamp: new Date().toISOString(),
-          event: "Purchase",
-          amountCents: finalValueCents,
-          rail: lead.ctwaClid ? "BUSINESS_MESSAGING" : lead.fbc ? "WEB_REUSED" : "UNTRACKED",
-          status: "NOT_SENT",
-          reason: "Venda na etapa requer confirmação e valor maior que zero",
-          eventId: `wa_${lead.id}_${primaryRule.id}_${cycle}`,
-          simulated: client.simulationMode,
-        });
+        await queueForReview(
+          {
+            id: `rev_stg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            clientId,
+            leadId: lead.id,
+            leadName: lead.name,
+            ruleId: primaryRule.id,
+            ruleName: primaryRule.name,
+            detectedText: `Lead movido para etapa '${newStage}'`,
+            proposedEvent: "Purchase",
+            proposedValueCents: finalValueCents,
+            confidenceScore: 1.0,
+            status: "PENDING",
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: `log_stg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            lead,
+            rule: primaryRule,
+            event: "Purchase",
+            amountCents: finalValueCents,
+            reason: "Venda na etapa requer confirmação e valor maior que zero",
+            eventId: `wa_${lead.id}_${primaryRule.id}_${cycle}`,
+            simulated: client.simulationMode,
+          }
+        );
 
         return {
           ruleId: primaryRule.id,
@@ -389,6 +550,11 @@ export class RuleEngineService {
       }
     }
 
+    // Registro atômico da trava antes do envio (corrida entre requisições concorrentes)
+    if (!(await registerDispatchedRule(lead.id, primaryRule.id, cycle))) {
+      return alreadyDispatched;
+    }
+
     // Disparo pelo roteador
     if (primaryRule.metaEvent !== "NONE") {
       const dispatchResult = await conversionRouterService.routeAndDispatch({
@@ -399,9 +565,8 @@ export class RuleEngineService {
         amountCents: finalValueCents,
       });
 
-      mockDb.registerDispatchedRule(lead.id, primaryRule.id, cycle);
       if (primaryRule.closesCycle) {
-        lead.currentCycle = cycle + 1;
+        await persistLeadCycle(lead, cycle + 1);
       }
 
       return {
@@ -414,7 +579,6 @@ export class RuleEngineService {
       };
     }
 
-    mockDb.registerDispatchedRule(lead.id, primaryRule.id, cycle);
     return {
       ruleId: primaryRule.id,
       ruleName: primaryRule.name,
@@ -427,7 +591,10 @@ export class RuleEngineService {
   /**
    * Valida criação ou edição de regra (bloqueia 2ª regra com Purchase e eventos inválidos)
    */
-  public validateRule(clientId: string, rule: Partial<ConversionRule>): { valid: boolean; error?: string } {
+  public async validateRule(
+    clientId: string,
+    rule: Partial<ConversionRule>
+  ): Promise<{ valid: boolean; error?: string }> {
     if (rule.metaEvent && rule.metaEvent !== "NONE") {
       if (!ALLOWED_MESSAGING_EVENTS.includes(rule.metaEvent as any)) {
         return {
@@ -438,9 +605,14 @@ export class RuleEngineService {
     }
 
     if (rule.metaEvent === "Purchase") {
-      const existingPurchase = mockDb.conversionRules.find(
-        (r) => r.clientId === clientId && r.metaEvent === "Purchase" && r.id !== rule.id
-      );
+      const existingPurchase = await prisma.conversionRule.findFirst({
+        where: {
+          clientId,
+          metaEvent: "Purchase",
+          ...(rule.id ? { id: { not: rule.id } } : {}),
+        },
+        select: { id: true },
+      });
       if (existingPurchase) {
         return {
           valid: false,

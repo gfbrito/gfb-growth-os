@@ -3,8 +3,8 @@
  * Extrai dados de anúncio Click-to-WhatsApp (CTWA) e resolve cliques do site via short code.
  */
 
-import { mockDb, MockLead } from "../../services/mockDb.js";
-import { LeadTrackingOrigin } from "./conversion.types.js";
+import { prisma, toJson, fromJson } from "../../services/db.js";
+import { LeadTrackingOrigin, ConversionLeadRef } from "./conversion.types.js";
 
 export interface ExtractedReferralData {
   hasReferral: boolean;
@@ -133,7 +133,7 @@ export class WebsiteClickTrackerService {
   /**
    * Registra clique na landing page e gera o link de redirecionamento com código curto
    */
-  public registerClick(params: {
+  public async registerClick(params: {
     clientId: string;
     phoneDestination: string;
     baseMessage?: string;
@@ -146,7 +146,7 @@ export class WebsiteClickTrackerService {
     ip?: string;
     userAgent?: string;
     utms?: Record<string, string>;
-  }): { code: string; redirectUrl: string } {
+  }): Promise<{ code: string; redirectUrl: string }> {
     const code = this.generateShortCode();
     const cleanPhone = params.phoneDestination.replace(/\D/g, "");
 
@@ -166,7 +166,12 @@ export class WebsiteClickTrackerService {
       createdAt: new Date().toISOString(),
     };
 
-    mockDb.websiteClickIntents.set(code, record);
+    // upsert: em caso (raro) de colisão do short code, o clique mais recente prevalece — como no Map do mock
+    await prisma.websiteClickIntent.upsert({
+      where: { key: code },
+      create: { key: code, data: toJson(record) },
+      update: { data: toJson(record) },
+    });
 
     const baseMsg = params.baseMessage || "Olá! Gostaria de mais informações sobre os serviços.";
     const fullText = `${baseMsg} [REF-${code}]`;
@@ -178,13 +183,21 @@ export class WebsiteClickTrackerService {
   /**
    * Procura o registro de clique pelo short code
    */
-  public findAndMatchClick(code: string, leadId?: string): WebsiteClickRecord | null {
+  public async findAndMatchClick(code: string, leadId?: string): Promise<WebsiteClickRecord | null> {
     const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const record = mockDb.websiteClickIntents.get(cleanCode);
+    const row = await prisma.websiteClickIntent.findUnique({ where: { key: cleanCode } });
+    if (!row) return null;
+
+    const record = fromJson<WebsiteClickRecord | null>(row.data, null);
     if (!record) return null;
+    if (!record.utms) record.utms = {};
 
     if (leadId && !record.matchedLeadId) {
       record.matchedLeadId = leadId;
+      await prisma.websiteClickIntent.update({
+        where: { key: cleanCode },
+        data: { data: toJson(record) },
+      });
     }
 
     return record;
@@ -202,24 +215,24 @@ export class LeadOriginCaptureService {
    * Regra estrita: Não sobrescreve se o lead já tiver origem definida.
    * Campos de campanha NUNCA recebem nome de evento ou de etapa.
    */
-  public captureAndLockOrigin(
-    lead: MockLead,
+  public async captureAndLockOrigin(
+    lead: ConversionLeadRef,
     inboundPayload: {
       messageText?: string;
       rawWebhook?: any;
     }
-  ): LeadTrackingOrigin {
+  ): Promise<LeadTrackingOrigin> {
     // Se o lead já possui origem gravada (não vazia e não sobrescreve)
     if (lead.originType && (lead.ctwaClid || lead.clickTrackingCode || lead.originType === "UNTRACKED")) {
       return {
-        originType: lead.originType,
-        ctwaClid: lead.ctwaClid,
-        adId: lead.adId,
-        adTitle: lead.adTitle,
-        adBody: lead.adBody,
-        fbc: lead.fbc,
-        fbp: lead.fbp,
-        trackingCode: lead.clickTrackingCode,
+        originType: lead.originType as LeadTrackingOrigin["originType"],
+        ctwaClid: lead.ctwaClid ?? undefined,
+        adId: lead.adId ?? undefined,
+        adTitle: lead.adTitle ?? undefined,
+        adBody: lead.adBody ?? undefined,
+        fbc: lead.fbc ?? undefined,
+        fbp: lead.fbp ?? undefined,
+        trackingCode: lead.clickTrackingCode ?? undefined,
       };
     }
 
@@ -233,6 +246,7 @@ export class LeadOriginCaptureService {
       lead.adTitle = referral.adTitle;
       lead.adBody = referral.adBody;
       lead.attributionSource = "Meta Click-to-WhatsApp";
+      await this.persistOrigin(lead);
       return {
         originType: "CLICK_TO_WHATSAPP",
         ctwaClid: referral.ctwaClid,
@@ -245,7 +259,7 @@ export class LeadOriginCaptureService {
     // 2. Origem: Clique no Site com casamento por short code (sem janela de tempo)
     const shortCode = whatsAppMessageAdapter.extractShortTrackingCode(inboundPayload.messageText || "");
     if (shortCode) {
-      const click = websiteClickTrackerService.findAndMatchClick(shortCode, lead.id);
+      const click = await websiteClickTrackerService.findAndMatchClick(shortCode, lead.id);
       if (click) {
         lead.originType = "WEBSITE_CLICK";
         lead.clickTrackingCode = shortCode;
@@ -258,6 +272,7 @@ export class LeadOriginCaptureService {
         lead.utmContent = click.utms.utm_content;
         lead.utmTerm = click.utms.utm_term;
         lead.attributionSource = "Website WhatsApp Click Redirect";
+        await this.persistOrigin(lead);
 
         return {
           originType: "WEBSITE_CLICK",
@@ -277,10 +292,38 @@ export class LeadOriginCaptureService {
     // 3. Origem: Sem identificador
     lead.originType = "UNTRACKED";
     lead.attributionSource = "Sem identificador";
+    await this.persistOrigin(lead);
 
     return {
       originType: "UNTRACKED",
     };
+  }
+
+  /**
+   * Grava no banco os campos de origem que acabaram de ser congelados no lead.
+   * updateMany: não falha se o lead (ainda) não existir na tabela.
+   */
+  private async persistOrigin(lead: ConversionLeadRef): Promise<void> {
+    await prisma.lead.updateMany({
+      where: { id: lead.id },
+      data: {
+        originType: lead.originType ?? null,
+        ctwaClid: lead.ctwaClid ?? null,
+        adId: lead.adId ?? null,
+        adTitle: lead.adTitle ?? null,
+        adBody: lead.adBody ?? null,
+        clickTrackingCode: lead.clickTrackingCode ?? null,
+        fbc: lead.fbc ?? null,
+        fbp: lead.fbp ?? null,
+        utmSource: lead.utmSource ?? null,
+        utmMedium: lead.utmMedium ?? null,
+        utmCampaign: lead.utmCampaign ?? null,
+        utmContent: lead.utmContent ?? null,
+        utmTerm: lead.utmTerm ?? null,
+        attributionSource: lead.attributionSource ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
   }
 }
 

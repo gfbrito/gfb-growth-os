@@ -1,15 +1,51 @@
 import { Request, Response } from "express";
-import { mockDb } from "../../services/mockDb.js";
+import { prisma, isClientActive } from "../../services/db.js";
+
+/** Percentual seguro (meta zerada → 0, sem divisão por zero / NaN). */
+function safePct(part: number, total: number): number {
+  return total > 0 ? Math.round((part / total) * 100) : 0;
+}
 
 /**
  * Agency Owner / Gestor Macro Dashboard
  * Foco: Prioridade, Saúde das Contas, Tarefas ClickUp e Alertas
  */
 export async function getAgencyDashboard(req: Request, res: Response): Promise<void> {
-  const clients = mockDb.clients.map((c) => {
-    const clientTasks = mockDb.tasks.filter((t) => t.clientId === c.id);
-    const pendingTasks = clientTasks.filter((t) => t.status !== "DONE").length;
-    const progressPct = Number((c.currentRevenueCents * BigInt(100)) / c.revenueGoalCents);
+  const user = req.user as any;
+  const organizationId: string | undefined = user?.organizationId;
+  const clientWhere = organizationId ? { organizationId } : {};
+
+  const [organization, dbClients, taskGroups, instances] = await Promise.all([
+    organizationId
+      ? prisma.organization.findUnique({ where: { id: organizationId } })
+      : prisma.organization.findFirst({ orderBy: { createdAt: "asc" } }),
+    prisma.client.findMany({ where: clientWhere, orderBy: { name: "asc" } }),
+    prisma.task.groupBy({
+      by: ["clientId", "status", "priority"],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+    prisma.whatsAppInstance.findMany({ select: { status: true, warmingScore: true, banRiskScore: true } }),
+  ]);
+
+  const gestorIds = [...new Set(dbClients.map((c) => c.assignedGestorId).filter((id): id is string => !!id))];
+  const gestores = gestorIds.length
+    ? await prisma.user.findMany({ where: { id: { in: gestorIds } }, select: { id: true, name: true } })
+    : [];
+  const gestorName = new Map(gestores.map((u) => [u.id, u.name]));
+
+  // Tarefas pendentes por cliente
+  const pendingByClient = new Map<string, number>();
+  for (const g of taskGroups) {
+    if (g.clientId && g.status !== "DONE") {
+      pendingByClient.set(g.clientId, (pendingByClient.get(g.clientId) || 0) + g._count._all);
+    }
+  }
+
+  const clients = dbClients.map((c) => {
+    const pendingTasks = pendingByClient.get(c.id) || 0;
+    const progressPct =
+      c.revenueGoalCents > BigInt(0) ? Number((c.currentRevenueCents * BigInt(100)) / c.revenueGoalCents) : 0;
 
     return {
       id: c.id,
@@ -22,7 +58,7 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
       progressPct,
       pendingTasks,
       healthStatus: progressPct >= 50 ? "HEALTHY" : "ATTENTION_NEEDED",
-      assignedGestor: mockDb.users.find((u) => u.id === c.assignedGestorId)?.name || "Não atribuído",
+      assignedGestor: (c.assignedGestorId && gestorName.get(c.assignedGestorId)) || "Não atribuído",
     };
   });
 
@@ -30,36 +66,37 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
   const totalTodayRevenue = clients.reduce((acc, c) => acc + c.todayRevenue, 0);
   const totalGoal = clients.reduce((acc, c) => acc + c.revenueGoal, 0);
 
+  // Resumo de tarefas (mesmos contadores do mock, agregados no banco)
+  const countTasks = (pred: (g: (typeof taskGroups)[number]) => boolean) =>
+    taskGroups.filter(pred).reduce((acc, g) => acc + g._count._all, 0);
   const tasksSummary = {
-    total: mockDb.tasks.length,
-    todo: mockDb.tasks.filter((t) => t.status === "TODO").length,
-    inProgress: mockDb.tasks.filter((t) => t.status === "IN_PROGRESS").length,
-    waiting: mockDb.tasks.filter((t) => t.status === "WAITING").length,
-    awaitingApproval: mockDb.tasks.filter((t) => t.status === "AWAITING_APPROVAL").length,
-    done: mockDb.tasks.filter((t) => t.status === "DONE").length,
-    urgent: mockDb.tasks.filter((t) => t.priority === "URGENT" && t.status !== "DONE").length,
+    total: countTasks(() => true),
+    todo: countTasks((g) => g.status === "TODO"),
+    inProgress: countTasks((g) => g.status === "IN_PROGRESS"),
+    waiting: countTasks((g) => g.status === "WAITING"),
+    awaitingApproval: countTasks((g) => g.status === "AWAITING_APPROVAL"),
+    done: countTasks((g) => g.status === "DONE"),
+    urgent: countTasks((g) => g.priority === "URGENT" && g.status !== "DONE"),
   };
 
   const whatsappHealth = {
-    connectedInstances: mockDb.whatsappInstances.filter((i) => i.status === "CONNECTED").length,
-    totalInstances: mockDb.whatsappInstances.length,
-    averageWarmingScore: Math.round(
-      mockDb.whatsappInstances.reduce((acc, i) => acc + i.warmingScore, 0) /
-        mockDb.whatsappInstances.length
-    ),
-    averageBanRisk: Math.round(
-      mockDb.whatsappInstances.reduce((acc, i) => acc + i.banRiskScore, 0) /
-        mockDb.whatsappInstances.length
-    ),
+    connectedInstances: instances.filter((i) => i.status === "CONNECTED").length,
+    totalInstances: instances.length,
+    averageWarmingScore: instances.length
+      ? Math.round(instances.reduce((acc, i) => acc + i.warmingScore, 0) / instances.length)
+      : 0,
+    averageBanRisk: instances.length
+      ? Math.round(instances.reduce((acc, i) => acc + i.banRiskScore, 0) / instances.length)
+      : 0,
   };
 
   res.json({
-    organization: mockDb.organization,
+    organization,
     kpis: {
       totalRevenue,
       totalTodayRevenue,
       totalGoal,
-      activeClientsCount: clients.length,
+      activeClientsCount: clients.filter((c) => isClientActive(c.status)).length,
     },
     clients,
     tasksSummary,
@@ -79,7 +116,11 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
  */
 export async function getClientDashboard(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  let clientId = req.params.clientId || user?.clientId || "cli_bruna_ppp";
+  let clientId = req.params.clientId || user?.clientId || (req.query.clientId as string) || "";
+  if (!clientId) {
+    res.status(400).json({ error: "clientId é obrigatório" });
+    return;
+  }
 
   // RBAC Enforcement: Client users cannot access other clients' data
   if ((user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") && user?.clientId) {
@@ -90,7 +131,7 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     clientId = user.clientId;
   }
 
-  const client = mockDb.clients.find((c) => c.id === clientId || c.slug === clientId);
+  const client = await prisma.client.findFirst({ where: { OR: [{ id: clientId }, { slug: clientId }] } });
 
   if (!client) {
     res.status(404).json({ error: "Client not found" });
@@ -100,7 +141,7 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
   const currentRevenue = Number(client.currentRevenueCents) / 100;
   const todayRevenue = Number(client.todayRevenueCents) / 100;
   const revenueGoal = Number(client.revenueGoalCents) / 100;
-  const progressPct = Math.round((currentRevenue / revenueGoal) * 100);
+  const progressPct = safePct(currentRevenue, revenueGoal);
 
   // Calculate required daily pace
   const daysInMonth = 30;
@@ -109,21 +150,23 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
   const remainingAmount = Math.max(0, revenueGoal - currentRevenue);
   const requiredDailyPace = Math.round(remainingAmount / remainingDays);
   const currentDailyPace = Math.round(currentRevenue / dayOfMonth);
-  const pacePercentage = Math.round((currentDailyPace / (revenueGoal / daysInMonth)) * 100);
+  const pacePercentage = safePct(currentDailyPace, revenueGoal / daysInMonth);
 
-  const clientOrders = mockDb.orders
-    .filter((o) => o.clientId === client.id)
-    .map((o) => ({
-      ...o,
-      grossAmount: Number(o.grossAmountCents) / 100,
-    }));
+  const [recentOrders, tempGroups] = await Promise.all([
+    prisma.order.findMany({ where: { clientId: client.id }, orderBy: { createdAt: "desc" }, take: 10 }),
+    prisma.lead.groupBy({ by: ["temperature"], where: { clientId: client.id }, _count: { _all: true } }),
+  ]);
+  const clientOrders = recentOrders.map((o) => ({
+    ...o,
+    grossAmount: Number(o.grossAmountCents) / 100,
+  }));
 
-  const clientLeads = mockDb.leads.filter((l) => l.clientId === client.id);
+  const tempCount = (t: string) => tempGroups.find((g) => g.temperature === t)?._count._all || 0;
   const temperatureBreakdown = {
-    hot: clientLeads.filter((l) => l.temperature === "HOT").length,
-    warm: clientLeads.filter((l) => l.temperature === "WARM").length,
-    cold: clientLeads.filter((l) => l.temperature === "COLD").length,
-    total: clientLeads.length,
+    hot: tempCount("HOT"),
+    warm: tempCount("WARM"),
+    cold: tempCount("COLD"),
+    total: tempGroups.reduce((acc, g) => acc + g._count._all, 0),
   };
 
   // 7.4 Projeção Preditiva de Faturamento com IA (Run-rate e curva de GMV)
@@ -142,7 +185,7 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     isGoalAchievedProjected: expectedClosingRevenue >= revenueGoal,
     aiRecommendation:
       expectedClosingRevenue >= revenueGoal
-        ? `🔥 Projeção indica superação da meta em +${Math.round(((expectedClosingRevenue - revenueGoal) / revenueGoal) * 100)}% (R$ ${expectedClosingRevenue.toLocaleString("pt-BR")}). Intensifique o remarketing no WhatsApp no último dia de carrinho para maximizar o ticket médio.`
+        ? `🔥 Projeção indica superação da meta em +${safePct(expectedClosingRevenue - revenueGoal, revenueGoal)}% (R$ ${expectedClosingRevenue.toLocaleString("pt-BR")}). Intensifique o remarketing no WhatsApp no último dia de carrinho para maximizar o ticket médio.`
         : `⚠️ Ritmo abaixo da meta. Recomendamos aumentar o orçamento nos conjuntos de lookalike de compradores e ativar a régua de recuperação de PIX pendente para recuperar ~R$ 18.000.`,
   };
 
@@ -176,11 +219,19 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
  * 7.5 Exportação de Relatórios Executivos em PDF/Excel/CSV
  */
 export async function exportExecutiveReport(req: Request, res: Response): Promise<void> {
-  const clientId = (req.query.clientId as string) || "cli_bruna_ppp";
+  const clientId = (req.query.clientId as string) || "";
   const format = (req.params.format || req.query.format || "csv") as string;
-  const client = mockDb.clients.find((c) => c.id === clientId) || mockDb.clients[0];
+  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId } }) : null;
 
-  const clientOrders = mockDb.orders.filter((o) => o.clientId === client.id);
+  if (!client) {
+    res.status(404).json({ error: "Client not found" });
+    return;
+  }
+
+  const clientOrders = await prisma.order.findMany({
+    where: { clientId: client.id },
+    orderBy: { createdAt: "desc" },
+  });
   const totalRevenue = Number(client.currentRevenueCents) / 100;
   const goal = Number(client.revenueGoalCents) / 100;
 
@@ -190,7 +241,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
     csvContent += `Data de Emissão:;${new Date().toLocaleDateString("pt-BR")}\n`;
     csvContent += `Faturamento Total:;R$ ${totalRevenue.toLocaleString("pt-BR")}\n`;
     csvContent += `Meta do Lançamento:;R$ ${goal.toLocaleString("pt-BR")}\n`;
-    csvContent += `Atingimento:;${Math.round((totalRevenue / goal) * 100)}%\n\n`;
+    csvContent += `Atingimento:;${safePct(totalRevenue, goal)}%\n\n`;
 
     csvContent += `ID Transação;Cliente;E-mail;Produto;Valor Bruto (R$);Status;Plataforma;Data\n`;
     for (const o of clientOrders) {
@@ -243,7 +294,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
       </div>
       <div class="kpi-card">
         <div>Progresso da Meta</div>
-        <div class="kpi-val">${Math.round((totalRevenue / goal) * 100)}%</div>
+        <div class="kpi-val">${safePct(totalRevenue, goal)}%</div>
       </div>
       <div class="kpi-card">
         <div>Total de Vendas</div>

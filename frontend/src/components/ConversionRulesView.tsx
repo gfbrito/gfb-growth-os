@@ -47,7 +47,7 @@ const ALLOWED_MESSAGING_EVENTS = [
 ];
 
 export function ConversionRulesView({
-  clientId = 'cli_sorriso_local',
+  clientId = '',
   userRole = 'MASTER_AGENCY',
 }: ConversionRulesViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<'rules' | 'review' | 'audit' | 'simulator'>('rules');

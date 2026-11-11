@@ -1,6 +1,5 @@
 import { Request, Response } from "express";
 import { prisma } from "../../services/prisma.js";
-import { mockDb } from "../../services/mockDb.js";
 import { generateSnippet } from "./snippet/snippetBuilder.js";
 import { metaCapiService } from "./capi/metaCapiService.js";
 import { logger } from "../../utils/logger.js";
@@ -14,20 +13,19 @@ export async function serveSnippet(req: Request, res: Response): Promise<void> {
   try {
     let pixel: { pixelId: string; pixelKey: string; isActive: boolean } | null = null;
 
-    try {
-      pixel = await prisma.clientPixel.findUnique({
-        where: { pixelKey },
-        select: { pixelId: true, pixelKey: true, isActive: true },
+    pixel = await prisma.clientPixel.findUnique({
+      where: { pixelKey },
+      select: { pixelId: true, pixelKey: true, isActive: true },
+    });
+
+    // Fallback: pixel configurado direto no cadastro do cliente (Client.pixelKey/pixelId)
+    if (!pixel) {
+      const client = await prisma.client.findFirst({
+        where: { pixelKey, pixelId: { not: null } },
+        select: { pixelKey: true, pixelId: true },
       });
-    } catch (dbErr) {
-      // Graceful fallback to mockDb when local Postgres is not running
-      const mockClient = mockDb.clients.find((c) => c.pixelKey === pixelKey);
-      if (mockClient) {
-        pixel = {
-          pixelId: mockClient.pixelId,
-          pixelKey: mockClient.pixelKey,
-          isActive: true,
-        };
+      if (client?.pixelKey && client.pixelId) {
+        pixel = { pixelId: client.pixelId, pixelKey: client.pixelKey, isActive: true };
       }
     }
 

@@ -1,0 +1,110 @@
+import { Request, Response, NextFunction } from "express";
+import { prisma } from "../services/prisma.js";
+import { isClientRole } from "./auth.js";
+
+/**
+ * Isolamento por recurso para usuários de cliente (CLIENT_OWNER / CLIENT_ATTENDANT).
+ *
+ * enforceClientScope cobre clientId vindo em query/body; este guard cobre as rotas
+ * que recebem o ID de um recurso na URL (ex: /api/launches/:id/leads). Ele descobre
+ * a qual cliente o recurso pertence e, se não for o cliente do usuário, responde 404
+ * (sem revelar que o recurso existe). Recurso inexistente segue para o handler.
+ * Usuários da agência não passam por aqui.
+ */
+type Resolver = (id: string) => Promise<string | null | undefined>;
+
+const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }> = [
+  {
+    // /api/launches/groups/:id (precisa vir antes de /api/launches/:id)
+    pattern: /^\/api\/launches\/groups\/([^/]+)/,
+    resolve: async (id) => {
+      const g = await prisma.launchGroup.findUnique({ where: { id }, select: { launchId: true } });
+      if (!g) return undefined;
+      return (await prisma.launch.findUnique({ where: { id: g.launchId }, select: { clientId: true } }))?.clientId;
+    },
+  },
+  {
+    pattern: /^\/api\/launches\/(?!groups$|groups\/|participant-webhook$)([^/]+)/,
+    resolve: async (id) => (await prisma.launch.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/tasks\/(?!config$)([^/]+)/,
+    // Tarefa sem cliente é interna da agência: cliente nunca acessa
+    resolve: async (id) => {
+      const t = await prisma.task.findUnique({ where: { id }, select: { clientId: true } });
+      return t ? t.clientId ?? "__agency__" : undefined;
+    },
+  },
+  {
+    pattern: /^\/api\/crm\/leads\/([^/]+)/,
+    resolve: async (id) => (await prisma.lead.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/crm\/automations\/([^/]+)/,
+    resolve: async (id) => (await prisma.automationRule.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/crm\/notifications\/([^/]+)/,
+    resolve: async (id) =>
+      (await prisma.operationalNotification.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/crm\/recovery\/([^/]+)/,
+    resolve: async (id) => (await prisma.recoveryItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/crm\/conversions\/rules\/([^/]+)/,
+    resolve: async (id) => (await prisma.conversionRule.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/crm\/conversions\/review-queue\/([^/]+)/,
+    resolve: async (id) =>
+      (await prisma.conversionReviewQueueItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/media\/jobs\/([^/]+)/,
+    resolve: async (id) => {
+      const j = await prisma.mediaJob.findUnique({ where: { id }, select: { clientId: true } });
+      return j ? j.clientId ?? "__agency__" : undefined;
+    },
+  },
+  {
+    // Chips compartilhados (sem cliente) podem ser consultados; de outro cliente, não
+    pattern: /^\/api\/whatsapp\/(?:instances|connect)\/([^/]+)/,
+    resolve: async (instanceKey) => {
+      const i = await prisma.whatsAppInstance.findUnique({ where: { instanceKey }, select: { clientId: true } });
+      return i ? i.clientId : undefined;
+    },
+    allowShared: true,
+  },
+  {
+    pattern: /^\/api\/organic\/([^/]+)/,
+    resolve: async (clientId) => clientId,
+  },
+  {
+    pattern: /^\/api\/dashboard\/client\/([^/]+)/,
+    resolve: async (clientId) => clientId,
+  },
+];
+
+export async function clientResourceGuard(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const user = req.user;
+  if (!user || !isClientRole(user.growthRole)) return next();
+
+  const rule = RULES.find((r) => r.pattern.test(req.path));
+  if (!rule) return next();
+
+  try {
+    const id = decodeURIComponent(req.path.match(rule.pattern)![1]);
+    const ownerClientId = await rule.resolve(id);
+    if (ownerClientId === undefined) return next(); // não existe: o handler responde 404
+    if (ownerClientId === null && rule.allowShared) return next();
+    if (ownerClientId !== user.clientId) {
+      res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}

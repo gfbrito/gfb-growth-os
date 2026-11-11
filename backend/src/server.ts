@@ -15,7 +15,9 @@ import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
-import { authUserMiddleware } from "./middlewares/rbacMiddleware.js";
+import jwt from "jsonwebtoken";
+import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
+import { authUserMiddleware, requireApiAuth, enforceClientScope, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
 
 // Global BigInt JSON serialization support
 (BigInt.prototype as any).toJSON = function () {
@@ -23,6 +25,8 @@ import { authUserMiddleware } from "./middlewares/rbacMiddleware.js";
 };
 
 const app = express();
+// Atrás do Traefik (Easypanel): confia no X-Forwarded-* para IP real e cookie secure
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 // Realtime Socket.IO configuration
@@ -33,15 +37,45 @@ export const io = new SocketIOServer(server, {
   },
 });
 
+// Socket.IO só aceita conexões autenticadas (cookie access_token)
+function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return undefined;
+}
+
+io.use(async (socket, next) => {
+  try {
+    const token =
+      readCookie(socket.handshake.headers.cookie, ACCESS_COOKIE) ||
+      (typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : undefined);
+    if (!token) return next(new Error("UNAUTHORIZED"));
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { sub: string };
+    const user = await loadAuthenticatedUser(decoded.sub);
+    if (!user) return next(new Error("UNAUTHORIZED"));
+    socket.data.user = user;
+    next();
+  } catch {
+    next(new Error("UNAUTHORIZED"));
+  }
+});
+
 io.on("connection", (socket) => {
   logger.info({ socketId: socket.id }, "Client connected to realtime socket");
 
   socket.on("join:client", (clientId: string) => {
+    const u = socket.data.user;
+    // Usuário de cliente só entra na sala do próprio cliente
+    if (u?.clientId && (u.growthRole === "CLIENT_OWNER" || u.growthRole === "CLIENT_ATTENDANT") && u.clientId !== clientId) return;
     socket.join(`client:${clientId}`);
     logger.debug({ socketId: socket.id, clientId }, "Socket joined client room");
   });
 
   socket.on("join:org", (orgId: string) => {
+    if (socket.data.user?.organizationId !== orgId) return;
     socket.join(`org:${orgId}`);
     logger.debug({ socketId: socket.id, orgId }, "Socket joined org room");
   });
@@ -63,7 +97,7 @@ app.use(
     origin: [env.FRONTEND_URL, "http://localhost:3000"],
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-User-Role"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Client-Id"],
   })
 );
 
@@ -71,6 +105,9 @@ app.use(cookieParser(env.COOKIE_SECRET));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(authUserMiddleware);
+app.use(requireApiAuth);
+app.use(enforceClientScope);
+app.use(clientResourceGuard);
 
 // Request logging
 app.use((req, res, next) => {
@@ -94,7 +131,7 @@ app.use((req, res, next) => {
 
 // Health check endpoint
 app.get("/health", async (_req: Request, res: Response) => {
-  let dbStatus = "mock_mode";
+  let dbStatus = "unknown";
   let dbLatency = 0;
 
   try {
@@ -103,11 +140,11 @@ app.get("/health", async (_req: Request, res: Response) => {
     dbLatency = Date.now() - dbStart;
     dbStatus = "connected";
   } catch (e: any) {
-    dbStatus = "mock_planned";
+    dbStatus = "error";
   }
 
-  res.json({
-    status: "healthy",
+  res.status(dbStatus === "connected" ? 200 : 503).json({
+    status: dbStatus === "connected" ? "healthy" : "degraded",
     service: "gfb-growth-os-backend",
     version: "1.0.0",
     uptime: process.uptime(),
@@ -115,7 +152,6 @@ app.get("/health", async (_req: Request, res: Response) => {
     database: {
       status: dbStatus,
       latencyMs: dbLatency,
-      note: "Banco de dados planejado com schema Prisma e mock data store ativo",
     },
     memory: {
       rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
@@ -125,9 +161,6 @@ app.get("/health", async (_req: Request, res: Response) => {
 });
 
 // API Routes
-app.get("/api/auth/me", (req: Request, res: Response) => {
-  res.json({ user: req.user });
-});
 app.use("/api/auth", authRoutes);
 app.use(trackingRoutes);
 app.use(webhookRoutes);
@@ -164,8 +197,10 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     "Unhandled Exception"
   );
 
-  res.status(err.status || 500).json({
-    error: env.NODE_ENV === "production" ? "Internal server error" : err.message,
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({
+    // Erros 4xx são de validação e podem ser mostrados; 5xx não vazam detalhes em produção
+    error: status < 500 || env.NODE_ENV !== "production" ? err.message : "Internal server error",
     code: err.code || "INTERNAL_SERVER_ERROR",
   });
 });

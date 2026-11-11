@@ -115,7 +115,7 @@ export class SendGate {
       where: { id: instanceId },
       data: {
         sentTodayCount: { increment: 1 },
-        lastActivityAt: new Date(),
+        lastActive: new Date().toISOString(), // ISO string (ver convenções do schema)
       },
     });
   }

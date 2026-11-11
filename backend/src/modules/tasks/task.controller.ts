@@ -1,25 +1,71 @@
 import { Request, Response } from "express";
-import { mockDb, MockTask, TaskStatus, TaskPriority, TaskKind, TaskArea, TaskVisibility, TaskRecurrence } from "../../services/mockDb.js";
+import { Prisma } from "@prisma/client";
+import { MockTask, TaskStatus, TaskPriority, TaskKind, TaskArea, TaskVisibility, TaskRecurrence } from "../../services/domainTypes.js";
+import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
 import { handleTaskCompletionRecurrence, validateCanReopen } from "./recurrence.service.js";
+import { toTask, taskCreateData, historyData, toHistoryEvent, toInt, findActiveTask } from "./task.mapper.js";
 
 /**
- * Helper to compute derived task fields (spec 5.1)
+ * Calcula os campos derivados de várias tarefas de uma vez (spec 5.1),
+ * buscando clientes, responsáveis e contagem de comentários em lote.
  */
-function enrichTask(task: MockTask, today: string, isClientViewer: boolean = false) {
-  const client = task.clientId ? mockDb.clients.find((c) => c.id === task.clientId) : null;
-  const assignee = task.assignedUserId ? mockDb.users.find((u) => u.id === task.assignedUserId) : null;
-  const comments = (mockDb.taskComments || []).filter(
-    (c) => c.taskId === task.id && (!isClientViewer || !c.internal)
-  );
+async function enrichTasks(tasks: MockTask[], today: string, isClientViewer: boolean = false) {
+  if (tasks.length === 0) return [];
 
-  return {
-    ...task,
-    clientName: client ? client.name : "Interna",
-    assigneeName: assignee ? assignee.name : "Sem responsável",
-    assigneeAvatar: assignee ? assignee.avatarUrl : "",
-    isOverdue: Boolean(task.dueDate && task.dueDate < today && task.status !== "DONE"),
-    commentCount: comments.length,
-  };
+  const clientIds = [...new Set(tasks.map((t) => t.clientId).filter((v): v is string => Boolean(v)))];
+  const userIds = [...new Set(tasks.map((t) => t.assignedUserId).filter((v): v is string => Boolean(v)))];
+  const taskIds = tasks.map((t) => t.id);
+
+  const [clients, users, commentGroups] = await Promise.all([
+    clientIds.length
+      ? prisma.client.findMany({ where: { id: { in: clientIds } }, select: { id: true, name: true } })
+      : Promise.resolve([] as { id: string; name: string }[]),
+    userIds.length
+      ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, avatarUrl: true } })
+      : Promise.resolve([] as { id: string; name: string; avatarUrl: string | null }[]),
+    prisma.taskComment.groupBy({
+      by: ["taskId"],
+      where: { taskId: { in: taskIds }, ...(isClientViewer ? { internal: false } : {}) },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const clientMap = new Map(clients.map((c) => [c.id, c]));
+  const userMap = new Map(users.map((u) => [u.id, u]));
+  const commentMap = new Map(commentGroups.map((g) => [g.taskId, g._count._all]));
+
+  return tasks.map((task) => {
+    const client = task.clientId ? clientMap.get(task.clientId) : null;
+    const assignee = task.assignedUserId ? userMap.get(task.assignedUserId) : null;
+    return {
+      ...task,
+      clientName: client ? client.name : "Interna",
+      assigneeName: assignee ? assignee.name : "Sem responsável",
+      assigneeAvatar: assignee ? assignee.avatarUrl ?? "" : "",
+      isOverdue: Boolean(task.dueDate && task.dueDate < today && task.status !== "DONE"),
+      commentCount: commentMap.get(task.id) ?? 0,
+    };
+  });
+}
+
+/** Versão de uma tarefa só do enriquecimento. */
+async function enrichTask(task: MockTask, today: string, isClientViewer: boolean = false) {
+  const [enriched] = await enrichTasks([task], today, isClientViewer);
+  return enriched;
+}
+
+/** Cliente (CLIENT_OWNER) só enxerga tarefas do próprio clientId com visibility = 'CLIENT'. */
+function isHiddenFromClient(user: any, task: MockTask): boolean {
+  return user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT");
+}
+
+/** Organização das configurações de tarefas: a do usuário ou, na falta, a primeira. */
+async function resolveOrganization(user: any) {
+  if (user?.organizationId) {
+    const org = await prisma.organization.findUnique({ where: { id: user.organizationId } });
+    if (org) return org;
+  }
+  return prisma.organization.findFirst({ orderBy: { createdAt: "asc" } });
 }
 
 /**
@@ -29,7 +75,7 @@ function enrichTask(task: MockTask, today: string, isClientViewer: boolean = fal
  */
 export async function listTasks(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   // RBAC 5.2: Atendente não tem acesso a tarefas
   if (user?.growthRole === "CLIENT_ATTENDANT") {
@@ -40,83 +86,65 @@ export async function listTasks(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  let { clientId, status, priority, kind, area, assignedUserId, overdue, q, seriesId, source } = req.query;
+  const { clientId, status, priority, kind, area, assignedUserId, overdue, q, seriesId, source } = req.query;
 
-  // Base de tarefas ativas (não deletadas)
-  const nonDeleted = mockDb.tasks.filter((t) => !t.deletedAt);
-
-  // Escopo de acesso conforme papel
-  let accessibleTasks: MockTask[] = [];
+  // Escopo de acesso conforme papel (sempre só tarefas não excluídas)
+  const scope: Prisma.TaskWhereInput = { deletedAt: null };
 
   if (user?.growthRole === "CLIENT_OWNER") {
     // Cliente só vê tarefas do seu próprio clientId E com visibility = 'CLIENT'
-    const clientScopeId = user.clientId || "";
-    accessibleTasks = nonDeleted.filter(
-      (t) => t.clientId === clientScopeId && t.visibility === "CLIENT"
-    );
-  } else {
-    // Agência vê tudo (incluindo internas com clientId = null e visibility = 'INTERNAL')
-    accessibleTasks = nonDeleted;
-
-    // Se a agência filtrou por clientId
-    if (clientId) {
-      if (clientId === "internal" || clientId === "null") {
-        accessibleTasks = accessibleTasks.filter((t) => !t.clientId);
-      } else {
-        accessibleTasks = accessibleTasks.filter((t) => t.clientId === clientId);
-      }
+    scope.clientId = user.clientId || "";
+    scope.visibility = "CLIENT";
+  } else if (clientId) {
+    // Agência vê tudo; se filtrou por clientId, restringe
+    if (clientId === "internal" || clientId === "null") {
+      scope.OR = [{ clientId: null }, { clientId: "" }];
+    } else {
+      scope.clientId = String(clientId);
     }
   }
 
+  const notDone: Prisma.TaskWhereInput = { status: { not: "DONE" } };
+  const overdueCond: Prisma.TaskWhereInput = { dueDate: { gt: "", lt: today }, status: { not: "DONE" } };
+  const dueTodayCond: Prisma.TaskWhereInput = { dueDate: today, status: { not: "DONE" } };
+
   // Contadores calculados sobre o escopo acessível do usuário
-  const counts = {
-    open: accessibleTasks.filter((t) => t.status !== "DONE").length,
-    overdue: accessibleTasks.filter((t) => Boolean(t.dueDate && t.dueDate < today && t.status !== "DONE")).length,
-    awaitingApproval: accessibleTasks.filter((t) => t.status === "AWAITING_APPROVAL").length,
-    dueToday: accessibleTasks.filter((t) => t.dueDate === today && t.status !== "DONE").length,
-  };
+  const [open, overdueCount, awaitingApproval, dueToday] = await Promise.all([
+    prisma.task.count({ where: { AND: [scope, notDone] } }),
+    prisma.task.count({ where: { AND: [scope, overdueCond] } }),
+    prisma.task.count({ where: { AND: [scope, { status: "AWAITING_APPROVAL" }] } }),
+    prisma.task.count({ where: { AND: [scope, dueTodayCond] } }),
+  ]);
+  const counts = { open, overdue: overdueCount, awaitingApproval, dueToday };
 
   // Aplicação dos demais filtros na listagem
-  let filtered = [...accessibleTasks];
-
-  if (status) {
-    filtered = filtered.filter((t) => t.status === status);
-  }
-  if (priority) {
-    filtered = filtered.filter((t) => t.priority === priority);
-  }
-  if (kind) {
-    filtered = filtered.filter((t) => t.kind === kind);
-  }
-  if (area) {
-    filtered = filtered.filter((t) => t.area === area);
-  }
-  if (assignedUserId) {
-    filtered = filtered.filter((t) => t.assignedUserId === assignedUserId);
-  }
-  if (overdue === "true") {
-    filtered = filtered.filter((t) => Boolean(t.dueDate && t.dueDate < today && t.status !== "DONE"));
-  }
-  if (req.query.dueToday === "true") {
-    filtered = filtered.filter((t) => t.dueDate === today && t.status !== "DONE");
-  }
+  const filters: Prisma.TaskWhereInput[] = [scope];
+  if (status) filters.push({ status: String(status) });
+  if (priority) filters.push({ priority: String(priority) });
+  if (kind) filters.push({ kind: String(kind) });
+  if (area) filters.push({ area: String(area) });
+  if (assignedUserId) filters.push({ assignedUserId: String(assignedUserId) });
+  if (overdue === "true") filters.push(overdueCond);
+  if (req.query.dueToday === "true") filters.push(dueTodayCond);
   if (q && typeof q === "string") {
-    const term = q.toLowerCase().trim();
-    filtered = filtered.filter(
-      (t) =>
-        t.title.toLowerCase().includes(term) ||
-        (t.descriptionMarkdown && t.descriptionMarkdown.toLowerCase().includes(term))
-    );
+    const term = q.trim();
+    filters.push({
+      OR: [
+        { title: { contains: term, mode: "insensitive" } },
+        { descriptionMarkdown: { contains: term, mode: "insensitive" } },
+      ],
+    });
   }
-  if (seriesId) {
-    filtered = filtered.filter((t) => t.seriesId === seriesId);
-  }
-  if (source) {
-    filtered = filtered.filter((t) => t.source === source);
-  }
+  if (seriesId) filters.push({ seriesId: String(seriesId) });
+  if (source) filters.push({ source: String(source) });
+
+  const rows = await prisma.task.findMany({
+    where: { AND: filters },
+    orderBy: { createdAt: "desc" },
+  });
 
   const isClientViewer = user?.growthRole === "CLIENT_OWNER";
-  const enriched = filtered.map((t) => enrichTask(t, today, isClientViewer));
+  const enriched = await enrichTasks(rows.map(toTask), today, isClientViewer);
   res.json({ tasks: enriched, counts });
 }
 
@@ -126,39 +154,34 @@ export async function listTasks(req: Request, res: Response): Promise<void> {
 export async function getTaskById(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const id = String(req.params.id);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Acesso negado às tarefas" });
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER") {
-    if (task.clientId !== user.clientId || task.visibility !== "CLIENT") {
-      res.status(404).json({ error: "Tarefa não encontrada" });
-      return;
-    }
+  if (isHiddenFromClient(user, task)) {
+    res.status(404).json({ error: "Tarefa não encontrada" });
+    return;
   }
 
-  const enriched = enrichTask(task, today);
+  const enriched = await enrichTask(task, today);
   let seriesOccurrences: any[] = [];
   if (task.seriesId) {
-    seriesOccurrences = mockDb.tasks
-      .filter((t) => !t.deletedAt && t.seriesId === task.seriesId && t.id !== task.id)
-      .map((t) => ({
-        id: t.id,
-        title: t.title,
-        status: t.status,
-        dueDate: t.dueDate,
-        completedAt: t.completedAt,
-      }))
-      .sort((a, b) => (b.completedAt || b.dueDate || "").localeCompare(a.completedAt || a.dueDate || ""));
+    const others = await prisma.task.findMany({
+      where: { deletedAt: null, seriesId: task.seriesId, id: { not: task.id } },
+      select: { id: true, title: true, status: true, dueDate: true, completedAt: true },
+    });
+    seriesOccurrences = others.sort((a, b) =>
+      (b.completedAt || b.dueDate || "").localeCompare(a.completedAt || a.dueDate || "")
+    );
   }
 
   res.json({ task: { ...enriched, seriesOccurrences } });
@@ -170,7 +193,7 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
  */
 export async function createTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não podem criar tarefas" });
@@ -206,7 +229,7 @@ export async function createTask(req: Request, res: Response): Promise<void> {
   let taskRecurrence: TaskRecurrence | null = null;
 
   if (effectiveKind === "RECURRING" && recurrence) {
-    seriesId = `ser_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    seriesId = genId("ser");
     taskRecurrence = {
       frequency: recurrence.frequency || "WEEKLY",
       weekday: recurrence.weekday !== undefined ? Number(recurrence.weekday) : undefined,
@@ -215,8 +238,9 @@ export async function createTask(req: Request, res: Response): Promise<void> {
     };
   }
 
+  const now = nowIso();
   const newTask: MockTask = {
-    id: `tsk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    id: genId("tsk"),
     title: title.trim(),
     descriptionMarkdown: descriptionMarkdown || "",
     status: isClientOwner ? "TODO" : ((status as TaskStatus) || "TODO"),
@@ -232,60 +256,57 @@ export async function createTask(req: Request, res: Response): Promise<void> {
     sourceRef: null,
     dueDate: dueDate !== undefined ? dueDate : today,
     waitingReason: null,
-    timeEstimateMinutes: Number(timeEstimateMinutes) || 0,
+    timeEstimateMinutes: toInt(timeEstimateMinutes),
     timeSpentMinutes: 0,
     seriesId,
     recurrence: taskRecurrence,
     seriesEndedAt: null,
     checklists: Array.isArray(checklists)
       ? checklists.map((c: any, idx: number) => ({
-          id: c.id || `chk_${Date.now()}_${idx}`,
+          id: c.id || genId(`chk_${idx}`),
           title: c.title,
           done: Boolean(c.done),
           position: c.position !== undefined ? c.position : idx,
         }))
       : [],
     attachments: Array.isArray(attachments) ? attachments : [],
-    createdByUserId: user?.id || "usr_gisley",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdByUserId: user?.id ?? null,
+    createdAt: now,
+    updatedAt: now,
     completedAt: null,
     deletedAt: null,
   };
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}`,
-    taskId: newTask.id,
-    type: "CREATED",
-    authorName: user?.name || "Usuário",
-    createdAt: new Date().toISOString(),
-  });
+  await prisma.$transaction([
+    prisma.task.create({ data: taskCreateData(newTask) }),
+    prisma.taskHistoryEvent.create({
+      data: historyData({ taskId: newTask.id, type: "CREATED", authorName: user?.name || "Usuário", createdAt: now }),
+    }),
+  ]);
 
-  mockDb.tasks.unshift(newTask);
-  res.status(201).json({ task: enrichTask(newTask, today) });
+  res.status(201).json({ task: await enrichTask(newTask, today) });
 }
 
 /**
  * PATCH /api/tasks/:id
+ * As alterações são calculadas numa cópia da tarefa e gravadas numa única transação
+ * (tarefa + histórico + próxima ocorrência da série + applyToSeries).
  */
 export async function updateTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const id = String(req.params.id);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Acesso negado" });
     return;
   }
 
-  const taskIndex = mockDb.tasks.findIndex((t) => t.id === id && !t.deletedAt);
-  if (taskIndex === -1) {
+  const original = await findActiveTask(id);
+  if (!original) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
-
-  const currentTask = mockDb.tasks[taskIndex];
 
   // RBAC 5.2: Cliente não pode editar campos de tarefa diretamente (apenas ações de aprovação)
   if (user?.growthRole === "CLIENT_OWNER") {
@@ -311,14 +332,17 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     attachments,
   } = req.body;
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
+  const currentTask: MockTask = { ...original };
+  const authorName = user?.name || "Usuário";
+  const history: Prisma.TaskHistoryEventCreateManyInput[] = [];
 
   if (title !== undefined) {
-    if (!title.trim() || title.trim().length > 140) {
+    const trimmed = String(title ?? "").trim();
+    if (!trimmed || trimmed.length > 140) {
       res.status(400).json({ error: "Título deve ter entre 1 e 140 caracteres" });
       return;
     }
-    currentTask.title = title.trim();
+    currentTask.title = trimmed;
   }
 
   if (descriptionMarkdown !== undefined) currentTask.descriptionMarkdown = descriptionMarkdown;
@@ -329,46 +353,52 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   if (clientId !== undefined) currentTask.clientId = clientId;
 
   if (assignedUserId !== undefined && assignedUserId !== currentTask.assignedUserId) {
-    const oldAssignee = currentTask.assignedUserId ? mockDb.users.find((u) => u.id === currentTask.assignedUserId)?.name : "Sem responsável";
-    const newAssignee = assignedUserId ? mockDb.users.find((u) => u.id === assignedUserId)?.name : "Sem responsável";
-    mockDb.taskHistory.push({
-      id: `his_${Date.now()}_as`,
-      taskId: currentTask.id,
-      type: "ASSIGNEE_CHANGED",
-      from: oldAssignee,
-      to: newAssignee,
-      authorName: user?.name || "Usuário",
-      createdAt: new Date().toISOString(),
-    });
+    const ids = [currentTask.assignedUserId, assignedUserId].filter((v): v is string => Boolean(v));
+    const users = ids.length
+      ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+      : [];
+    const nameOf = (uid: string | null | undefined) =>
+      uid ? users.find((u) => u.id === uid)?.name : "Sem responsável";
+    history.push(
+      historyData({
+        taskId: currentTask.id,
+        type: "ASSIGNEE_CHANGED",
+        from: nameOf(currentTask.assignedUserId),
+        to: nameOf(assignedUserId),
+        authorName,
+      })
+    );
     currentTask.assignedUserId = assignedUserId;
   }
 
   if (dueDate !== undefined && dueDate !== currentTask.dueDate) {
-    mockDb.taskHistory.push({
-      id: `his_${Date.now()}_dd`,
-      taskId: currentTask.id,
-      type: "DUE_DATE_CHANGED",
-      from: currentTask.dueDate,
-      to: dueDate,
-      authorName: user?.name || "Usuário",
-      createdAt: new Date().toISOString(),
-    });
+    history.push(
+      historyData({
+        taskId: currentTask.id,
+        type: "DUE_DATE_CHANGED",
+        from: currentTask.dueDate,
+        to: dueDate,
+        authorName,
+      })
+    );
     currentTask.dueDate = dueDate;
   }
 
   if (waitingReason !== undefined) currentTask.waitingReason = waitingReason;
-  if (timeEstimateMinutes !== undefined) currentTask.timeEstimateMinutes = Number(timeEstimateMinutes);
-  if (timeSpentMinutes !== undefined) currentTask.timeSpentMinutes = Number(timeSpentMinutes);
+  if (timeEstimateMinutes !== undefined) currentTask.timeEstimateMinutes = toInt(timeEstimateMinutes);
+  if (timeSpentMinutes !== undefined) currentTask.timeSpentMinutes = toInt(timeSpentMinutes);
   if (attachments !== undefined) currentTask.attachments = attachments;
 
   if (checklists !== undefined && Array.isArray(checklists)) {
     currentTask.checklists = checklists.map((c: any, idx: number) => ({
-      id: c.id || `chk_${Date.now()}_${idx}`,
+      id: c.id || genId(`chk_${idx}`),
       title: c.title,
       done: Boolean(c.done),
       position: c.position !== undefined ? c.position : idx,
     }));
   }
+
+  let completedNow = false;
 
   if (status !== undefined) {
     if (status === "AWAITING_APPROVAL") {
@@ -388,27 +418,26 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     if (status !== currentTask.status) {
       // Regra 4: Bloquear reabertura de ocorrência antiga quando a seguinte já existe
       if (currentTask.status === "DONE" && status !== "DONE") {
-        const reopenCheck = validateCanReopen(currentTask);
+        const reopenCheck = await validateCanReopen(currentTask);
         if (!reopenCheck.canReopen) {
           res.status(400).json({ error: reopenCheck.error });
           return;
         }
       }
 
-      mockDb.taskHistory.push({
-        id: `his_${Date.now()}_st`,
-        taskId: currentTask.id,
-        type: "STATUS_CHANGED",
-        from: currentTask.status,
-        to: status,
-        authorName: user?.name || "Usuário",
-        createdAt: new Date().toISOString(),
-      });
+      history.push(
+        historyData({
+          taskId: currentTask.id,
+          type: "STATUS_CHANGED",
+          from: currentTask.status,
+          to: status,
+          authorName,
+        })
+      );
       currentTask.status = status;
       if (status === "DONE") {
-        currentTask.completedAt = new Date().toISOString();
-        // Regra 1 e 2: Criar próxima ocorrência da série recorrente
-        handleTaskCompletionRecurrence(currentTask, user);
+        currentTask.completedAt = nowIso();
+        completedNow = true;
       } else {
         currentTask.completedAt = null;
       }
@@ -417,27 +446,43 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     currentTask.waitingReason = waitingReason;
   }
 
-  // Regra 5: Atualizar toda a série caso applyToSeries seja verdadeiro
-  if (req.body.applyToSeries === true && currentTask.seriesId) {
-    mockDb.tasks.forEach((t) => {
-      if (t.seriesId === currentTask.seriesId && t.status !== "DONE" && t.id !== currentTask.id && !t.deletedAt) {
-        if (title !== undefined) t.title = currentTask.title;
-        if (descriptionMarkdown !== undefined) t.descriptionMarkdown = currentTask.descriptionMarkdown;
-        if (priority !== undefined) t.priority = currentTask.priority;
-        if (area !== undefined) t.area = currentTask.area;
-        if (visibility !== undefined) t.visibility = currentTask.visibility;
-        t.updatedAt = new Date().toISOString();
-      }
-    });
-  }
+  currentTask.updatedAt = nowIso();
 
-  currentTask.updatedAt = new Date().toISOString();
-  const actualIndex = mockDb.tasks.findIndex((t) => t.id === currentTask.id);
-  if (actualIndex !== -1) {
-    mockDb.tasks[actualIndex] = currentTask;
-  }
+  await prisma.$transaction(async (tx) => {
+    const { id: _id, ...data } = taskCreateData(currentTask);
+    await tx.task.update({ where: { id: currentTask.id }, data });
 
-  res.json({ task: enrichTask(currentTask, today) });
+    if (history.length > 0) {
+      await tx.taskHistoryEvent.createMany({ data: history });
+    }
+
+    // Regra 1 e 2: Criar próxima ocorrência da série recorrente
+    if (completedNow) {
+      await handleTaskCompletionRecurrence(currentTask, user, tx);
+    }
+
+    // Regra 5: Atualizar toda a série caso applyToSeries seja verdadeiro
+    if (req.body.applyToSeries === true && currentTask.seriesId) {
+      await tx.task.updateMany({
+        where: {
+          seriesId: currentTask.seriesId,
+          status: { not: "DONE" },
+          id: { not: currentTask.id },
+          deletedAt: null,
+        },
+        data: {
+          ...(title !== undefined ? { title: currentTask.title } : {}),
+          ...(descriptionMarkdown !== undefined ? { descriptionMarkdown: currentTask.descriptionMarkdown ?? null } : {}),
+          ...(priority !== undefined ? { priority: currentTask.priority } : {}),
+          ...(area !== undefined ? { area: currentTask.area ?? null } : {}),
+          ...(visibility !== undefined ? { visibility: currentTask.visibility ?? null } : {}),
+          updatedAt: nowIso(),
+        },
+      });
+    }
+  });
+
+  res.json({ task: await enrichTask(currentTask, today) });
 }
 
 /**
@@ -455,20 +500,20 @@ export async function updateTaskStatus(req: Request, res: Response): Promise<voi
 export async function approveTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const id = String(req.params.id);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Acesso negado" });
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT")) {
+  if (isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
@@ -478,27 +523,40 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  const now = nowIso();
   task.status = "DONE";
-  task.completedAt = new Date().toISOString();
+  task.completedAt = now;
   task.approvedByUserId = user?.id || "usr_client";
-  task.approvedAt = new Date().toISOString();
-  task.updatedAt = new Date().toISOString();
+  task.approvedAt = now;
+  task.updatedAt = now;
 
-  // Regra 1 e 2: Criar próxima ocorrência da série recorrente
-  handleTaskCompletionRecurrence(task, user);
+  await prisma.$transaction(async (tx) => {
+    await tx.task.update({
+      where: { id: task.id },
+      data: {
+        status: task.status,
+        completedAt: task.completedAt,
+        approvedByUserId: task.approvedByUserId,
+        approvedAt: task.approvedAt,
+        updatedAt: task.updatedAt,
+      },
+    });
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}`,
-    taskId: task.id,
-    type: "APPROVED",
-    from: "AWAITING_APPROVAL",
-    to: "DONE",
-    authorName: user?.name || "Cliente",
-    createdAt: new Date().toISOString(),
+    // Regra 1 e 2: Criar próxima ocorrência da série recorrente
+    await handleTaskCompletionRecurrence(task, user, tx);
+
+    await tx.taskHistoryEvent.create({
+      data: historyData({
+        taskId: task.id,
+        type: "APPROVED",
+        from: "AWAITING_APPROVAL",
+        to: "DONE",
+        authorName: user?.name || "Cliente",
+      }),
+    });
   });
 
-  res.json({ success: true, task: enrichTask(task, today) });
+  res.json({ success: true, task: await enrichTask(task, today) });
 }
 
 /**
@@ -508,20 +566,20 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
 export async function requestTaskChanges(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const id = String(req.params.id);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Acesso negado" });
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT")) {
+  if (isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
@@ -537,34 +595,38 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
     return;
   }
 
+  const now = nowIso();
   task.status = "IN_PROGRESS";
-  task.updatedAt = new Date().toISOString();
+  task.updatedAt = now;
 
-  // Registrar comentário público (cliente vê)
-  mockDb.taskComments = mockDb.taskComments || [];
-  mockDb.taskComments.push({
-    id: `cmt_${Date.now()}`,
-    taskId: task.id,
-    authorId: user?.id || "usr_client",
-    authorName: user?.name || "Cliente",
-    body: String(comment).trim(),
-    internal: false,
-    createdAt: new Date().toISOString(),
-  });
+  await prisma.$transaction([
+    prisma.task.update({ where: { id: task.id }, data: { status: task.status, updatedAt: now } }),
+    // Registrar comentário público (cliente vê)
+    prisma.taskComment.create({
+      data: {
+        id: genId("cmt"),
+        taskId: task.id,
+        authorId: user?.id || "usr_client",
+        authorName: user?.name || "Cliente",
+        body: String(comment).trim(),
+        internal: false,
+        createdAt: now,
+      },
+    }),
+    // Registrar no histórico
+    prisma.taskHistoryEvent.create({
+      data: historyData({
+        taskId: task.id,
+        type: "CHANGES_REQUESTED",
+        from: "AWAITING_APPROVAL",
+        to: "IN_PROGRESS",
+        authorName: user?.name || "Cliente",
+        createdAt: now,
+      }),
+    }),
+  ]);
 
-  // Registrar no histórico
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}`,
-    taskId: task.id,
-    type: "CHANGES_REQUESTED",
-    from: "AWAITING_APPROVAL",
-    to: "IN_PROGRESS",
-    authorName: user?.name || "Cliente",
-    createdAt: new Date().toISOString(),
-  });
-
-  res.json({ success: true, task: enrichTask(task, today) });
+  res.json({ success: true, task: await enrichTask(task, today) });
 }
 
 
@@ -575,7 +637,7 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
   const user = req.user as any;
   const id = String(req.params.id);
   const checklistId = String(req.params.checklistId);
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
 
   // RBAC 5.2: Cliente não pode marcar checklist
   if (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") {
@@ -583,7 +645,7 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task || !task.checklists) {
     res.status(404).json({ error: "Tarefa ou checklist não encontrado" });
     return;
@@ -596,9 +658,14 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
   }
 
   item.done = !item.done;
-  task.updatedAt = new Date().toISOString();
+  task.updatedAt = nowIso();
 
-  res.json({ success: true, task: enrichTask(task, today) });
+  await prisma.task.update({
+    where: { id: task.id },
+    data: { checklists: toJson(task.checklists), updatedAt: task.updatedAt },
+  });
+
+  res.json({ success: true, task: await enrichTask(task, today) });
 }
 
 /**
@@ -614,13 +681,15 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
-  if (!task) {
+  const { count } = await prisma.task.updateMany({
+    where: { id, deletedAt: null },
+    data: { deletedAt: nowIso() },
+  });
+  if (count === 0) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  task.deletedAt = new Date().toISOString();
   res.status(204).send();
 }
 
@@ -636,21 +705,22 @@ export async function listTaskComments(req: Request, res: Response): Promise<voi
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT")) {
+  if (isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
   const isClient = user?.growthRole === "CLIENT_OWNER";
-  const comments = (mockDb.taskComments || [])
-    .filter((c) => c.taskId === id && (!isClient || !c.internal))
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const comments = await prisma.taskComment.findMany({
+    where: { taskId: id, ...(isClient ? { internal: false } : {}) },
+    orderBy: { createdAt: "asc" },
+  });
 
   res.json({ comments });
 }
@@ -667,13 +737,13 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT")) {
+  if (isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
@@ -688,17 +758,16 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
   const isInternal = user?.growthRole === "CLIENT_OWNER" ? false : Boolean(internal);
 
   const newComment = {
-    id: `cmt_${Date.now()}`,
+    id: genId("cmt"),
     taskId: id,
-    authorId: user?.id || "usr_gisley",
+    authorId: user?.id ?? "",
     authorName: user?.name || "Gisley Fernandes",
     body: String(body).trim(),
     internal: isInternal,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
   };
 
-  mockDb.taskComments = mockDb.taskComments || [];
-  mockDb.taskComments.push(newComment);
+  await prisma.taskComment.create({ data: newComment });
 
   res.status(201).json({ comment: newComment });
 }
@@ -715,29 +784,31 @@ export async function listTaskHistory(req: Request, res: Response): Promise<void
     return;
   }
 
-  const task = mockDb.tasks.find((t) => t.id === id && !t.deletedAt);
+  const task = await findActiveTask(id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT")) {
+  if (isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
 
-  const events = (mockDb.taskHistory || [])
-    .filter((h) => h.taskId === id)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const rows = await prisma.taskHistoryEvent.findMany({
+    where: { taskId: id },
+    orderBy: { createdAt: "desc" },
+  });
 
-  res.json({ events });
+  res.json({ events: rows.map(toHistoryEvent) });
 }
 
 /**
  * GET /api/tasks/config
  */
 export async function getTaskConfig(req: Request, res: Response): Promise<void> {
-  res.json({ timeTrackingEnabled: Boolean(mockDb.timeTrackingEnabled) });
+  const org = await resolveOrganization(req.user);
+  res.json({ timeTrackingEnabled: Boolean(org?.timeTrackingEnabled) });
 }
 
 /**
@@ -750,7 +821,15 @@ export async function updateTaskConfig(req: Request, res: Response): Promise<voi
     return;
   }
 
-  mockDb.timeTrackingEnabled = Boolean(req.body.timeTrackingEnabled);
-  res.json({ timeTrackingEnabled: mockDb.timeTrackingEnabled });
-}
+  const org = await resolveOrganization(user);
+  if (!org) {
+    res.status(404).json({ error: "Organização não encontrada" });
+    return;
+  }
 
+  const updated = await prisma.organization.update({
+    where: { id: org.id },
+    data: { timeTrackingEnabled: Boolean(req.body.timeTrackingEnabled) },
+  });
+  res.json({ timeTrackingEnabled: updated.timeTrackingEnabled });
+}

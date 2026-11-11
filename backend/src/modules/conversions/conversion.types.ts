@@ -190,3 +190,49 @@ export function createDefaultLocalBusinessRules(clientId: string): ConversionRul
     },
   ];
 }
+
+// =============================================================================
+// Tipos estruturais usados pelo motor de conversões após a migração para Prisma.
+// Aceitam tanto as linhas do Prisma (campos opcionais como `null`) quanto os
+// antigos objetos Mock* (campos opcionais como `undefined`).
+// =============================================================================
+
+/** Subconjunto do cadastro de cliente que o motor de conversões precisa. */
+export interface ConversionClientRef {
+  id: string;
+  name: string;
+  businessType: string;
+  conversionTrackingEnabled: boolean;
+  simulationMode: boolean;
+  wabaAccountId?: string | null;
+  wabaDatasetId?: string | null;
+  pixelId?: string | null;
+  stages?: string[] | null;
+}
+
+/** Subconjunto do lead que o motor de conversões lê/atualiza. */
+export interface ConversionLeadRef {
+  id: string;
+  clientId: string;
+  name: string;
+  email: string;
+  phone: string;
+  stage: string;
+  purchaseCount: number;
+  totalSpentCents: bigint;
+  currentCycle?: number | null;
+  originType?: string | null;
+  ctwaClid?: string | null;
+  adId?: string | null;
+  adTitle?: string | null;
+  adBody?: string | null;
+  clickTrackingCode?: string | null;
+  fbc?: string | null;
+  fbp?: string | null;
+  attributionSource?: string | null;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  utmContent?: string | null;
+  utmTerm?: string | null;
+}

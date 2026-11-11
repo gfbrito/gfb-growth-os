@@ -11,11 +11,10 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "prisma:seed": "prisma db seed",
-    "lint": "eslint src --ext .ts"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "lint": "eslint src --ext .ts",
+    "db:bootstrap": "node scripts/bootstrap.mjs",
+    "user:create": "node scripts/create-user.mjs",
+    "start:prod": "prisma migrate deploy && node scripts/bootstrap.mjs && node dist/server.js"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
@@ -30,6 +29,7 @@
     "jsonwebtoken": "^9.0.2",
     "pino": "^9.6.0",
     "pino-pretty": "^13.0.0",
+    "prisma": "^6.4.1",
     "socket.io": "^4.8.1",
     "uuid": "^11.1.0",
     "zod": "^3.24.2"
@@ -42,7 +42,6 @@
     "@types/jsonwebtoken": "^9.0.9",
     "@types/node": "^22.13.5",
     "@types/uuid": "^10.0.0",
-    "prisma": "^6.4.1",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
   },

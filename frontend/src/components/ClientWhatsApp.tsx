@@ -129,7 +129,7 @@ export function ClientWhatsApp({
   const [radarFeedback, setRadarFeedback] = useState<string | null>(null);
 
   const loadData = () => {
-    fetch('/api/launches/groups')
+    fetch(`/api/launches/groups?clientId=${encodeURIComponent(clientId)}`)
       .then((res) => res.json())
       .then((data) => setGroups(data.groups || []))
       .catch((err) => console.error(err));

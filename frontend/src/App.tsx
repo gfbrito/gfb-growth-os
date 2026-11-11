@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ArrowLeft,
   ChevronRight,
+  LogOut,
 } from 'lucide-react';
 import { AlertBanner } from './components/AlertBanner';
 import { ClientList } from './components/ClientList';
@@ -18,14 +19,24 @@ import { ClientWhatsApp } from './components/ClientWhatsApp';
 import { ClientMedia } from './components/ClientMedia';
 import { ClientMiniClickUp } from './components/ClientMiniClickUp';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
+import { type AuthUser, isClientUser, logout } from './auth';
 
 type AgencyView = 'clients' | 'new-client' | 'edit-client' | 'client-portal';
 
-export function App() {
-  const [userRole, setUserRole] = useState<'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT'>('MASTER_AGENCY');
+export function App({ user }: { user: AuthUser }) {
+  // O perfil vem do usuário logado. Operadores da agência usam a mesma visão da agência;
+  // o backend aplica as restrições de cada perfil.
+  const clientUser = isClientUser(user);
+  const userRole: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT' =
+    user.growthRole === 'CLIENT_OWNER' || user.growthRole === 'CLIENT_ATTENDANT' ? user.growthRole : 'MASTER_AGENCY';
   const [agencyView, setAgencyView] = useState<AgencyView>('client-portal');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [activeClient, setActiveClient] = useState<any>(null);
+
+  // Usuário de cliente nunca sai do portal do próprio cliente
+  const goToAgency = () => {
+    if (!clientUser) setAgencyView('clients');
+  };
 
   // Client Portal Tabs
   const [clientTab, setClientTab] = useState<ClientNavTab>('organic');
@@ -34,6 +45,16 @@ export function App() {
 
   // Load clients on initial mount
   useEffect(() => {
+    if (clientUser) {
+      if (!user.clientId) return;
+      fetch(`/api/clients/${user.clientId}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setActiveClient(d.client || d);
+        })
+        .catch((err) => console.error('Error fetching client:', err));
+      return;
+    }
     fetch('/api/clients')
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
@@ -45,10 +66,6 @@ export function App() {
       })
       .catch((err) => console.error('Error fetching clients:', err));
   }, []);
-
-  const handleRoleChange = (role: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT') => {
-    setUserRole(role);
-  };
 
   const handleClientSaved = () => {
     fetch('/api/clients')
@@ -100,7 +117,7 @@ export function App() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           {/* Logo Mark */}
           <div
-            onClick={() => setAgencyView('clients')}
+            onClick={goToAgency}
             style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
           >
             <div
@@ -139,7 +156,7 @@ export function App() {
           {agencyView === 'client-portal' && activeClient ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <button
-                onClick={() => setAgencyView('clients')}
+                onClick={goToAgency}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -206,26 +223,22 @@ export function App() {
             SendGate P2P
           </div>
 
-          {/* Role Switcher */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
-            <select
-              value={userRole}
-              onChange={(e) => handleRoleChange(e.target.value as any)}
-              style={{
-                background: '#0B0F19',
-                color: '#E2E8F0',
-                border: '1px solid var(--border-default)',
-                borderRadius: '6px',
-                padding: '4px 8px',
-                fontSize: '0.74rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+          {/* Usuário logado */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
+            <div style={{ textAlign: 'right', lineHeight: 1.2 }}>
+              <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
+              <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => logout()}
+              title="Sair"
+              aria-label="Sair"
+              style={{ padding: '5px 8px' }}
             >
-              <option value="MASTER_AGENCY">Agência (Master)</option>
-              <option value="CLIENT_OWNER">Cliente (Dono)</option>
-              <option value="CLIENT_ATTENDANT">Atendente (WhatsApp)</option>
-            </select>
+              <LogOut size={14} />
+            </button>
           </div>
         </div>
       </header>
@@ -242,7 +255,7 @@ export function App() {
             whatsappSubTab={whatsappSubTab}
             onSelectWhatsAppSubTab={setWhatsappSubTab}
             clientName={activeClient.tradeName || activeClient.name}
-            onSwitchToAgency={() => setAgencyView('clients')}
+            onSwitchToAgency={goToAgency}
             userRole={userRole}
           />
 
@@ -273,6 +286,7 @@ export function App() {
               )}
               {clientTab === 'whatsapp' && (
                 <ClientWhatsApp
+                  clientId={activeClient.id}
                   subTab={whatsappSubTab}
                   onChangeSubTab={setWhatsappSubTab}
                 />

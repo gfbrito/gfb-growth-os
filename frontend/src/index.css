@@ -367,3 +367,6 @@ textarea::placeholder {
 }
 
 
+
+@keyframes gfb-spin { to { transform: rotate(360deg); } }
+.animate-spin { animation: gfb-spin 0.9s linear infinite; }

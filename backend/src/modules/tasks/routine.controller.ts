@@ -1,13 +1,16 @@
 import { Request, Response } from "express";
-import { mockDb, MockTaskRoutine, MockRoutineTemplate, MockTask } from "../../services/mockDb.js";
+import { MockTask } from "../../services/domainTypes.js";
+import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
 import { getFirstScheduleDate, endTaskSeries } from "./recurrence.service.js";
+import { normalizeTemplate, toRoutine, toSubscription, taskCreateData } from "./task.mapper.js";
 
 /**
  * GET /api/task-routines
  * Lista todas as rotinas operacionais
  */
 export async function listTaskRoutines(req: Request, res: Response): Promise<void> {
-  res.json({ routines: mockDb.taskRoutines || [] });
+  const rows = await prisma.taskRoutine.findMany({ orderBy: { createdAt: "asc" } });
+  res.json({ routines: rows.map(toRoutine) });
 }
 
 /**
@@ -22,29 +25,19 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
     return;
   }
 
-  const newRoutine: MockTaskRoutine = {
-    id: `rtn_${Date.now()}`,
-    name: String(name).trim(),
-    description: description ? String(description).trim() : "",
-    templates: Array.isArray(templates)
-      ? templates.map((tpl: any, idx: number) => ({
-          id: tpl.id || `tpl_${Date.now()}_${idx}`,
-          title: tpl.title || "Tarefa de Rotina",
-          area: tpl.area || "OTHER",
-          priority: tpl.priority || "NORMAL",
-          visibility: tpl.visibility || "INTERNAL",
-          frequency: tpl.frequency || "WEEKLY",
-          weekday: tpl.weekday !== undefined ? Number(tpl.weekday) : 1,
-          dayOfMonth: tpl.dayOfMonth !== undefined ? Number(tpl.dayOfMonth) : undefined,
-          defaultChecklists: Array.isArray(tpl.defaultChecklists) ? tpl.defaultChecklists : [],
-        }))
-      : [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+  const now = nowIso();
+  const row = await prisma.taskRoutine.create({
+    data: {
+      id: genId("rtn"),
+      name: String(name).trim(),
+      description: description ? String(description).trim() : "",
+      templates: toJson(Array.isArray(templates) ? templates.map(normalizeTemplate) : []),
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
 
-  mockDb.taskRoutines.push(newRoutine);
-  res.status(201).json({ routine: newRoutine });
+  res.status(201).json({ routine: toRoutine(row) });
 }
 
 /**
@@ -53,33 +46,26 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
  */
 export async function updateTaskRoutine(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const routine = mockDb.taskRoutines.find((r) => r.id === id);
+  const existing = await prisma.taskRoutine.findUnique({ where: { id }, select: { id: true } });
 
-  if (!routine) {
+  if (!existing) {
     res.status(404).json({ error: "Rotina não encontrada" });
     return;
   }
 
   const { name, description, templates } = req.body;
 
-  if (name !== undefined) routine.name = String(name).trim();
-  if (description !== undefined) routine.description = String(description).trim();
-  if (Array.isArray(templates)) {
-    routine.templates = templates.map((tpl: any, idx: number) => ({
-      id: tpl.id || `tpl_${Date.now()}_${idx}`,
-      title: tpl.title || "Tarefa de Rotina",
-      area: tpl.area || "OTHER",
-      priority: tpl.priority || "NORMAL",
-      visibility: tpl.visibility || "INTERNAL",
-      frequency: tpl.frequency || "WEEKLY",
-      weekday: tpl.weekday !== undefined ? Number(tpl.weekday) : 1,
-      dayOfMonth: tpl.dayOfMonth !== undefined ? Number(tpl.dayOfMonth) : undefined,
-      defaultChecklists: Array.isArray(tpl.defaultChecklists) ? tpl.defaultChecklists : [],
-    }));
-  }
-  routine.updatedAt = new Date().toISOString();
+  const row = await prisma.taskRoutine.update({
+    where: { id },
+    data: {
+      ...(name !== undefined ? { name: String(name).trim() } : {}),
+      ...(description !== undefined ? { description: String(description).trim() } : {}),
+      ...(Array.isArray(templates) ? { templates: toJson(templates.map(normalizeTemplate)) } : {}),
+      updatedAt: nowIso(),
+    },
+  });
 
-  res.json({ routine });
+  res.json({ routine: toRoutine(row) });
 }
 
 /**
@@ -88,14 +74,13 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
  */
 export async function deleteTaskRoutine(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const index = mockDb.taskRoutines.findIndex((r) => r.id === id);
+  const { count } = await prisma.taskRoutine.deleteMany({ where: { id } });
 
-  if (index === -1) {
+  if (count === 0) {
     res.status(404).json({ error: "Rotina não encontrada" });
     return;
   }
 
-  mockDb.taskRoutines.splice(index, 1);
   res.status(204).send();
 }
 
@@ -104,7 +89,8 @@ export async function deleteTaskRoutine(req: Request, res: Response): Promise<vo
  * Lista inscrições de rotinas por cliente
  */
 export async function listClientRoutines(req: Request, res: Response): Promise<void> {
-  res.json({ subscriptions: mockDb.clientRoutineSubscriptions || [] });
+  const rows = await prisma.clientRoutineSubscription.findMany();
+  res.json({ subscriptions: rows.map(toSubscription) });
 }
 
 /**
@@ -118,24 +104,21 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
   const routineId = String(req.params.routineId);
   const { enabled, assignedUserId } = req.body;
 
-  const client = mockDb.clients.find((c) => c.id === clientId);
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } });
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
   }
 
-  const routine = mockDb.taskRoutines.find((r) => r.id === routineId);
-  if (!routine) {
+  const routineRow = await prisma.taskRoutine.findUnique({ where: { id: routineId } });
+  if (!routineRow) {
     res.status(404).json({ error: "Rotina não encontrada" });
     return;
   }
+  const routine = toRoutine(routineRow);
 
-  mockDb.clientRoutineSubscriptions = mockDb.clientRoutineSubscriptions || [];
-  let subscription = mockDb.clientRoutineSubscriptions.find(
-    (s) => s.clientId === clientId && s.routineId === routineId
-  );
-
-  const today = new Date().toISOString().split("T")[0];
+  const subKey = { clientId_routineId: { clientId, routineId } };
+  const today = todayDate();
 
   if (Boolean(enabled)) {
     // ATIVAR ROTINA
@@ -143,13 +126,14 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
     const createdTasks: MockTask[] = [];
 
     for (const template of routine.templates) {
-      const seriesId = `ser_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const seriesId = genId("ser");
       createdSeriesIds.push(seriesId);
 
       const firstDueDate = getFirstScheduleDate(template, today);
+      const now = nowIso();
 
-      const newTask: MockTask = {
-        id: `tsk_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+      createdTasks.push({
+        id: genId("tsk"),
         title: template.title,
         clientId: client.id,
         assignedUserId: assignedUserId || null,
@@ -174,56 +158,70 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
         },
         seriesEndedAt: null,
         checklists: (template.defaultChecklists || []).map((chkTitle, idx) => ({
-          id: `chk_${Date.now()}_${idx}`,
+          id: genId(`chk_${idx}`),
           title: chkTitle,
           done: false,
           position: idx,
         })),
         attachments: [],
         createdByUserId: (req.user as any)?.id || "usr_system",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
         completedAt: null,
         deletedAt: null,
-      };
-
-      mockDb.tasks.unshift(newTask);
-      createdTasks.push(newTask);
-    }
-
-    if (subscription) {
-      subscription.enabled = true;
-      subscription.assignedUserId = assignedUserId;
-      subscription.seriesIds = [...subscription.seriesIds, ...createdSeriesIds];
-    } else {
-      subscription = {
-        clientId,
-        routineId,
-        enabled: true,
-        assignedUserId,
-        seriesIds: createdSeriesIds,
-      };
-      mockDb.clientRoutineSubscriptions.push(subscription);
-    }
-
-    res.json({ success: true, enabled: true, subscription, createdCount: createdTasks.length });
-  } else {
-    // DESATIVAR ROTINA: Encerra as séries ativas daquele cliente para essa rotina (spec 9.2)
-    if (subscription) {
-      subscription.enabled = false;
-      const endedAt = new Date().toISOString();
-
-      subscription.seriesIds.forEach((sId) => {
-        mockDb.tasks.forEach((t) => {
-          if (t.seriesId === sId) {
-            t.seriesEndedAt = endedAt;
-            t.updatedAt = endedAt;
-          }
-        });
       });
     }
 
-    res.json({ success: true, enabled: false, subscription });
+    // Cria as ocorrências e atualiza a inscrição de forma atômica
+    const subscriptionRow = await prisma.$transaction(async (tx) => {
+      if (createdTasks.length > 0) {
+        await tx.task.createMany({ data: createdTasks.map(taskCreateData) });
+      }
+      return tx.clientRoutineSubscription.upsert({
+        where: subKey,
+        create: {
+          clientId,
+          routineId,
+          enabled: true,
+          assignedUserId: assignedUserId || null,
+          seriesIds: createdSeriesIds,
+        },
+        update: {
+          enabled: true,
+          assignedUserId: assignedUserId || null,
+          ...(createdSeriesIds.length > 0 ? { seriesIds: { push: createdSeriesIds } } : {}),
+        },
+      });
+    });
+
+    res.json({
+      success: true,
+      enabled: true,
+      subscription: toSubscription(subscriptionRow),
+      createdCount: createdTasks.length,
+    });
+  } else {
+    // DESATIVAR ROTINA: Encerra as séries ativas daquele cliente para essa rotina (spec 9.2)
+    const subscriptionRow = await prisma.$transaction(async (tx) => {
+      const existing = await tx.clientRoutineSubscription.findUnique({ where: subKey });
+      if (!existing) return null;
+
+      const endedAt = nowIso();
+      if (existing.seriesIds.length > 0) {
+        await tx.task.updateMany({
+          where: { seriesId: { in: existing.seriesIds } },
+          data: { seriesEndedAt: endedAt, updatedAt: endedAt },
+        });
+      }
+      return tx.clientRoutineSubscription.update({ where: subKey, data: { enabled: false } });
+    });
+
+    // Sem inscrição prévia, a chave "subscription" fica ausente (como no mock)
+    res.json({
+      success: true,
+      enabled: false,
+      subscription: subscriptionRow ? toSubscription(subscriptionRow) : undefined,
+    });
   }
 }
 
@@ -233,7 +231,7 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
  */
 export async function endSeriesController(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const result = endTaskSeries(id);
+  const result = await endTaskSeries(id);
 
   if (!result.success) {
     res.status(404).json({ error: result.error });

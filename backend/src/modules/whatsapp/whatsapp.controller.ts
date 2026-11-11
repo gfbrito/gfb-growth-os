@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
-import { mockDb, MockWhatsAppInstance } from "../../services/mockDb.js";
+import { Prisma } from "@prisma/client";
+import { MockChatMessage } from "../../services/domainTypes.js";
+import { prisma, toJson, fromJson } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
 import { sendGateService } from "../../services/sendGateService.js";
 import { warmingNetworkService } from "../../services/warmingNetworkService.js";
@@ -8,10 +10,11 @@ import { eventBus } from "../../services/eventBus.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 
 export async function listInstances(req: Request, res: Response): Promise<void> {
-  const disconnectedCount = mockDb.whatsappInstances.filter((i) => i.status === "DISCONNECTED").length;
+  const instances = await prisma.whatsAppInstance.findMany({ orderBy: { id: "asc" } });
+  const disconnectedCount = instances.filter((i) => i.status === "DISCONNECTED").length;
 
   res.json({
-    instances: mockDb.whatsappInstances,
+    instances,
     hasDisconnected: disconnectedCount > 0,
     disconnectedCount,
     safetyLockActive: disconnectedCount > 0,
@@ -22,7 +25,7 @@ export async function createInstance(req: Request, res: Response): Promise<void>
   const { name, phone, instanceKey } = req.body;
 
   const key = instanceKey || `aqc_inst_${Date.now().toString().slice(-4)}`;
-  const newInst: MockWhatsAppInstance = {
+  const instanceData = {
     id: `inst_${Date.now()}`,
     name: name || `Chip Atendimento ${key}`,
     instanceKey: key,
@@ -36,7 +39,17 @@ export async function createInstance(req: Request, res: Response): Promise<void>
     proxy: "Proxy Residencial SP-01",
   };
 
-  mockDb.whatsappInstances.push(newInst);
+  let newInst;
+  try {
+    newInst = await prisma.whatsAppInstance.create({ data: instanceData });
+  } catch (err) {
+    // instanceKey é única no banco (o mock aceitava duplicatas silenciosamente)
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      res.status(409).json({ error: "Já existe uma instância com esta instanceKey" });
+      return;
+    }
+    throw err;
+  }
 
   eventBus.broadcast({
     type: "INSTANCE_STATUS_CHANGED",
@@ -50,23 +63,25 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
   const instanceKey = String(req.params.instanceKey);
   const { status } = req.body;
 
-  const inst = mockDb.whatsappInstances.find((i) => i.instanceKey === instanceKey);
-  if (!inst) {
+  const current = await prisma.whatsAppInstance.findUnique({ where: { instanceKey } });
+  if (!current) {
     res.status(404).json({ error: "Instância não encontrada" });
     return;
   }
 
-  if (status) {
-    inst.status = status;
-  } else {
-    inst.status = inst.status === "CONNECTED" ? "DISCONNECTED" : "CONNECTED";
-  }
+  const nextStatus = status ? status : current.status === "CONNECTED" ? "DISCONNECTED" : "CONNECTED";
+  const inst = await prisma.whatsAppInstance.update({
+    where: { instanceKey },
+    data: { status: nextStatus },
+  });
 
   // Prevenção automática e tarefas de sistema (spec 10.1 & A5.1)
   if (inst.status === "DISCONNECTED") {
     warmingNetworkService.handleChipDisconnect(instanceKey);
-    ensureSystemTask({
-      clientId: inst.clientId || "cli_bruna_ppp",
+    // await defensivo: o serviço de tarefas pode ter virado assíncrono na migração
+    await ensureSystemTask({
+      // Chip compartilhado (sem cliente) gera tarefa interna da agência
+      clientId: inst.clientId ?? null,
       sourceRef: `instance-down:${instanceKey}`,
       title: `Reconectar chip ${inst.name || instanceKey}`,
       area: "WHATSAPP",
@@ -74,7 +89,7 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
       link: "/whatsapp/chips",
     });
   } else if (inst.status === "CONNECTED") {
-    resolveSystemTask(`instance-down:${instanceKey}`);
+    await resolveSystemTask(`instance-down:${instanceKey}`);
   }
 
   eventBus.broadcast({
@@ -112,12 +127,14 @@ export async function connectInstance(req: Request, res: Response): Promise<void
 
 export async function listChats(req: Request, res: Response): Promise<void> {
   const { clientId } = req.query;
-  const disconnected = mockDb.whatsappInstances.find((i) => i.status === "DISCONNECTED");
-
-  let conversations = mockDb.chatConversations;
-  if (clientId) {
-    conversations = conversations.filter((c) => c.clientId === clientId);
-  }
+  const [disconnected, conversations] = await Promise.all([
+    prisma.whatsAppInstance.findFirst({ where: { status: "DISCONNECTED" }, orderBy: { id: "asc" } }),
+    prisma.chatConversation.findMany({
+      where: clientId ? { clientId: String(clientId) } : {},
+      // ids "chat_<timestamp>": desc = mais recentes primeiro (o mock fazia unshift)
+      orderBy: { id: "desc" },
+    }),
+  ]);
 
   const enriched = conversations.map((c) => ({
     ...c,
@@ -138,7 +155,11 @@ export async function listChats(req: Request, res: Response): Promise<void> {
 }
 
 export async function openChat(req: Request, res: Response): Promise<void> {
-  const { leadId, phone, contactName, instanceKey, clientId = "cli_bruna_ppp" } = req.body;
+  const { leadId, phone, contactName, instanceKey, clientId } = req.body;
+  if (!clientId) {
+    res.status(400).json({ error: "clientId é obrigatório" });
+    return;
+  }
 
   if (!phone || typeof phone !== "string") {
     res.status(400).json({ error: "Telefone é obrigatório para abrir uma conversa" });
@@ -154,27 +175,38 @@ export async function openChat(req: Request, res: Response): Promise<void> {
   const normalizedPhone = '+' + digitsOnly;
 
   // Busca conversa existente do mesmo cliente com o mesmo telefone normalizado
-  const existing = mockDb.chatConversations.find((c) => {
-    if (c.clientId !== clientId) return false;
+  // (carrega só id/telefones do cliente; a comparação por dígitos é feita em memória)
+  const candidates = await prisma.chatConversation.findMany({
+    where: { clientId },
+    select: { id: true, phone: true, contactPhone: true, leadId: true },
+    orderBy: { id: "desc" },
+  });
+  const existingRef = candidates.find((c) => {
     const cPhoneDigits = (c.phone || c.contactPhone || "").replace(/\D/g, "");
     return cPhoneDigits === digitsOnly;
   });
 
-  if (existing) {
-    if (leadId && !existing.leadId) {
-      existing.leadId = leadId;
+  if (existingRef) {
+    const patch: { leadId?: string; phone?: string } = {};
+    if (leadId && !existingRef.leadId) {
+      patch.leadId = leadId;
     }
-    if (!existing.phone) {
-      existing.phone = normalizedPhone;
+    if (!existingRef.phone) {
+      patch.phone = normalizedPhone;
     }
+    const existing =
+      Object.keys(patch).length > 0
+        ? await prisma.chatConversation.update({ where: { id: existingRef.id }, data: patch })
+        : await prisma.chatConversation.findUnique({ where: { id: existingRef.id } });
     res.json({ conversation: existing });
     return;
   }
 
   // Verifica se o cliente possui alguma instância conectada
-  const activeInstance = mockDb.whatsappInstances.find(
-    (i) => (instanceKey ? i.instanceKey === instanceKey : true) && i.status === "CONNECTED"
-  );
+  const activeInstance = await prisma.whatsAppInstance.findFirst({
+    where: { status: "CONNECTED", ...(instanceKey ? { instanceKey } : {}) },
+    orderBy: { id: "asc" },
+  });
 
   if (!activeInstance) {
     res.status(409).json({
@@ -200,24 +232,31 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     lastMessageTime: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     tags: ["Lead"],
     notes: "",
-    messages: [],
+    messages: [] as MockChatMessage[],
   };
 
-  mockDb.chatConversations.unshift(newConv);
-  res.status(201).json({ conversation: newConv });
+  const created = await prisma.chatConversation.create({
+    data: { ...newConv, messages: toJson(newConv.messages) },
+  });
+  res.status(201).json({ conversation: created });
 }
 
 export async function sendChatMessage(req: Request, res: Response): Promise<void> {
   const { conversationId, text } = req.body;
-  const conv = mockDb.chatConversations.find((c) => c.id === conversationId);
+  const conv = conversationId
+    ? await prisma.chatConversation.findUnique({
+        where: { id: String(conversationId) },
+        select: { id: true, chipKey: true, contactName: true },
+      })
+    : null;
   if (!conv) {
     res.status(404).json({ error: "Conversa não encontrada" });
     return;
   }
 
   // Passar pelo crivo do SendGate Anti-Ban
-  const instanceKey = conv.chipKey || "aqc_bruna_01";
-  const dispatchPlan = sendGateService.planDispatch({
+  const instanceKey = conv.chipKey || "";
+  const dispatchPlan = await sendGateService.planDispatch({
     instanceKey,
     rawText: text,
     leadName: conv.contactName,
@@ -242,9 +281,29 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
     status: "DELIVERED" as const,
   };
 
-  conv.messages.push(newMsg);
-  conv.lastMessage = finalMsgText;
-  conv.lastMessageTime = newMsg.time;
+  // Append em messages (Json) por read-modify-write dentro de transação, com lock da
+  // linha (FOR UPDATE) para não perder mensagens enviadas em paralelo.
+  const appended = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id = ${conv.id} FOR UPDATE`;
+    const fresh = await tx.chatConversation.findUnique({ where: { id: conv.id }, select: { messages: true } });
+    if (!fresh) return false;
+    const messages = fromJson<MockChatMessage[]>(fresh.messages, []);
+    messages.push(newMsg);
+    await tx.chatConversation.update({
+      where: { id: conv.id },
+      data: {
+        messages: toJson(messages),
+        lastMessage: finalMsgText,
+        lastMessageTime: newMsg.time,
+      },
+    });
+    return true;
+  });
+
+  if (!appended) {
+    res.status(404).json({ error: "Conversa não encontrada" });
+    return;
+  }
 
   res.json({
     success: true,
@@ -261,9 +320,9 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
  * Preview do motor SendGate (Spintax + Jitter Gaussiano)
  */
 export async function previewSendGate(req: Request, res: Response): Promise<void> {
-  const { text, instanceKey = "aqc_bruna_01", leadName = "Lead Exemplo" } = req.body;
+  const { text, instanceKey = "", leadName = "Contato" } = req.body;
 
-  const plan = sendGateService.planDispatch({
+  const plan = await sendGateService.planDispatch({
     instanceKey,
     rawText: text || "{Olá|Oi|Tudo bem}, {nome}! Segue seu {acesso|link exclusivo}.",
     leadName,
@@ -314,7 +373,7 @@ export async function triggerWarmingStep(req: Request, res: Response): Promise<v
 export async function searchLeadRadar(req: Request, res: Response): Promise<void> {
   const { niche, location, onlyWithWhatsApp } = req.query;
 
-  const result = leadRadarService.search({
+  const result = await leadRadarService.search({
     niche: niche as string,
     location: location as string,
     onlyWithWhatsApp: onlyWithWhatsApp === "true",
@@ -330,6 +389,10 @@ export async function importLeadRadar(req: Request, res: Response): Promise<void
     return;
   }
 
-  const result = leadRadarService.importToCrm(items, (clientId as string) || "cli_bruna_ppp");
+  if (!clientId) {
+    res.status(400).json({ error: "clientId é obrigatório" });
+    return;
+  }
+  const result = await leadRadarService.importToCrm(items, clientId as string);
   res.json({ success: true, ...result });
 }

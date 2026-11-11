@@ -4,7 +4,7 @@
  * com validação de WhatsApp e importação com 1 clique para o CRM.
  */
 
-import { mockDb, MockLead } from "./mockDb.js";
+import { prisma, nowIso } from "./db.js";
 import { identityService } from "./identityService.js";
 import { eventBus } from "./eventBus.js";
 
@@ -25,6 +25,9 @@ export interface LeadRadarResult {
   instagram?: string;
   isImported: boolean;
 }
+
+/** Lead devolvido pelo identityService (Prisma Lead após a migração). */
+type ImportedLead = Awaited<ReturnType<typeof identityService.resolveOrCreateLead>>;
 
 export class LeadRadarService {
   private databaseMockPool: LeadRadarResult[] = [
@@ -113,11 +116,11 @@ export class LeadRadarService {
   /**
    * Realiza busca geolocalizada e por nicho no radar
    */
-  public search(params: { niche?: string; location?: string; onlyWithWhatsApp?: boolean }): {
+  public async search(params: { niche?: string; location?: string; onlyWithWhatsApp?: boolean }): Promise<{
     results: LeadRadarResult[];
     totalFound: number;
     filters: typeof params;
-  } {
+  }> {
     const nicheTerm = (params.niche || "").toLowerCase().trim();
     const locTerm = (params.location || "").toLowerCase().trim();
 
@@ -144,7 +147,12 @@ export class LeadRadarService {
     }
 
     // Marca status se já está no CRM
-    const leadsPhones = new Set(mockDb.leads.map((l) => l.phone));
+    // Consulta só os telefones do resultado (não carrega a tabela inteira de leads)
+    const existing = await prisma.lead.findMany({
+      where: { phone: { in: filtered.map((item) => item.phone) } },
+      select: { phone: true },
+    });
+    const leadsPhones = new Set(existing.map((l) => l.phone));
     const enriched = filtered.map((item) => ({
       ...item,
       isImported: item.isImported || leadsPhones.has(item.phone),
@@ -160,14 +168,15 @@ export class LeadRadarService {
   /**
    * Importa um ou vários contatos do LeadRadar para o CRM
    */
-  public importToCrm(
+  public async importToCrm(
     items: LeadRadarResult[],
-    clientId: string = "cli_bruna_ppp"
-  ): { importedCount: number; leads: MockLead[] } {
-    const importedLeads: MockLead[] = [];
+    clientId: string
+  ): Promise<{ importedCount: number; leads: ImportedLead[] }> {
+    const importedLeads: ImportedLead[] = [];
 
     for (const item of items) {
-      const lead = identityService.resolveOrCreateLead({
+      // identityService pode ser síncrono ou assíncrono (migração em andamento): await defensivo
+      const lead = await identityService.resolveOrCreateLead({
         clientId,
         name: item.contactName || item.businessName,
         phone: item.phone,
@@ -176,6 +185,11 @@ export class LeadRadarService {
 
       lead.temperature = "COLD";
       lead.stage = "LEAD";
+      // updateMany: não falha caso o lead ainda não esteja persistido
+      await prisma.lead.updateMany({
+        where: { id: lead.id },
+        data: { temperature: "COLD", stage: "LEAD", updatedAt: nowIso() },
+      });
 
       // Marca item como importado no pool
       const poolItem = this.databaseMockPool.find((p) => p.id === item.id);

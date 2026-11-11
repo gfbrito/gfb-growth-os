@@ -4,11 +4,22 @@
  */
 
 import { Request, Response } from "express";
-import { mockDb, MockLead } from "../../services/mockDb.js";
-import { ruleEngineService } from "./ruleEngine.service.js";
+import { prisma, nowIso } from "../../services/db.js";
+import {
+  ruleEngineService,
+  listClientRules,
+  ensureDefaultRulesForClient,
+  toConversionRule,
+  conversionRuleToData,
+  registerDispatchedRule,
+  persistLeadCycle,
+} from "./ruleEngine.service.js";
 import { leadOriginCaptureService, websiteClickTrackerService } from "./whatsappAdapter.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
-import { ConversionRule, createDefaultLocalBusinessRules } from "./conversion.types.js";
+import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
+
+/** Funil padrão devolvido quando o cliente ainda não tem etapas próprias. */
+const DEFAULT_STAGES = [...LOCAL_BUSINESS_DEFAULT_STAGES];
 
 // ==========================================
 // 1. REGRAS DE CONVERSÃO (CRUD)
@@ -16,14 +27,15 @@ import { ConversionRule, createDefaultLocalBusinessRules } from "./conversion.ty
 
 export async function listConversionRules(req: Request, res: Response): Promise<void> {
   const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
-  const client = mockDb.clients.find((c) => c.id === clientId);
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
 
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
   }
 
-  const rules = mockDb.conversionRules.filter((r) => r.clientId === clientId);
+  // Cria lazily as regras padrão de NEGOCIO_LOCAL se o cliente ainda não tiver nenhuma
+  const rules = await listClientRules(client);
   res.json({
     rules,
     client: {
@@ -34,7 +46,7 @@ export async function listConversionRules(req: Request, res: Response): Promise<
       simulationMode: client.simulationMode,
       wabaAccountId: client.wabaAccountId,
       wabaDatasetId: client.wabaDatasetId,
-      stages: client.stages || ["Novo Lead", "Em Atendimento", "Qualificado", "Proposta", "Venda", "Perdido"],
+      stages: client.stages && client.stages.length > 0 ? client.stages : DEFAULT_STAGES,
     },
   });
 }
@@ -68,7 +80,7 @@ export async function createConversionRule(req: Request, res: Response): Promise
     return;
   }
 
-  const validation = ruleEngineService.validateRule(clientId, { metaEvent });
+  const validation = await ruleEngineService.validateRule(clientId, { metaEvent });
   if (!validation.valid) {
     res.status(400).json({ error: validation.error });
     return;
@@ -91,7 +103,7 @@ export async function createConversionRule(req: Request, res: Response): Promise
     isPrimaryForStage: Boolean(isPrimaryForStage),
   };
 
-  mockDb.conversionRules.push(newRule);
+  await prisma.conversionRule.create({ data: conversionRuleToData(newRule) });
   res.status(201).json({ success: true, rule: newRule });
 }
 
@@ -103,15 +115,16 @@ export async function updateConversionRule(req: Request, res: Response): Promise
   }
 
   const id = String(req.params.id);
-  const rule = mockDb.conversionRules.find((r) => r.id === id);
+  const row = await prisma.conversionRule.findUnique({ where: { id } });
 
-  if (!rule) {
+  if (!row) {
     res.status(404).json({ error: "Regra não encontrada" });
     return;
   }
+  const rule = toConversionRule(row);
 
   if (req.body.metaEvent) {
-    const validation = ruleEngineService.validateRule(rule.clientId, { id: rule.id, metaEvent: req.body.metaEvent });
+    const validation = await ruleEngineService.validateRule(rule.clientId, { id: rule.id, metaEvent: req.body.metaEvent });
     if (!validation.valid) {
       res.status(400).json({ error: validation.error });
       return;
@@ -131,7 +144,10 @@ export async function updateConversionRule(req: Request, res: Response): Promise
   if (req.body.requiresConfirmation !== undefined) rule.requiresConfirmation = req.body.requiresConfirmation;
   if (req.body.isPrimaryForStage !== undefined) rule.isPrimaryForStage = req.body.isPrimaryForStage;
 
-  res.json({ success: true, rule });
+  const { id: _id, clientId: _clientId, ...data } = conversionRuleToData(rule);
+  const updated = await prisma.conversionRule.update({ where: { id }, data });
+
+  res.json({ success: true, rule: toConversionRule(updated) });
 }
 
 export async function deleteConversionRule(req: Request, res: Response): Promise<void> {
@@ -142,13 +158,12 @@ export async function deleteConversionRule(req: Request, res: Response): Promise
   }
 
   const id = String(req.params.id);
-  const index = mockDb.conversionRules.findIndex((r) => r.id === id);
-  if (index === -1) {
+  const { count } = await prisma.conversionRule.deleteMany({ where: { id } });
+  if (count === 0) {
     res.status(404).json({ error: "Regra não encontrada" });
     return;
   }
 
-  mockDb.conversionRules.splice(index, 1);
   res.json({ success: true, message: "Regra excluída com sucesso" });
 }
 
@@ -158,9 +173,10 @@ export async function deleteConversionRule(req: Request, res: Response): Promise
 
 export async function listReviewQueue(req: Request, res: Response): Promise<void> {
   const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
-  const items = mockDb.conversionReviewQueue.filter(
-    (item) => item.clientId === clientId && item.status === "PENDING"
-  );
+  const items = await prisma.conversionReviewQueueItem.findMany({
+    where: { clientId, status: "PENDING" },
+    orderBy: { createdAt: "desc" },
+  });
   res.json({ items });
 }
 
@@ -172,16 +188,19 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
   }
 
   const id = String(req.params.id);
-  const item = mockDb.conversionReviewQueue.find((i) => i.id === id);
+  const item = await prisma.conversionReviewQueueItem.findUnique({ where: { id } });
 
   if (!item || item.status !== "PENDING") {
     res.status(404).json({ error: "Item não encontrado ou já processado" });
     return;
   }
 
-  const client = mockDb.clients.find((c) => c.id === item.clientId);
-  const lead = mockDb.leads.find((l) => l.id === item.leadId);
-  const rule = mockDb.conversionRules.find((r) => r.id === item.ruleId);
+  const [client, lead, ruleRow] = await Promise.all([
+    prisma.client.findUnique({ where: { id: item.clientId } }),
+    prisma.lead.findUnique({ where: { id: item.leadId } }),
+    prisma.conversionRule.findUnique({ where: { id: item.ruleId } }),
+  ]);
+  const rule = ruleRow ? toConversionRule(ruleRow) : null;
 
   if (!client || !lead || !rule) {
     res.status(400).json({ error: "Cliente, Lead ou Regra associada não encontrados" });
@@ -190,24 +209,44 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
 
   const confirmedValueCents = req.body.valueCents ? BigInt(req.body.valueCents) : item.proposedValueCents;
 
-  // Dispara evento confirmado
-  const cycle = lead.currentCycle || 1;
-  const dispatchResult = await conversionRouterService.routeAndDispatch({
-    client,
-    lead,
-    rule,
-    cycle,
-    amountCents: confirmedValueCents,
+  // Trava contra aprovação dupla concorrente: só segue quem conseguir tirar o item de PENDING
+  const claimed = await prisma.conversionReviewQueueItem.updateMany({
+    where: { id, status: "PENDING" },
+    data: {
+      status: "APPROVED",
+      reviewedAt: nowIso(),
+      reviewedBy: req.user?.name || "Gestor",
+    },
   });
-
-  mockDb.registerDispatchedRule(lead.id, rule.id, cycle);
-  if (rule.closesCycle) {
-    lead.currentCycle = cycle + 1;
+  if (claimed.count === 0) {
+    res.status(404).json({ error: "Item não encontrado ou já processado" });
+    return;
   }
 
-  item.status = "APPROVED";
-  item.reviewedAt = new Date().toISOString();
-  item.reviewedBy = req.user?.name || "Gestor";
+  // Dispara evento confirmado
+  const cycle = lead.currentCycle || 1;
+  let dispatchResult;
+  try {
+    dispatchResult = await conversionRouterService.routeAndDispatch({
+      client,
+      lead,
+      rule,
+      cycle,
+      amountCents: confirmedValueCents,
+    });
+  } catch (err) {
+    // Falha inesperada (ex: banco): devolve o item à fila, como o mock (que só marcava após o envio)
+    await prisma.conversionReviewQueueItem.update({
+      where: { id },
+      data: { status: "PENDING", reviewedAt: null, reviewedBy: null },
+    });
+    throw err;
+  }
+
+  await registerDispatchedRule(lead.id, rule.id, cycle);
+  if (rule.closesCycle) {
+    await persistLeadCycle(lead, cycle + 1);
+  }
 
   res.json({
     success: true,
@@ -218,16 +257,20 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
 
 export async function rejectReviewQueueItem(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const item = mockDb.conversionReviewQueue.find((i) => i.id === id);
+  // Atualização condicional (só PENDING): atômica e já valida existência/estado
+  const { count } = await prisma.conversionReviewQueueItem.updateMany({
+    where: { id, status: "PENDING" },
+    data: {
+      status: "REJECTED",
+      reviewedAt: nowIso(),
+      reviewedBy: req.user?.name || "Operador",
+    },
+  });
 
-  if (!item || item.status !== "PENDING") {
+  if (count === 0) {
     res.status(404).json({ error: "Item não encontrado ou já processado" });
     return;
   }
-
-  item.status = "REJECTED";
-  item.reviewedAt = new Date().toISOString();
-  item.reviewedBy = req.user?.name || "Operador";
 
   res.json({ success: true, message: "Item rejeitado com sucesso" });
 }
@@ -240,10 +283,10 @@ export async function listAuditLogs(req: Request, res: Response): Promise<void> 
   const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
   const railFilter = req.query.rail as string;
 
-  let logs = mockDb.conversionAuditLogs.filter((l) => l.clientId === clientId);
-  if (railFilter) {
-    logs = logs.filter((l) => l.rail === railFilter);
-  }
+  const logs = await prisma.conversionAuditLog.findMany({
+    where: { clientId, ...(railFilter ? { rail: railFilter } : {}) },
+    orderBy: { timestamp: "desc" },
+  });
 
   res.json({ logs });
 }
@@ -252,11 +295,22 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
   const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
   const { clientId = "cli_sorriso_local", businessType, conversionTrackingEnabled, simulationMode, wabaAccountId, wabaDatasetId } = req.body;
 
-  const client = mockDb.clients.find((c) => c.id === clientId);
+  const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
   }
+
+  const data: {
+    businessType?: string;
+    stages?: string[];
+    simulationMode?: boolean;
+    conversionTrackingEnabled?: boolean;
+    wabaAccountId?: string | null;
+    wabaDatasetId?: string | null;
+    updatedAt?: string;
+  } = {};
+  let seedLocalRules = false;
 
   // Regra de permissão: Mudança de businessType e desligar modo simulação SÓ pela agência (MASTER_AGENCY)
   if (businessType && businessType !== client.businessType) {
@@ -264,15 +318,12 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
       res.status(403).json({ error: "Apenas a agência (MASTER_AGENCY) pode alterar o tipo de negócio do cliente." });
       return;
     }
-    client.businessType = businessType;
+    data.businessType = businessType;
 
     // Se mudou para NEGOCIO_LOCAL, popula regras e funil padrão se ainda não existirem
     if (businessType === "NEGOCIO_LOCAL") {
-      client.stages = ["Novo Lead", "Em Atendimento", "Qualificado", "Proposta", "Venda", "Perdido"];
-      const existingRules = mockDb.conversionRules.filter((r) => r.clientId === client.id);
-      if (existingRules.length === 0) {
-        mockDb.conversionRules.push(...createDefaultLocalBusinessRules(client.id));
-      }
+      data.stages = [...DEFAULT_STAGES];
+      seedLocalRules = true;
     }
   }
 
@@ -281,25 +332,33 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
       res.status(403).json({ error: "Apenas a agência (MASTER_AGENCY) pode alternar o Modo Simulação." });
       return;
     }
-    client.simulationMode = simulationMode;
+    data.simulationMode = simulationMode;
   }
 
-  if (conversionTrackingEnabled !== undefined) {
-    client.conversionTrackingEnabled = conversionTrackingEnabled;
+  if (conversionTrackingEnabled !== undefined) data.conversionTrackingEnabled = conversionTrackingEnabled;
+  if (wabaAccountId !== undefined) data.wabaAccountId = wabaAccountId;
+  if (wabaDatasetId !== undefined) data.wabaDatasetId = wabaDatasetId;
+
+  // Todas as validações acontecem antes de qualquer escrita; grava tudo de uma vez
+  const updated =
+    Object.keys(data).length > 0
+      ? await prisma.client.update({ where: { id: client.id }, data: { ...data, updatedAt: nowIso() } })
+      : client;
+
+  if (seedLocalRules) {
+    await ensureDefaultRulesForClient(updated);
   }
-  if (wabaAccountId !== undefined) client.wabaAccountId = wabaAccountId;
-  if (wabaDatasetId !== undefined) client.wabaDatasetId = wabaDatasetId;
 
   res.json({
     success: true,
     client: {
-      id: client.id,
-      name: client.name,
-      businessType: client.businessType,
-      conversionTrackingEnabled: client.conversionTrackingEnabled,
-      simulationMode: client.simulationMode,
-      wabaAccountId: client.wabaAccountId,
-      wabaDatasetId: client.wabaDatasetId,
+      id: updated.id,
+      name: updated.name,
+      businessType: updated.businessType,
+      conversionTrackingEnabled: updated.conversionTrackingEnabled,
+      simulationMode: updated.simulationMode,
+      wabaAccountId: updated.wabaAccountId,
+      wabaDatasetId: updated.wabaDatasetId,
     },
   });
 }
@@ -325,7 +384,7 @@ export async function createWebsiteTrackingClick(req: Request, res: Response): P
   const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0] || req.ip;
   const userAgent = req.headers["user-agent"] || "";
 
-  const result = websiteClickTrackerService.registerClick({
+  const result = await websiteClickTrackerService.registerClick({
     clientId,
     phoneDestination,
     baseMessage,
@@ -367,27 +426,34 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
     const e164Phone = cleanPhone.startsWith("55") ? `+${cleanPhone}` : `+55${cleanPhone}`;
 
     // 1. Localiza ou cria o lead
-    let lead = mockDb.leads.find((l) => l.clientId === clientId && l.phone === e164Phone);
+    let lead = await prisma.lead.findFirst({
+      where: { clientId, phone: e164Phone },
+      orderBy: { createdAt: "asc" },
+    });
     if (!lead) {
-      lead = {
-        id: `lead_wa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        clientId,
-        name: contactName || "Novo Lead WhatsApp",
-        email: `${cleanPhone}@lead.whatsapp.com`,
-        phone: e164Phone,
-        temperature: "WARM",
-        stage: "LEAD",
-        rfmPoints: 10,
-        totalSpentCents: BigInt(0),
-        purchaseCount: 0,
-        lastSeen: new Date().toISOString(),
-        currentCycle: 1,
-      };
-      mockDb.leads.unshift(lead);
+      const now = nowIso();
+      lead = await prisma.lead.create({
+        data: {
+          id: `lead_wa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          clientId,
+          name: contactName || "Novo Lead WhatsApp",
+          email: `${cleanPhone}@lead.whatsapp.com`,
+          phone: e164Phone,
+          temperature: "WARM",
+          stage: "LEAD",
+          rfmPoints: 10,
+          totalSpentCents: BigInt(0),
+          purchaseCount: 0,
+          lastSeen: now,
+          currentCycle: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
     }
 
     // 2. Captura e congela a origem na primeira mensagem (CTWA vs Clique no Site vs Sem Identificador)
-    const origin = leadOriginCaptureService.captureAndLockOrigin(lead, {
+    const origin = await leadOriginCaptureService.captureAndLockOrigin(lead, {
       messageText,
       rawWebhook,
     });
@@ -432,17 +498,17 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
     return;
   }
 
-  const client = mockDb.clients.find((c) => c.id === clientId);
-  const lead = mockDb.leads.find((l) => l.id === leadId);
+  const [client, lead] = await Promise.all([
+    prisma.client.findUnique({ where: { id: clientId } }),
+    prisma.lead.findUnique({ where: { id: String(leadId) } }),
+  ]);
 
   if (!client || !lead) {
     res.status(404).json({ error: "Cliente ou Lead não encontrado" });
     return;
   }
 
-  const purchaseRule = mockDb.conversionRules.find(
-    (r) => r.clientId === clientId && r.metaEvent === "Purchase" && r.isActive
-  );
+  const [purchaseRule] = await listClientRules(client, { metaEvent: "Purchase", isActive: true });
 
   if (!purchaseRule) {
     res.status(400).json({ error: "Nenhuma regra mapeada para Purchase ativa neste cliente." });
@@ -461,24 +527,29 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
     amountCents: valBigInt,
   });
 
-  mockDb.registerDispatchedRule(lead.id, purchaseRule.id, cycle);
-  lead.stage = "BUYER";
-  lead.purchaseCount += 1;
-  lead.totalSpentCents += valBigInt;
+  await registerDispatchedRule(lead.id, purchaseRule.id, cycle);
 
-  if (purchaseRule.closesCycle) {
-    lead.currentCycle = cycle + 1;
-  }
+  // Incremento atômico de compras/valor + etapa e ciclo numa única escrita
+  const updatedLead = await prisma.lead.update({
+    where: { id: lead.id },
+    data: {
+      stage: "BUYER",
+      purchaseCount: { increment: 1 },
+      totalSpentCents: { increment: valBigInt },
+      ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}),
+      updatedAt: nowIso(),
+    },
+  });
 
   res.json({
     success: true,
     message: "Venda marcada com sucesso!",
     dispatchResult,
     lead: {
-      id: lead.id,
-      stage: lead.stage,
-      totalSpentCents: lead.totalSpentCents,
-      currentCycle: lead.currentCycle,
+      id: updatedLead.id,
+      stage: updatedLead.stage,
+      totalSpentCents: updatedLead.totalSpentCents,
+      currentCycle: updatedLead.currentCycle,
     },
   });
 }

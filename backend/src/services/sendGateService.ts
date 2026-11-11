@@ -4,7 +4,7 @@
  * Janela Estrita de Atendimento (08h-21h) e Bloqueio Preventivo de Filas.
  */
 
-import { mockDb } from "./mockDb.js";
+import { prisma } from "./db.js";
 import { logger } from "../utils/logger.js";
 
 export interface SendGateDispatchPlan {
@@ -85,12 +85,15 @@ class SendGateService {
   /**
    * Prepara o plano de disparo inteligente para uma mensagem
    */
-  public planDispatch(params: {
+  public async planDispatch(params: {
     instanceKey: string;
     rawText: string;
     leadName?: string;
-  }): SendGateDispatchPlan {
-    const instance = mockDb.whatsappInstances.find((i) => i.instanceKey === params.instanceKey);
+  }): Promise<SendGateDispatchPlan> {
+    const instance = await prisma.whatsAppInstance.findUnique({
+      where: { instanceKey: params.instanceKey },
+      select: { status: true },
+    });
 
     // 1. Bloqueio Preventivo: Chip Desconectado ou Quarentenado
     if (!instance || instance.status === "DISCONNECTED" || instance.status === "QUARANTINED") {

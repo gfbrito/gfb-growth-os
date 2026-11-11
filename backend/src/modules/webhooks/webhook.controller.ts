@@ -6,10 +6,26 @@
 
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
-import { mockDb } from "../../services/mockDb.js";
+
+/**
+ * Cliente dono do webhook. Os endpoints legados não carregam o cliente na URL,
+ * então aceitamos ?clientId=... (ou header x-client-id) e caímos no cliente
+ * padrão histórico — agora responde 400 quando nada é informado.
+ */
+function resolveWebhookClientId(req: Request): string {
+  return (
+    (req.query.clientId as string) ||
+    (req.headers["x-client-id"] as string) ||
+    (req.body && typeof req.body.clientId === "string" ? req.body.clientId : "")
+  );
+}
 
 export const handleKiwifyWebhook = async (req: Request, res: Response) => {
   try {
+    const clientId = resolveWebhookClientId(req);
+    if (!clientId) {
+      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+    }
     const payload = req.body || {};
     const status = payload.order_status || payload.event;
     const customer = payload.Customer || payload.customer || {};
@@ -27,8 +43,8 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
     };
 
     if (status === "paid" || status === "approved") {
-      const result = identityService.processApprovedPurchase({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processApprovedPurchase({
+        clientId,
         customerName: customer.full_name || "Cliente Kiwify",
         customerEmail: customer.email || "",
         customerPhone: customer.mobile || "",
@@ -51,8 +67,8 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
     }
 
     if (status === "cart_abandoned" || status === "abandoned_cart") {
-      const result = identityService.processAbandonedCart({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processAbandonedCart({
+        clientId,
         customerName: customer.full_name || "Lead Carrinho Kiwify",
         customerEmail: customer.email || "",
         customerPhone: customer.mobile || "",
@@ -72,8 +88,8 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
     }
 
     if (status === "waiting_payment") {
-      const lead = identityService.resolveOrCreateLead({
-        clientId: "cli_bruna_ppp",
+      const lead = await identityService.resolveOrCreateLead({
+        clientId,
         name: customer.full_name,
         email: customer.email,
         phone: customer.mobile,
@@ -83,7 +99,7 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
 
       identityService.addTimelineEvent({
         leadId: lead.id,
-        clientId: "cli_bruna_ppp",
+        clientId,
         type: "PIX_GENERATED",
         title: `Pix/Boleto Gerado: ${product.product_name || "Produto Digital"}`,
         description: `Aguardando liquidação de R$ ${(Number(amountCents) / 100).toFixed(2)}.`,
@@ -103,6 +119,10 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
 
 export const handleHotmartWebhook = async (req: Request, res: Response) => {
   try {
+    const clientId = resolveWebhookClientId(req);
+    if (!clientId) {
+      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+    }
     const payload = req.body || {};
     const event = payload.event;
     const data = payload.data || {};
@@ -112,8 +132,8 @@ export const handleHotmartWebhook = async (req: Request, res: Response) => {
     const amountCents = BigInt(Math.round((purchase.price?.value || 147.0) * 100));
 
     if (event === "PURCHASE_APPROVED") {
-      const result = identityService.processApprovedPurchase({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processApprovedPurchase({
+        clientId,
         customerName: buyer.name || "Cliente Hotmart",
         customerEmail: buyer.email || "",
         customerPhone: buyer.checkout_phone || "",
@@ -133,19 +153,21 @@ export const handleHotmartWebhook = async (req: Request, res: Response) => {
     }
 
     if (event === "PURCHASE_REFUNDED") {
-      const lead = identityService.resolveOrCreateLead({
-        clientId: "cli_bruna_ppp",
+      const lead = await identityService.resolveOrCreateLead({
+        clientId,
         name: buyer.name,
         email: buyer.email,
         phone: buyer.checkout_phone,
       });
 
-      lead.temperature = "COLD";
-      lead.rfmPoints = Math.max(0, lead.rfmPoints - 50);
+      await identityService.updateLeadFields(lead.id, {
+        temperature: "COLD",
+        rfmPoints: Math.max(0, lead.rfmPoints - 50),
+      });
 
       identityService.addTimelineEvent({
         leadId: lead.id,
-        clientId: "cli_bruna_ppp",
+        clientId,
         type: "ORDER_REFUNDED",
         title: `Reembolso Efetuado: ${product.name}`,
         description: `Transação ${purchase.transaction} reembolsada. Score RFM reduzido.`,
@@ -165,13 +187,17 @@ export const handleHotmartWebhook = async (req: Request, res: Response) => {
 
 export const handleEduzzWebhook = async (req: Request, res: Response) => {
   try {
+    const clientId = resolveWebhookClientId(req);
+    if (!clientId) {
+      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+    }
     const payload = req.body || {};
     const status = payload.trans_status; // "3" = Pago
     const amountCents = BigInt(Math.round((parseFloat(payload.val_liquid || "97") || 97) * 100));
 
     if (status === "3" || status === 3) {
-      const result = identityService.processApprovedPurchase({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processApprovedPurchase({
+        clientId,
         customerName: payload.cus_name || "Cliente Eduzz",
         customerEmail: payload.cus_email || "",
         customerPhone: payload.cus_cel || "",
@@ -202,6 +228,10 @@ export const handleEduzzWebhook = async (req: Request, res: Response) => {
  */
 export const simulateWebhook = async (req: Request, res: Response) => {
   try {
+    const clientId = resolveWebhookClientId(req);
+    if (!clientId) {
+      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+    }
     const {
       type = "PURCHASE",
       customerName = "Marcos Vinicius Teste",
@@ -213,8 +243,8 @@ export const simulateWebhook = async (req: Request, res: Response) => {
     } = req.body;
 
     if (type === "PURCHASE") {
-      const result = identityService.processApprovedPurchase({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processApprovedPurchase({
+        clientId,
         customerName,
         customerEmail,
         customerPhone,
@@ -258,8 +288,8 @@ export const simulateWebhook = async (req: Request, res: Response) => {
     }
 
     if (type === "CART_ABANDONED") {
-      const result = identityService.processAbandonedCart({
-        clientId: "cli_bruna_ppp",
+      const result = await identityService.processAbandonedCart({
+        clientId,
         customerName,
         customerEmail,
         customerPhone,
@@ -293,9 +323,12 @@ export const simulateWebhook = async (req: Request, res: Response) => {
 export const getLeadTimeline = async (req: Request, res: Response) => {
   try {
     const id = String(req.params.id);
-    const profile = identityService.getLeadProfile(id);
+    const profile = await identityService.getLeadProfile(id);
 
-    if (!profile) {
+    // Usuário de cliente só enxerga leads do próprio cliente
+    const user = req.user;
+    const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
+    if (!profile || (isClientUser && user?.clientId && profile.lead.clientId !== user.clientId)) {
       return res.status(404).json({ success: false, message: "Lead não encontrado" });
     }
 

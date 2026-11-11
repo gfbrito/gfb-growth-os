@@ -8,7 +8,7 @@
  * 5. Idempotência com event_id estável: wa_<leadId>_<ruleId>_<ciclo>
  */
 
-import { mockDb, MockClient, MockLead } from "../../services/mockDb.js";
+import { prisma, toJson } from "../../services/db.js";
 import { metaCapiService } from "../tracking/capi/metaCapiService.js";
 import { sha256, normalizePhoneBR, normalizeEmail } from "../tracking/normalize.js";
 import {
@@ -16,12 +16,14 @@ import {
   ConversionRail,
   AuditLogStatus,
   ALLOWED_MESSAGING_EVENTS,
+  ConversionClientRef,
+  ConversionLeadRef,
 } from "./conversion.types.js";
 import { logger } from "../../utils/logger.js";
 
 export interface RouteAndDispatchParams {
-  client: MockClient;
-  lead: MockLead;
+  client: ConversionClientRef;
+  lead: ConversionLeadRef;
   rule: ConversionRule;
   cycle: number;
   amountCents: bigint;
@@ -57,7 +59,7 @@ export class ConversionRouterService {
     // Validação de evento suportado
     if (!ALLOWED_MESSAGING_EVENTS.includes(rule.metaEvent as any)) {
       const reason = `Evento '${rule.metaEvent}' não é suportado pelo formato Meta Business Messaging`;
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -100,7 +102,7 @@ export class ConversionRouterService {
 
     // Trilho 3: Lead sem identificador -> Não envia para a Meta
     const reason = "Sem identificador (ausência de ctwa_clid e de cookies fbc/fbp)";
-    this.recordAuditLog({
+    await this.recordAuditLog({
       client,
       lead,
       rule,
@@ -126,8 +128,8 @@ export class ConversionRouterService {
    * Documentação oficial: https://developers.facebook.com/docs/marketing-api/conversions-api/business-messaging
    */
   private async dispatchBusinessMessaging(params: {
-    client: MockClient;
-    lead: MockLead;
+    client: ConversionClientRef;
+    lead: ConversionLeadRef;
     rule: ConversionRule;
     cycle: number;
     eventId: string;
@@ -139,7 +141,7 @@ export class ConversionRouterService {
     // Trava de configuração: precisa de WABA Account ID e Dataset ID
     if (!client.wabaAccountId || !client.wabaDatasetId) {
       const reason = "Trilho não configurado: WhatsApp Business Account ID ou Dataset não configurados no cliente";
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -178,7 +180,7 @@ export class ConversionRouterService {
 
     // Trava de Modo Simulação (Ativo por padrão): nada chega à Meta
     if (client.simulationMode) {
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -216,7 +218,7 @@ export class ConversionRouterService {
 
       const data = await response.json();
 
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -238,7 +240,7 @@ export class ConversionRouterService {
       };
     } catch (err: any) {
       logger.error({ err: err.message, eventId }, "Falha no envio de Business Messaging");
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -264,8 +266,8 @@ export class ConversionRouterService {
    * Trilho 2: Formato Web Reutilizando metaCapiService.sendEventsBatch (chamar, não copiar nem alterar)
    */
   private async dispatchWebReused(params: {
-    client: MockClient;
-    lead: MockLead;
+    client: ConversionClientRef;
+    lead: ConversionLeadRef;
     rule: ConversionRule;
     cycle: number;
     eventId: string;
@@ -276,7 +278,7 @@ export class ConversionRouterService {
 
     // Se estiver em modo simulação, não faz chamada de rede externa
     if (client.simulationMode) {
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -301,7 +303,7 @@ export class ConversionRouterService {
     try {
       // Reutiliza diretamente a função que já existe no gateway
       const capiResponse = await metaCapiService.sendEventsBatch(
-        client.pixelId,
+        client.pixelId || "",
         "CAPI_ACCESS_TOKEN",
         [
           {
@@ -312,8 +314,8 @@ export class ConversionRouterService {
               email: lead.email,
               phone: lead.phone,
               name: lead.name,
-              fbp: lead.fbp,
-              fbc: lead.fbc,
+              fbp: lead.fbp ?? undefined,
+              fbc: lead.fbc ?? undefined,
             },
             customData: {
               currency: "BRL",
@@ -325,7 +327,7 @@ export class ConversionRouterService {
         params.testEventCode
       );
 
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -345,7 +347,7 @@ export class ConversionRouterService {
         metaResponse: capiResponse,
       };
     } catch (err: any) {
-      this.recordAuditLog({
+      await this.recordAuditLog({
         client,
         lead,
         rule,
@@ -370,9 +372,9 @@ export class ConversionRouterService {
   /**
    * Grava entrada no log de auditoria do cliente
    */
-  private recordAuditLog(log: {
-    client: MockClient;
-    lead: MockLead;
+  private async recordAuditLog(log: {
+    client: ConversionClientRef;
+    lead: ConversionLeadRef;
     rule: ConversionRule;
     eventId: string;
     amountCents: bigint;
@@ -381,23 +383,26 @@ export class ConversionRouterService {
     reason?: string;
     metaResponse?: any;
     simulated: boolean;
-  }) {
-    mockDb.conversionAuditLogs.unshift({
-      id: `audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      clientId: log.client.id,
-      leadId: log.lead.id,
-      leadName: log.lead.name,
-      ruleId: log.rule.id,
-      ruleName: log.rule.name,
-      timestamp: new Date().toISOString(),
-      event: log.rule.metaEvent,
-      amountCents: log.amountCents,
-      rail: log.rail,
-      status: log.status,
-      reason: log.reason,
-      metaResponse: log.metaResponse,
-      eventId: log.eventId,
-      simulated: log.simulated,
+  }): Promise<void> {
+    await prisma.conversionAuditLog.create({
+      data: {
+        id: `audit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        clientId: log.client.id,
+        leadId: log.lead.id,
+        leadName: log.lead.name,
+        ruleId: log.rule.id,
+        ruleName: log.rule.name,
+        timestamp: new Date().toISOString(),
+        event: log.rule.metaEvent,
+        amountCents: log.amountCents,
+        rail: log.rail,
+        status: log.status,
+        reason: log.reason ?? null,
+        // Json: toJson remove BigInt/undefined da resposta da Meta
+        metaResponse: log.metaResponse === undefined || log.metaResponse === null ? undefined : toJson(log.metaResponse),
+        eventId: log.eventId,
+        simulated: log.simulated,
+    },
     });
   }
 }

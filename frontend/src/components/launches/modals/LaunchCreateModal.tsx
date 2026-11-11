@@ -61,7 +61,7 @@ export function LaunchCreateModal({
         slug: slug || undefined,
         description: description || undefined,
         clientId,
-        instanceKey: instanceKey || 'aqc_bruna_01',
+        instanceKey: instanceKey || undefined,
         memberLimitPerGroup: memberLimit,
         fillOrder,
         autoCreateEnabled,

@@ -1,4 +1,4 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction, RequestHandler } from "express";
 import { getOrganicData, saveOrganicData } from "./organic.store.js";
 import {
   identificarCandidatosAnuncio,
@@ -9,15 +9,33 @@ import {
 
 const router = Router();
 
+// Encaminha erros de handlers async para o error handler do Express (Express 4).
+const asyncHandler =
+  (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): RequestHandler =>
+  (req, res, next) => {
+    fn(req, res, next).catch(next);
+  };
+
+// Multi-tenancy: usuários do lado do cliente só acessam o próprio clientId.
+const CLIENT_GROWTH_ROLES = ["CLIENT_OWNER", "CLIENT_ATTENDANT"];
+router.use("/api/organic/:clientId", (req: Request, res: Response, next: NextFunction) => {
+  const user = req.user;
+  if (user && CLIENT_GROWTH_ROLES.includes(user.growthRole || "") && user.clientId !== req.params.clientId) {
+    res.status(403).json({ error: "Acesso negado a este cliente" });
+    return;
+  }
+  next();
+});
+
 // ==========================================
 // 1. Visão Geral (Seções 0.1, 6.4, 7, 10)
 // ==========================================
-router.get("/api/organic/:clientId/visao-geral", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/visao-geral", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
-  const username = (req.query.user as string) || "pasuri.joias";
+  const username = (req.query.user as string) || "";
 
-  const data = getOrganicData(clientId, igUserId, username);
+  const data = await getOrganicData(clientId, igUserId, username);
   const { candidatos } = identificarCandidatosAnuncio(data.midias);
   const acoes = gerarAcoesOQueFazerAgora(data.comentarios, data.midias, candidatos);
 
@@ -102,17 +120,17 @@ router.get("/api/organic/:clientId/visao-geral", (req: Request, res: Response) =
       { botao: "Ligar", toques: 1, pct: 100 }
     ],
   });
-});
+}));
 
 // ==========================================
 // 2. Conteúdos & Detalhe com Curva de Vida (Seções 3.7, 3.8, 6.5)
 // ==========================================
-router.get("/api/organic/:clientId/conteudos", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/conteudos", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
   const { formato, tema, busca, ordenacao } = req.query;
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   let filtradas = [...data.midias];
 
   if (formato && formato !== "TODOS") {
@@ -165,14 +183,14 @@ router.get("/api/organic/:clientId/conteudos", (req: Request, res: Response) => 
       { id: "3", nome: "Bastidores e institucional" }
     ]).map((t: any) => t.nome),
   });
-});
+}));
 
-router.get("/api/organic/:clientId/conteudos/:id", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/conteudos/:id", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const id = String(req.params.id);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   const midia = data.midias.find((m) => m.id === id);
 
   if (!midia) {
@@ -224,16 +242,16 @@ router.get("/api/organic/:clientId/conteudos/:id", (req: Request, res: Response)
     comentarios: comentariosDoPost,
     avisosPtPt: verificarPtPt(midia.legenda),
   });
-});
+}));
 
 // ==========================================
 // 3. Ranking & Candidatos a Anúncio (Seção 8)
 // ==========================================
-router.get("/api/organic/:clientId/ranking", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/ranking", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   const { candidatos, cortePercentil } = identificarCandidatosAnuncio(
     data.midias || [],
     data.preferencias?.alcanceMinimoRanking || 50
@@ -275,16 +293,16 @@ router.get("/api/organic/:clientId/ranking", (req: Request, res: Response) => {
     medianaPerfil: data.kpis.taxaEngajamento.valor,
     alcanceMinimo: data.preferencias.alcanceMinimoRanking,
   });
-});
+}));
 
 // ==========================================
 // 4. Reels & Stories (Seções 6.11, 6.12)
 // ==========================================
-router.get("/api/organic/:clientId/reels", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/reels", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   const reels = data.midias.filter((m) => m.mediaProductType === "REELS");
 
   // Faixas de duração: até 15s, 15-30s, 30-60s, 60-90s, >90s (Seção 6.11)
@@ -363,13 +381,13 @@ router.get("/api/organic/:clientId/reels", (req: Request, res: Response) => {
       };
     }),
   });
-});
+}));
 
-router.get("/api/organic/:clientId/stories", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/stories", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
 
   res.json({
     stories: data.stories.map((s) => {
@@ -383,16 +401,16 @@ router.get("/api/organic/:clientId/stories", (req: Request, res: Response) => {
       };
     }),
   });
-});
+}));
 
 // ==========================================
 // 5. Público & Horários Online (Seções 3.5, 3.6, 6.14)
 // ==========================================
-router.get("/api/organic/:clientId/publico", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/publico", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
 
   // Faixa de pico de seguidores online
   const sortedHorarios = [...data.onlineFollowers].sort((a, b) => b.valor - a.valor);
@@ -404,17 +422,17 @@ router.get("/api/organic/:clientId/publico", (req: Request, res: Response) => {
     melhorHorario: `${melhorHorario}:00`,
     dicaHorario: `Seu pico de público online acontece às ${melhorHorario}h (horário de Brasília).`,
   });
-});
+}));
 
 // ==========================================
 // 6. Comentários & Fila de Atendimento (Seções 3.10, 6.1)
 // ==========================================
-router.get("/api/organic/:clientId/comentarios", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/comentarios", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
   const { categoria, apenasSemResposta, busca } = req.query;
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   let filtrados = [...data.comentarios];
 
   if (categoria && categoria !== "TODOS") {
@@ -444,14 +462,14 @@ router.get("/api/organic/:clientId/comentarios", (req: Request, res: Response) =
     pendentesLead,
     tempoMedioResposta: "1h 45min",
   });
-});
+}));
 
-router.post("/api/organic/:clientId/comentarios/:id/responder", (req: Request, res: Response) => {
+router.post("/api/organic/:clientId/comentarios/:id/responder", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const id = String(req.params.id);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   const comment = data.comentarios.find((c) => c.id === id);
 
   if (!comment) {
@@ -459,16 +477,16 @@ router.post("/api/organic/:clientId/comentarios/:id/responder", (req: Request, r
   }
 
   comment.respondidoEm = new Date().toISOString();
-  saveOrganicData(clientId, igUserId, data);
+  await saveOrganicData(clientId, igUserId, data);
 
   res.json({ success: true, message: "Comentário marcado como respondido!", comment });
-});
+}));
 
-router.get("/api/organic/:clientId/fila", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/fila", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
 
   // Fila: apenas comentários de 1º nível, não do perfil, sem resposta, que sejam leads ou perguntas
   const fila = data.comentarios
@@ -485,16 +503,16 @@ router.get("/api/organic/:clientId/fila", (req: Request, res: Response) => {
     total: fila.length,
     totalLeads: fila.filter((c) => c.categoria === "possivel_lead").length,
   });
-});
+}));
 
 // ==========================================
 // 7. Desempenho & Metas de Constância (Seções 6.6, 6.8, 6.9)
 // ==========================================
-router.get("/api/organic/:clientId/desempenho", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/desempenho", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
 
   // Taxa de acerto global: % de posts acima da mediana
   const mediana = data.kpis.taxaEngajamento.valor;
@@ -522,17 +540,17 @@ router.get("/api/organic/:clientId/desempenho", (req: Request, res: Response) =>
       cliquesBioPorMil: data.kpis?.cliquesBio?.valor ? Number(((data.kpis.cliquesBio.valor / (data.kpis.alcance.valor || 1)) * 1000).toFixed(1)) : 0,
     },
   });
-});
+}));
 
 // ==========================================
 // 8. Boletim Mensal Imprimível (Seção 10)
 // ==========================================
-router.get("/api/organic/:clientId/boletim/:mes", (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/boletim/:mes", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   const mes = String(req.params.mes);
   const igUserId = (req.query.ig as string) || "ig_default";
 
-  const data = getOrganicData(clientId, igUserId);
+  const data = await getOrganicData(clientId, igUserId);
   const sorted = [...data.midias].sort((a, b) => (b.reach || 0) - (a.reach || 0));
 
   res.json({
@@ -544,12 +562,12 @@ router.get("/api/organic/:clientId/boletim/:mes", (req: Request, res: Response) 
     semanasComMetaCumprida: "3 de 4 semanas",
     dataEmissao: new Date().toLocaleDateString("pt-BR"),
   });
-});
+}));
 
 // ==========================================
 // 9. Ferramenta de Diagnóstico da API Meta (Seção 1.3)
 // ==========================================
-router.get("/api/organic/:clientId/diagnostico", async (req: Request, res: Response) => {
+router.get("/api/organic/:clientId/diagnostico", asyncHandler(async (req: Request, res: Response) => {
   const clientId = String(req.params.clientId);
   
   // Checklist de endpoints da Meta conforme Seção 1.3
@@ -569,6 +587,6 @@ router.get("/api/organic/:clientId/diagnostico", async (req: Request, res: Respo
     horarioVerificacao: new Date().toISOString(),
     endpoints,
   });
-});
+}));
 
 export const organicRoutes = router;

@@ -1,0 +1,187 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { TrendingUp, LogIn, Loader2 } from 'lucide-react';
+
+export type GrowthRole = 'MASTER_AGENCY' | 'AGENCY_OPERATOR' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+  role: string;
+  growthRole: GrowthRole;
+  clientId: string | null;
+  clientName: string | null;
+  clientSlug: string | null;
+  organization: { id: string; name: string; slug: string } | null;
+}
+
+export const isClientUser = (u: AuthUser) => u.growthRole === 'CLIENT_OWNER' || u.growthRole === 'CLIENT_ATTENDANT';
+
+const AUTH_EXPIRED_EVENT = 'gfb:auth-expired';
+const nativeFetch = window.fetch.bind(window);
+
+/**
+ * Intercepta o fetch global: se uma chamada à API voltar 401, tenta renovar a
+ * sessão uma vez (refresh_token) e repete a chamada. Se não der, avisa o app
+ * para mostrar a tela de login. Os cookies httpOnly vão automaticamente
+ * (mesma origem).
+ */
+let refreshing: Promise<boolean> | null = null;
+function refreshSession(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = nativeFetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => {
+        setTimeout(() => (refreshing = null), 0);
+      });
+  }
+  return refreshing;
+}
+
+export function installAuthFetch() {
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const isApi = url.startsWith('/api/') || url.startsWith(`${window.location.origin}/api/`);
+    const isAuthCall = url.includes('/api/auth/');
+    const res = await nativeFetch(input, init);
+    if (!isApi || isAuthCall || res.status !== 401) return res;
+
+    if (await refreshSession()) return nativeFetch(input, init);
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    return res;
+  };
+}
+
+async function fetchMe(): Promise<AuthUser | null> {
+  let r = await nativeFetch('/api/auth/me', { credentials: 'same-origin' });
+  if (r.status === 401 && (await refreshSession())) {
+    r = await nativeFetch('/api/auth/me', { credentials: 'same-origin' });
+  }
+  if (!r.ok) return null;
+  const data = await r.json();
+  return data.user as AuthUser;
+}
+
+export async function logout() {
+  await nativeFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  window.location.reload();
+}
+
+function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const r = await nativeFetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setError(data.error || 'Não foi possível entrar. Tente novamente.');
+        return;
+      }
+      onLoggedIn(data.user);
+    } catch {
+      setError('Sem conexão com o servidor. Tente novamente.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    background: 'var(--bg-canvas)',
+    color: 'var(--text-main)',
+    border: '1px solid var(--border-default)',
+    borderRadius: 'var(--radius-sm)',
+    padding: '10px 12px',
+    fontSize: '0.9rem',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
+      <form
+        onSubmit={submit}
+        className="glass-panel"
+        style={{ width: '100%', maxWidth: '380px', padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+          <div
+            style={{
+              width: '36px', height: '36px', borderRadius: '8px', background: '#0F1626',
+              border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}
+          >
+            <TrendingUp size={19} color="var(--accent-green)" />
+          </div>
+          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: '#fff' }}>
+            GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
+          </span>
+        </div>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          E-mail
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} autoFocus />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          Senha
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} />
+        </label>
+
+        {error && (
+          <div role="alert" style={{ fontSize: '0.8rem', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
+            {error}
+          </div>
+        )}
+
+        <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center', padding: '10px' }}>
+          {loading ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
+          {loading ? 'Entrando…' : 'Entrar'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/** Mostra a tela de login até existir uma sessão válida; depois renderiza o app. */
+export function AuthGate({ children }: { children: (user: AuthUser) => React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  const check = useCallback(() => {
+    fetchMe()
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    check();
+    const onExpired = () => setUser(null);
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+  }, [check]);
+
+  if (checking) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)' }}>
+        <Loader2 size={22} color="var(--accent-green)" className="animate-spin" />
+      </div>
+    );
+  }
+  if (!user) return <LoginPage onLoggedIn={setUser} />;
+  return <>{children(user)}</>;
+}

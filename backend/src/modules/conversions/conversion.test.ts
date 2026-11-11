@@ -1,6 +1,12 @@
 /**
  * GFB Growth OS — Bateria de Testes Automatizados dos 8 Critérios de Aceite
  * Validação rigorosa do módulo de Conversões de WhatsApp & Negócios Locais
+ *
+ * Teste de INTEGRAÇÃO contra Postgres (Prisma): cria uma organização e clientes
+ * de teste com ids únicos, roda os critérios e apaga tudo no final (finally).
+ * Por segurança só executa com ALLOW_DB_TESTS=1 — aponte DATABASE_URL para um
+ * banco de testes. Ex.:
+ *   ALLOW_DB_TESTS=1 DATABASE_URL=postgres://... npx tsx src/modules/conversions/conversion.test.ts
  */
 
 import assert from "node:assert/strict";
@@ -10,13 +16,95 @@ import assert from "node:assert/strict";
   return Number(this);
 };
 
-import { mockDb, MockLead, MockClient } from "../../services/mockDb.js";
+import { Prisma, Lead } from "@prisma/client";
+import { prisma, nowIso } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
-import { buildMetaUserData, sha256 } from "../tracking/normalize.js";
-import { ruleEngineService } from "./ruleEngine.service.js";
+import { ruleEngineService, conversionRuleToData } from "./ruleEngine.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
-import { leadOriginCaptureService } from "./whatsappAdapter.service.js";
-import { createDefaultLocalBusinessRules, ConversionRule } from "./conversion.types.js";
+import { ConversionRule } from "./conversion.types.js";
+
+// Ids únicos por execução (não colidem com dados reais nem com execuções anteriores)
+const RUN = `t${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
+const ORG_ID = `org_test_${RUN}`;
+const INFO_CLIENT_ID = `cli_test_info_${RUN}`;
+const LOCAL_CLIENT_ID = `cli_test_local_${RUN}`;
+const CLIENT_IDS = [INFO_CLIENT_ID, LOCAL_CLIENT_ID];
+
+/** Cria as fixtures mínimas: 1 organização, 1 cliente INFOPRODUTOR e 1 NEGOCIO_LOCAL. */
+async function setupFixtures() {
+  const now = nowIso();
+  await prisma.organization.create({ data: { id: ORG_ID, name: `Org Teste ${RUN}`, slug: `org-test-${RUN}` } });
+  await prisma.client.createMany({
+    data: [
+      {
+        id: INFO_CLIENT_ID,
+        organizationId: ORG_ID,
+        name: "Cliente Teste Infoprodutor",
+        slug: `info-${RUN}`,
+        businessType: "INFOPRODUTOR",
+        conversionTrackingEnabled: false,
+        simulationMode: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: LOCAL_CLIENT_ID,
+        organizationId: ORG_ID,
+        name: "Cliente Teste Negócio Local",
+        slug: `local-${RUN}`,
+        businessType: "NEGOCIO_LOCAL",
+        conversionTrackingEnabled: true,
+        simulationMode: true, // Modo simulação: nada sai para a Meta
+        wabaAccountId: "waba_test",
+        wabaDatasetId: "dataset_test",
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  });
+}
+
+/** Remove tudo o que o teste criou (best-effort, na ordem das dependências). */
+async function cleanupFixtures() {
+  const leads = await prisma.lead.findMany({ where: { clientId: { in: CLIENT_IDS } }, select: { id: true } });
+  const leadIds = leads.map((l) => l.id);
+  const steps: Array<() => Promise<unknown>> = [
+    () => prisma.dispatchedRule.deleteMany({ where: { leadId: { in: leadIds } } }),
+    () => prisma.conversionAuditLog.deleteMany({ where: { clientId: { in: CLIENT_IDS } } }),
+    () => prisma.conversionReviewQueueItem.deleteMany({ where: { clientId: { in: CLIENT_IDS } } }),
+    () => prisma.conversionRule.deleteMany({ where: { clientId: { in: CLIENT_IDS } } }),
+    () => prisma.recoveryItem.deleteMany({ where: { clientId: { in: CLIENT_IDS } } }),
+    () => prisma.order.deleteMany({ where: { clientId: { in: CLIENT_IDS } } }),
+    () => prisma.lead.deleteMany({ where: { id: { in: leadIds } } }), // LeadIdentity cai em cascata
+    () => prisma.client.deleteMany({ where: { id: { in: CLIENT_IDS } } }),
+    () => prisma.organization.deleteMany({ where: { id: ORG_ID } }),
+  ];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (err) {
+      console.error("⚠ Falha na limpeza das fixtures de teste:", err);
+    }
+  }
+}
+
+/** Cria um lead de teste no banco (campos mínimos + overrides). */
+async function createTestLead(data: Partial<Prisma.LeadUncheckedCreateInput> & { name: string; phone: string }): Promise<Lead> {
+  return prisma.lead.create({
+    data: {
+      id: `lead_${RUN}_${Math.random().toString(36).substring(2, 8)}`,
+      clientId: LOCAL_CLIENT_ID,
+      email: `${data.phone.replace(/\D/g, "")}@teste.com`,
+      temperature: "WARM",
+      stage: "LEAD",
+      rfmPoints: 10,
+      totalSpentCents: BigInt(0),
+      purchaseCount: 0,
+      lastSeen: nowIso(),
+      ...data,
+    },
+  });
+}
 
 async function runAcceptanceCriteriaTests() {
   console.log("==========================================================");
@@ -27,15 +115,16 @@ async function runAcceptanceCriteriaTests() {
   // CRITÉRIO 1: Payloads do fluxo de infoproduto idênticos aos de antes da mudança
   // -------------------------------------------------------------
   console.log("Testando Critério 1: Integridade dos Payloads de Infoproduto...");
+  const externalOrderId = `ord_final_${RUN}`;
   const purchaseParams = {
-    clientId: "cli_bruna_ppp",
+    clientId: INFO_CLIENT_ID,
     customerName: "Aluno Verificacao Final",
     customerEmail: "aluno.final@teste.com",
     customerPhone: "+5511991234567",
     productName: "Treinamento Completo Growth",
     amountCents: BigInt(149700),
     platform: "KIWIFY" as const,
-    externalOrderId: "ord_final_999",
+    externalOrderId,
     fbp: "fb.1.1710000000.555555",
     fbc: "fb.1.1710000000.IwAR_ABC",
     ip: "189.40.120.45",
@@ -43,11 +132,11 @@ async function runAcceptanceCriteriaTests() {
     utms: { utm_source: "google_ads", utm_campaign: "campanha_escala" },
   };
 
-  const purchaseResult = identityService.processApprovedPurchase(purchaseParams);
+  const purchaseResult = await identityService.processApprovedPurchase(purchaseParams);
   const webPayload = purchaseResult.capiPayload;
 
   assert.equal(webPayload.event_name, "Purchase");
-  assert.equal(webPayload.event_id, "capi_pur_ord_final_999");
+  assert.equal(webPayload.event_id, `capi_pur_${externalOrderId}`);
   assert.equal(webPayload.custom_data.value, 1497);
   assert.equal(webPayload.custom_data.currency, "BRL");
   assert.deepEqual(webPayload.user_data.em, [identityService.sha256("aluno.final@teste.com")]);
@@ -60,31 +149,20 @@ async function runAcceptanceCriteriaTests() {
   // CRITÉRIO 2: Cliente existente migrado continua INFOPRODUTOR, flag desligada e zero evento novo saindo
   // -------------------------------------------------------------
   console.log("\nTestando Critério 2: Clientes existentes INFOPRODUTOR com flag desligada...");
-  const brunaClient = mockDb.clients.find((c) => c.id === "cli_bruna_ppp")!;
-  const theodoroClient = mockDb.clients.find((c) => c.id === "cli_theodoro")!;
+  const infoClient = (await prisma.client.findUnique({ where: { id: INFO_CLIENT_ID } }))!;
 
-  assert.equal(brunaClient.businessType, "INFOPRODUTOR");
-  assert.equal(brunaClient.conversionTrackingEnabled, false);
-  assert.equal(theodoroClient.businessType, "INFOPRODUTOR");
-  assert.equal(theodoroClient.conversionTrackingEnabled, false);
+  assert.equal(infoClient.businessType, "INFOPRODUTOR");
+  assert.equal(infoClient.conversionTrackingEnabled, false);
 
   // Tentativa de avaliação em cliente com flag desligada
-  const dummyLead: MockLead = {
-    id: "lead_dummy_infoprodutor",
-    clientId: "cli_bruna_ppp",
+  const dummyLead = await createTestLead({
+    clientId: INFO_CLIENT_ID,
     name: "Lead Infoprodutor",
-    email: "lead@info.com",
     phone: "+5511999990001",
-    temperature: "WARM",
-    stage: "LEAD",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
-  };
+  });
 
   const resultsInfo = await ruleEngineService.evaluateMessage({
-    clientId: "cli_bruna_ppp",
+    clientId: INFO_CLIENT_ID,
     lead: dummyLead,
     messageText: "Quero fazer um orçamento e fechar agora",
     sender: "LEAD",
@@ -96,30 +174,23 @@ async function runAcceptanceCriteriaTests() {
   // -------------------------------------------------------------
   // SETUP PARA TESTES DE NEGÓCIO LOCAL
   // -------------------------------------------------------------
-  const localClient = mockDb.clients.find((c) => c.id === "cli_sorriso_local")!;
+  const localClient = (await prisma.client.findUnique({ where: { id: LOCAL_CLIENT_ID } }))!;
   assert.equal(localClient.businessType, "NEGOCIO_LOCAL");
   assert.equal(localClient.conversionTrackingEnabled, true);
+  assert.equal(await prisma.conversionRule.count({ where: { clientId: LOCAL_CLIENT_ID } }), 0);
+  // As regras padrão de NEGOCIO_LOCAL são criadas sob demanda na primeira avaliação
 
   // -------------------------------------------------------------
   // CRITÉRIO 3: Mesma palavra-chave recebida três vezes do mesmo lead gera um único envio
   // -------------------------------------------------------------
   console.log("\nTestando Critério 3: Deduplicação de palavra-chave por ciclo...");
-  const leadC3: MockLead = {
-    id: `lead_c3_${Date.now()}`,
-    clientId: localClient.id,
+  const leadC3 = await createTestLead({
     name: "Lead Teste C3",
-    email: "lead_c3@teste.com",
     phone: "+5511988880003",
-    temperature: "WARM",
     stage: "LEAD",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     currentCycle: 1,
-    ctwaClid: "ctwa_clid_12345", // Possui identificador CTWA
-  };
-  mockDb.leads.push(leadC3);
+    ctwaClid: "ctwa_clid_12345",
+  });
 
   // Envio 1: Mensagem com palavra-chave "orçamento" (Regra: QualifiedLead)
   const eval1 = await ruleEngineService.evaluateMessage({
@@ -156,22 +227,13 @@ async function runAcceptanceCriteriaTests() {
   // CRITÉRIO 4: Lead movido para 'Proposta' gera um evento, não vários
   // -------------------------------------------------------------
   console.log("\nTestando Critério 4: Mover etapa dispara apenas evento principal...");
-  const leadC4: MockLead = {
-    id: `lead_c4_${Date.now()}`,
-    clientId: localClient.id,
+  const leadC4 = await createTestLead({
     name: "Lead Teste C4",
-    email: "lead_c4@teste.com",
     phone: "+5511988880004",
-    temperature: "WARM",
     stage: "Qualificado",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     currentCycle: 1,
     ctwaClid: "ctwa_clid_proposta_99",
-  };
-  mockDb.leads.push(leadC4);
+  });
 
   const stageResult = await ruleEngineService.handleStageChanged({
     clientId: localClient.id,
@@ -188,24 +250,15 @@ async function runAcceptanceCriteriaTests() {
   // CRITÉRIO 5: Purchase sem valor ou sem confirmação não sai e cai na fila de revisão
   // -------------------------------------------------------------
   console.log("\nTestando Critério 5: Trava de Purchase sem valor ou sem confirmação...");
-  const leadC5: MockLead = {
-    id: `lead_c5_${Date.now()}`,
-    clientId: localClient.id,
+  const leadC5 = await createTestLead({
     name: "Lead Teste C5",
-    email: "lead_c5@teste.com",
     phone: "+5511988880005",
-    temperature: "WARM",
     stage: "Proposta",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     currentCycle: 1,
     ctwaClid: "ctwa_pur_11",
-  };
-  mockDb.leads.push(leadC5);
+  });
 
-  const prevQueueLength = mockDb.conversionReviewQueue.length;
+  const prevQueueLength = await prisma.conversionReviewQueueItem.count({ where: { clientId: LOCAL_CLIENT_ID } });
 
   // Envia mensagem indicando fechamento com palavra-chave ("pago"), porém SEM valor explícito e SEM confirmação
   const evalPurchaseNoValue = await ruleEngineService.evaluateMessage({
@@ -220,7 +273,10 @@ async function runAcceptanceCriteriaTests() {
   assert.ok(purResult, "Regra de Purchase deve ter sido avaliada");
   assert.equal(purResult.triggered, false, "Purchase sem valor não pode disparar");
   assert.equal(purResult.sentToReviewQueue, true, "Deve ser encaminhado para a fila de revisão");
-  assert.equal(mockDb.conversionReviewQueue.length, prevQueueLength + 1, "Fila de revisão deve ter recebido 1 novo item");
+  assert.equal(
+    await prisma.conversionReviewQueueItem.count({ where: { clientId: LOCAL_CLIENT_ID } }),
+    prevQueueLength + 1,
+    "Fila de revisão deve ter recebido 1 novo item");
   console.log("  ✔ Critério 5 Aprovado: Purchase sem valor/confirmação bloqueado e encaminhado à fila.");
 
   // -------------------------------------------------------------
@@ -244,20 +300,12 @@ async function runAcceptanceCriteriaTests() {
   };
 
   // 6A: Lead com ctwa_clid
-  const leadCtwa: MockLead = {
-    id: "lead_router_ctwa",
-    clientId: localClient.id,
+  const leadCtwa = await createTestLead({
     name: "Lead CTWA",
-    email: "ctwa@teste.com",
     phone: "+5511977771111",
-    temperature: "WARM",
     stage: "Proposta",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     ctwaClid: "ctwa_clid_exemplo_777",
-  };
+  });
   const resCtwa = await conversionRouterService.routeAndDispatch({
     client: localClient,
     lead: leadCtwa,
@@ -268,21 +316,13 @@ async function runAcceptanceCriteriaTests() {
   assert.equal(resCtwa.rail, "BUSINESS_MESSAGING", "Lead com ctwa_clid deve ir para o trilho BUSINESS_MESSAGING");
 
   // 6B: Lead com fbc do clique no site
-  const leadWeb: MockLead = {
-    id: "lead_router_web",
-    clientId: localClient.id,
+  const leadWeb = await createTestLead({
     name: "Lead Web",
-    email: "web@teste.com",
     phone: "+5511977772222",
-    temperature: "WARM",
     stage: "Proposta",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     fbc: "fb.1.1710000000.IwAR_SITE_CLICK",
     fbp: "fb.1.1710000000.999888",
-  };
+  });
   const resWeb = await conversionRouterService.routeAndDispatch({
     client: localClient,
     lead: leadWeb,
@@ -293,19 +333,11 @@ async function runAcceptanceCriteriaTests() {
   assert.equal(resWeb.rail, "WEB_REUSED", "Lead com fbc deve ir para o trilho WEB_REUSED");
 
   // 6C: Lead sem nenhum identificador
-  const leadUntracked: MockLead = {
-    id: "lead_router_untracked",
-    clientId: localClient.id,
+  const leadUntracked = await createTestLead({
     name: "Lead Orgânico Direto",
-    email: "organico@teste.com",
     phone: "+5511977773333",
-    temperature: "WARM",
     stage: "Proposta",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
-  };
+  });
   const resUntracked = await conversionRouterService.routeAndDispatch({
     client: localClient,
     lead: leadUntracked,
@@ -316,7 +348,10 @@ async function runAcceptanceCriteriaTests() {
   assert.equal(resUntracked.rail, "UNTRACKED");
   assert.equal(resUntracked.delivered, false, "Lead sem identificador não deve ser enviado para a Meta");
 
-  const lastAuditLog = mockDb.conversionAuditLogs[0];
+  const lastAuditLog = (await prisma.conversionAuditLog.findFirst({
+    where: { clientId: LOCAL_CLIENT_ID, leadId: leadUntracked.id },
+    orderBy: { timestamp: "desc" },
+  }))!;
   assert.equal(lastAuditLog.status, "NOT_SENT");
   assert.match(lastAuditLog.reason || "", /Sem identificador/);
   console.log("  ✔ Critério 6 Aprovado: Roteador segmenta estritamente CTWA vs Web vs Não enviado.");
@@ -344,7 +379,7 @@ async function runAcceptanceCriteriaTests() {
   // -------------------------------------------------------------
   console.log("\nTestando Critério 8: Restrição de emissor permitido...");
   const leadRuleOnlyLead: ConversionRule = {
-    id: "rule_lead_only",
+    id: `rule_lead_only_${RUN}`,
     clientId: localClient.id,
     name: "Dúvida do Cliente",
     isActive: true,
@@ -358,23 +393,14 @@ async function runAcceptanceCriteriaTests() {
     closesCycle: false,
     requiresConfirmation: false,
   };
-  mockDb.conversionRules.push(leadRuleOnlyLead);
+  await prisma.conversionRule.create({ data: conversionRuleToData(leadRuleOnlyLead) });
 
-  const leadC8: MockLead = {
-    id: `lead_c8_${Date.now()}`,
-    clientId: localClient.id,
+  const leadC8 = await createTestLead({
     name: "Lead Teste C8",
-    email: "lead_c8@teste.com",
     phone: "+5511966660008",
-    temperature: "WARM",
     stage: "Em Atendimento",
-    rfmPoints: 10,
-    totalSpentCents: BigInt(0),
-    purchaseCount: 0,
-    lastSeen: new Date().toISOString(),
     ctwaClid: "ctwa_c8",
-  };
-  mockDb.leads.push(leadC8);
+  });
 
   // Atendente enviando mensagem contendo a palavra-chave
   const evalAttendant = await ruleEngineService.evaluateMessage({
@@ -384,7 +410,7 @@ async function runAcceptanceCriteriaTests() {
     sender: "ATTENDANT", // Mensagem do atendente
   });
 
-  const ruleEval = evalAttendant.find((r) => r.ruleId === "rule_lead_only");
+  const ruleEval = evalAttendant.find((r) => r.ruleId === leadRuleOnlyLead.id);
   assert.equal(ruleEval, undefined, "Mensagem do atendente NÃO deve disparar regra marcada como apenas lead");
   console.log("  ✔ Critério 8 Aprovado: Mensagem do atendente não disparou regra de lead.");
 
@@ -393,7 +419,23 @@ async function runAcceptanceCriteriaTests() {
   console.log("==========================================================\n");
 }
 
-runAcceptanceCriteriaTests().catch((err) => {
-  console.error("❌ Falha na bateria de testes dos critérios de aceite:", err);
-  process.exit(1);
-});
+async function main() {
+  if (process.env.ALLOW_DB_TESTS !== "1") {
+    console.log("⏭ conversion.test.ts é um teste de integração com Postgres — defina ALLOW_DB_TESTS=1 (e um DATABASE_URL de teste) para executar.");
+    return;
+  }
+  let failed = false;
+  try {
+    await setupFixtures();
+    await runAcceptanceCriteriaTests();
+  } catch (err) {
+    failed = true;
+    console.error("❌ Falha na bateria de testes dos critérios de aceite:", err);
+  } finally {
+    await cleanupFixtures();
+    await prisma.$disconnect();
+  }
+  if (failed) process.exit(1);
+}
+
+main();

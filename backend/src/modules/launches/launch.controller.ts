@@ -1,22 +1,14 @@
 import { Request, Response } from "express";
+import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
+import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
 import {
-  mockDb,
-  MockLaunch,
-  MockLaunchGroup,
-  MockLaunchClick,
-  MockLaunchParticipant,
-  MockLaunchQueueItem,
-  MockLaunchMessage,
-  MockLaunchScheduledGroupAction,
-  MockLaunchInboxMessage,
-  MockLaunchWebhook,
-  MockLaunchWebhookDelivery,
-} from "../../services/mockDb.js";
-import { launchRouterService } from "../../services/launchRouterService.js";
-import { logger } from "../../utils/logger.js";
+  launchRouterService,
+  acquireTxLock,
+  refreshLaunchCounters,
+} from "../../services/launchRouterService.js";
 
-// Helper: Gera slug amigável e único
-function generateUniqueSlug(name: string, excludeId?: string): string {
+// Helper: Gera slug amigável e único (consulta os slugs já usados com o mesmo prefixo)
+async function generateUniqueSlug(name: string, excludeId?: string): Promise<string> {
   const baseSlug = name
     .toLowerCase()
     .normalize("NFD")
@@ -24,10 +16,16 @@ function generateUniqueSlug(name: string, excludeId?: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "") || "lancamento";
 
+  const taken = await prisma.launch.findMany({
+    where: { slug: { startsWith: baseSlug }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { slug: true },
+  });
+  const used = new Set(taken.map((l) => l.slug));
+
   let slug = baseSlug;
   let counter = 1;
 
-  while (mockDb.launches.some((l) => l.slug === slug && l.id !== excludeId)) {
+  while (used.has(slug)) {
     counter += 1;
     slug = `${baseSlug}-${counter}`;
   }
@@ -52,7 +50,7 @@ export async function handleLaunchRedirect(req: Request, res: Response): Promise
     utm_term: String(req.query.utm_term || ""),
   };
 
-  const routeResult = launchRouterService.routeVisitor({
+  const routeResult = await launchRouterService.routeVisitor({
     slug,
     visitorId,
     ipAddress,
@@ -146,37 +144,78 @@ export async function handleLaunchRedirect(req: Request, res: Response): Promise
 // ----------------------------------------------------------------------
 // 2. CRUD DE LANÇAMENTOS
 // ----------------------------------------------------------------------
+// Agregados calculados na leitura (mesmos campos que o mock devolvia)
+interface LaunchAggregates {
+  currentMembers: number;
+  maxMembers: number;
+  groupCount: number;
+  totalLeads: number;
+  conversionRatePct: number;
+}
+
+async function computeAggregates(launchIds: string[]): Promise<Map<string, LaunchAggregates>> {
+  const result = new Map<string, LaunchAggregates>();
+  if (launchIds.length === 0) return result;
+
+  const [groupAgg, clickAgg, partAgg] = await Promise.all([
+    prisma.launchGroup.groupBy({
+      by: ["launchId"],
+      where: { launchId: { in: launchIds } },
+      _sum: { memberCount: true, maxMembers: true },
+      _count: { _all: true },
+    }),
+    prisma.launchClick.groupBy({
+      by: ["launchId"],
+      where: { launchId: { in: launchIds } },
+      _count: { _all: true },
+    }),
+    prisma.launchParticipant.groupBy({
+      by: ["launchId"],
+      where: { launchId: { in: launchIds } },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const groupsBy = new Map(groupAgg.map((g) => [g.launchId, g]));
+  const clicksBy = new Map(clickAgg.map((c) => [c.launchId, c._count._all]));
+  const partsBy = new Map(partAgg.map((p) => [p.launchId, p._count._all]));
+
+  for (const id of launchIds) {
+    const g = groupsBy.get(id);
+    const clicks = clicksBy.get(id) ?? 0;
+    const participants = partsBy.get(id) ?? 0;
+    result.set(id, {
+      currentMembers: g?._sum.memberCount ?? 0,
+      maxMembers: g?._sum.maxMembers ?? 0,
+      groupCount: g?._count._all ?? 0,
+      totalLeads: participants,
+      conversionRatePct: clicks > 0 ? Number(((participants / clicks) * 100).toFixed(1)) : 0,
+    });
+  }
+  return result;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
+
 export async function listLaunches(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const queryClientId = req.query.clientId as string;
 
-  let launches = [...mockDb.launches];
-
+  const where: Prisma.LaunchWhereInput = {};
   if (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") {
     // RBAC: Clientes só veem os seus próprios lançamentos (B6.1)
-    launches = launches.filter((l) => l.clientId === user.clientId);
+    where.clientId = user.clientId;
   } else if (queryClientId) {
-    launches = launches.filter((l) => l.clientId === queryClientId);
+    where.clientId = queryClientId;
   }
 
-  // Enriquecer dados dos grupos
-  const enriched = launches.map((l) => {
-    const groups = mockDb.launchGroups.filter((g) => g.launchId === l.id);
-    const totalMembers = groups.reduce((acc, g) => acc + g.memberCount, 0);
-    const maxCapacity = groups.reduce((acc, g) => acc + g.maxMembers, 0);
-    const clicks = mockDb.launchClicks.filter((c) => c.launchId === l.id).length;
-    const participants = mockDb.launchParticipants.filter((p) => p.launchId === l.id).length;
-    const conversion = clicks > 0 ? Number(((participants / clicks) * 100).toFixed(1)) : 0;
+  const launches = await prisma.launch.findMany({ where, orderBy: { createdAt: "asc" } });
 
-    return {
-      ...l,
-      currentMembers: totalMembers,
-      maxMembers: maxCapacity,
-      groupCount: groups.length,
-      totalLeads: participants,
-      conversionRatePct: conversion,
-    };
-  });
+  // Enriquecer dados dos grupos
+  const aggregates = await computeAggregates(launches.map((l) => l.id));
+  const enriched = launches.map((l) => ({ ...l, ...aggregates.get(l.id)! }));
 
   res.json({ launches: enriched });
 }
@@ -203,117 +242,125 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const effectiveClientId =
-    user?.growthRole === "CLIENT_OWNER" ? user.clientId : clientId || "cli_bruna_ppp";
-
-  // Gera slug único (B6.3)
-  const slug = generateUniqueSlug(name.trim());
-  const now = new Date().toISOString();
-  const launchId = `lnc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-
-  const newLaunch: MockLaunch = {
-    id: launchId,
-    clientId: effectiveClientId,
-    name: name.trim(),
-    slug,
-    status: "DRAFT",
-    logoUrl: logoUrl || null,
-    description: description || "",
-    instanceKey: instanceKey || "aqc_bruna_01",
-    memberLimitPerGroup: Number(memberLimitPerGroup) || 1000,
-    autoCreateEnabled: Boolean(autoCreateEnabled),
-    autoCreateThresholdPercent: Number(autoCreateThresholdPercent) || 90,
-    fillOrder: fillOrder === "SEQUENTIAL" ? "SEQUENTIAL" : "PROPORTIONAL",
-    groupNamePattern: groupNamePattern || "{nome} - Grupo {n}",
-    groupDescription: groupDescription || "",
-    metaPixelId: null,
-    gtmContainerId: null,
-    aiEnabled: false,
-    aiSystemPrompt: "",
-    aiAutoReply: false,
-    currentMembers: 0,
-    maxMembers: (Number(memberLimitPerGroup) || 1000) * (Number(initialGroupCount) || 1),
-    groupCount: Number(initialGroupCount) || 1,
-    totalLeads: 0,
-    conversionRatePct: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  mockDb.launches.push(newLaunch);
-
-  // Criar grupos iniciais na fila e no mockDb
-  const countToCreate = Math.max(1, Number(initialGroupCount) || 1);
-  for (let i = 1; i <= countToCreate; i++) {
-    const formattedName = (newLaunch.groupNamePattern || "{nome} - Grupo {n}")
-      .replace("{nome}", newLaunch.name)
-      .replace("{n}", String(i));
-
-    const newGroup: MockLaunchGroup = {
-      id: `grp_${Date.now()}_${i}`,
-      launchId: newLaunch.id,
-      name: formattedName,
-      number: i,
-      memberCount: 0,
-      maxMembers: newLaunch.memberLimitPerGroup,
-      status: "RECEIVING",
-      inviteUrl: `https://chat.whatsapp.com/invite_${newLaunch.slug}_${i}`,
-      whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${i}@g.us`,
-      position: i,
-      createdAt: now,
-    };
-    mockDb.launchGroups.push(newGroup);
+  const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
+  const effectiveClientId = isClientUser ? user?.clientId : clientId || user?.clientId;
+  if (!effectiveClientId) {
+    res.status(400).json({ error: "clientId é obrigatório" });
+    return;
   }
 
-  res.status(201).json({ success: true, launch: newLaunch });
+  const now = nowIso();
+  const launchId = genId("lnc");
+  const memberLimit = Number(memberLimitPerGroup) || 1000;
+  const countToCreate = Math.max(1, Number(initialGroupCount) || 1);
+
+  // Tenta algumas vezes: outro request pode ter pego o mesmo slug entre a checagem e o INSERT
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Gera slug único (B6.3)
+    const slug = await generateUniqueSlug(name.trim());
+
+    const launchData = {
+      id: launchId,
+      clientId: effectiveClientId,
+      name: name.trim(),
+      slug,
+      status: "DRAFT",
+      logoUrl: logoUrl || null,
+      description: description || "",
+      instanceKey: instanceKey || null,
+      memberLimitPerGroup: memberLimit,
+      autoCreateEnabled: Boolean(autoCreateEnabled),
+      autoCreateThresholdPercent: Number(autoCreateThresholdPercent) || 90,
+      fillOrder: fillOrder === "SEQUENTIAL" ? "SEQUENTIAL" : "PROPORTIONAL",
+      groupNamePattern: groupNamePattern || "{nome} - Grupo {n}",
+      groupDescription: groupDescription || "",
+      metaPixelId: null,
+      gtmContainerId: null,
+      aiEnabled: false,
+      aiSystemPrompt: "",
+      aiAutoReply: false,
+      currentMembers: 0,
+      maxMembers: memberLimit * (Number(initialGroupCount) || 1),
+      groupCount: Number(initialGroupCount) || 1,
+      totalLeads: 0,
+      conversionRatePct: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // Criar grupos iniciais junto com o lançamento (mesma transação)
+    const groupsData: Prisma.LaunchGroupCreateManyInput[] = [];
+    for (let i = 1; i <= countToCreate; i++) {
+      const formattedName = (launchData.groupNamePattern || "{nome} - Grupo {n}")
+        .replace("{nome}", launchData.name)
+        .replace("{n}", String(i));
+
+      groupsData.push({
+        id: genId("grp"),
+        launchId,
+        name: formattedName,
+        number: i,
+        memberCount: 0,
+        maxMembers: memberLimit,
+        status: "RECEIVING",
+        inviteUrl: `https://chat.whatsapp.com/invite_${slug}_${i}`,
+        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${i}@g.us`,
+        position: i,
+        createdAt: now,
+      });
+    }
+
+    try {
+      const [newLaunch] = await prisma.$transaction([
+        prisma.launch.create({ data: launchData }),
+        prisma.launchGroup.createMany({ data: groupsData }),
+      ]);
+      res.status(201).json({ success: true, launch: newLaunch });
+      return;
+    } catch (err) {
+      if (isUniqueViolation(err) && attempt < 2) continue;
+      throw err;
+    }
+  }
+}
+
+/** Busca o lançamento respeitando o escopo do usuário cliente (404 se fora do escopo). */
+async function findScopedLaunch(req: Request, id: string): Promise<Launch | null> {
+  const user = req.user as any;
+  const launch = await prisma.launch.findUnique({ where: { id } });
+  if (!launch) return null;
+  if (user?.growthRole === "CLIENT_OWNER" && launch.clientId !== user.clientId) return null;
+  return launch;
 }
 
 export async function getLaunchById(req: Request, res: Response): Promise<void> {
-  const user = req.user as any;
   const id = String(req.params.id);
 
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  if (user?.growthRole === "CLIENT_OWNER" && launch.clientId !== user.clientId) {
-    res.status(404).json({ error: "Lançamento não encontrado" });
-    return;
-  }
-
-  const groups = mockDb.launchGroups.filter((g) => g.launchId === launch.id);
-  const totalMembers = groups.reduce((acc, g) => acc + g.memberCount, 0);
-  const maxCapacity = groups.reduce((acc, g) => acc + g.maxMembers, 0);
-  const clicks = mockDb.launchClicks.filter((c) => c.launchId === launch.id).length;
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === launch.id).length;
-  const conversion = clicks > 0 ? Number(((participants / clicks) * 100).toFixed(1)) : 0;
+  const [groups, aggregates] = await Promise.all([
+    prisma.launchGroup.findMany({ where: { launchId: launch.id }, orderBy: { createdAt: "asc" } }),
+    computeAggregates([launch.id]),
+  ]);
 
   res.json({
     launch: {
       ...launch,
-      currentMembers: totalMembers,
-      maxMembers: maxCapacity,
-      groupCount: groups.length,
-      totalLeads: participants,
-      conversionRatePct: conversion,
+      ...aggregates.get(launch.id)!,
     },
     groups,
   });
 }
 
 export async function updateLaunch(req: Request, res: Response): Promise<void> {
-  const user = req.user as any;
   const id = String(req.params.id);
 
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
-    res.status(404).json({ error: "Lançamento não encontrado" });
-    return;
-  }
-
-  if (user?.growthRole === "CLIENT_OWNER" && launch.clientId !== user.clientId) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
@@ -338,44 +385,49 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
     aiAutoReply,
   } = req.body;
 
-  if (name !== undefined) launch.name = name.trim();
-  if (slug !== undefined && slug.trim()) {
-    launch.slug = generateUniqueSlug(slug.trim(), launch.id);
+  const data: Prisma.LaunchUpdateInput = compact({
+    name: name !== undefined ? name.trim() : undefined,
+    status,
+    logoUrl,
+    description,
+    instanceKey,
+    memberLimitPerGroup: memberLimitPerGroup !== undefined ? Number(memberLimitPerGroup) : undefined,
+    autoCreateEnabled: autoCreateEnabled !== undefined ? Boolean(autoCreateEnabled) : undefined,
+    autoCreateThresholdPercent:
+      autoCreateThresholdPercent !== undefined ? Number(autoCreateThresholdPercent) : undefined,
+    fillOrder,
+    groupNamePattern,
+    groupDescription,
+    metaPixelId,
+    gtmContainerId,
+    aiEnabled: aiEnabled !== undefined ? Boolean(aiEnabled) : undefined,
+    aiSystemPrompt,
+    aiAutoReply: aiAutoReply !== undefined ? Boolean(aiAutoReply) : undefined,
+    updatedAt: nowIso(),
+  });
+
+  const wantsSlug = slug !== undefined && slug.trim();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (wantsSlug) {
+      data.slug = await generateUniqueSlug(slug.trim(), launch.id);
+    }
+    try {
+      const updated = await prisma.launch.update({ where: { id: launch.id }, data });
+      res.json({ success: true, launch: updated });
+      return;
+    } catch (err) {
+      if (wantsSlug && isUniqueViolation(err) && attempt < 2) continue;
+      throw err;
+    }
   }
-  if (status !== undefined) launch.status = status;
-  if (logoUrl !== undefined) launch.logoUrl = logoUrl;
-  if (description !== undefined) launch.description = description;
-  if (instanceKey !== undefined) launch.instanceKey = instanceKey;
-  if (memberLimitPerGroup !== undefined) launch.memberLimitPerGroup = Number(memberLimitPerGroup);
-  if (autoCreateEnabled !== undefined) launch.autoCreateEnabled = Boolean(autoCreateEnabled);
-  if (autoCreateThresholdPercent !== undefined) launch.autoCreateThresholdPercent = Number(autoCreateThresholdPercent);
-  if (fillOrder !== undefined) launch.fillOrder = fillOrder;
-  if (groupNamePattern !== undefined) launch.groupNamePattern = groupNamePattern;
-  if (groupDescription !== undefined) launch.groupDescription = groupDescription;
-  if (metaPixelId !== undefined) launch.metaPixelId = metaPixelId;
-  if (gtmContainerId !== undefined) launch.gtmContainerId = gtmContainerId;
-  if (aiEnabled !== undefined) launch.aiEnabled = Boolean(aiEnabled);
-  if (aiSystemPrompt !== undefined) launch.aiSystemPrompt = aiSystemPrompt;
-  if (aiAutoReply !== undefined) launch.aiAutoReply = Boolean(aiAutoReply);
-
-  launch.updatedAt = new Date().toISOString();
-
-  res.json({ success: true, launch });
 }
 
 export async function deleteLaunch(req: Request, res: Response): Promise<void> {
-  const user = req.user as any;
   const id = String(req.params.id);
   const confirmationName = String(req.body?.confirmationName || req.query?.confirmationName || "");
 
-  const launchIndex = mockDb.launches.findIndex((l) => l.id === id);
-  if (launchIndex === -1) {
-    res.status(404).json({ error: "Lançamento não encontrado" });
-    return;
-  }
-
-  const launch = mockDb.launches[launchIndex];
-  if (user?.growthRole === "CLIENT_OWNER" && launch.clientId !== user.clientId) {
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
@@ -387,10 +439,18 @@ export async function deleteLaunch(req: Request, res: Response): Promise<void> {
   }
 
   // Remove lançamento e seus registros internos do Growth OS (não apaga grupos no WhatsApp)
-  mockDb.launches.splice(launchIndex, 1);
-  mockDb.launchGroups = mockDb.launchGroups.filter((g) => g.launchId !== id);
-  mockDb.launchParticipants = mockDb.launchParticipants.filter((p) => p.launchId !== id);
-  mockDb.launchClicks = mockDb.launchClicks.filter((c) => c.launchId !== id);
+  await prisma.$transaction([
+    prisma.launchGroup.deleteMany({ where: { launchId: id } }),
+    prisma.launchParticipant.deleteMany({ where: { launchId: id } }),
+    prisma.launchClick.deleteMany({ where: { launchId: id } }),
+    prisma.launchQueueItem.deleteMany({ where: { launchId: id } }),
+    prisma.launchMessage.deleteMany({ where: { launchId: id } }),
+    prisma.launchScheduledGroupAction.deleteMany({ where: { launchId: id } }),
+    prisma.launchInboxMessage.deleteMany({ where: { launchId: id } }),
+    prisma.launchWebhookDelivery.deleteMany({ where: { launchId: id } }),
+    prisma.launchWebhook.deleteMany({ where: { launchId: id } }),
+    prisma.launch.delete({ where: { id } }),
+  ]);
 
   res.json({ success: true, message: "Lançamento excluído com sucesso." });
 }
@@ -400,53 +460,74 @@ export async function deleteLaunch(req: Request, res: Response): Promise<void> {
 // ----------------------------------------------------------------------
 export async function getLaunchDashboard(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const groups = mockDb.launchGroups.filter((g) => g.launchId === id);
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === id);
-  const clicks = mockDb.launchClicks.filter((c) => c.launchId === id);
+  // Janela das séries diárias (últimos 14 dias) — mesma regra de datas do mock
+  const days: Array<{ dateStr: string; label: string }> = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    days.push({
+      dateStr: d.toISOString().split("T")[0],
+      label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
+    });
+  }
+  const windowStart = days[0].dateStr;
+  const todayStr = new Date().toISOString().split("T")[0];
+  const sinceStart = windowStart < todayStr ? windowStart : todayStr;
 
-  const totalCapacity = groups.reduce((acc, g) => acc + g.maxMembers, 0);
-  const totalOccupied = groups.reduce((acc, g) => acc + g.memberCount, 0);
+  // Contagens agregadas no banco; apenas a janela recente é carregada para as séries
+  const [groupAgg, totalEntries, activeLeads, totalClicksCount, recentClicks, recentParticipants, queueCount] =
+    await Promise.all([
+      prisma.launchGroup.aggregate({
+        where: { launchId: id },
+        _sum: { memberCount: true, maxMembers: true },
+      }),
+      prisma.launchParticipant.count({ where: { launchId: id } }),
+      prisma.launchParticipant.count({ where: { launchId: id, status: "ACTIVE" } }),
+      prisma.launchClick.count({ where: { launchId: id } }),
+      prisma.launchClick.findMany({
+        where: { launchId: id, createdAt: { gte: sinceStart } },
+        select: { createdAt: true },
+      }),
+      prisma.launchParticipant.findMany({
+        where: {
+          launchId: id,
+          OR: [{ joinedAt: { gte: sinceStart } }, { leftAt: { gte: sinceStart } }],
+        },
+        select: { joinedAt: true, leftAt: true },
+      }),
+      prisma.launchQueueItem.count({ where: { launchId: id, status: "PENDING" } }),
+    ]);
+
+  const totalCapacity = groupAgg._sum.maxMembers ?? 0;
+  const totalOccupied = groupAgg._sum.memberCount ?? 0;
   const totalOccupiedPct = totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : 0;
 
-  const totalEntries = participants.length;
-  const activeLeads = participants.filter((p) => p.status === "ACTIVE").length;
-  const totalExits = participants.filter((p) => p.status === "LEFT").length;
-
-  const totalClicksCount = clicks.length;
   const conversionRate = totalClicksCount > 0 ? Number(((totalEntries / totalClicksCount) * 100).toFixed(1)) : 0;
 
-  const todayStr = new Date().toISOString().split("T")[0];
-  const todayClicks = clicks.filter((c) => c.createdAt.startsWith(todayStr)).length;
-  const todayEntries = participants.filter((p) => p.joinedAt.startsWith(todayStr)).length;
-  const todayExits = participants.filter((p) => p.leftAt && p.leftAt.startsWith(todayStr)).length;
+  const todayClicks = recentClicks.filter((c) => c.createdAt.startsWith(todayStr)).length;
+  const todayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(todayStr)).length;
+  const todayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(todayStr)).length;
 
   // Séries diárias dos últimos 14 dias
   const entriesPerDay: Array<{ date: string; count: number }> = [];
   const entryRatePerDay: Array<{ date: string; rate: number }> = [];
   const exitRatePerDay: Array<{ date: string; rate: number }> = [];
 
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
-    const label = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
-
-    const dayEntries = participants.filter((p) => p.joinedAt.startsWith(dateStr)).length;
-    const dayClicks = clicks.filter((c) => c.createdAt.startsWith(dateStr)).length;
-    const dayExits = participants.filter((p) => p.leftAt && p.leftAt.startsWith(dateStr)).length;
+  for (const { dateStr, label } of days) {
+    const dayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(dateStr)).length;
+    const dayClicks = recentClicks.filter((c) => c.createdAt.startsWith(dateStr)).length;
+    const dayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(dateStr)).length;
 
     entriesPerDay.push({ date: label, count: dayEntries });
     entryRatePerDay.push({ date: label, rate: dayClicks > 0 ? Number(((dayEntries / dayClicks) * 100).toFixed(1)) : 0 });
     exitRatePerDay.push({ date: label, rate: activeLeads > 0 ? Number(((dayExits / activeLeads) * 100).toFixed(1)) : 0 });
   }
-
-  const queueItems = mockDb.launchCreationQueue.filter((q) => q.launchId === id && q.status === "PENDING");
 
   res.json({
     totalLeads: totalEntries,
@@ -463,11 +544,11 @@ export async function getLaunchDashboard(req: Request, res: Response): Promise<v
     totalCapacity,
     totalOccupied,
     totalOccupiedPct,
-    creationQueueCount: queueItems.length,
+    creationQueueCount: queueCount,
     publicLink: `http://localhost:3000/l/${launch.slug}`,
     recentActivity: {
-      entries7d: participants.length,
-      clicks7d: clicks.length,
+      entries7d: totalEntries,
+      clicks7d: totalClicksCount,
     },
   });
 }
@@ -477,46 +558,53 @@ export async function getLaunchDashboard(req: Request, res: Response): Promise<v
 // ----------------------------------------------------------------------
 export async function listGroups(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const groups = mockDb.launchGroups
-    .filter((g) => g.launchId === id)
-    .sort((a, b) => a.position - b.position);
+  const groups = await prisma.launchGroup.findMany({
+    where: { launchId: id },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+  });
   res.json({ groups });
 }
 
 export async function enqueueGroups(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
   const count = Math.max(1, Number(req.body.count) || 1);
-  const existingGroups = mockDb.launchGroups.filter((g) => g.launchId === id);
-  const created: MockLaunchGroup[] = [];
 
-  for (let i = 1; i <= count; i++) {
-    const nextNumber = existingGroups.length + i;
-    const formattedName = (launch.groupNamePattern || "{nome} - Grupo {n}")
-      .replace("{nome}", launch.name)
-      .replace("{n}", String(nextNumber));
+  // Lock por lançamento: numeração dos grupos não colide em requests simultâneos
+  const created = await prisma.$transaction(async (tx) => {
+    await acquireTxLock(tx, `launch-groups:${id}`);
+    const existingCount = await tx.launchGroup.count({ where: { launchId: id } });
+    const rows: LaunchGroup[] = [];
 
-    const newGroup: MockLaunchGroup = {
-      id: `grp_${Date.now()}_${nextNumber}`,
-      launchId: id,
-      name: formattedName,
-      number: nextNumber,
-      memberCount: 0,
-      maxMembers: launch.memberLimitPerGroup,
-      status: "RECEIVING",
-      inviteUrl: `https://chat.whatsapp.com/invite_${launch.slug}_${nextNumber}`,
-      whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${nextNumber}@g.us`,
-      position: nextNumber,
-      createdAt: new Date().toISOString(),
-    };
-    mockDb.launchGroups.push(newGroup);
-    created.push(newGroup);
-  }
+    for (let i = 1; i <= count; i++) {
+      const nextNumber = existingCount + i;
+      const formattedName = (launch.groupNamePattern || "{nome} - Grupo {n}")
+        .replace("{nome}", launch.name)
+        .replace("{n}", String(nextNumber));
+
+      rows.push({
+        id: genId("grp"),
+        launchId: id,
+        name: formattedName,
+        number: nextNumber,
+        memberCount: 0,
+        maxMembers: launch.memberLimitPerGroup,
+        status: "RECEIVING",
+        inviteUrl: `https://chat.whatsapp.com/invite_${launch.slug}_${nextNumber}`,
+        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${nextNumber}@g.us`,
+        position: nextNumber,
+        createdAt: nowIso(),
+      });
+    }
+    await tx.launchGroup.createMany({ data: rows });
+    await refreshLaunchCounters(id, tx);
+    return rows;
+  });
 
   res.json({ success: true, groups: created, countCreated: created.length });
 }
@@ -525,24 +613,29 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
   const id = String(req.params.id);
   const { whatsappGroupId, name, inviteUrl } = req.body;
 
-  const existingGroups = mockDb.launchGroups.filter((g) => g.launchId === id);
-  const nextNumber = existingGroups.length + 1;
+  const newGroup = await prisma.$transaction(async (tx) => {
+    await acquireTxLock(tx, `launch-groups:${id}`);
+    const nextNumber = (await tx.launchGroup.count({ where: { launchId: id } })) + 1;
 
-  const newGroup: MockLaunchGroup = {
-    id: `grp_link_${Date.now()}`,
-    launchId: id,
-    name: name || `Grupo Vinculado ${nextNumber}`,
-    number: nextNumber,
-    memberCount: 0,
-    maxMembers: 1000,
-    status: "RECEIVING",
-    inviteUrl: inviteUrl || `https://chat.whatsapp.com/linked_${nextNumber}`,
-    whatsappGroupId: whatsappGroupId || `1203630_linked_${nextNumber}@g.us`,
-    position: nextNumber,
-    createdAt: new Date().toISOString(),
-  };
+    const group = await tx.launchGroup.create({
+      data: {
+        id: genId("grp_link"),
+        launchId: id,
+        name: name || `Grupo Vinculado ${nextNumber}`,
+        number: nextNumber,
+        memberCount: 0,
+        maxMembers: 1000,
+        status: "RECEIVING",
+        inviteUrl: inviteUrl || `https://chat.whatsapp.com/linked_${nextNumber}`,
+        whatsappGroupId: whatsappGroupId || `1203630_linked_${nextNumber}@g.us`,
+        position: nextNumber,
+        createdAt: nowIso(),
+      },
+    });
+    await refreshLaunchCounters(id, tx);
+    return group;
+  });
 
-  mockDb.launchGroups.push(newGroup);
   res.json({ success: true, group: newGroup });
 }
 
@@ -556,48 +649,57 @@ export async function getLinkableGroups(req: Request, res: Response): Promise<vo
 
 export async function syncGroups(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const groups = mockDb.launchGroups.filter((g) => g.launchId === id);
-  // Atualiza status se lotado
-  groups.forEach((g) => {
-    if (g.memberCount >= g.maxMembers && g.status === "RECEIVING") {
-      g.status = "FULL";
-    }
-  });
+  // Atualiza status se lotado (UPDATE atômico com comparação entre colunas)
+  await prisma.$executeRaw`
+    UPDATE launch_groups
+       SET status = 'FULL'
+     WHERE launch_id = ${id} AND status = 'RECEIVING' AND member_count >= max_members`;
+  const groups = await prisma.launchGroup.findMany({ where: { launchId: id }, orderBy: { createdAt: "asc" } });
   res.json({ success: true, syncedCount: groups.length, groups });
 }
 
 export async function updateGroup(req: Request, res: Response): Promise<void> {
-  const { id, groupId } = req.params;
-  const group = mockDb.launchGroups.find((g) => g.launchId === id && g.id === groupId);
+  const id = String(req.params.id);
+  const groupId = String(req.params.groupId);
+  const group = await prisma.launchGroup.findFirst({ where: { launchId: id, id: groupId } });
   if (!group) {
     res.status(404).json({ error: "Grupo não encontrado" });
     return;
   }
 
   const { name, status, position } = req.body;
-  if (name !== undefined) group.name = name.trim();
-  if (status !== undefined) group.status = status;
-  if (position !== undefined) group.position = Number(position);
+  const updated = await prisma.launchGroup.update({
+    where: { id: group.id },
+    data: compact({
+      name: name !== undefined ? name.trim() : undefined,
+      status,
+      position: position !== undefined ? Number(position) : undefined,
+    }),
+  });
 
-  res.json({ success: true, group });
+  res.json({ success: true, group: updated });
 }
 
 export async function removeGroup(req: Request, res: Response): Promise<void> {
-  const { id, groupId } = req.params;
-  const idx = mockDb.launchGroups.findIndex((g) => g.launchId === id && g.id === groupId);
-  if (idx === -1) {
+  const id = String(req.params.id);
+  const groupId = String(req.params.groupId);
+  const deleted = await prisma.launchGroup.deleteMany({ where: { launchId: id, id: groupId } });
+  if (deleted.count === 0) {
     res.status(404).json({ error: "Grupo não encontrado" });
     return;
   }
 
-  mockDb.launchGroups.splice(idx, 1);
+  await refreshLaunchCounters(id);
   res.json({ success: true, message: "Grupo desvinculado do lançamento (permanece no WhatsApp)." });
 }
 
 export async function getGroupParticipants(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const groupId = String(req.params.groupId);
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === id && p.groupIds.includes(groupId));
+  const participants = await prisma.launchParticipant.findMany({
+    where: { launchId: id, groupIds: { has: groupId } },
+    orderBy: { joinedAt: "asc" },
+  });
   res.json({ participants, total: participants.length });
 }
 
@@ -606,42 +708,55 @@ export async function getGroupParticipants(req: Request, res: Response): Promise
 // ----------------------------------------------------------------------
 export async function listLaunchLeads(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  let participants = mockDb.launchParticipants.filter((p) => p.launchId === id);
-
   const { status, classification, search, sort } = req.query as Record<string, string>;
+
+  const where: Prisma.LaunchParticipantWhereInput = { launchId: id };
 
   if (status && status !== "ALL") {
     if (status === "INACTIVE") {
-      participants = participants.filter((p) => p.status === "LEFT" || p.status === "BLOCKED");
+      where.status = { in: ["LEFT", "BLOCKED"] };
     } else {
-      participants = participants.filter((p) => p.status === status);
+      where.status = status;
     }
   }
 
   if (classification && classification !== "ALL") {
-    participants = participants.filter((p) => p.classification === classification);
+    where.classification = classification;
   }
 
   if (search) {
     const term = search.toLowerCase().trim();
-    participants = participants.filter(
-      (p) => p.phone.includes(term) || (p.name && p.name.toLowerCase().includes(term))
-    );
+    where.OR = [
+      { phone: { contains: term } },
+      { name: { contains: term, mode: "insensitive" } },
+    ];
   }
 
   // Ordenação
-  if (sort === "score_desc") participants.sort((a, b) => b.engagementScore - a.engagementScore);
-  else if (sort === "score_asc") participants.sort((a, b) => a.engagementScore - b.engagementScore);
-  else if (sort === "oldest") participants.sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
-  else participants.sort((a, b) => b.joinedAt.localeCompare(a.joinedAt));
+  let orderBy: Prisma.LaunchParticipantOrderByWithRelationInput;
+  if (sort === "score_desc") orderBy = { engagementScore: "desc" };
+  else if (sort === "score_asc") orderBy = { engagementScore: "asc" };
+  else if (sort === "oldest") orderBy = { joinedAt: "asc" };
+  else orderBy = { joinedAt: "desc" };
 
-  const allInLaunch = mockDb.launchParticipants.filter((p) => p.launchId === id);
+  const [participants, statusCounts] = await Promise.all([
+    prisma.launchParticipant.findMany({ where, orderBy }),
+    prisma.launchParticipant.groupBy({
+      by: ["status"],
+      where: { launchId: id },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const byStatus = (s: string) => statusCounts.find((c) => c.status === s)?._count._all ?? 0;
+  const left = byStatus("LEFT");
+  const blocked = byStatus("BLOCKED");
   const counts = {
-    total: allInLaunch.length,
-    active: allInLaunch.filter((p) => p.status === "ACTIVE").length,
-    inactive: allInLaunch.filter((p) => p.status === "LEFT" || p.status === "BLOCKED").length,
-    left: allInLaunch.filter((p) => p.status === "LEFT").length,
-    blocked: allInLaunch.filter((p) => p.status === "BLOCKED").length,
+    total: statusCounts.reduce((acc, c) => acc + c._count._all, 0),
+    active: byStatus("ACTIVE"),
+    inactive: left + blocked,
+    left,
+    blocked,
   };
 
   res.json({ leads: participants, counts });
@@ -649,23 +764,40 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
 
 export async function enrichLeads(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === id);
-  let enrichedCount = 0;
+  const participants = await prisma.launchParticipant.findMany({
+    where: { launchId: id },
+    select: { id: true, phone: true },
+  });
 
-  for (const part of participants) {
-    const crmLead = mockDb.leads.find((l) => l.phone === part.phone && l.clientId === launch.clientId);
-    if (crmLead) {
-      part.crmLeadId = crmLead.id;
-      part.name = crmLead.name;
-      enrichedCount += 1;
-    }
-  }
+  // Busca os leads do CRM do mesmo cliente em lote (primeiro lead por telefone)
+  const phones = [...new Set(participants.map((p) => p.phone))];
+  const crmLeads =
+    phones.length > 0
+      ? await prisma.lead.findMany({
+          where: { clientId: launch.clientId, phone: { in: phones } },
+          select: { id: true, name: true, phone: true },
+        })
+      : [];
+  const leadByPhone = new Map<string, { id: string; name: string }>();
+  for (const l of crmLeads) if (!leadByPhone.has(l.phone)) leadByPhone.set(l.phone, l);
+
+  const updates = participants
+    .filter((p) => leadByPhone.has(p.phone))
+    .map((p) => {
+      const crmLead = leadByPhone.get(p.phone)!;
+      return prisma.launchParticipant.update({
+        where: { id: p.id },
+        data: { crmLeadId: crmLead.id, name: crmLead.name },
+      });
+    });
+  if (updates.length > 0) await prisma.$transaction(updates);
+  const enrichedCount = updates.length;
 
   res.json({
     success: true,
@@ -677,7 +809,10 @@ export async function enrichLeads(req: Request, res: Response): Promise<void> {
 
 export async function exportLeadsCsv(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === id);
+  const participants = await prisma.launchParticipant.findMany({
+    where: { launchId: id },
+    orderBy: { joinedAt: "asc" },
+  });
 
   let csv = "Telefone,Nome,Status,Classificacao,Pontos,Grupos,Entrada,Saida\n";
   for (const p of participants) {
@@ -694,7 +829,10 @@ export async function exportLeadsCsv(req: Request, res: Response): Promise<void>
 // ----------------------------------------------------------------------
 export async function listLaunchMessages(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const messages = mockDb.launchMessages.filter((m) => m.launchId === id && m.targetType !== "PRIVATE_ACTIVE_LEADS");
+  const messages = await prisma.launchMessage.findMany({
+    where: { launchId: id, targetType: { not: "PRIVATE_ACTIVE_LEADS" } },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({ messages });
 }
 
@@ -723,48 +861,56 @@ export async function createLaunchMessage(req: Request, res: Response): Promise<
     }
   }
 
-  const newMsg: MockLaunchMessage = {
-    id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-    launchId: id,
-    title: title || "Mensagem",
-    type: type || "TEXT",
-    content: content || "",
-    mediaUrl: mediaUrl || null,
-    pollOptions: pollOptions || [],
-    pollMaxAnswers: Number(pollMaxAnswers) || 1,
-    scheduledAt: scheduledAt || null,
-    status: scheduledAt ? "SCHEDULED" : "SENT",
-    targetType,
-    selectedGroupIds: selectedGroupIds || [],
-    mentionAll: Boolean(mentionAll),
-    linkPreview: Boolean(linkPreview),
-    delayMinSeconds: Number(delayMinSeconds) || 5,
-    delayMaxSeconds: Number(delayMaxSeconds) || 15,
-    deliveries: [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+  const now = nowIso();
+  const newMsg = await prisma.launchMessage.create({
+    data: {
+      id: genId("msg"),
+      launchId: id,
+      title: title || "Mensagem",
+      type: type || "TEXT",
+      content: content || "",
+      mediaUrl: mediaUrl || null,
+      pollOptions: pollOptions || [],
+      pollMaxAnswers: Number(pollMaxAnswers) || 1,
+      scheduledAt: scheduledAt || null,
+      status: scheduledAt ? "SCHEDULED" : "SENT",
+      targetType,
+      selectedGroupIds: selectedGroupIds || [],
+      mentionAll: Boolean(mentionAll),
+      linkPreview: Boolean(linkPreview),
+      delayMinSeconds: Number(delayMinSeconds) || 5,
+      delayMaxSeconds: Number(delayMaxSeconds) || 15,
+      deliveries: toJson([]),
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
 
-  mockDb.launchMessages.push(newMsg);
   res.status(201).json({ success: true, message: newMsg });
 }
 
 export async function cancelLaunchMessage(req: Request, res: Response): Promise<void> {
-  const { id, messageId } = req.params;
-  const msg = mockDb.launchMessages.find((m) => m.launchId === id && m.id === messageId);
+  const id = String(req.params.id);
+  const messageId = String(req.params.messageId);
+  const msg = await prisma.launchMessage.findFirst({ where: { launchId: id, id: messageId } });
   if (!msg) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
 
-  msg.status = "CANCELED";
-  msg.updatedAt = new Date().toISOString();
-  res.json({ success: true, message: msg });
+  const updated = await prisma.launchMessage.update({
+    where: { id: msg.id },
+    data: { status: "CANCELED", updatedAt: nowIso() },
+  });
+  res.json({ success: true, message: updated });
 }
 
 export async function listPrivateMessages(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const messages = mockDb.launchMessages.filter((m) => m.launchId === id && m.targetType === "PRIVATE_ACTIVE_LEADS");
+  const messages = await prisma.launchMessage.findMany({
+    where: { launchId: id, targetType: "PRIVATE_ACTIVE_LEADS" },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({ messages });
 }
 
@@ -772,31 +918,39 @@ export async function createPrivateMessage(req: Request, res: Response): Promise
   const id = String(req.params.id);
   const { title, type, content, mediaUrl, scheduledAt, delayMinSeconds = 5, delayMaxSeconds = 15 } = req.body;
 
-  const activeParticipants = mockDb.launchParticipants.filter((p) => p.launchId === id && p.status === "ACTIVE");
+  const activeParticipants = await prisma.launchParticipant.findMany({
+    where: { launchId: id, status: "ACTIVE" },
+    select: { phone: true, name: true },
+    orderBy: { joinedAt: "asc" },
+  });
 
-  const newMsg: MockLaunchMessage = {
-    id: `pmsg_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-    launchId: id,
-    title: title || "Mensagem Privada",
-    type: type || "TEXT",
-    content: content || "",
-    mediaUrl: mediaUrl || null,
-    scheduledAt: scheduledAt || null,
-    status: scheduledAt ? "SCHEDULED" : "SENT",
-    targetType: "PRIVATE_ACTIVE_LEADS",
-    delayMinSeconds: Number(delayMinSeconds) || 5,
-    delayMaxSeconds: Number(delayMaxSeconds) || 15,
-    deliveries: activeParticipants.map((p) => ({
-      targetId: p.phone,
-      targetName: p.name || p.phone,
-      status: "SENT",
-      sentAt: new Date().toISOString(),
-    })),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
+  const now = nowIso();
+  const newMsg = await prisma.launchMessage.create({
+    data: {
+      id: genId("pmsg"),
+      launchId: id,
+      title: title || "Mensagem Privada",
+      type: type || "TEXT",
+      content: content || "",
+      mediaUrl: mediaUrl || null,
+      scheduledAt: scheduledAt || null,
+      status: scheduledAt ? "SCHEDULED" : "SENT",
+      targetType: "PRIVATE_ACTIVE_LEADS",
+      delayMinSeconds: Number(delayMinSeconds) || 5,
+      delayMaxSeconds: Number(delayMaxSeconds) || 15,
+      deliveries: toJson(
+        activeParticipants.map((p) => ({
+          targetId: p.phone,
+          targetName: p.name || p.phone,
+          status: "SENT",
+          sentAt: now,
+        }))
+      ),
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
 
-  mockDb.launchMessages.push(newMsg);
   res.status(201).json({ success: true, message: newMsg, targetCount: activeParticipants.length });
 }
 
@@ -805,7 +959,10 @@ export async function createPrivateMessage(req: Request, res: Response): Promise
 // ----------------------------------------------------------------------
 export async function listLaunchActions(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const actions = mockDb.launchScheduledActions.filter((a) => a.launchId === id);
+  const actions = await prisma.launchScheduledGroupAction.findMany({
+    where: { launchId: id },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({ actions });
 }
 
@@ -813,33 +970,39 @@ export async function createLaunchAction(req: Request, res: Response): Promise<v
   const id = String(req.params.id);
   const { type, payload, scheduledAt, applyToFuture, applyToAllGroups, selectedGroupIds } = req.body;
 
-  const newAction: MockLaunchScheduledGroupAction = {
-    id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-    launchId: id,
-    type,
-    payload: payload || "",
-    scheduledAt: scheduledAt || new Date().toISOString(),
-    applyToFuture: Boolean(applyToFuture),
-    applyToAllGroups: Boolean(applyToAllGroups),
-    selectedGroupIds: selectedGroupIds || [],
-    status: "SCHEDULED",
-    createdAt: new Date().toISOString(),
-  };
+  const now = nowIso();
+  const newAction = await prisma.launchScheduledGroupAction.create({
+    data: {
+      id: genId("act"),
+      launchId: id,
+      type,
+      payload: payload || "",
+      scheduledAt: scheduledAt || now,
+      applyToFuture: Boolean(applyToFuture),
+      applyToAllGroups: Boolean(applyToAllGroups),
+      selectedGroupIds: selectedGroupIds || [],
+      status: "SCHEDULED",
+      createdAt: now,
+    },
+  });
 
-  mockDb.launchScheduledActions.push(newAction);
   res.status(201).json({ success: true, action: newAction });
 }
 
 export async function cancelLaunchAction(req: Request, res: Response): Promise<void> {
-  const { id, actionId } = req.params;
-  const act = mockDb.launchScheduledActions.find((a) => a.launchId === id && a.id === actionId);
+  const id = String(req.params.id);
+  const actionId = String(req.params.actionId);
+  const act = await prisma.launchScheduledGroupAction.findFirst({ where: { launchId: id, id: actionId } });
   if (!act) {
     res.status(404).json({ error: "Ação não encontrada" });
     return;
   }
 
-  act.status = "CANCELED";
-  res.json({ success: true, action: act });
+  const updated = await prisma.launchScheduledGroupAction.update({
+    where: { id: act.id },
+    data: { status: "CANCELED" },
+  });
+  res.json({ success: true, action: updated });
 }
 
 // ----------------------------------------------------------------------
@@ -847,27 +1010,43 @@ export async function cancelLaunchAction(req: Request, res: Response): Promise<v
 // ----------------------------------------------------------------------
 export async function getLaunchAnalytics(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = mockDb.launches.find((l) => l.id === id);
+  const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const groups = mockDb.launchGroups.filter((g) => g.launchId === id);
-  const participants = mockDb.launchParticipants.filter((p) => p.launchId === id);
-  const clicks = mockDb.launchClicks.filter((c) => c.launchId === id);
-
-  const totalEntries = participants.length;
-  const activeLeads = participants.filter((p) => p.status === "ACTIVE").length;
-  const totalExits = participants.filter((p) => p.status === "LEFT").length;
-  const totalClicks = clicks.length;
-  const conversionRate = totalClicks > 0 ? Number(((totalEntries / totalClicks) * 100).toFixed(1)) : 0;
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
-  // UTM breakdown
+  const [groups, statusCounts, totalClicks, utmAgg, entriesToday] = await Promise.all([
+    prisma.launchGroup.findMany({ where: { launchId: id }, orderBy: { createdAt: "asc" } }),
+    prisma.launchParticipant.groupBy({
+      by: ["status"],
+      where: { launchId: id },
+      _count: { _all: true },
+    }),
+    prisma.launchClick.count({ where: { launchId: id } }),
+    prisma.launchClick.groupBy({
+      by: ["utmSource", "utmMedium", "utmCampaign"],
+      where: { launchId: id },
+      _count: { _all: true },
+      _min: { createdAt: true },
+    }),
+    prisma.launchParticipant.count({
+      where: { launchId: id, joinedAt: { gte: todayStart.toISOString() } },
+    }),
+  ]);
+
+  const totalEntries = statusCounts.reduce((acc, c) => acc + c._count._all, 0);
+  const activeLeads = statusCounts.find((c) => c.status === "ACTIVE")?._count._all ?? 0;
+  const totalExits = statusCounts.find((c) => c.status === "LEFT")?._count._all ?? 0;
+  const conversionRate = totalClicks > 0 ? Number(((totalEntries / totalClicks) * 100).toFixed(1)) : 0;
+
+  // UTM breakdown (ordem de primeira aparição, como no mock; null e "" caem no mesmo balde)
+  utmAgg.sort((a, b) => (a._min.createdAt || "").localeCompare(b._min.createdAt || ""));
   const utmGroups: Record<string, { source: string; medium: string; campaign: string; clicks: number; entries: number }> = {};
-  for (const c of clicks) {
+  for (const c of utmAgg) {
     const key = `${c.utmSource || "(direto)"}|${c.utmMedium || "(nenhum)"}|${c.utmCampaign || "(nenhuma)"}`;
     if (!utmGroups[key]) {
       utmGroups[key] = {
@@ -878,9 +1057,9 @@ export async function getLaunchAnalytics(req: Request, res: Response): Promise<v
         entries: 0,
       };
     }
-    utmGroups[key].clicks += 1;
+    utmGroups[key].clicks += c._count._all;
     // se visitorId virou participante
-    utmGroups[key].entries += 1;
+    utmGroups[key].entries += c._count._all;
   }
 
   const utmTable = Object.values(utmGroups).map((u) => ({
@@ -901,7 +1080,7 @@ export async function getLaunchAnalytics(req: Request, res: Response): Promise<v
     activeSpoken7d: Math.round(activeLeads * 0.4),
     activeSpoken7dPct: 40,
     leads7d: totalEntries,
-    entriesToday: participants.filter((p) => p.joinedAt >= todayStart.toISOString()).length,
+    entriesToday,
     exitsToday: totalExits,
     hourlyFlow: [
       { hour: "08h", count: 12 },
@@ -944,56 +1123,69 @@ export async function getLaunchAnalytics(req: Request, res: Response): Promise<v
 export async function listLaunchInbox(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const status = req.query.status as string;
-  let messages = mockDb.launchInboxMessages.filter((m) => m.launchId === id);
-  if (status && status !== "ALL") {
-    messages = messages.filter((m) => m.status === status);
-  }
+  const messages = await prisma.launchInboxMessage.findMany({
+    where: { launchId: id, ...(status && status !== "ALL" ? { status } : {}) },
+    orderBy: { receivedAt: "asc" },
+  });
   res.json({ messages });
 }
 
+/** Atualiza um item da inbox do lançamento; null se não existir. */
+async function updateInboxItem(
+  launchId: string,
+  itemId: string,
+  build: (item: LaunchInboxMessage) => Prisma.LaunchInboxMessageUpdateInput
+): Promise<LaunchInboxMessage | null> {
+  const item = await prisma.launchInboxMessage.findFirst({ where: { launchId, id: itemId } });
+  if (!item) return null;
+  return prisma.launchInboxMessage.update({ where: { id: item.id }, data: build(item) });
+}
+
 export async function sendInboxReply(req: Request, res: Response): Promise<void> {
-  const { id, itemId } = req.params;
   const { text } = req.body;
-  const item = mockDb.launchInboxMessages.find((m) => m.launchId === id && m.id === itemId);
+  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), (it) => ({
+    status: "SENT",
+    replyText: text || it.suggestedReply || "",
+    repliedAt: nowIso(),
+  }));
   if (!item) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
-
-  item.status = "SENT";
-  item.replyText = text || item.suggestedReply || "";
-  item.repliedAt = new Date().toISOString();
 
   res.json({ success: true, item });
 }
 
 export async function rejectInboxReply(req: Request, res: Response): Promise<void> {
-  const { id, itemId } = req.params;
-  const item = mockDb.launchInboxMessages.find((m) => m.launchId === id && m.id === itemId);
+  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), () => ({
+    status: "REJECTED",
+  }));
   if (!item) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
 
-  item.status = "REJECTED";
   res.json({ success: true, item });
 }
 
 export async function ignoreInboxReply(req: Request, res: Response): Promise<void> {
-  const { id, itemId } = req.params;
-  const item = mockDb.launchInboxMessages.find((m) => m.launchId === id && m.id === itemId);
+  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), () => ({
+    status: "IGNORED",
+  }));
   if (!item) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
 
-  item.status = "IGNORED";
   res.json({ success: true, item });
 }
 
 export async function listWebhooks(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const webhooks = mockDb.launchWebhooks.filter((w) => w.launchId === id);
+  const webhooks = await prisma.launchWebhook.findMany({
+    where: { launchId: id },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({ webhooks });
 }
 
@@ -1001,49 +1193,56 @@ export async function createWebhook(req: Request, res: Response): Promise<void> 
   const id = String(req.params.id);
   const { name, targetUrl, events } = req.body;
 
-  const newWebhook: MockLaunchWebhook = {
-    id: `whk_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-    launchId: id,
-    name: name || "Webhook",
-    targetUrl: targetUrl || "",
-    events: events || ["LEAD_JOINED"],
-    secret: `whsec_${Math.random().toString(36).substring(2, 12)}`,
-    enabled: true,
-    createdAt: new Date().toISOString(),
-  };
+  const newWebhook = await prisma.launchWebhook.create({
+    data: {
+      id: genId("whk"),
+      launchId: id,
+      name: name || "Webhook",
+      targetUrl: targetUrl || "",
+      events: events || ["LEAD_JOINED"],
+      secret: `whsec_${Math.random().toString(36).substring(2, 12)}`,
+      enabled: true,
+      createdAt: nowIso(),
+    },
+  });
 
-  mockDb.launchWebhooks.push(newWebhook);
   res.status(201).json({ success: true, webhook: newWebhook });
 }
 
 export async function testWebhook(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const webhookId = String(req.params.webhookId);
-  const webhook = mockDb.launchWebhooks.find((w) => w.launchId === id && w.id === webhookId);
+  const webhook = await prisma.launchWebhook.findFirst({ where: { launchId: id, id: webhookId } });
   if (!webhook) {
     res.status(404).json({ error: "Webhook não encontrado" });
     return;
   }
 
-  const delivery: MockLaunchWebhookDelivery = {
-    id: `del_${Date.now()}`,
-    webhookId,
-    launchId: id,
-    event: "TEST",
-    status: 200,
-    occurredAt: new Date().toISOString(),
-    payload: { test: true, message: "Teste de envio de webhook do Growth OS" },
-  };
+  const delivery = await prisma.launchWebhookDelivery.create({
+    data: {
+      id: genId("del"),
+      webhookId,
+      launchId: id,
+      event: "TEST",
+      status: 200,
+      occurredAt: nowIso(),
+      payload: toJson({ test: true, message: "Teste de envio de webhook do Growth OS" }),
+    },
+  });
 
-  mockDb.launchWebhookDeliveries.unshift(delivery);
   res.json({ success: true, delivery });
 }
 
 export async function listWebhookDeliveries(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const webhookId = String(req.params.webhookId);
-  const deliveries = mockDb.launchWebhookDeliveries.filter((d) => d.launchId === id && d.webhookId === webhookId);
-  res.json({ deliveries: deliveries.slice(0, 20) });
+  // Mais recentes primeiro (o mock fazia unshift), limitado a 20
+  const deliveries = await prisma.launchWebhookDelivery.findMany({
+    where: { launchId: id, webhookId },
+    orderBy: { occurredAt: "desc" },
+    take: 20,
+  });
+  res.json({ deliveries });
 }
 
 // ----------------------------------------------------------------------
@@ -1051,22 +1250,41 @@ export async function listWebhookDeliveries(req: Request, res: Response): Promis
 // ----------------------------------------------------------------------
 export async function listLaunchGroups(req: Request, res: Response): Promise<void> {
   const { launchId } = req.query;
-  let groups = mockDb.launchGroups;
-  if (launchId) {
-    groups = groups.filter((g) => g.launchId === String(launchId));
+  // Escopo obrigatório: por lançamento, ou pelos lançamentos de um cliente
+  // (usuário de cliente fica sempre preso ao próprio cliente)
+  const user = req.user;
+  const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
+  const clientId = isClientUser ? user?.clientId : (req.query.clientId as string) || undefined;
+  if (!launchId && !clientId) {
+    res.status(400).json({ error: "launchId ou clientId é obrigatório" });
+    return;
   }
+  let launchIds: string[] | undefined;
+  if (clientId) {
+    const launches = await prisma.launch.findMany({ where: { clientId }, select: { id: true } });
+    launchIds = launches.map((l) => l.id);
+  }
+  const groups = await prisma.launchGroup.findMany({
+    where: {
+      ...(launchId ? { launchId: String(launchId) } : {}),
+      ...(launchIds ? { launchId: launchId ? { in: launchIds.filter((id) => id === String(launchId)) } : { in: launchIds } } : {}),
+    },
+    orderBy: { createdAt: "asc" },
+  });
   res.json({ groups });
 }
 
 export async function toggleGroupStatus(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const group = mockDb.launchGroups.find((g) => g.id === id);
+  const group = await prisma.launchGroup.findUnique({ where: { id } });
   if (!group) {
     res.status(404).json({ error: "Grupo não encontrado" });
     return;
   }
-  if (req.body.status) group.status = req.body.status;
-  res.json({ success: true, group });
+  const updated = req.body.status
+    ? await prisma.launchGroup.update({ where: { id }, data: { status: req.body.status } })
+    : group;
+  res.json({ success: true, group: updated });
 }
 
 export async function handleGroupParticipantWebhook(req: Request, res: Response): Promise<void> {
@@ -1076,49 +1294,69 @@ export async function handleGroupParticipantWebhook(req: Request, res: Response)
     return;
   }
 
-  const group = mockDb.launchGroups.find((g) => g.id === groupId);
-  if (!group) {
+  const existingGroup = await prisma.launchGroup.findUnique({ where: { id: String(groupId) } });
+  if (!existingGroup) {
     res.status(404).json({ error: "Grupo não encontrado" });
     return;
   }
+  const launchId = existingGroup.launchId;
 
-  let participant = mockDb.launchParticipants.find(
-    (p) => p.launchId === group.launchId && p.phone === phone
-  );
+  // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante.
+  // memberCount é ajustado com UPDATE atômico (sem read-modify-write).
+  const result = await prisma.$transaction(async (tx) => {
+    await acquireTxLock(tx, `launch-participant:${launchId}:${phone}`);
 
-  if (action === "leave") {
-    if (participant) {
-      participant.status = "LEFT";
-      participant.leftAt = new Date().toISOString();
-      participant.groupIds = participant.groupIds.filter((gid) => gid !== groupId);
-    }
-    group.memberCount = Math.max(0, group.memberCount - 1);
-  } else {
-    // join
-    if (!participant) {
-      const newParticipant: MockLaunchParticipant = {
-        id: `part_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        launchId: group.launchId,
-        phone,
-        name: name || null,
-        groupIds: [groupId],
-        status: "ACTIVE",
-        engagementScore: 50,
-        classification: "WARM",
-        joinedAt: new Date().toISOString(),
-      };
-      mockDb.launchParticipants.push(newParticipant);
-      participant = newParticipant;
-    } else {
-      participant.status = "ACTIVE";
-      participant.leftAt = null;
-      if (!participant.groupIds.includes(groupId)) {
-        participant.groupIds.push(groupId);
+    let participant = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
+
+    if (action === "leave") {
+      if (participant) {
+        participant = await tx.launchParticipant.update({
+          where: { id: participant.id },
+          data: {
+            status: "LEFT",
+            leftAt: nowIso(),
+            groupIds: participant.groupIds.filter((gid) => gid !== groupId),
+          },
+        });
       }
+      await tx.$executeRaw`
+        UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
+    } else {
+      // join
+      if (!participant) {
+        participant = await tx.launchParticipant.create({
+          data: {
+            id: genId("part"),
+            launchId,
+            phone,
+            name: name || null,
+            groupIds: [groupId],
+            status: "ACTIVE",
+            engagementScore: 50,
+            classification: "WARM",
+            joinedAt: nowIso(),
+          },
+        });
+      } else {
+        participant = await tx.launchParticipant.update({
+          where: { id: participant.id },
+          data: {
+            status: "ACTIVE",
+            leftAt: null,
+            groupIds: participant.groupIds.includes(groupId)
+              ? participant.groupIds
+              : [...participant.groupIds, groupId],
+          },
+        });
+      }
+      await tx.$executeRaw`
+        UPDATE launch_groups SET member_count = LEAST(max_members, member_count + 1) WHERE id = ${groupId}`;
     }
-    group.memberCount = Math.min(group.maxMembers, group.memberCount + 1);
-  }
 
-  res.json({ success: true, participant, group });
+    const group = await tx.launchGroup.findUnique({ where: { id: groupId } });
+    await refreshLaunchCounters(launchId, tx);
+    return { participant, group };
+  });
+
+  res.json({ success: true, participant: result.participant, group: result.group });
 }
-

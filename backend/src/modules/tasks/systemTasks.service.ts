@@ -1,4 +1,6 @@
-import { mockDb, MockTask, TaskArea, TaskPriority } from "../../services/mockDb.js";
+import { MockTask, TaskArea, TaskPriority } from "../../services/domainTypes.js";
+import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
+import { toTask, taskCreateData, historyData } from "./task.mapper.js";
 
 export interface EnsureSystemTaskParams {
   clientId?: string | null;
@@ -17,87 +19,88 @@ export interface EnsureSystemTaskParams {
  * - Cria com source = 'SYSTEM', visibility = 'INTERNAL', kind = 'PROJECT', sem responsável, prazo hoje.
  * - link é guardado na tarefa e vira no detalhe o botão "Abrir onde resolver".
  */
-export function ensureSystemTask(params: EnsureSystemTaskParams): MockTask {
+export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<MockTask> {
   const { clientId, sourceRef, title, area, priority, link, descriptionMarkdown } = params;
-  const today = new Date().toISOString().split("T")[0];
 
-  // Se já existe tarefa aberta com o mesmo sourceRef, retorna ela sem duplicar
-  const existingOpen = mockDb.tasks.find(
-    (t) => !t.deletedAt && t.sourceRef === sourceRef && t.status !== "DONE"
-  );
-  if (existingOpen) {
-    return existingOpen;
-  }
+  return prisma.$transaction(async (tx) => {
+    // Se já existe tarefa aberta com o mesmo sourceRef, retorna ela sem duplicar
+    const existingOpen = await tx.task.findFirst({
+      where: { deletedAt: null, sourceRef, status: { not: "DONE" } },
+    });
+    if (existingOpen) {
+      return toTask(existingOpen);
+    }
 
-  const newTask: MockTask = {
-    id: `tsk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    clientId: clientId || null,
-    title,
-    descriptionMarkdown: descriptionMarkdown || `Tarefa gerada automaticamente pelo sistema (${sourceRef}).`,
-    status: "TODO",
-    priority,
-    kind: "PROJECT",
-    area,
-    visibility: "INTERNAL",
-    source: "SYSTEM",
-    sourceRef,
-    assignedUserId: null,
-    dueDate: today,
-    waitingReason: null,
-    link: link || null,
-    timeEstimateMinutes: 30,
-    timeSpentMinutes: 0,
-    seriesId: null,
-    recurrence: null,
-    seriesEndedAt: null,
-    checklists: [],
-    attachments: [],
-    createdByUserId: "usr_system",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    completedAt: null,
-    deletedAt: null,
-  };
+    const now = nowIso();
+    const newTask: MockTask = {
+      id: genId("tsk"),
+      clientId: clientId || null,
+      title,
+      descriptionMarkdown: descriptionMarkdown || `Tarefa gerada automaticamente pelo sistema (${sourceRef}).`,
+      status: "TODO",
+      priority,
+      kind: "PROJECT",
+      area,
+      visibility: "INTERNAL",
+      source: "SYSTEM",
+      sourceRef,
+      assignedUserId: null,
+      dueDate: todayDate(),
+      waitingReason: null,
+      link: link || null,
+      timeEstimateMinutes: 30,
+      timeSpentMinutes: 0,
+      seriesId: null,
+      recurrence: null,
+      seriesEndedAt: null,
+      checklists: [],
+      attachments: [],
+      createdByUserId: "usr_system",
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+      deletedAt: null,
+    };
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}_sys`,
-    taskId: newTask.id,
-    type: "CREATED",
-    authorName: "Sistema",
-    createdAt: new Date().toISOString(),
+    await tx.task.create({ data: taskCreateData(newTask) });
+    await tx.taskHistoryEvent.create({
+      data: historyData({ taskId: newTask.id, type: "CREATED", authorName: "Sistema", createdAt: now }),
+    });
+
+    return newTask;
   });
-
-  mockDb.tasks.push(newTask);
-  return newTask;
 }
 
 /**
  * Move a tarefa do sistema com sourceRef para DONE (spec 10.1).
  * Registra no histórico "Concluída automaticamente".
  */
-export function resolveSystemTask(sourceRef: string): MockTask | null {
-  const task = mockDb.tasks.find(
-    (t) => !t.deletedAt && t.sourceRef === sourceRef && t.status !== "DONE"
-  );
-  if (!task) {
-    return null;
-  }
+export async function resolveSystemTask(sourceRef: string): Promise<MockTask | null> {
+  return prisma.$transaction(async (tx) => {
+    const task = await tx.task.findFirst({
+      where: { deletedAt: null, sourceRef, status: { not: "DONE" } },
+    });
+    if (!task) {
+      return null;
+    }
 
-  task.status = "DONE";
-  task.completedAt = new Date().toISOString();
-  task.updatedAt = new Date().toISOString();
+    const now = nowIso();
+    const updated = await tx.task.update({
+      where: { id: task.id },
+      data: { status: "DONE", completedAt: now, updatedAt: now },
+    });
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}_res`,
-    taskId: task.id,
-    type: "STATUS_CHANGED",
-    from: "TODO",
-    to: "DONE",
-    authorName: "Concluída automaticamente",
-    createdAt: new Date().toISOString(),
+    await tx.taskHistoryEvent.create({
+      data: historyData({
+        taskId: task.id,
+        type: "STATUS_CHANGED",
+        from: "TODO",
+        to: "DONE",
+        authorName: "Concluída automaticamente",
+        createdAt: now,
+      }),
+    });
+
+    return toTask(updated);
   });
-
-  return task;
 }

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
-import { mockDb } from "../services/mockDb.js";
+import { prisma } from "../services/prisma.js";
+import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 import { getAgencyDashboard, getClientDashboard, exportExecutiveReport } from "../modules/dashboard/dashboard.controller.js";
 import {
   listTasks,
@@ -136,7 +137,8 @@ import {
 import { requireGrowthRoles } from "../middlewares/rbacMiddleware.js";
 import { eventBus } from "../services/eventBus.js";
 
-const router = Router();
+// Todas as rotas aceitam handlers async: erros rejeitados vão para o error handler global
+const router = wrapAsyncRouter(Router());
 
 // Real-Time Server-Sent Events (SSE) Bus
 router.get("/api/events/stream", (req, res) => eventBus.registerClient(res));
@@ -176,20 +178,23 @@ router.put("/api/clients/:clientId/task-routines/:routineId", requireGrowthRoles
 
 
 // Users (Assignees) Route - Agency roles only
-router.get("/api/users", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), (req: Request, res: Response) => {
+router.get("/api/users", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), async (req: Request, res: Response) => {
   const { assignable } = req.query;
-  let users = mockDb.users;
-  if (assignable === "true") {
-    users = users.filter((u) => u.role !== "CLIENT");
-  }
-  res.json({
-    users: users.map((u) => ({
-      id: u.id,
-      name: u.name,
-      avatarUrl: u.avatarUrl,
-      role: u.role,
-    })),
+  const members = await prisma.organizationMember.findMany({
+    where: { organizationId: req.user!.organizationId, user: { isActive: true } },
+    include: { user: true },
+    orderBy: { createdAt: "asc" },
   });
+  let users = members.map((m) => ({
+    id: m.user.id,
+    name: m.user.name,
+    avatarUrl: m.user.avatarUrl ?? "",
+    role: m.role,
+  }));
+  if (assignable === "true") {
+    users = users.filter((u) => u.role !== "CLIENT" && u.role !== "COLLABORATOR");
+  }
+  res.json({ users });
 });
 
 // Agency Agent Interactive Consultation Route

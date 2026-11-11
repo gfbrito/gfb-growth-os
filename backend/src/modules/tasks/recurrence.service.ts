@@ -1,4 +1,6 @@
-import { mockDb, MockTask, TaskRecurrence, MockRoutineTemplate } from "../../services/mockDb.js";
+import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
+import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
+import { Db, taskCreateData, historyData } from "./task.mapper.js";
 
 /**
  * Calcula a próxima data da agenda conforme regras da Parte 4 (spec 9.1):
@@ -115,25 +117,32 @@ export function getFirstScheduleDate(
 
 /**
  * Executa a lógica de recorrência na conclusão da tarefa (Regras 1, 2, 3 e 6).
+ * Aceita um cliente de transação (`db`) para gravar junto com a conclusão da tarefa.
  */
-export function handleTaskCompletionRecurrence(task: MockTask, user: any): MockTask | null {
+export async function handleTaskCompletionRecurrence(
+  task: MockTask,
+  user: any,
+  db: Db = prisma
+): Promise<MockTask | null> {
   if (!task.seriesId || !task.recurrence || task.seriesEndedAt) {
     return null;
   }
 
   // Regra 3: Nunca existem duas ocorrências abertas com o mesmo seriesId.
-  const hasOpenOccurrence = mockDb.tasks.some(
-    (t) => !t.deletedAt && t.seriesId === task.seriesId && t.id !== task.id && t.status !== "DONE"
-  );
-  if (hasOpenOccurrence) {
+  const openOccurrence = await db.task.findFirst({
+    where: { deletedAt: null, seriesId: task.seriesId, id: { not: task.id }, status: { not: "DONE" } },
+    select: { id: true },
+  });
+  if (openOccurrence) {
     return null;
   }
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayDate();
   const nextDueDate = getNextOccurrenceDate(task.recurrence, today, task.dueDate);
+  const createdAt = new Date(Date.now() + 1000).toISOString();
 
   const nextTask: MockTask = {
-    id: `tsk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    id: genId("tsk"),
     title: task.title,
     clientId: task.clientId,
     assignedUserId: task.assignedUserId,
@@ -153,51 +162,53 @@ export function handleTaskCompletionRecurrence(task: MockTask, user: any): MockT
     recurrence: task.recurrence,
     seriesEndedAt: null,
     checklists: (task.checklists || []).map((c, idx) => ({
-      id: `chk_${Date.now()}_${idx}`,
+      id: genId(`chk_${idx}`),
       title: c.title,
       done: false,
       position: idx,
     })),
     attachments: [...(task.attachments || [])],
     createdByUserId: user?.id || "usr_system",
-    createdAt: new Date(Date.now() + 1000).toISOString(),
-    updatedAt: new Date(Date.now() + 1000).toISOString(),
+    createdAt,
+    updatedAt: createdAt,
     completedAt: null,
     deletedAt: null,
   };
 
-  mockDb.taskHistory = mockDb.taskHistory || [];
-  mockDb.taskHistory.push({
-    id: `his_${Date.now()}`,
-    taskId: nextTask.id,
-    type: "CREATED",
-    authorName: "Sistema (Recorrência)",
-    createdAt: new Date().toISOString(),
+  await db.task.create({ data: taskCreateData(nextTask) });
+  await db.taskHistoryEvent.create({
+    data: historyData({
+      taskId: nextTask.id,
+      type: "CREATED",
+      authorName: "Sistema (Recorrência)",
+    }),
   });
 
-  mockDb.tasks.push(nextTask);
   return nextTask;
 }
 
 /**
  * Validação da Regra 4: Reabrir ocorrência concluída quando a seguinte já existe.
  */
-export function validateCanReopen(task: MockTask): { canReopen: boolean; error?: string } {
+export async function validateCanReopen(
+  task: MockTask,
+  db: Db = prisma
+): Promise<{ canReopen: boolean; error?: string }> {
   if (!task.seriesId) {
     return { canReopen: true };
   }
 
+  const others = await db.task.findMany({
+    where: { deletedAt: null, seriesId: task.seriesId, id: { not: task.id } },
+    select: { status: true, createdAt: true, dueDate: true },
+  });
+
   const taskCreatedAt = new Date(task.createdAt || 0).getTime();
-  const hasNewer = mockDb.tasks.some(
+  const hasNewer = others.some(
     (t) =>
-      !t.deletedAt &&
-      t.seriesId === task.seriesId &&
-      t.id !== task.id &&
-      (
-        t.status !== "DONE" ||
-        new Date(t.createdAt || 0).getTime() > taskCreatedAt ||
-        (t.dueDate && task.dueDate && t.dueDate > task.dueDate)
-      )
+      t.status !== "DONE" ||
+      new Date(t.createdAt || 0).getTime() > taskCreatedAt ||
+      (t.dueDate && task.dueDate && t.dueDate > task.dueDate)
   );
 
   if (hasNewer) {
@@ -213,21 +224,21 @@ export function validateCanReopen(task: MockTask): { canReopen: boolean; error?:
 /**
  * Regra 6: Encerrar série.
  */
-export function endTaskSeries(taskId: string): { success: boolean; error?: string } {
-  const task = mockDb.tasks.find((t) => t.id === taskId && !t.deletedAt);
+export async function endTaskSeries(taskId: string): Promise<{ success: boolean; error?: string }> {
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, deletedAt: null },
+    select: { seriesId: true },
+  });
   if (!task || !task.seriesId) {
     return { success: false, error: "Tarefa ou série recorrente não encontrada" };
   }
 
-  const endedAt = new Date().toISOString();
-  task.seriesEndedAt = endedAt;
+  const endedAt = nowIso();
 
-  // Atualiza todas as tarefas pertencentes à mesma série
-  mockDb.tasks.forEach((t) => {
-    if (t.seriesId === task.seriesId) {
-      t.seriesEndedAt = endedAt;
-      t.updatedAt = endedAt;
-    }
+  // Atualiza todas as tarefas pertencentes à mesma série (inclui a própria tarefa)
+  await prisma.task.updateMany({
+    where: { seriesId: task.seriesId },
+    data: { seriesEndedAt: endedAt, updatedAt: endedAt },
   });
 
   return { success: true };

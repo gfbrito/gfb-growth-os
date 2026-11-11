@@ -31,6 +31,9 @@ FROM node:20-alpine AS runner
 
 WORKDIR /app
 
+# OpenSSL é necessário para o engine do Prisma no Alpine
+RUN apk add --no-cache openssl
+
 ENV NODE_ENV=production
 ENV PORT=3001
 
@@ -42,11 +45,13 @@ COPY package*.json ./
 COPY prisma ./prisma/
 
 # Instala apenas dependências de produção
-RUN npm ci --only=production && \
-    npx prisma generate
+RUN npm ci --omit=dev && \
+    npx prisma generate && \
+    npm cache clean --force
 
 # Copia arquivos compilados do estágio builder
 COPY --from=builder /app/dist ./dist
+COPY scripts ./scripts
 
 # Garante permissões corretas
 RUN mkdir -p /app/data/uploads && \
@@ -56,7 +61,8 @@ USER appuser
 
 EXPOSE 3001
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3001/health || exit 1
 
-CMD ["node", "dist/server.js"]
+# Aplica migrations pendentes, garante o usuário admin inicial e sobe a API
+CMD ["sh", "-c", "npx prisma migrate deploy && node scripts/bootstrap.mjs && node dist/server.js"]

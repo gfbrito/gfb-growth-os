@@ -1,109 +1,143 @@
-import { Request, Response } from "express";
+import { Request, Response, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { prisma } from "../../services/prisma.js";
 import { env } from "../../config/env.js";
 import { logger } from "../../utils/logger.js";
+import {
+  ACCESS_COOKIE,
+  REFRESH_COOKIE,
+  AuthenticatedUser,
+  loadAuthenticatedUser,
+} from "../../middlewares/auth.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
 });
 
+const ACCESS_TTL_SECONDS = 8 * 60 * 60; // 8h
+const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 dias
+
+function cookieOptions(maxAgeSeconds: number): CookieOptions {
+  return {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: maxAgeSeconds * 1000,
+  };
+}
+
+function issueSession(res: Response, userId: string): string {
+  const accessToken = jwt.sign({ sub: userId }, env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_TTL_SECONDS });
+  const refreshToken = jwt.sign({ sub: userId, typ: "refresh" }, env.JWT_REFRESH_SECRET, {
+    expiresIn: REFRESH_TTL_SECONDS,
+  });
+  res.cookie(ACCESS_COOKIE, accessToken, cookieOptions(ACCESS_TTL_SECONDS));
+  res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions(REFRESH_TTL_SECONDS));
+  return accessToken;
+}
+
+async function buildUserPayload(authUser: AuthenticatedUser) {
+  const user = await prisma.user.findUnique({
+    where: { id: authUser.id },
+    include: {
+      memberships: { take: 1, orderBy: { createdAt: "asc" }, include: { organization: true } },
+      clientAccesses: { include: { client: { select: { id: true, name: true, slug: true } } } },
+    },
+  });
+  const org = user?.memberships[0]?.organization;
+  return {
+    id: authUser.id,
+    email: authUser.email,
+    name: authUser.name,
+    avatarUrl: user?.avatarUrl ?? null,
+    role: authUser.role,
+    growthRole: authUser.growthRole,
+    clientId: authUser.clientId ?? null,
+    clientName: authUser.clientName ?? null,
+    clientSlug: authUser.clientSlug ?? null,
+    organization: org ? { id: org.id, name: org.name, slug: org.slug } : null,
+    accessibleClients: (user?.clientAccesses ?? []).map((ca) => ({
+      id: ca.client.id,
+      name: ca.client.name,
+      slug: ca.client.slug,
+      isPrimaryGestor: ca.isPrimaryGestor,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Limite de tentativas de login (em memória; suficiente para 1 réplica)
+// ---------------------------------------------------------------------------
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const loginFailures = new Map<string, { count: number; firstAt: number }>();
+
+function loginKey(req: Request, email: string): string {
+  return `${req.ip}|${email}`;
+}
+
+function isLoginBlocked(key: string): boolean {
+  const entry = loginFailures.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.firstAt > LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function registerLoginFailure(key: string): void {
+  const entry = loginFailures.get(key);
+  if (!entry || Date.now() - entry.firstAt > LOGIN_WINDOW_MS) {
+    loginFailures.set(key, { count: 1, firstAt: Date.now() });
+  } else {
+    entry.count++;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    const { email, password } = loginSchema.parse(req.body);
+    const parsed = loginSchema.parse(req.body);
+    const email = parsed.email.toLowerCase().trim();
+    const key = loginKey(req, email);
 
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
-      include: {
-        memberships: {
-          include: {
-            organization: true,
-          },
-        },
-        clientAccesses: {
-          include: {
-            client: true,
-          },
-        },
-      },
-    });
-
-    if (!user || !user.isActive) {
-      res.status(401).json({ error: "Invalid credentials", code: "INVALID_CREDENTIALS" });
+    if (isLoginBlocked(key)) {
+      res.status(429).json({
+        error: "Muitas tentativas de login. Tente novamente em alguns minutos.",
+        code: "TOO_MANY_ATTEMPTS",
+      });
       return;
     }
 
-    const passwordMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordMatch) {
-      res.status(401).json({ error: "Invalid credentials", code: "INVALID_CREDENTIALS" });
+    const user = await prisma.user.findUnique({ where: { email } });
+    const passwordMatch = user ? await bcrypt.compare(parsed.password, user.passwordHash) : false;
+
+    if (!user || !user.isActive || !passwordMatch) {
+      registerLoginFailure(key);
+      res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
       return;
     }
 
-    const primaryMembership = user.memberships[0];
-    const role = primaryMembership?.role ?? "CLIENT";
-    const organizationId = primaryMembership?.organizationId;
+    loginFailures.delete(key);
+    const authUser = await loadAuthenticatedUser(user.id);
+    if (!authUser) {
+      res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
+      return;
+    }
 
-    const accessToken = jwt.sign(
-      {
-        sub: user.id,
-        email: user.email,
-        role,
-        organizationId,
-      },
-      env.JWT_ACCESS_SECRET,
-      { expiresIn: "8h" }
-    );
-
-    const refreshToken = jwt.sign(
-      { sub: user.id },
-      env.JWT_REFRESH_SECRET,
-      { expiresIn: "7d" }
-    );
-
-    res.cookie("access_token", accessToken, {
-      httpOnly: true,
-      secure: env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 8 * 60 * 60 * 1000, // 8 hours
-    });
-
-    res.cookie("refresh_token", refreshToken, {
-      httpOnly: true,
-      secure: env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
-
+    const token = issueSession(res, user.id);
     logger.info({ userId: user.id, email: user.email }, "User logged in successfully");
 
-    res.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role,
-        organization: primaryMembership?.organization
-          ? {
-              id: primaryMembership.organization.id,
-              name: primaryMembership.organization.name,
-              slug: primaryMembership.organization.slug,
-            }
-          : null,
-        accessibleClients: user.clientAccesses.map((ca) => ({
-          id: ca.client.id,
-          name: ca.client.name,
-          slug: ca.client.slug,
-          isPrimaryGestor: ca.isPrimaryGestor,
-        })),
-      },
-      token: accessToken,
-    });
+    res.json({ user: await buildUserPayload(authUser), token });
   } catch (err: any) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: "Validation failed", details: err.format() });
+      res.status(400).json({ error: "Informe um e-mail válido e a senha", details: err.format() });
       return;
     }
     logger.error({ err }, "Login error");
@@ -111,57 +145,37 @@ export async function login(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function logout(req: Request, res: Response): Promise<void> {
-  res.clearCookie("access_token");
-  res.clearCookie("refresh_token");
+/** Renova a sessão a partir do refresh_token (cookie). */
+export async function refresh(req: Request, res: Response): Promise<void> {
+  const token = req.cookies?.[REFRESH_COOKIE];
+  if (!token) {
+    res.status(401).json({ error: "Sessão expirada", code: "UNAUTHORIZED" });
+    return;
+  }
+  try {
+    const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET) as { sub: string; typ?: string };
+    if (decoded.typ !== "refresh") throw new Error("wrong token type");
+    const authUser = await loadAuthenticatedUser(decoded.sub);
+    if (!authUser) throw new Error("user inactive");
+    issueSession(res, authUser.id);
+    res.json({ user: await buildUserPayload(authUser) });
+  } catch {
+    res.clearCookie(ACCESS_COOKIE, { path: "/" });
+    res.clearCookie(REFRESH_COOKIE, { path: "/" });
+    res.status(401).json({ error: "Sessão expirada", code: "UNAUTHORIZED" });
+  }
+}
+
+export async function logout(_req: Request, res: Response): Promise<void> {
+  res.clearCookie(ACCESS_COOKIE, { path: "/" });
+  res.clearCookie(REFRESH_COOKIE, { path: "/" });
   res.json({ message: "Logged out successfully" });
 }
 
 export async function me(req: Request, res: Response): Promise<void> {
   if (!req.user) {
-    res.status(401).json({ error: "Unauthorized" });
+    res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
     return;
   }
-
-  const user = await prisma.user.findUnique({
-    where: { id: req.user.id },
-    include: {
-      memberships: {
-        include: { organization: true },
-      },
-      clientAccesses: {
-        include: { client: true },
-      },
-    },
-  });
-
-  if (!user) {
-    res.status(404).json({ error: "User not found" });
-    return;
-  }
-
-  const primaryMembership = user.memberships[0];
-
-  res.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      role: req.user.role,
-      organization: primaryMembership?.organization
-        ? {
-            id: primaryMembership.organization.id,
-            name: primaryMembership.organization.name,
-            slug: primaryMembership.organization.slug,
-          }
-        : null,
-      accessibleClients: user.clientAccesses.map((ca) => ({
-        id: ca.client.id,
-        name: ca.client.name,
-        slug: ca.client.slug,
-        isPrimaryGestor: ca.isPrimaryGestor,
-      })),
-    },
-  });
+  res.json({ user: await buildUserPayload(req.user) });
 }

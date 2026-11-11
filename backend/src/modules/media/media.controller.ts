@@ -1,4 +1,6 @@
-import { Request, Response } from "express";
+import { Request, Response, NextFunction } from "express";
+import { MediaJob } from "@prisma/client";
+import { prisma, nowIso, genId } from "../../services/db.js";
 import { mediaEngineService } from "../../services/mediaEngineService.js";
 import { chunkUploadService } from "../../services/chunkUploadService.js";
 
@@ -19,75 +21,77 @@ export interface MockMediaJob {
   createdAt: string;
 }
 
-const mockMediaJobs: MockMediaJob[] = [
-  {
-    id: "job_caption_01",
-    type: "CAPTION_REEL_916",
-    status: "COMPLETED",
-    title: "Reels Criativo 03 - Como Blindar o CAPI.mp4",
-    progress: 100,
-    durationSeconds: 58.4,
-    outputVideoUrl: "https://capi.gfbdigital.com.br/sample_output_reels_916.mp4",
-    createdAt: "2026-09-25T08:30:00Z",
-  },
-  {
-    id: "job_diarization_02",
-    type: "AUDIO_EVENT_DIARIZATION",
-    status: "COMPLETED",
-    title: "Imersão Presencial São Paulo - Mesa de Som Turno 1 (3h40).wav",
-    progress: 100,
-    durationSeconds: 13240,
-    transcriptSample: [
-      {
-        speaker: "Gisley Fernandes",
-        timestamp: "00:12:31",
-        text: "Agora vamos começar a próxima parte do encontro de tráfego avançado.",
-        confidence: 0.94,
-      },
-      {
-        speaker: "Bruna Ortiz",
-        timestamp: "00:12:44",
-        text: "Antes disso, eu queria fazer uma observação sobre a nossa oferta de abertura.",
-        confidence: 0.91,
-      },
-      {
-        speaker: "ORADOR_DESCONHECIDO_01",
-        timestamp: "00:13:05",
-        text: "Vocês poderiam explicar como o Pixel e o CAPI se conversam no WhatsApp?",
-        confidence: 0.88,
-      },
-    ],
-    createdAt: "2026-09-24T18:00:00Z",
-  },
-];
+/**
+ * Jobs de mídia persistidos no model MediaJob (Prisma). Os jobs de demonstração
+ * do antigo array em memória não foram portados — produção começa vazia.
+ * Uploads continuam em disco (STORAGE_LOCAL_PATH) via chunkUploadService.
+ */
 
-export async function listMediaJobs(req: Request, res: Response): Promise<void> {
-  res.json({ jobs: mockMediaJobs });
+/** Converte a linha do Prisma no formato antigo da API (chaves null omitidas). */
+function serializeJob(row: MediaJob): MockMediaJob {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) if (v !== null) out[k] = v;
+  return out as unknown as MockMediaJob;
 }
 
-export async function createCaptionJob(req: Request, res: Response): Promise<void> {
-  const { title } = req.body;
+/** Cria o job já em PROCESSING e agenda a conclusão simulada (como antes, via setTimeout). */
+async function createProcessingJob(params: {
+  title: string;
+  progress: number;
+  durationSeconds: number;
+  completeAfterMs: number;
+  outputVideoUrl?: string;
+}): Promise<MockMediaJob> {
+  const row = await prisma.mediaJob.create({
+    data: {
+      id: genId("job_cap"),
+      type: "CAPTION_REEL_916",
+      status: "PROCESSING",
+      title: params.title,
+      progress: params.progress,
+      durationSeconds: params.durationSeconds,
+      createdAt: nowIso(),
+    },
+  });
 
-  const newJob: MockMediaJob = {
-    id: `job_cap_${Date.now()}`,
-    type: "CAPTION_REEL_916",
-    status: "PROCESSING",
-    title: title || "Novo Vídeo Legendado 9:16.mp4",
-    progress: 45,
-    durationSeconds: 60,
-    createdAt: new Date().toISOString(),
-  };
-
-  mockMediaJobs.unshift(newJob);
-
-  // Simulate completion after 4 seconds
   setTimeout(() => {
-    newJob.status = "COMPLETED";
-    newJob.progress = 100;
-    newJob.outputVideoUrl = "https://capi.gfbdigital.com.br/sample_ready.mp4";
-  }, 4000);
+    prisma.mediaJob
+      .update({
+        where: { id: row.id },
+        data: { status: "COMPLETED", progress: 100, outputVideoUrl: params.outputVideoUrl ?? null },
+      })
+      .catch((err) => console.error("Erro ao concluir job de mídia:", err));
+  }, params.completeAfterMs);
 
-  res.status(202).json({ job: newJob });
+  return serializeJob(row);
+}
+
+export async function listMediaJobs(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    // Mais recentes primeiro (o array antigo usava unshift)
+    const rows = await prisma.mediaJob.findMany({ orderBy: { createdAt: "desc" } });
+    res.json({ jobs: rows.map(serializeJob) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createCaptionJob(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { title } = req.body;
+
+    const newJob = await createProcessingJob({
+      title: title || "Novo Vídeo Legendado 9:16.mp4",
+      progress: 45,
+      durationSeconds: 60,
+      completeAfterMs: 4000, // Simula a conclusão após 4 segundos
+      outputVideoUrl: "https://capi.gfbdigital.com.br/sample_ready.mp4",
+    });
+
+    res.status(202).json({ job: newJob });
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function listSpeakers(req: Request, res: Response): Promise<void> {
@@ -104,9 +108,15 @@ export async function addSpeaker(req: Request, res: Response): Promise<void> {
   res.status(201).json({ success: true, speaker });
 }
 
-export async function exportJobMarkdown(req: Request, res: Response): Promise<void> {
+export async function exportJobMarkdown(req: Request, res: Response, next: NextFunction): Promise<void> {
   const id = String(req.params.id);
-  const job = mockMediaJobs.find((j) => j.id === id);
+  let job: MediaJob | null;
+  try {
+    job = await prisma.mediaJob.findUnique({ where: { id } });
+  } catch (err) {
+    next(err);
+    return;
+  }
 
   const diarization = mediaEngineService.diarizeLongAudio({
     audioTitle: job?.title || "Gravação Mesa de Som.wav",
@@ -160,37 +170,35 @@ export async function receiveChunk(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function completeChunkUpload(req: Request, res: Response): Promise<void> {
+export async function completeChunkUpload(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const { uploadId } = req.body;
+  if (!uploadId) {
+    res.status(400).json({ error: "uploadId é obrigatório." });
+    return;
+  }
+
+  let session: ReturnType<typeof chunkUploadService.finalizeUpload>;
   try {
-    const { uploadId } = req.body;
-    if (!uploadId) {
-      res.status(400).json({ error: "uploadId é obrigatório." });
-      return;
-    }
+    session = chunkUploadService.finalizeUpload(uploadId);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
 
-    const session = chunkUploadService.finalizeUpload(uploadId);
-
+  try {
     // Cria automaticamente o Job no pipeline de Mídia
-    const newJob: MockMediaJob = {
-      id: `job_cap_${Date.now()}`,
-      type: "CAPTION_REEL_916",
-      status: "PROCESSING",
+    const newJob = await createProcessingJob({
       title: session.fileName,
       progress: 30,
       durationSeconds: 45,
-      createdAt: new Date().toISOString(),
-    };
-    mockMediaJobs.unshift(newJob);
-
-    setTimeout(() => {
-      newJob.status = "COMPLETED";
-      newJob.progress = 100;
-      newJob.outputVideoUrl = session.outputMediaUrl;
-    }, 3500);
+      completeAfterMs: 3500,
+      outputVideoUrl: session.outputMediaUrl,
+    });
 
     res.json({ success: true, session, job: newJob });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
+  } catch (err) {
+    // Falha de banco → error handler (500), não 400
+    next(err);
   }
 }
 

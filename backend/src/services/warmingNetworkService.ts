@@ -5,7 +5,6 @@
  * (mensagens de texto, áudios curtos simulados, reações e figurinhas).
  */
 
-import { mockDb, MockWhatsAppInstance } from "./mockDb.js";
 import { eventBus } from "./eventBus.js";
 
 export interface WarmingPair {
@@ -36,72 +35,11 @@ export interface WarmingMessageLog {
 }
 
 class WarmingNetworkService {
-  private warmingPairs: WarmingPair[] = [
-    {
-      id: "warm_pair_01",
-      chipA: "aqc_bruna_01",
-      phoneA: "+5511998877661",
-      chipB: "aqc_bruna_02",
-      phoneB: "+5511998877662",
-      status: "ACTIVE",
-      dayInSchedule: 5,
-      totalExchangedMessages: 184,
-      healthScoreA: 94,
-      healthScoreB: 92,
-      lastInteractionTime: "Há 4 minutos",
-      conversationTopic: "Planejamento de Lançamento & Agenda",
-    },
-    {
-      id: "warm_pair_02",
-      chipA: "aqc_bruna_03",
-      phoneA: "+5511998877663",
-      chipB: "aqc_bruna_04",
-      phoneB: "+556492180233",
-      status: "PAUSED",
-      dayInSchedule: 2,
-      totalExchangedMessages: 28,
-      healthScoreA: 78,
-      healthScoreB: 45,
-      lastInteractionTime: "Há 2 horas (Pausado por desconexão)",
-      conversationTopic: "Perguntas Frequentes de Alunos",
-    },
-  ];
+  // Estado em memória (não há model de pares no schema). Os pares/logs de demonstração
+  // do mock foram removidos: em produção a rede começa vazia.
+  private warmingPairs: WarmingPair[] = [];
 
-  private recentLogs: WarmingMessageLog[] = [
-    {
-      id: "log_01",
-      pairId: "warm_pair_01",
-      senderChip: "aqc_bruna_01",
-      senderPhone: "+5511998877661",
-      receiverChip: "aqc_bruna_02",
-      receiverPhone: "+5511998877662",
-      messageType: "TEXT",
-      content: "Você conseguiu fechar a pauta da live de quinta-feira?",
-      timestamp: "14:28:10",
-    },
-    {
-      id: "log_02",
-      pairId: "warm_pair_01",
-      senderChip: "aqc_bruna_02",
-      senderPhone: "+5511998877662",
-      receiverChip: "aqc_bruna_01",
-      receiverPhone: "+5511998877661",
-      messageType: "AUDIO_SIMULATION",
-      content: "🎙️ Áudio (0:14) — 'Sim, já enviei no grupo com o resumo dos tópicos'",
-      timestamp: "14:28:45",
-    },
-    {
-      id: "log_03",
-      pairId: "warm_pair_01",
-      senderChip: "aqc_bruna_01",
-      senderPhone: "+5511998877661",
-      receiverChip: "aqc_bruna_02",
-      receiverPhone: "+5511998877662",
-      messageType: "REACTION",
-      content: "👍 Reagiu à mensagem",
-      timestamp: "14:29:02",
-    },
-  ];
+  private recentLogs: WarmingMessageLog[] = [];
 
   private naturalDialogueTemplates = [
     {
