@@ -1,15 +1,34 @@
+// =============================================================================
+// GFB Growth OS — Prisma Schema
+//
+// Convenções (migração mockDb → Postgres, nov/2026):
+// - Os models "de domínio" espelham 1:1 as interfaces que a API já devolvia
+//   (antigo services/mockDb.ts, clients.json, organic_*.json). Mesmos nomes de
+//   campo => o JSON devolvido ao frontend continua idêntico.
+// - Timestamps desses models são String ISO-8601 (ex: "2026-09-25T08:30:00.000Z"),
+//   e datas puras são "YYYY-MM-DD" — exatamente como o mock. ISO ordena
+//   lexicograficamente, então orderBy/gte/lt funcionam. Use nowIso() de
+//   services/db.ts ao gravar.
+// - Estruturas que a API trata como embutidas (checklists, recurrence,
+//   deliveries, messages de chat, etc.) ficam em colunas Json.
+// - Valores em centavos são BigInt (BigInt.prototype.toJSON → Number em server.ts).
+// - Models de autenticação e tracking/CAPI (User, Organization, ClientPixel,
+//   EventRaw, CheckoutIntent) usam DateTime nativo — já eram usados com Prisma.
+// =============================================================================
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
-// -------------------------------------------------------------
-// 1. TENANCY & USERS
-// -------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// 1. TENANCY, USUÁRIOS & AUTENTICAÇÃO
+// -----------------------------------------------------------------------------
 
 enum UserRole {
   SUPER_ADMIN
@@ -20,67 +39,8 @@ enum UserRole {
   CLIENT
 }
 
-enum BusinessType {
-  INFOPRODUTOR
-  NEGOCIO_LOCAL
-  ECOMMERCE
-  SAAS
-  SERVICOS
-  OUTRO
-}
-
-enum ClientStatus {
-  ATIVO
-  PAUSADO
-  ONBOARDING
-  CANCELADO
-}
-
-enum DocumentType {
-  CPF
-  CNPJ
-}
-
-enum BillingType {
-  MENSAL
-  UNICO
-  RECORRENTE_VARIAVEL
-}
-
-enum PaymentMethod {
-  PIX
-  BOLETO
-  CARTAO
-  TRANSFERENCIA
-}
-
-enum ContractStatus {
-  RASCUNHO
-  ENVIADO
-  ASSINADO
-  CANCELADO
-}
-
-enum AdBudgetPayer {
-  CLIENTE
-  AGENCIA
-}
-
-enum ReportFrequency {
-  SEMANAL
-  QUINZENAL
-  MENSAL
-}
-
-enum ReportChannel {
-  EMAIL
-  WHATSAPP
-  DASHBOARD
-  REUNIAO
-}
-
 model User {
-  id           String   @id @default(uuid())
+  id           String   @id @default(cuid())
   email        String   @unique
   name         String
   passwordHash String   @map("password_hash")
@@ -92,264 +52,871 @@ model User {
 
   memberships    OrganizationMember[]
   clientAccesses ClientMember[]
-  createdTasks   Task[]               @relation("TaskCreator")
-  assignedTasks  Task[]               @relation("TaskAssignee")
-  taskComments   TaskComment[]
-  managedClients Client[]             @relation("ClientManager")
 
   @@map("users")
 }
 
 model Organization {
-  id          String   @id @default(uuid())
-  name        String
-  slug        String   @unique
-  logoUrl     String?  @map("logo_url")
-  plan        String   @default("ENTERPRISE")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id                  String   @id @default(cuid())
+  name                String
+  slug                String   @unique
+  logoUrl             String?  @map("logo_url")
+  plan                String   @default("ENTERPRISE")
+  isActive            Boolean  @default(true) @map("is_active")
+  timeTrackingEnabled Boolean  @default(false) @map("time_tracking_enabled")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
 
-  members     OrganizationMember[]
-  clients     Client[]
-  tasks       Task[]
-  instances   WhatsAppInstance[]
-  services    ServiceCatalog[]
+  members  OrganizationMember[]
+  clients  Client[]
+  services ServiceCatalog[]
 
   @@map("organizations")
 }
 
 model OrganizationMember {
-  id             String       @id @default(uuid())
-  organizationId String       @map("organization_id")
-  userId         String       @map("user_id")
-  role           UserRole     @default(GESTOR)
-  createdAt      DateTime     @default(now()) @map("created_at")
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           UserRole @default(GESTOR)
+  createdAt      DateTime @default(now()) @map("created_at")
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, userId])
   @@map("organization_members")
 }
 
-// ---- Services Catalog (agency-level) ----
-model ServiceCatalog {
-  id              String       @id @default(uuid())
-  organizationId  String       @map("organization_id")
-  name            String
-  description     String?
-  defaultPriceCents BigInt     @default(0) @map("default_price_cents")
-  isActive        Boolean      @default(true) @map("is_active")
-  createdAt       DateTime     @default(now()) @map("created_at")
+/// Vínculo de usuário a um cliente (CLIENT_OWNER / CLIENT_ATTENDANT e gestores atribuídos).
+model ClientMember {
+  id              String   @id @default(cuid())
+  clientId        String   @map("client_id")
+  userId          String   @map("user_id")
+  isPrimaryGestor Boolean  @default(false) @map("is_primary_gestor")
+  createdAt       DateTime @default(now()) @map("created_at")
 
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  clientServices  ClientService[]
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, userId])
+  @@map("client_members")
+}
+
+model ServiceCatalog {
+  id                String   @id @default(cuid())
+  organizationId    String   @map("organization_id")
+  name              String
+  description       String?
+  defaultPriceCents BigInt   @default(0) @map("default_price_cents")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, name])
   @@map("service_catalog")
 }
 
-// ---- Client-specific service with negotiated pricing ----
-model ClientService {
-  id              String         @id @default(uuid())
-  clientId        String         @map("client_id")
-  serviceId       String         @map("service_id")
-  negotiatedPriceCents BigInt    @map("negotiated_price_cents")
-  startDate       DateTime       @map("start_date")
-  isActive        Boolean        @default(true) @map("is_active")
-  createdAt       DateTime       @default(now()) @map("created_at")
-
-  client          Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  service         ServiceCatalog @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-
-  @@unique([clientId, serviceId])
-  @@map("client_services")
-}
+// -----------------------------------------------------------------------------
+// 2. CLIENTES (união de clients.json/ClientRecord + mockDb.clients/MockClient)
+// -----------------------------------------------------------------------------
 
 model Client {
-  id              String       @id @default(uuid())
-  organizationId  String       @map("organization_id")
+  id             String @id @default(cuid())
+  organizationId String @map("organization_id")
 
-  // ---- Dados Cadastrais ----
-  name            String                               // Razão social ou nome
-  tradeName       String?      @map("trade_name")      // Nome fantasia
-  slug            String
-  documentType    DocumentType @default(CPF)  @map("document_type")
-  document        String?                              // CPF ou CNPJ
-  contactName     String?      @map("contact_name")    // Responsável / pessoa de contato
-  contactRole     String?      @map("contact_role")    // Cargo do contato
-  whatsapp        String?                              // WhatsApp principal
-  email           String?                              // E-mail
-  phone           String?                              // Telefone fixo
+  // ---- Cadastro (ClientRecord) ----
+  name                String
+  tradeName           String? @map("trade_name")
+  slug                String
+  documentType        String  @default("CPF") @map("document_type") // CPF | CNPJ
+  document            String?
+  contactName         String? @map("contact_name")
+  contactRole         String? @map("contact_role")
+  whatsapp            String?
+  email               String?
+  phone               String?
+  addressStreet       String? @map("address_street")
+  addressNumber       String? @map("address_number")
+  addressComplement   String? @map("address_complement")
+  addressNeighborhood String? @map("address_neighborhood")
+  addressCity         String? @map("address_city")
+  addressState        String? @map("address_state")
+  addressZip          String? @map("address_zip")
+  segment             String?
+  website             String?
+  instagramHandle     String? @map("instagram_handle")
+  businessType        String  @default("INFOPRODUTOR") @map("business_type")
 
-  // ---- Endereço ----
-  addressStreet   String?      @map("address_street")
-  addressNumber   String?      @map("address_number")
-  addressComplement String?    @map("address_complement")
-  addressNeighborhood String?  @map("address_neighborhood")
-  addressCity     String?      @map("address_city")
-  addressState    String?      @map("address_state")
-  addressZip      String?      @map("address_zip")
+  /// Cadastro usa ATIVO|PAUSADO|ONBOARDING|CANCELADO; o mock antigo usava ACTIVE|PAUSED.
+  /// Use isClientActive() de services/db.ts para comparar.
+  status                String  @default("ONBOARDING")
+  managerId             String? @map("manager_id")
+  origin                String?
+  relationshipStartDate String? @map("relationship_start_date")
 
-  // ---- Segmento e presença online ----
-  segment         String?                              // Nicho / segmento
-  website         String?
-  instagramHandle String?      @map("instagram_handle") // @perfil
-  businessType    BusinessType @default(INFOPRODUTOR) @map("business_type")
+  contractTotalCents      BigInt  @default(0) @map("contract_total_cents")
+  billingType             String  @default("MENSAL") @map("billing_type")
+  billingDueDay           Int     @default(10) @map("billing_due_day")
+  paymentMethod           String  @default("PIX") @map("payment_method")
+  billingEmail            String? @map("billing_email")
+  billingNotes            String? @map("billing_notes")
+  contractStartDate       String? @map("contract_start_date")
+  contractEndDate         String? @map("contract_end_date")
+  contractDurationMonths  Int?    @map("contract_duration_months")
+  autoRenew               Boolean @default(true) @map("auto_renew")
+  adjustmentIndex         String? @map("adjustment_index")
+  adjustmentDate          String? @map("adjustment_date")
+  contractFileUrl         String? @map("contract_file_url")
+  contractSignatureStatus String  @default("RASCUNHO") @map("contract_signature_status")
+  cancellationReason      String? @map("cancellation_reason")
 
-  // ---- Status e responsável ----
-  status          ClientStatus @default(ONBOARDING)
-  managerId       String?      @map("manager_id")      // Membro da equipe dono da conta
-  origin          String?                              // Indicação, tráfego, prospecção etc
-  relationshipStartDate DateTime? @map("relationship_start_date")
+  adBudgetCents BigInt @default(0) @map("ad_budget_cents")
+  adBudgetPayer String @default("CLIENTE") @map("ad_budget_payer")
 
-  // ---- Contrato e Financeiro ----
-  contractTotalCents BigInt    @default(0) @map("contract_total_cents")
-  billingType     BillingType  @default(MENSAL) @map("billing_type")
-  billingDueDay   Int          @default(10)   @map("billing_due_day") // Dia do vencimento
-  paymentMethod   PaymentMethod @default(PIX) @map("payment_method")
-  billingEmail    String?      @map("billing_email")    // E-mail de faturamento
-  billingNotes    String?      @map("billing_notes")
+  metaToken                 String?  @map("meta_token")
+  metaTokenValid            Boolean  @default(false) @map("meta_token_valid")
+  metaBusinessId            String?  @map("meta_business_id")
+  metaPageId                String?  @map("meta_page_id")
+  metaPageName              String?  @map("meta_page_name")
+  metaIgAccountId           String?  @map("meta_ig_account_id")
+  selectedAdAccountIds      String[] @default([]) @map("selected_ad_account_ids")
+  selectedAdAccounts        Json     @default("[]") @map("selected_ad_accounts")
+  selectedInstagramIds      String[] @default([]) @map("selected_instagram_ids")
+  selectedInstagramAccounts Json     @default("[]") @map("selected_instagram_accounts")
 
-  contractStartDate  DateTime? @map("contract_start_date")
-  contractEndDate    DateTime? @map("contract_end_date")
-  contractDurationMonths Int?  @map("contract_duration_months")
-  autoRenew       Boolean      @default(true) @map("auto_renew")
-  adjustmentIndex String?      @map("adjustment_index") // IGPM, IPCA etc
-  adjustmentDate  DateTime?    @map("adjustment_date")
-  contractFileUrl String?      @map("contract_file_url") // URL do upload
-  contractSignatureStatus ContractStatus @default(RASCUNHO) @map("contract_signature_status")
-  cancellationReason String?   @map("cancellation_reason")
+  mainObjective           String? @map("main_objective")
+  monthlyLeadsGoal        Int?    @map("monthly_leads_goal")
+  targetCplCents          BigInt? @map("target_cpl_cents")
+  targetRoas              Float?  @map("target_roas")
+  monthlyRevenueGoalCents BigInt  @default(0) @map("monthly_revenue_goal_cents")
+  ltvCents                BigInt? @map("ltv_cents")
+  reportFrequency         String  @default("MENSAL") @map("report_frequency")
+  reportChannel           String  @default("WHATSAPP") @map("report_channel")
+  internalNotes           String? @map("internal_notes")
+  /// Array<{ serviceId, serviceName, negotiatedPriceCents, startDate, isActive }>
+  services                Json    @default("[]")
 
-  // ---- Verba de Anúncio ----
-  adBudgetCents   BigInt       @default(0) @map("ad_budget_cents") // Valor mensal
-  adBudgetPayer   AdBudgetPayer @default(CLIENTE) @map("ad_budget_payer")
+  // ---- Operacional (MockClient) ----
+  revenueGoalCents          BigInt   @default(0) @map("revenue_goal_cents")
+  currentRevenueCents       BigInt   @default(0) @map("current_revenue_cents")
+  todayRevenueCents         BigInt   @default(0) @map("today_revenue_cents")
+  assignedGestorId          String?  @map("assigned_gestor_id")
+  pixelKey                  String?  @map("pixel_key")
+  pixelId                   String?  @map("pixel_id")
+  conversionTrackingEnabled Boolean  @default(false) @map("conversion_tracking_enabled")
+  simulationMode            Boolean  @default(true) @map("simulation_mode")
+  wabaAccountId             String?  @map("waba_account_id")
+  wabaDatasetId             String?  @map("waba_dataset_id")
+  stages                    String[] @default([])
 
-  // ---- Meta Integration ----
-  metaTokenEnc    String?      @map("meta_token_enc")    // Token criptografado
-  metaTokenValid  Boolean      @default(false) @map("meta_token_valid")
-  metaTokenLastCheck DateTime? @map("meta_token_last_check")
-  metaBusinessId  String?      @map("meta_business_id")
-  metaPageId      String?      @map("meta_page_id")
-  metaPageName    String?      @map("meta_page_name")
-  metaIgAccountId String?      @map("meta_ig_account_id")
+  isActive  Boolean @default(true) @map("is_active")
+  createdAt String  @map("created_at")
+  updatedAt String  @map("updated_at")
 
-  // ---- Metas e Acompanhamento ----
-  mainObjective   String?      @map("main_objective")    // Objetivo principal
-  monthlyLeadsGoal Int?        @map("monthly_leads_goal")
-  targetCplCents  BigInt?      @map("target_cpl_cents")  // CPL alvo
-  targetRoas      Float?       @map("target_roas")
-  monthlyRevenueGoalCents BigInt @default(0) @map("monthly_revenue_goal_cents")
-  ltvCents        BigInt?      @map("ltv_cents")
-  reportFrequency ReportFrequency @default(MENSAL) @map("report_frequency")
-  reportChannel   ReportChannel   @default(WHATSAPP) @map("report_channel")
-  internalNotes   String?      @map("internal_notes")    // Notas internas da equipe
-
-  // ---- Legacy/System fields ----
-  revenueGoalCents BigInt     @default(0) @map("revenue_goal_cents")
-  conversionTrackingEnabled Boolean @default(false) @map("conversion_tracking_enabled")
-  simulationMode  Boolean     @default(true) @map("simulation_mode")
-  wabaAccountId   String?     @map("waba_account_id")
-  wabaDatasetId   String?     @map("waba_dataset_id")
-  isActive        Boolean     @default(true) @map("is_active")
-  createdAt       DateTime    @default(now()) @map("created_at")
-  updatedAt       DateTime    @updatedAt @map("updated_at")
-
-  // ---- Relations ----
-  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  manager         User?              @relation("ClientManager", fields: [managerId], references: [id], onDelete: SetNull)
-  members         ClientMember[]
-  services        ClientService[]
-  pixels          ClientPixel[]
-  adAccounts      MetaAdAccount[]
-  leads           Lead[]
-  orders          Order[]
-  products        Product[]
-  recoveries      Recovery[]
-  launches        Launch[]
-  tasks           Task[]
-  mediaJobs       MediaJob[]
-  speakers        Speaker[]
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      ClientMember[]
+  pixels       ClientPixel[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
   @@map("clients")
 }
 
-model ClientMember {
-  id              String   @id @default(uuid())
-  clientId        String   @map("client_id")
-  userId          String   @map("user_id")
-  isPrimaryGestor Boolean  @default(false) @map("is_primary_gestor")
-  createdAt       DateTime @default(now()) @map("created_at")
+// -----------------------------------------------------------------------------
+// 3. TAREFAS (Mini ClickUp)
+// -----------------------------------------------------------------------------
 
-  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+model Task {
+  id                  String  @id @default(cuid())
+  clientId            String? @map("client_id")
+  title               String
+  descriptionMarkdown String? @map("description_markdown")
+  status              String  @default("TODO") // TODO | IN_PROGRESS | WAITING | AWAITING_APPROVAL | DONE
+  priority            String  @default("NORMAL") // URGENT | HIGH | NORMAL | LOW
+  kind                String? // RECURRING | PROJECT
+  area                String?
+  visibility          String? // INTERNAL | CLIENT
+  source              String? // MANUAL | ROUTINE | SYSTEM
+  sourceRef           String? @map("source_ref")
+  assignedUserId      String? @map("assigned_user_id")
+  dueDate             String? @map("due_date") // YYYY-MM-DD
+  waitingReason       String? @map("waiting_reason")
+  link                String?
+  /// MockTaskChecklistItem[]
+  checklists          Json    @default("[]")
+  /// MockTaskAttachment[]
+  attachments         Json    @default("[]")
+  timeEstimateMinutes Int?    @map("time_estimate_minutes")
+  timeSpentMinutes    Int?    @map("time_spent_minutes")
+  seriesId            String? @map("series_id")
+  /// TaskRecurrence | null
+  recurrence          Json?
+  seriesEndedAt       String? @map("series_ended_at")
+  approvedByUserId    String? @map("approved_by_user_id")
+  approvedAt          String? @map("approved_at")
+  createdByUserId     String? @map("created_by_user_id")
+  createdAt           String? @map("created_at")
+  updatedAt           String? @map("updated_at")
+  completedAt         String? @map("completed_at")
+  deletedAt           String? @map("deleted_at")
 
-  @@unique([clientId, userId])
-  @@map("client_members")
+  @@index([clientId, status])
+  @@index([seriesId])
+  @@index([assignedUserId])
+  @@map("tasks")
 }
 
-// -------------------------------------------------------------
-// 2. TRACKING & CAPI GATEWAY
-// -------------------------------------------------------------
+model TaskComment {
+  id         String  @id @default(cuid())
+  taskId     String  @map("task_id")
+  authorId   String  @map("author_id")
+  authorName String  @map("author_name")
+  body       String
+  internal   Boolean @default(false)
+  createdAt  String  @map("created_at")
+
+  @@index([taskId])
+  @@map("task_comments")
+}
+
+model TaskHistoryEvent {
+  id         String @id @default(cuid())
+  taskId     String @map("task_id")
+  type       String
+  from       Json?
+  to         Json?
+  authorName String @map("author_name")
+  createdAt  String @map("created_at")
+
+  @@index([taskId])
+  @@map("task_history")
+}
+
+model TaskRoutine {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  /// MockRoutineTemplate[]
+  templates   Json    @default("[]")
+  createdAt   String  @map("created_at")
+  updatedAt   String  @map("updated_at")
+
+  @@map("task_routines")
+}
+
+model ClientRoutineSubscription {
+  clientId       String   @map("client_id")
+  routineId      String   @map("routine_id")
+  enabled        Boolean  @default(true)
+  assignedUserId String?  @map("assigned_user_id")
+  seriesIds      String[] @default([]) @map("series_ids")
+
+  @@id([clientId, routineId])
+  @@map("client_routine_subscriptions")
+}
+
+// -----------------------------------------------------------------------------
+// 4. CRM & VENDAS
+// -----------------------------------------------------------------------------
+
+model Lead {
+  id                String   @id @default(cuid())
+  clientId          String   @map("client_id")
+  name              String
+  email             String
+  secondaryEmails   String[] @default([]) @map("secondary_emails")
+  phone             String // E.164
+  cpf               String?
+  birthDate         String?  @map("birth_date") // YYYY-MM-DD
+  /// MockLeadAddress
+  address           Json?
+  temperature       String   @default("HOT") // HOT | WARM | COLD | INACTIVE
+  stage             String   @default("LEAD")
+  rfmPoints         Int      @default(0) @map("rfm_points")
+  totalSpentCents   BigInt   @default(0) @map("total_spent_cents")
+  purchaseCount     Int      @default(0) @map("purchase_count")
+  lastSeen          String   @map("last_seen")
+  firstSeen         String?  @map("first_seen")
+  attributionSource String?  @map("attribution_source")
+  tags              String[] @default([])
+  origin            String? // ORGANIC | ADS | INDICATION | IMPORT | MANUAL
+  utmSource         String?  @map("utm_source")
+  utmMedium         String?  @map("utm_medium")
+  utmCampaign       String?  @map("utm_campaign")
+  utmContent        String?  @map("utm_content")
+  utmTerm           String?  @map("utm_term")
+  whatsappOptOut    Boolean? @map("whatsapp_opt_out")
+  whatsappOptOutAt  String?  @map("whatsapp_opt_out_at")
+  customFields      Json?    @map("custom_fields")
+  originType        String?  @map("origin_type") // CLICK_TO_WHATSAPP | WEBSITE_CLICK | UNTRACKED
+  ctwaClid          String?  @map("ctwa_clid")
+  adId              String?  @map("ad_id")
+  adTitle           String?  @map("ad_title")
+  adBody            String?  @map("ad_body")
+  clickTrackingCode String?  @map("click_tracking_code")
+  fbp               String?
+  fbc               String?
+  currentCycle      Int?     @map("current_cycle")
+  createdAt         String?  @map("created_at")
+  updatedAt         String?  @map("updated_at")
+
+  identities LeadIdentity[]
+
+  @@index([clientId, email])
+  @@index([clientId, phone])
+  @@index([clientId, temperature])
+  @@map("leads")
+}
+
+model LeadIdentity {
+  id        String   @id @default(cuid())
+  leadId    String   @map("lead_id")
+  capiUid   String?  @map("capi_uid")
+  fbp       String?
+  fbc       String?
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  source    String   @default("WEBSITE")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([fbc])
+  @@map("lead_identities")
+}
+
+model AutomationRule {
+  id              String  @id @default(cuid())
+  clientId        String  @map("client_id")
+  title           String
+  description     String?
+  triggerType     String  @map("trigger_type")
+  isActive        Boolean @default(true) @map("is_active")
+  delayMinutes    Int     @default(0) @map("delay_minutes")
+  templateMessage String  @map("template_message")
+  sentCount       Int     @default(0) @map("sent_count")
+  convertedCount  Int     @default(0) @map("converted_count")
+  createdAt       String? @map("created_at")
+
+  @@index([clientId])
+  @@map("automation_rules")
+}
+
+model SubscriptionItem {
+  id               String  @id @default(cuid())
+  clientId         String  @map("client_id")
+  leadId           String? @map("lead_id")
+  customerName     String  @map("customer_name")
+  customerPhone    String  @map("customer_phone")
+  customerEmail    String  @map("customer_email")
+  planName         String  @map("plan_name")
+  amountCents      BigInt  @map("amount_cents")
+  status           String // ACTIVE | RENEWAL_DUE | EXPIRED | CANCELED
+  currentPeriodEnd String  @map("current_period_end")
+  autoRenew        Boolean @default(true) @map("auto_renew")
+
+  @@index([clientId])
+  @@map("subscriptions")
+}
+
+model OperationalNotification {
+  id        String  @id @default(cuid())
+  clientId  String  @map("client_id")
+  title     String
+  message   String
+  severity  String // INFO | WARNING | CRITICAL
+  createdAt String  @map("created_at")
+  isRead    Boolean @default(false) @map("is_read")
+  actionUrl String? @map("action_url")
+  leadId    String? @map("lead_id")
+
+  @@index([clientId])
+  @@map("operational_notifications")
+}
+
+model CrmSettings {
+  clientId         String @id @map("client_id")
+  rfmWeights       Json   @map("rfm_weights")
+  temperatureDays  Json   @map("temperature_days")
+  webhookEndpoints Json   @map("webhook_endpoints")
+  customFieldKeys  Json   @default("[]") @map("custom_field_keys")
+
+  @@map("crm_settings")
+}
+
+model Order {
+  id                String  @id @default(cuid())
+  clientId          String  @map("client_id")
+  leadName          String  @map("lead_name")
+  leadEmail         String  @map("lead_email")
+  productName       String  @map("product_name")
+  grossAmountCents  BigInt  @map("gross_amount_cents")
+  status            String // CONFIRMED | PENDING | REFUNDED | CHARGEBACK
+  platform          String // KIWIFY | HOTMART | EDUZZ | GENERIC
+  isAttributedToAds Boolean @default(false) @map("is_attributed_to_ads")
+  adCampaignName    String? @map("ad_campaign_name")
+  createdAt         String  @map("created_at")
+  capiStatus        String  @default("PENDING") @map("capi_status")
+  // ---- Campos de integração (webhooks Kiwify/Hotmart/Eduzz) ----
+  leadId            String? @map("lead_id")
+  platformOrderId   String? @map("platform_order_id")
+  netAmountCents    BigInt? @map("net_amount_cents")
+  paymentMethod     String? @map("payment_method")
+  capiIdxMatched    String? @map("capi_idx_matched")
+  capiFbTraceId     String? @map("capi_fb_trace_id")
+
+  @@unique([clientId, platform, platformOrderId])
+  @@index([clientId, createdAt])
+  @@map("orders")
+}
+
+model Product {
+  id               String   @id @default(cuid())
+  clientId         String   @map("client_id")
+  name             String
+  type             String // DIGITAL | PHYSICAL | SUBSCRIPTION
+  priceCents       BigInt   @map("price_cents")
+  status           String   @default("ACTIVE")
+  salesCount       Int      @default(0) @map("sales_count")
+  isSubscription   Boolean? @map("is_subscription")
+  renewalDays      Int?     @map("renewal_days")
+  renewalLink      String?  @map("renewal_link")
+  externalPlatform String?  @map("external_platform")
+
+  @@index([clientId])
+  @@map("products")
+}
+
+model RecoveryItem {
+  id            String @id @default(cuid())
+  clientId      String @map("client_id")
+  customerName  String @map("customer_name")
+  customerPhone String @map("customer_phone")
+  customerEmail String @map("customer_email")
+  productName   String @map("product_name")
+  amountCents   BigInt @map("amount_cents")
+  type          String // ABANDONED_CART | PAYMENT_REFUSED | PENDING_PIX_BOLETO | REFUND
+  status        String @default("PENDING")
+  platform      String
+  createdAt     String @map("created_at")
+
+  @@index([clientId])
+  @@map("recovery_items")
+}
+
+// -----------------------------------------------------------------------------
+// 5. WHATSAPP, INBOX & AQUECEDOR
+// -----------------------------------------------------------------------------
+
+model WhatsAppInstance {
+  id             String  @id @default(cuid())
+  clientId       String? @map("client_id")
+  name           String
+  instanceKey    String  @unique @map("instance_key")
+  phone          String  @default("")
+  status         String  @default("DISCONNECTED") // CONNECTED | DISCONNECTED | QR_READY | QUARANTINED
+  warmingScore   Int     @default(0) @map("warming_score")
+  banRiskScore   Int     @default(0) @map("ban_risk_score")
+  dailySendCap   Int     @default(50) @map("daily_send_cap")
+  sentTodayCount Int     @default(0) @map("sent_today_count")
+  proxy          String?
+  lastActive     String? @map("last_active")
+
+  warmingLogs WarmingLog[]
+
+  @@map("whatsapp_instances")
+}
+
+model WarmingLog {
+  id            String   @id @default(cuid())
+  instanceId    String   @map("instance_id")
+  targetPhone   String   @map("target_phone")
+  messageType   String   @default("TEXT")
+  content       String
+  isCrossTenant Boolean  @default(false) @map("is_cross_tenant")
+  status        String   @default("SENT")
+  sentAt        DateTime @default(now()) @map("sent_at")
+
+  instance WhatsAppInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, sentAt])
+  @@map("warming_logs")
+}
+
+model ChatConversation {
+  id              String   @id @default(cuid())
+  clientId        String   @map("client_id")
+  leadId          String?  @map("lead_id")
+  phone           String
+  contactName     String   @map("contact_name")
+  contactPhone    String   @map("contact_phone")
+  chipKey         String   @map("chip_key")
+  temperature     String   @default("WARM")
+  stage           String
+  potentialCents  BigInt   @default(0) @map("potential_cents")
+  unreadCount     Int      @default(0) @map("unread_count")
+  lastMessage     String   @default("") @map("last_message")
+  lastMessageTime String   @default("") @map("last_message_time")
+  tags            String[] @default([])
+  notes           String   @default("")
+  /// MockChatMessage[]
+  messages        Json     @default("[]")
+
+  @@index([clientId])
+  @@map("chat_conversations")
+}
+
+// -----------------------------------------------------------------------------
+// 6. LANÇAMENTOS & GRUPOS
+// -----------------------------------------------------------------------------
+
+model Launch {
+  id                         String  @id @default(cuid())
+  clientId                   String  @map("client_id")
+  name                       String
+  slug                       String  @unique
+  status                     String  @default("DRAFT") // DRAFT | ACTIVE | PAUSED | CLOSED
+  logoUrl                    String? @map("logo_url")
+  description                String?
+  instanceKey                String? @map("instance_key")
+  memberLimitPerGroup        Int     @default(1000) @map("member_limit_per_group")
+  autoCreateEnabled          Boolean @default(false) @map("auto_create_enabled")
+  autoCreateThresholdPercent Int     @default(90) @map("auto_create_threshold_percent")
+  fillOrder                  String  @default("SEQUENTIAL") @map("fill_order")
+  groupNamePattern           String  @map("group_name_pattern")
+  groupDescription           String  @default("") @map("group_description")
+  metaPixelId                String? @map("meta_pixel_id")
+  gtmContainerId             String? @map("gtm_container_id")
+  aiEnabled                  Boolean @default(false) @map("ai_enabled")
+  aiSystemPrompt             String? @map("ai_system_prompt")
+  aiAutoReply                Boolean @default(false) @map("ai_auto_reply")
+  currentMembers             Int     @default(0) @map("current_members")
+  maxMembers                 Int     @default(0) @map("max_members")
+  groupCount                 Int     @default(0) @map("group_count")
+  totalLeads                 Int     @default(0) @map("total_leads")
+  conversionRatePct          Float   @default(0) @map("conversion_rate_pct")
+  createdAt                  String  @map("created_at")
+  updatedAt                  String? @map("updated_at")
+
+  @@index([clientId])
+  @@map("launches")
+}
+
+model LaunchGroup {
+  id              String @id @default(cuid())
+  launchId        String @map("launch_id")
+  name            String
+  number          Int
+  memberCount     Int    @default(0) @map("member_count")
+  maxMembers      Int    @map("max_members")
+  status          String @default("RECEIVING") // RECEIVING | PAUSED | FULL
+  inviteUrl       String @map("invite_url")
+  whatsappGroupId String @map("whatsapp_group_id")
+  position        Int
+  createdAt       String @map("created_at")
+
+  @@index([launchId])
+  @@map("launch_groups")
+}
+
+model LaunchParticipant {
+  id              String   @id @default(cuid())
+  launchId        String   @map("launch_id")
+  phone           String
+  name            String?
+  crmLeadId       String?  @map("crm_lead_id")
+  groupIds        String[] @default([]) @map("group_ids")
+  status          String   @default("ACTIVE") // ACTIVE | LEFT | BLOCKED
+  engagementScore Int      @default(0) @map("engagement_score")
+  classification  String   @default("COLD") // HOT | WARM | COOL | COLD
+  joinedAt        String   @map("joined_at")
+  leftAt          String?  @map("left_at")
+
+  @@index([launchId])
+  @@index([launchId, phone])
+  @@map("launch_participants")
+}
+
+model LaunchClick {
+  id              String  @id @default(cuid())
+  launchId        String  @map("launch_id")
+  visitorId       String  @map("visitor_id")
+  utmSource       String? @map("utm_source")
+  utmMedium       String? @map("utm_medium")
+  utmCampaign     String? @map("utm_campaign")
+  assignedGroupId String? @map("assigned_group_id")
+  createdAt       String  @map("created_at")
+
+  @@index([launchId])
+  @@map("launch_clicks")
+}
+
+model LaunchQueueItem {
+  id          String  @id @default(cuid())
+  launchId    String  @map("launch_id")
+  groupNumber Int     @map("group_number")
+  status      String  @default("PENDING") // PENDING | CREATING | DONE | FAILED
+  error       String?
+  createdAt   String  @map("created_at")
+  processedAt String? @map("processed_at")
+
+  @@index([launchId])
+  @@map("launch_creation_queue")
+}
+
+model LaunchMessage {
+  id               String   @id @default(cuid())
+  launchId         String   @map("launch_id")
+  title            String
+  type             String // TEXT | IMAGE | VIDEO | AUDIO | DOCUMENT | POLL
+  content          String
+  mediaUrl         String?  @map("media_url")
+  pollOptions      String[] @default([]) @map("poll_options")
+  pollMaxAnswers   Int?     @map("poll_max_answers")
+  scheduledAt      String?  @map("scheduled_at")
+  status           String   @default("SCHEDULED")
+  targetType       String   @map("target_type") // ALL_GROUPS | SELECTED_GROUPS | PRIVATE_ACTIVE_LEADS
+  selectedGroupIds String[] @default([]) @map("selected_group_ids")
+  mentionAll       Boolean? @map("mention_all")
+  linkPreview      Boolean? @map("link_preview")
+  delayMinSeconds  Int      @default(3) @map("delay_min_seconds")
+  delayMaxSeconds  Int      @default(8) @map("delay_max_seconds")
+  /// MockLaunchMessageDelivery[]
+  deliveries       Json     @default("[]")
+  createdAt        String   @map("created_at")
+  updatedAt        String?  @map("updated_at")
+
+  @@index([launchId])
+  @@map("launch_messages")
+}
+
+model LaunchScheduledGroupAction {
+  id               String   @id @default(cuid())
+  launchId         String   @map("launch_id")
+  type             String
+  payload          String
+  scheduledAt      String   @map("scheduled_at")
+  applyToFuture    Boolean  @default(false) @map("apply_to_future")
+  applyToAllGroups Boolean  @default(true) @map("apply_to_all_groups")
+  selectedGroupIds String[] @default([]) @map("selected_group_ids")
+  status           String   @default("SCHEDULED") // SCHEDULED | EXECUTED | CANCELED
+  executedAt       String?  @map("executed_at")
+  /// Array<{ groupId, status, error? }>
+  results          Json?
+  createdAt        String   @map("created_at")
+
+  @@index([launchId])
+  @@map("launch_scheduled_actions")
+}
+
+model LaunchInboxMessage {
+  id                String   @id @default(cuid())
+  launchId          String   @map("launch_id")
+  participantPhone  String   @map("participant_phone")
+  participantName   String?  @map("participant_name")
+  origin            String // GROUP | PRIVATE
+  groupId           String?  @map("group_id")
+  messageText       String   @map("message_text")
+  status            String   @default("PENDING") // PENDING | SENT | REJECTED | IGNORED
+  suggestedReply    String?  @map("suggested_reply")
+  confidencePercent Int?     @map("confidence_percent")
+  isAutoReplied     Boolean? @map("is_auto_replied")
+  replyText         String?  @map("reply_text")
+  receivedAt        String   @map("received_at")
+  repliedAt         String?  @map("replied_at")
+
+  @@index([launchId])
+  @@map("launch_inbox_messages")
+}
+
+model LaunchWebhook {
+  id        String   @id @default(cuid())
+  launchId  String   @map("launch_id")
+  name      String
+  targetUrl String   @map("target_url")
+  events    String[] @default([])
+  secret    String
+  enabled   Boolean  @default(true)
+  createdAt String   @map("created_at")
+
+  @@index([launchId])
+  @@map("launch_webhooks")
+}
+
+model LaunchWebhookDelivery {
+  id         String @id @default(cuid())
+  webhookId  String @map("webhook_id")
+  launchId   String @map("launch_id")
+  event      String
+  status     Int
+  occurredAt String @map("occurred_at")
+  payload    Json
+
+  @@index([webhookId])
+  @@map("launch_webhook_deliveries")
+}
+
+// -----------------------------------------------------------------------------
+// 7. CONVERSÕES WHATSAPP / NEGÓCIOS LOCAIS
+// -----------------------------------------------------------------------------
+
+model ConversionRule {
+  id                      String   @id @default(cuid())
+  clientId                String   @map("client_id")
+  name                    String
+  isActive                Boolean  @default(true) @map("is_active")
+  stage                   String
+  metaEvent               String   @map("meta_event")
+  keywords                String[] @default([])
+  allowedSender           String   @map("allowed_sender") // LEAD | ATTENDANT | BOTH
+  defaultValueCents       BigInt   @default(0) @map("default_value_cents")
+  extractValueFromMessage Boolean  @default(false) @map("extract_value_from_message")
+  dashboardMetric         String   @default("NONE") @map("dashboard_metric")
+  closesCycle             Boolean  @default(false) @map("closes_cycle")
+  requiresConfirmation    Boolean  @default(false) @map("requires_confirmation")
+  isPrimaryForStage       Boolean? @map("is_primary_for_stage")
+
+  @@index([clientId])
+  @@map("conversion_rules")
+}
+
+model ConversionAuditLog {
+  id           String  @id @default(cuid())
+  clientId     String  @map("client_id")
+  leadId       String  @map("lead_id")
+  leadName     String? @map("lead_name")
+  ruleId       String? @map("rule_id")
+  ruleName     String? @map("rule_name")
+  timestamp    String
+  event        String
+  amountCents  BigInt  @default(0) @map("amount_cents")
+  rail         String // BUSINESS_MESSAGING | WEB_REUSED | UNTRACKED
+  status       String // DELIVERED | ERROR | NOT_SENT
+  reason       String?
+  metaResponse Json?   @map("meta_response")
+  eventId      String  @map("event_id")
+  simulated    Boolean @default(false)
+
+  @@index([clientId, timestamp])
+  @@map("conversion_audit_logs")
+}
+
+model ConversionReviewQueueItem {
+  id                 String  @id @default(cuid())
+  clientId           String  @map("client_id")
+  leadId             String  @map("lead_id")
+  leadName           String  @map("lead_name")
+  ruleId             String  @map("rule_id")
+  ruleName           String  @map("rule_name")
+  detectedText       String  @map("detected_text")
+  proposedEvent      String  @map("proposed_event")
+  proposedValueCents BigInt  @default(0) @map("proposed_value_cents")
+  confidenceScore    Float   @map("confidence_score")
+  status             String  @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt          String  @map("created_at")
+  reviewedAt         String? @map("reviewed_at")
+  reviewedBy         String? @map("reviewed_by")
+
+  @@index([clientId, status])
+  @@map("conversion_review_queue")
+}
+
+/// Antigo mockDb.dispatchedRuleTracker (Set) — restrição única leadId+ruleId+cycle.
+model DispatchedRule {
+  leadId    String   @map("lead_id")
+  ruleId    String   @map("rule_id")
+  cycle     Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([leadId, ruleId, cycle])
+  @@map("dispatched_rules")
+}
+
+/// Antigo mockDb.websiteClickIntents (Map<string, any>).
+model WebsiteClickIntent {
+  key       String   @id
+  data      Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("website_click_intents")
+}
+
+// -----------------------------------------------------------------------------
+// 8. ORGÂNICO (Instagram) & MÍDIA
+// -----------------------------------------------------------------------------
+
+/// Antigo data/organic_<clientId>_<igUserId>.json — o documento inteiro (OrganicStoreData).
+model OrganicStore {
+  clientId  String   @map("client_id")
+  igUserId  String   @map("ig_user_id")
+  data      Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@id([clientId, igUserId])
+  @@map("organic_stores")
+}
+
+model MediaJob {
+  id               String  @id @default(cuid())
+  clientId         String? @map("client_id")
+  type             String // CAPTION_REEL_916 | AUDIO_EVENT_DIARIZATION
+  status           String  @default("QUEUED") // QUEUED | PROCESSING | COMPLETED | FAILED
+  title            String
+  progress         Int     @default(0)
+  durationSeconds  Float   @default(0) @map("duration_seconds")
+  outputVideoUrl   String? @map("output_video_url")
+  transcriptSample Json?   @map("transcript_sample")
+  createdAt        String  @map("created_at")
+
+  @@map("media_jobs")
+}
+
+// -----------------------------------------------------------------------------
+// 9. TRACKING & CAPI GATEWAY (já usava Prisma — mantido)
+// -----------------------------------------------------------------------------
 
 model ClientPixel {
-  id          String   @id @default(uuid())
-  clientId    String   @map("client_id")
-  pixelId     String   @map("pixel_id")
-  pixelKey    String   @unique @map("pixel_key") // Chave usada no snippet /s/:pixel_key.js
-  capiToken   String   @map("capi_token")       // Access Token Meta Graph API
-  testCode    String?  @map("test_code")        // TESTxxxxx para validar no Events Manager
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id        String   @id @default(cuid())
+  clientId  String   @map("client_id")
+  pixelId   String   @map("pixel_id")
+  pixelKey  String   @unique @map("pixel_key")
+  capiToken String   @map("capi_token")
+  testCode  String?  @map("test_code")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
 
-  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  events      EventRaw[]
+  client Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  events EventRaw[]
 
   @@map("client_pixels")
 }
 
-model MetaAdAccount {
-  id              String   @id @default(uuid())
-  clientId        String   @map("client_id")
-  adAccountId     String   @map("ad_account_id") // act_xxxxxxxxx
-  name            String
-  accessTokenEnc  String   @map("access_token_enc")
-  currency        String   @default("BRL")
-  isActive        Boolean  @default(true) @map("is_active")
-  lastSyncAt      DateTime? @map("last_sync_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-
-  client          Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  @@map("meta_ad_accounts")
-}
-
 model EventRaw {
-  id            String      @id @default(uuid())
-  pixelKey      String      @map("pixel_key")
-  eventName     String      @map("event_name")     // PageView, ViewContent, InitiateCheckout, Lead, Purchase
-  eventId       String      @map("event_id")       // Deduplication key
-  eventSource   String      @default("website")    // website, server, system
-  url           String?
-  referrer      String?
-  fbp           String?
-  fbc           String?
-  capiUid       String?     @map("capi_uid")
-  externalId    String?     @map("external_id")
-  ipAddress     String?     @map("ip_address")
-  userAgent     String?     @map("user_agent")
-  customData    Json?       @map("custom_data")
-  userData      Json?       @map("user_data")
-  capiStatus    String      @default("PENDING")    // PENDING, SENT, FAILED, DISCARDED
-  capiResponse  Json?       @map("capi_response")
-  fbTraceId     String?     @map("fb_trace_id")
-  matchScore    Int?        @map("match_score")
-  createdAt     DateTime    @default(now()) @map("created_at")
+  id           String   @id @default(cuid())
+  pixelKey     String   @map("pixel_key")
+  eventName    String   @map("event_name")
+  eventId      String   @map("event_id")
+  eventSource  String   @default("website") @map("event_source")
+  url          String?
+  referrer     String?
+  fbp          String?
+  fbc          String?
+  capiUid      String?  @map("capi_uid")
+  externalId   String?  @map("external_id")
+  ipAddress    String?  @map("ip_address")
+  userAgent    String?  @map("user_agent")
+  customData   Json?    @map("custom_data")
+  userData     Json?    @map("user_data")
+  capiStatus   String   @default("PENDING") @map("capi_status")
+  capiResponse Json?    @map("capi_response")
+  fbTraceId    String?  @map("fb_trace_id")
+  matchScore   Int?     @map("match_score")
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  pixel         ClientPixel @relation(fields: [pixelKey], references: [pixelKey], onDelete: Cascade)
+  pixel ClientPixel @relation(fields: [pixelKey], references: [pixelKey], onDelete: Cascade)
 
   @@index([eventId, eventName, pixelKey])
   @@index([capiStatus, createdAt])
@@ -357,436 +924,53 @@ model EventRaw {
 }
 
 model CheckoutIntent {
-  id            String   @id @default(uuid())
-  capiIdx       String   @unique @map("capi_idx") // cidx_...
-  pixelKey      String   @map("pixel_key")
-  fbp           String?
-  fbc           String?
-  externalId    String?  @map("external_id")
-  ipAddress     String?  @map("ip_address")
-  userAgent     String?  @map("user_agent")
-  landingUrl    String?  @map("landing_url")
-  checkoutUrl   String?  @map("checkout_url")
-  leadPhone     String?  @map("lead_phone")
-  leadEmail     String?  @map("lead_email")
-  isConverted   Boolean  @default(false) @map("is_converted")
-  createdAt     DateTime @default(now()) @map("created_at")
-  expiresAt     DateTime @map("expires_at")
+  id          String   @id @default(cuid())
+  capiIdx     String   @unique @map("capi_idx")
+  pixelKey    String   @map("pixel_key")
+  fbp         String?
+  fbc         String?
+  externalId  String?  @map("external_id")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  landingUrl  String?  @map("landing_url")
+  checkoutUrl String?  @map("checkout_url")
+  leadPhone   String?  @map("lead_phone")
+  leadEmail   String?  @map("lead_email")
+  isConverted Boolean  @default(false) @map("is_converted")
+  createdAt   DateTime @default(now()) @map("created_at")
+  expiresAt   DateTime @map("expires_at")
 
-  @@index([capiIdx])
   @@index([fbc])
   @@map("checkout_intents")
 }
 
-// -------------------------------------------------------------
-// 3. CRM & SALES INTELLIGENCE
-// -------------------------------------------------------------
-
-enum LeadTemperature {
-  HOT
-  WARM
-  COLD
-  INACTIVE
-}
-
-enum LeadStage {
-  LEAD
-  BUYER
-  RECURRING
-  VIP
-}
-
-model Lead {
-  id              String          @id @default(uuid())
-  clientId        String          @map("client_id")
-  name            String?
-  email           String?
-  emailHash       String?         @map("email_hash") // SHA256 para Meta Matching
-  phoneE164       String?         @map("phone_e164")  // +5511999999999
-  phoneHash       String?         @map("phone_hash") // SHA256 para Meta Matching
-  cpfMasked       String?         @map("cpf_masked")
-  temperature     LeadTemperature @default(HOT)
-  stage           LeadStage       @default(LEAD)
-  rfmPoints       Int             @default(0) @map("rfm_points")
-  totalSpentCents BigInt          @default(0) @map("total_spent_cents")
-  purchaseCount   Int             @default(0) @map("purchase_count")
-  tags            String[]        @default([])
-  firstSeenAt     DateTime        @default(now()) @map("first_seen_at")
-  lastSeenAt      DateTime        @default(now()) @map("last_seen_at")
-  ctwaClid        String?         @map("ctwa_clid")
-  adId            String?         @map("ad_id")
-  adTitle         String?         @map("ad_title")
-  adBody          String?         @map("ad_body")
-  clickTrackingCode String?       @map("click_tracking_code")
-  currentCycle    Int             @default(1) @map("current_cycle")
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
-
-  client          Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  identities      LeadIdentity[]
-  orders          Order[]
-  recoveries      Recovery[]
-  launchClicks    LaunchClick[]
-
-  @@unique([clientId, email])
-  @@unique([clientId, phoneE164])
-  @@index([clientId, temperature])
-  @@index([clientId, stage])
-  @@map("leads")
-}
-
-model LeadIdentity {
-  id         String   @id @default(uuid())
-  leadId     String   @map("lead_id")
-  capiUid    String?  @map("capi_uid")
-  fbp        String?
-  fbc        String?
-  ipAddress  String?  @map("ip_address")
-  userAgent  String?  @map("user_agent")
-  source     String   @default("WEBSITE") // WEBSITE, WHATSAPP, CHECKOUT
-  createdAt  DateTime @default(now()) @map("created_at")
-
-  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
-
-  @@index([leadId])
-  @@index([fbc])
-  @@map("lead_identities")
-}
-
-model Product {
-  id          String   @id @default(uuid())
-  clientId    String   @map("client_id")
-  name        String
-  externalId  String?  @map("external_id") // ID na Kiwify / Hotmart
-  platform    String   @default("KIWIFY")  // KIWIFY, HOTMART, EDUZZ, ASAAS
-  priceCents  BigInt   @default(0) @map("price_cents")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  orders      Order[]
-
-  @@unique([clientId, externalId, platform])
-  @@map("products")
-}
-
-enum OrderStatus {
-  CONFIRMED
-  PENDING
-  REFUNDED
-  CHARGEBACK
-  CANCELED
-}
-
-model Order {
-  id                String      @id @default(uuid())
-  clientId          String      @map("client_id")
-  leadId            String      @map("lead_id")
-  productId         String?     @map("product_id")
-  platform          String      // KIWIFY, HOTMART, EDUZZ, ASAAS
-  platformOrderId   String      @map("platform_order_id")
-  status            OrderStatus @default(CONFIRMED)
-  grossAmountCents  BigInt      @map("gross_amount_cents")
-  netAmountCents    BigInt      @map("net_amount_cents")
-  currency          String      @default("BRL")
-  paymentMethod     String?     @map("payment_method") // pix, credit_card, boleto
-  capiIdxMatched    String?     @map("capi_idx_matched")
-  isAttributedToAds Boolean     @default(false) @map("is_attributed_to_ads")
-  adCampaignId      String?     @map("ad_campaign_id")
-  adId              String?     @map("ad_id")
-  capiStatus        String      @default("PENDING") // PENDING, SENT, FAILED
-  capiFbTraceId     String?     @map("capi_fb_trace_id")
-  createdAt         DateTime    @default(now()) @map("created_at")
-
-  client            Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  lead              Lead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  product           Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
-
-  @@unique([clientId, platform, platformOrderId])
-  @@index([clientId, status, createdAt])
-  @@map("orders")
-}
-
-enum RecoveryType {
-  CART_ABANDONED
-  PIX_PENDING
-  BOLETO_PENDING
-  CARD_REFUSED
-}
-
-enum RecoveryStatus {
-  PENDING
-  IN_PROGRESS
-  RECOVERED_BY_SALE
-  LOST
-}
-
-model Recovery {
-  id          String         @id @default(uuid())
-  clientId    String         @map("client_id")
-  leadId      String         @map("lead_id")
-  type        RecoveryType
-  status      RecoveryStatus @default(PENDING)
-  checkoutUrl String?        @map("checkout_url")
-  pixCode     String?        @map("pix_code")
-  amountCents BigInt         @default(0) @map("amount_cents")
-  notes       String?
-  createdAt   DateTime       @default(now()) @map("created_at")
-  resolvedAt  DateTime?      @map("resolved_at")
-
-  client      Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  lead        Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
-
-  @@index([clientId, status])
-  @@map("recoveries")
-}
-
-// -------------------------------------------------------------
-// 4. WHATSAPP, AQUECEDOR & SENDGATE
-// -------------------------------------------------------------
-
-enum WhatsAppInstanceStatus {
-  DISCONNECTED
-  CONNECTING
-  QR_READY
-  CONNECTED
-  QUARANTINED
-}
-
-model WhatsAppInstance {
-  id              String                 @id @default(uuid())
-  organizationId  String                 @map("organization_id")
-  name            String
-  instanceKey     String                 @unique @map("instance_key") // aqc_xxx ou gfb_xxx
-  provider        String                 @default("EVOLUTION_V2")
-  phoneE164       String?                @map("phone_e164")
-  status          WhatsAppInstanceStatus @default(DISCONNECTED)
-  qrCodeBase64    String?                @map("qr_code_base64")
-  warmingEnabled  Boolean                @default(false) @map("warming_enabled")
-  warmingScore    Int                    @default(0) @map("warming_score") // 0-100
-  banRiskScore    Int                    @default(0) @map("ban_risk_score") // 0-100
-  dailySendCap    Int                    @default(50) @map("daily_send_cap")
-  sentTodayCount  Int                    @default(0) @map("sent_today_count")
-  lastActivityAt  DateTime?              @map("last_activity_at")
-  createdAt       DateTime               @default(now()) @map("created_at")
-
-  organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  warmingLogs     WarmingLog[]
-
-  @@map("whatsapp_instances")
-}
-
-model WarmingLog {
-  id            String           @id @default(uuid())
-  instanceId    String           @map("instance_id")
-  targetPhone   String           @map("target_phone")
-  messageType   String           @default("TEXT") // TEXT, IMAGE, AUDIO
-  content       String
-  isCrossTenant Boolean          @default(false) @map("is_cross_tenant")
-  status        String           @default("SENT") // SENT, REPLIED, FAILED
-  sentAt        DateTime         @default(now()) @map("sent_at")
-
-  instance      WhatsAppInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
-
-  @@index([instanceId, sentAt])
-  @@map("warming_logs")
-}
-
-// -------------------------------------------------------------
-// 5. LANÇAMENTOS & COMUNIDADES (SENDFLOW)
-// -------------------------------------------------------------
-
-model Launch {
-  id              String        @id @default(uuid())
-  clientId        String        @map("client_id")
-  name            String
-  slug            String        @unique // Usado em /l/:slug
-  maxMembersGroup Int           @default(1000) @map("max_members_group")
-  fullGroupMessage String?      @map("full_group_message")
-  isActive        Boolean       @default(true) @map("is_active")
-  createdAt       DateTime      @default(now()) @map("created_at")
-
-  client          Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  groups          LaunchGroup[]
-  clicks          LaunchClick[]
-
-  @@map("launches")
-}
-
-model LaunchGroup {
-  id            String   @id @default(uuid())
-  launchId      String   @map("launch_id")
-  groupName     String   @map("group_name")
-  inviteUrl     String   @map("invite_url")
-  whatsappJid   String?  @map("whatsapp_jid") // JID no WhatsApp
-  currentMembers Int     @default(0) @map("current_members")
-  isAccepting   Boolean  @default(true) @map("is_accepting")
-  displayOrder  Int      @default(1) @map("display_order")
-  createdAt     DateTime @default(now()) @map("created_at")
-
-  launch        Launch   @relation(fields: [launchId], references: [id], onDelete: Cascade)
-
-  @@map("launch_groups")
-}
-
-model LaunchClick {
-  id          String   @id @default(uuid())
-  launchId    String   @map("launch_id")
-  leadId      String?  @map("lead_id")
-  ipAddress   String?  @map("ip_address")
-  userAgent   String?  @map("user_agent")
-  utmSource   String?  @map("utm_source")
-  utmMedium   String?  @map("utm_medium")
-  utmCampaign String?  @map("utm_campaign")
-  utmContent  String?  @map("utm_content")
-  utmTerm     String?  @map("utm_term")
-  isConverted Boolean  @default(false) @map("is_converted")
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  launch      Launch   @relation(fields: [launchId], references: [id], onDelete: Cascade)
-  lead        Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
-
-  @@map("launch_clicks")
-}
-
-// -------------------------------------------------------------
-// 6. WORKSPACE DA AGÊNCIA (CLICKUP STYLE)
-// -------------------------------------------------------------
-
-enum TaskStatus {
-  BACKLOG
-  TODO
-  IN_PROGRESS
-  REVIEW
-  DONE
-}
-
-enum TaskPriority {
-  URGENT
-  HIGH
-  NORMAL
-  LOW
-}
-
-model Task {
-  id                  String         @id @default(uuid())
-  organizationId      String         @map("organization_id")
-  clientId            String?        @map("client_id")
-  creatorUserId       String         @map("creator_user_id")
-  assignedUserId      String?        @map("assigned_user_id")
-  title               String
-  descriptionMarkdown String?        @map("description_markdown")
-  status              TaskStatus     @default(TODO)
-  priority            TaskPriority   @default(NORMAL)
-  dueDate             DateTime?      @map("due_date")
-  timeEstimateMinutes Int?           @map("time_estimate_minutes")
-  timeSpentMinutes    Int            @default(0) @map("time_spent_minutes")
-  labels              String[]       @default([])
-  createdAt           DateTime       @default(now()) @map("created_at")
-  updatedAt           DateTime       @updatedAt @map("updated_at")
-
-  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  client              Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  creator             User           @relation("TaskCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  assignee            User?          @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  checklists          TaskChecklist[]
-  comments            TaskComment[]
-
-  @@index([organizationId, status])
-  @@index([clientId, status])
-  @@index([assignedUserId, status])
-  @@map("tasks")
-}
-
-model TaskChecklist {
-  id          String   @id @default(uuid())
-  taskId      String   @map("task_id")
-  title       String
-  isCompleted Boolean  @default(false) @map("is_completed")
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-
-  @@map("task_checklists")
-}
-
-model TaskComment {
-  id          String   @id @default(uuid())
-  taskId      String   @map("task_id")
-  userId      String   @map("user_id")
-  comment     String
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("task_comments")
-}
-
-// -------------------------------------------------------------
-// 7. SUÍTE DE MÍDIA, LEGENDA & DIARIZAÇÃO
-// -------------------------------------------------------------
-
-enum MediaJobType {
-  CAPTION_REEL_916
-  AUDIO_EVENT_DIARIZATION
-  VIDEO_CLIP_EXTRACT
-}
-
-enum MediaJobStatus {
-  QUEUED
-  PREPROCESSING
-  TRANSCRIBING
-  DIARIZING
-  RENDERING
-  COMPLETED
-  FAILED
-}
-
-model MediaJob {
-  id             String         @id @default(uuid())
-  clientId       String         @map("client_id")
-  type           MediaJobType
-  status         MediaJobStatus @default(QUEUED)
-  progress       Int            @default(0) // 0-100%
-  inputFilePath  String         @map("input_file_path")
-  outputFilePath String?        @map("output_file_path")
-  outputJson     Json?          @map("output_json") // Transcript detalhado com speakers e timestamps
-  errorMessage   String?        @map("error_message")
-  durationSeconds Float?        @map("duration_seconds")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  completedAt    DateTime?      @map("completed_at")
-
-  client         Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  @@index([clientId, status])
-  @@map("media_jobs")
-}
+// -----------------------------------------------------------------------------
+// 10. MÍDIA — Speakers (diarização) — mantido
+// -----------------------------------------------------------------------------
 
 model Speaker {
-  id             String          @id @default(uuid())
-  clientId       String          @map("client_id")
+  id             String   @id @default(cuid())
+  clientId       String   @map("client_id")
   name           String
-  avatarUrl      String?         @map("avatar_url")
-  voiceEmbedding Float[]         @map("voice_embedding") // Vetor médio representativo
-  sampleCount    Int             @default(0) @map("sample_count")
-  createdAt      DateTime        @default(now()) @map("created_at")
+  avatarUrl      String?  @map("avatar_url")
+  voiceEmbedding Float[]  @map("voice_embedding")
+  sampleCount    Int      @default(0) @map("sample_count")
+  createdAt      DateTime @default(now()) @map("created_at")
 
-  client         Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  samples        SpeakerSample[]
+  samples SpeakerSample[]
 
   @@map("speakers")
 }
 
 model SpeakerSample {
-  id             String   @id @default(uuid())
-  speakerId      String   @map("speaker_id")
-  filePath       String   @map("file_path")
-  durationSeconds Float   @map("duration_seconds")
-  sampleEmbedding Float[] @map("sample_embedding")
-  createdAt      DateTime @default(now()) @map("created_at")
+  id              String   @id @default(cuid())
+  speakerId       String   @map("speaker_id")
+  filePath        String   @map("file_path")
+  durationSeconds Float    @map("duration_seconds")
+  sampleEmbedding Float[]  @map("sample_embedding")
+  createdAt       DateTime @default(now()) @map("created_at")
 
-  speaker        Speaker  @relation(fields: [speakerId], references: [id], onDelete: Cascade)
+  speaker Speaker @relation(fields: [speakerId], references: [id], onDelete: Cascade)
 
   @@map("speaker_samples")
 }
