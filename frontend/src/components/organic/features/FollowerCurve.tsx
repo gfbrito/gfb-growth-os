@@ -14,7 +14,7 @@ const H_LINE = 120;
 const GAP = 30;
 const H_BARS = 130;
 const COLOR_NOVOS = CHART_COLORS.primaryStrong;
-const COLOR_PERDIDOS = CHART_COLORS.critical;
+const COLOR_PERDIDOS = '#E5484D';
 const COLOR_SALDO = '#F8FAFC';
 const H_AXIS = 22;
 const HEIGHT = M.top + H_LINE + GAP + H_BARS + H_AXIS;
@@ -114,7 +114,7 @@ function Chart(p: { pontos: CurvaSeguidoresPonto[]; width: number }) {
         {lineTicks.map((t) => (
           <g key={`lt${t}`}>
             <line x1={M.left} x2={width - M.right} y1={yLine(t)} y2={yLine(t)} stroke={CHART_COLORS.grid} />
-            <text x={M.left - 6} y={yLine(t)} dy="0.32em" textAnchor="end" fontSize={11} fill={CHART_COLORS.axis}>{fmtCompact(t)}</text>
+            <text x={M.left - 6} y={yLine(t)} dy="0.32em" textAnchor="end" fontSize={11} fill={CHART_COLORS.axis}>{range < 5000 ? fmtInt(t) : fmtCompact(t)}</text>
           </g>
         ))}
         {!hasTotals && <text x={M.left + plotW / 2} y={M.top + H_LINE / 2} textAnchor="middle" fontSize={12} fill={CHART_COLORS.axis}>Total de seguidores sem dado no período</text>}
