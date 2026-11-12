@@ -146,6 +146,18 @@ export function PostCard(p: {
           <dd>{fmtCompact(post.views)}</dd>
         </div>
       )}
+      {!p.compact && (
+        <>
+          <div className="o-post-metric">
+            <dt title={post.formato === 'REELS' ? 'A Meta não informa seguidores ganhos por Reels' : 'Contas que começaram a seguir o perfil a partir deste post'}>Seguidores ganhos</dt>
+            <dd>{post.follows === null ? (post.formato === 'REELS' ? <span className="o-muted" title="A Meta não informa para Reels">n/d (Reels)</span> : DASH) : fmtInt(post.follows)}</dd>
+          </div>
+          <div className="o-post-metric">
+            <dt title={post.formato === 'REELS' ? 'A Meta não informa visitas ao perfil por Reels' : 'Visitas ao perfil a partir deste post'}>Visitas ao perfil</dt>
+            <dd>{post.profileVisits === null ? (post.formato === 'REELS' ? <span className="o-muted" title="A Meta não informa para Reels">n/d (Reels)</span> : DASH) : fmtInt(post.profileVisits)}</dd>
+          </div>
+        </>
+      )}
     </dl>
   );
 

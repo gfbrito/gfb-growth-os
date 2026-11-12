@@ -340,6 +340,8 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
           <Metrica label="Interações" valor={fmtInt(p.totalInteractions)} />
           <Metrica label={GLOSSARY.taxaEngajamentoPost.label} tip={GLOSSARY.taxaEngajamentoPost.tooltip} valor={fmtPct(p.taxaEngajamento, 2)} />
           <Metrica label={GLOSSARY.intencaoPorMil.label} tip={GLOSSARY.intencaoPorMil.tooltip} valor={fmtDec(p.intencaoPorMil)} />
+          <Metrica label="Seguidores ganhos" valor={p.follows === null ? (p.formato === 'REELS' ? 'n/d (Reels)' : DASH) : fmtInt(p.follows)} />
+          <Metrica label="Visitas ao perfil" valor={p.profileVisits === null ? (p.formato === 'REELS' ? 'n/d (Reels)' : DASH) : fmtInt(p.profileVisits)} />
           <Metrica label={GLOSSARY.visitasPerfilPorMil.label} tip={GLOSSARY.visitasPerfilPorMil.tooltip} valor={fmtDec(p.visitasPerfilPorMil)} />
           <Metrica label={GLOSSARY.seguidoresPorMil.label} tip={GLOSSARY.seguidoresPorMil.tooltip} valor={fmtDec(p.seguidoresPorMil)} />
           {p.formato === 'REELS' && (
