@@ -9,10 +9,13 @@ import { GLOSSARY } from '../ui/glossary';
 import { DASH, fmtCompact, fmtDateBR, fmtDateTimeBRT, fmtDayMonth, fmtInt, fmtSigned } from '../ui/format';
 import { CHART_COLORS, ChartFrame, ChartLive, ChartTooltip, linearScale, niceTicks } from '../ui/charts';
 
-const M = { left: 52, right: 12, top: 10 };
-const H_LINE = 170;
-const GAP = 22;
-const H_BARS = 72;
+const M = { left: 52, right: 12, top: 22 };
+const H_LINE = 120;
+const GAP = 30;
+const H_BARS = 130;
+const COLOR_NOVOS = CHART_COLORS.primaryStrong;
+const COLOR_PERDIDOS = CHART_COLORS.critical;
+const COLOR_SALDO = '#F8FAFC';
 const H_AXIS = 22;
 const HEIGHT = M.top + H_LINE + GAP + H_BARS + H_AXIS;
 
@@ -39,9 +42,15 @@ function Chart(p: { pontos: CurvaSeguidoresPonto[]; width: number }) {
   const yLine = linearScale([lo, hi], [M.top + H_LINE, M.top]);
   const lineTicks = !hasTotals ? [] : niceTicks(lo, hi, 4).filter((t) => t >= lo && t <= hi && Number.isInteger(t));
 
-  const saldos = pontos.map((q) => q.saldo).filter((v): v is number => v !== null);
-  const sMin = Math.min(0, ...saldos);
-  const sMax = Math.max(0, ...saldos);
+  // painel de baixo: novos (para cima), deixaram de seguir (para baixo) e saldo (ponto)
+  const valores: number[] = [];
+  for (const q of pontos) {
+    if (q.novos !== null) valores.push(q.novos);
+    if (q.perdidos !== null) valores.push(-q.perdidos);
+    if (q.saldo !== null) valores.push(q.saldo);
+  }
+  const sMin = Math.min(0, ...valores);
+  const sMax = Math.max(0, ...valores);
   const barsTop = M.top + H_LINE + GAP;
   const yBar = linearScale(sMin === sMax ? [0, 1] : [sMin, sMax], [barsTop + H_BARS, barsTop]);
   const y0 = yBar(0);
@@ -64,7 +73,8 @@ function Chart(p: { pontos: CurvaSeguidoresPonto[]; width: number }) {
   }
 
   const tickEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / 64))));
-  const barW = Math.max(1, Math.min(18, band * 0.7));
+  const barW = Math.max(1, Math.min(14, band * 0.62));
+  const dotR = band >= 10 ? 3.5 : 2.5;
 
   const pick = (clientX: number, rect: DOMRect) => {
     const x = clientX - rect.left - M.left;
@@ -117,28 +127,27 @@ function Chart(p: { pontos: CurvaSeguidoresPonto[]; width: number }) {
           <circle key={`sn${i}`} cx={xOf(i)} cy={yLine(q.total)} r={2.5} fill="#0F1524" stroke={CHART_COLORS.primary} strokeWidth={1.5} />
         ) : null))}
 
-        {/* saldo bars */}
-        <text x={M.left} y={barsTop - 6} fontSize={11} fill={CHART_COLORS.axis}>Saldo do dia</text>
+        <text x={M.left} y={12} fontSize={11} fill={CHART_COLORS.axis}>Total de seguidores</text>
+
+        {/* novos / deixaram de seguir / saldo */}
+        <text x={M.left} y={barsTop - 8} fontSize={11} fill={CHART_COLORS.axis}>Novos, deixaram de seguir e saldo do dia</text>
         <text x={M.left - 6} y={yBar(sMax)} dy="0.32em" textAnchor="end" fontSize={11} fill={CHART_COLORS.axis}>{sMax > 0 ? fmtSigned(sMax) : ''}</text>
         <text x={M.left - 6} y={y0} dy="0.32em" textAnchor="end" fontSize={11} fill={CHART_COLORS.axis}>0</text>
         {sMin < 0 && <text x={M.left - 6} y={yBar(sMin)} dy="0.32em" textAnchor="end" fontSize={11} fill={CHART_COLORS.axis}>{fmtSigned(sMin)}</text>}
-        {pontos.map((q, i) => {
-          if (q.saldo === null || q.saldo === 0) return null;
-          const yv = yBar(q.saldo);
-          const pos = q.saldo > 0;
-          return (
-            <rect
-              key={`b${i}`}
-              x={xOf(i) - barW / 2}
-              y={pos ? yv : y0}
-              width={barW}
-              height={Math.max(1, Math.abs(yv - y0))}
-              fill={pos ? CHART_COLORS.primaryStrong : CHART_COLORS.negative}
-              opacity={q.provisorio ? 0.55 : 1}
-            />
-          );
-        })}
+        {pontos.map((q, i) => (
+          <g key={`b${i}`} opacity={q.provisorio ? 0.55 : 1}>
+            {q.novos !== null && q.novos > 0 && (
+              <rect x={xOf(i) - barW / 2} y={yBar(q.novos)} width={barW} height={Math.max(1, y0 - yBar(q.novos))} fill={COLOR_NOVOS} />
+            )}
+            {q.perdidos !== null && q.perdidos > 0 && (
+              <rect x={xOf(i) - barW / 2} y={y0} width={barW} height={Math.max(1, yBar(-q.perdidos) - y0)} fill={COLOR_PERDIDOS} />
+            )}
+          </g>
+        ))}
         <line x1={M.left} x2={width - M.right} y1={y0} y2={y0} stroke={CHART_COLORS.axis} strokeWidth={1} />
+        {pontos.map((q, i) => (q.saldo === null ? null : (
+          <circle key={`s${i}`} cx={xOf(i)} cy={yBar(q.saldo)} r={idx === i ? dotR + 1.5 : dotR} fill={COLOR_SALDO} stroke="#0F1524" strokeWidth={1.5} opacity={q.provisorio ? 0.7 : 1} />
+        )))}
 
         {/* x axis */}
         {pontos.map((q, i) => (i % tickEvery === 0 || i === n - 1) && (i === n - 1 || n - 1 - i >= tickEvery / 2) ? (
@@ -174,7 +183,7 @@ export function FollowerCurve() {
   return (
     <Card
       title={<><Users size={16} aria-hidden="true" /> {GLOSSARY.curvaSeguidores.label} <InfoTip text={GLOSSARY.curvaSeguidores.tooltip} /></>}
-      subtitle={st.data ? `${st.data.periodo.label} · entre registros reais, o total é reconstruído a partir do saldo diário.` : 'Total de seguidores e saldo diário.'}
+      subtitle={st.data ? `${st.data.periodo.label} · entre registros reais, o total é reconstruído a partir do saldo diário.` : 'Total de seguidores, novos, deixaram de seguir e saldo diário.'}
     >
       <DataGate
         state={st}
@@ -236,8 +245,9 @@ export function FollowerCurve() {
                     <span><span className="o-legend-swatch" style={{ background: CHART_COLORS.primary, height: 3, verticalAlign: 3 }} aria-hidden="true" />Total</span>
                     {temProvisorio && <span><span aria-hidden="true" style={{ display: 'inline-block', width: 14, borderTop: `2px dashed ${CHART_COLORS.primary}`, verticalAlign: 3, marginRight: 6 }} />Provisório (pode mudar)</span>}
                     <span><span aria-hidden="true" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', border: `1.5px solid ${CHART_COLORS.primary}`, marginRight: 6 }} />Registro real do total</span>
-                    <span><span className="o-legend-swatch" style={{ background: CHART_COLORS.primaryStrong }} aria-hidden="true" />Saldo positivo</span>
-                    <span><span className="o-legend-swatch" style={{ background: CHART_COLORS.negative }} aria-hidden="true" />Saldo negativo</span>
+                    <span><span className="o-legend-swatch" style={{ background: COLOR_NOVOS }} aria-hidden="true" />Novos seguidores</span>
+                    <span><span className="o-legend-swatch" style={{ background: COLOR_PERDIDOS }} aria-hidden="true" />Deixaram de seguir</span>
+                    <span><span aria-hidden="true" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: COLOR_SALDO, border: '1.5px solid #0F1524', marginRight: 6 }} />Saldo do dia</span>
                   </div>
                 </>
               )}
