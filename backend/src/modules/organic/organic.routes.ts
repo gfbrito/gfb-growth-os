@@ -103,6 +103,7 @@ import type {
   CategoriaComentario,
   ReplyStatus,
   CommentRow,
+  ComentarioDTO,
 } from "./organic.types.js";
 
 const router = Router();
@@ -265,7 +266,18 @@ function iso(d: Date | null | undefined): string | null {
 const CATEGORIAS: CategoriaComentario[] = ["possivel_lead", "pergunta", "critica", "elogio", "marcou_alguem", "outros"];
 const CATEGORIAS_FILA: CategoriaComentario[] = ["possivel_lead", "pergunta", "critica"];
 
-async function montarFila(b: Base, podeResponder: boolean): Promise<FilaResponse> {
+/** Fila considera só comentários dos últimos N dias; os mais antigos continuam na lista de Comentários. */
+export const FILA_JANELA_DIAS = 90;
+/** Campo extra (fora do bloco canônico): janela da fila em dias. */
+type FilaResponseApi = FilaResponse & { janelaDias: number };
+
+/** Categoria principal na fila (mutuamente exclusiva): a categoria do comentário, ou o sinal quando a categoria está fora da fila. */
+function categoriaFila(c: ComentarioDTO): "possivel_lead" | "critica" | "pergunta" {
+  if (c.categoria === "possivel_lead" || c.categoria === "critica" || c.categoria === "pergunta") return c.categoria;
+  return c.sinais.critica ? "critica" : "possivel_lead";
+}
+
+async function montarFila(b: Base, podeResponder: boolean): Promise<FilaResponseApi> {
   const rows: CommentRow[] = [];
   const LOTE = 500;
   for (let offset = 0; offset < 10_000; offset += LOTE) {
@@ -284,17 +296,19 @@ async function montarFila(b: Base, podeResponder: boolean): Promise<FilaResponse
   const mm = midiaMap(b);
   const itens = rows
     .filter((c) => !c.deletedAt) // removidos no Instagram (o repo já exclui por padrão)
+    .filter((c) => b.now - Date.parse(c.postedAt) <= FILA_JANELA_DIAS * 86400_000)
     .map((c) => toComentarioDTO(c, mm, b.prefs, b.now))
     .filter((c) => !c.doPerfil && c.parentId == null && (CATEGORIAS_FILA.includes(c.categoria) || c.sinais.lead || c.sinais.critica))
     .sort((x, y) => Date.parse(x.timestamp) - Date.parse(y.timestamp));
   return {
     itens,
     total: itens.length,
-    totalLeads: itens.filter((c) => c.categoria === "possivel_lead" || c.sinais.lead).length,
-    totalCriticas: itens.filter((c) => c.categoria === "critica" || c.sinais.critica).length,
-    totalPerguntas: itens.filter((c) => c.categoria === "pergunta").length,
+    totalLeads: itens.filter((c) => categoriaFila(c) === "possivel_lead").length,
+    totalCriticas: itens.filter((c) => categoriaFila(c) === "critica").length,
+    totalPerguntas: itens.filter((c) => categoriaFila(c) === "pergunta").length,
     maisAntigoHoras: itens.length ? Math.max(...itens.map((c) => c.idadeHoras)) : null,
     podeResponderPeloPainel: podeResponder,
+    janelaDias: FILA_JANELA_DIAS,
   };
 }
 
@@ -381,6 +395,7 @@ async function gerarAcoes(b: Base): Promise<AcaoDTO[]> {
       if (fila.totalCriticas) partes.push(plural(fila.totalCriticas, "crítica", "críticas"));
       if (fila.totalPerguntas) partes.push(plural(fila.totalPerguntas, "pergunta", "perguntas"));
       if (fila.maisAntigoHoras != null) partes.push(fila.maisAntigoHoras >= 48 ? `mais antigo há ${Math.floor(fila.maisAntigoHoras / 24)} dias` : `mais antigo há ${fila.maisAntigoHoras} h`);
+      partes.push(`últimos ${fila.janelaDias} dias`);
       acoes.push({
         id: "acao_comentarios",
         prioridade: fila.totalLeads > 0 || fila.totalCriticas > 0 ? 1 : 2,
@@ -422,9 +437,10 @@ async function gerarAcoes(b: Base): Promise<AcaoDTO[]> {
         prioridade: 3,
         tipo: "cadencia",
         titulo: `Sem publicar há ${dias} dias`,
-        descricao: mh.melhor
+        // Só cita a janela quando ela fica acima do normal (índice > 1)
+        descricao: mh.melhor && mh.melhor.medianaIndice > 1
           ? `Janela com melhor resultado: ${descreverMelhor(mh.melhor)}`
-          : "Ainda não há publicações suficientes para indicar a melhor janela.",
+          : "Publique no feed para manter a constância.",
         badge: null,
         rota: "conteudos",
       });

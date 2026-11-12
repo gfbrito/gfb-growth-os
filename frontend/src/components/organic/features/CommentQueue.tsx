@@ -96,6 +96,7 @@ export function CommentQueue(p: { onChanged?: () => void; maxItems?: number }) {
         d.totalCriticas > 0 ? plural(d.totalCriticas, 'crítica', 'críticas') : null,
         d.totalPerguntas > 0 ? plural(d.totalPerguntas, 'pergunta', 'perguntas') : null,
         d.maisAntigoHoras !== null ? `mais antigo há ${fmtHoras(d.maisAntigoHoras)}` : null,
+        d.janelaDias ? `últimos ${d.janelaDias} dias` : null,
       ].filter(Boolean).join(' · ')
     : 'Possíveis leads, perguntas e críticas sem resposta, do mais antigo para o mais novo.';
 

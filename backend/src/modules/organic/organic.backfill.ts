@@ -72,6 +72,8 @@ export function mapLegacyDaily(it: any): DailyInsert | null {
   const taps = num(it.cliquesBio);
   // `perdidos` was only written when follows_and_unfollows succeeded.
   const followsOk = it.perdidos !== undefined && it.perdidos !== null;
+  // 0/0 on a still-provisional day was the old sync's default when Meta had no data yet.
+  const fakeZeroFollows = it.podeMudar === true && num(it.novosSeguidores) === 0 && num(it.perdidos) === 0;
   return {
     date: it.data,
     reach: alcance,
@@ -80,8 +82,8 @@ export function mapLegacyDaily(it: any): DailyInsert | null {
     views,
     engagedAccounts,
     profileLinksTaps: taps !== null && taps > 0 ? taps : null,
-    newFollowers: followsOk ? num(it.novosSeguidores) : null,
-    lostFollowers: followsOk ? num(it.perdidos) : null,
+    newFollowers: followsOk && !fakeZeroFollows ? num(it.novosSeguidores) : null,
+    lostFollowers: followsOk && !fakeZeroFollows ? num(it.perdidos) : null,
     isProvisional: it.podeMudar === true,
   };
 }

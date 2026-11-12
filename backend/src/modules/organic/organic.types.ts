@@ -196,7 +196,7 @@ export interface ComentariosResumo {
   medianaPrimeiraRespostaMin: number | null; nAmostraTempo: number; pctRespondidosEm2h: number | null;
 }
 export interface ComentariosResponse { comentarios: ComentarioDTO[]; total: number; offset: number; limit: number; resumo: ComentariosResumo; podeResponderPeloPainel: boolean; }
-export interface FilaResponse { itens: ComentarioDTO[]; total: number; totalLeads: number; totalCriticas: number; totalPerguntas: number; maisAntigoHoras: number | null; podeResponderPeloPainel: boolean; }
+export interface FilaResponse { itens: ComentarioDTO[]; total: number; totalLeads: number; totalCriticas: number; totalPerguntas: number; maisAntigoHoras: number | null; podeResponderPeloPainel: boolean; janelaDias: number; }
 export interface ResponderRequest { texto?: string; }
 export interface ResponderResponse { ok: true; comentario: ComentarioDTO; publicadoNoInstagram: boolean; respostaId: string | null; }
 export interface StatusComentarioRequest { status: ComentarioStatus; }

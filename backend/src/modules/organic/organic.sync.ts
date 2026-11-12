@@ -356,7 +356,7 @@ const NAV_KEYS: Record<string, "tapForward" | "tapBack" | "swipeForward" | "tapE
   TAP_EXIT: "tapExit",
 };
 
-async function stageStories(ctx: Ctx): Promise<void> {
+async function stageStories(ctx: Ctx): Promise<{ ativos: number; comMetricas: number } | null> {
   const NOME = "Stories";
   try {
     const raw = await graphGetAll(`${ctx.igUserId}/stories`, ctx.token, { fields: "id,media_type,permalink,media_url,thumbnail_url,timestamp" }, 100);
@@ -456,9 +456,11 @@ async function stageStories(ctx: Ctx): Promise<void> {
         ` · ${total} no histórico` +
         (nFail ? ` (falhas: ${summarizeKinds(failures)})` : "")
     );
+    return { ativos: listed.length, comMetricas };
   } catch (err) {
     await rethrowFatal(ctx, err);
     addCheck(ctx, NOME, "ERRO", errMsg(err));
+    return null;
   }
 }
 
@@ -762,8 +764,10 @@ async function stageDaily(ctx: Ctx): Promise<void> {
         const res = breakdownResults(m);
         const hasRes = Object.keys(res).length > 0;
         const total = num(m?.total_value?.value);
-        v.newFollowers = "FOLLOWER" in res ? res.FOLLOWER : hasRes || total === 0 ? 0 : null;
-        v.lostFollowers = "NON_FOLLOWER" in res ? res.NON_FOLLOWER : hasRes || total === 0 ? 0 : null;
+        void total;
+        // No breakdown results = Meta has no data for the day (not "0"): null, written explicitly below.
+        v.newFollowers = hasRes ? res.FOLLOWER ?? 0 : null;
+        v.lostFollowers = hasRes ? res.NON_FOLLOWER ?? 0 : null;
         followsOk = true;
       } catch (err) {
         await rethrowFatal(ctx, err);
@@ -794,7 +798,14 @@ async function stageDaily(ctx: Ctx): Promise<void> {
       await prisma.organicDailyMetric.upsert({
         where: { clientId_igUserId_date: { clientId: ctx.clientId, igUserId: ctx.igUserId, date: dateToDb(dia) } },
         create: { clientId: ctx.clientId, igUserId: ctx.igUserId, date: dateToDb(dia), ...create, isProvisional, metricsSource: "sync" },
-        update: { ...fetched, isProvisional, metricsSource: "sync" },
+        // When follows_and_unfollows answered, its result (even null) replaces older values,
+        // e.g. a legacy 0/0 for a day Meta has no data for.
+        update: {
+          ...fetched,
+          ...(followsOk ? { newFollowers: v.newFollowers ?? null, lostFollowers: v.lostFollowers ?? null } : {}),
+          isProvisional,
+          metricsSource: "sync",
+        },
       });
     }
     const total = await prisma.organicDailyMetric.count({ where: { clientId: ctx.clientId, igUserId: ctx.igUserId } });
@@ -1219,8 +1230,11 @@ export async function syncStoriesOnly(clientId: string, igUserId: string): Promi
           const tk = await checkAndStoreTokenStatus(clientId, igUserId, token);
           if (tk.isValid === false) return;
         }
-        await stageStories(ctx);
+        const t0 = Date.now();
+        const r = await stageStories(ctx);
         const c = ctx.checks[0];
+        if (r && c?.status !== "ERRO")
+          logger.info({ clientId, igUserId, ativos: r.ativos, comMetricas: r.comMetricas, duracaoMs: Date.now() - t0, status: c?.status }, "Stories: coleta concluída");
         if (c && c.status !== "OK") logger.warn({ clientId, igUserId, status: c.status, detalhes: c.detalhes }, "Stories: coleta parcial");
       } catch (err) {
         logger.warn({ clientId, igUserId, err: errMsg(err) }, "Falha na coleta de stories");

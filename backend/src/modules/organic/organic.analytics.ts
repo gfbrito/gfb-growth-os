@@ -302,6 +302,11 @@ export function curvaSeguidores(
     }
     const proxDia = addDays(d, 1);
     const saldoProx = saldoDe(proxDia);
+    // Hoje ainda sem saldo (a Meta fecha o dia com atraso): o total de hoje vale como total do fim de ontem (estimado)
+    if (seguinte != null && saldoProx == null && proxDia === today && d < fim) {
+      totais.set(d, { total: seguinte, fonte: "reconstruido" });
+      continue;
+    }
     if (seguinte != null && saldoProx != null && d < fim) {
       const t: number = seguinte - saldoProx;
       totais.set(d, { total: t, fonte: "reconstruido" });
