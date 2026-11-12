@@ -110,104 +110,103 @@ function AccessEditor({
   modules: ModuleOption[];
   role: Role;
 }) {
-  const nameOf = (id: string, fallback?: string) => clients.find((c) => c.id === id)?.name || fallback || 'Cliente';
-  const remaining = clients.filter((c) => !value.some((a) => a.clientId === c.id));
-
   const update = (clientId: string, mods: ModuleKey[]) =>
     onChange(value.map((a) => (a.clientId === clientId ? { ...a, modules: MODULE_KEYS.filter((k) => mods.includes(k)) } : a)));
   const toggle = (row: AccessRow, key: ModuleKey) =>
     update(row.clientId, row.modules.includes(key) ? row.modules.filter((m) => m !== key) : [...row.modules, key]);
-  const remove = (clientId: string) => onChange(value.filter((a) => a.clientId !== clientId));
-  const add = (clientId: string) => {
-    if (!clientId) return;
-    const c = clients.find((x) => x.id === clientId);
-    onChange([...value, { clientId, clientName: c?.name, modules: [] }]);
-  };
+  const setClient = (c: ClientOption, on: boolean) =>
+    onChange(
+      on
+        ? [...value.filter((a) => a.clientId !== c.id), { clientId: c.id, clientName: c.name, modules: [...MODULE_KEYS] }]
+        : value.filter((a) => a.clientId !== c.id),
+    );
+  // Clientes que só existem no acesso salvo (ex.: lista ainda carregando) também aparecem
+  const all: ClientOption[] = [
+    ...clients,
+    ...value.filter((a) => !clients.some((c) => c.id === a.clientId)).map((a) => ({ id: a.clientId, name: a.clientName || 'Cliente' })),
+  ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-        Clientes e áreas liberadas
+        A quais clientes e áreas este usuário terá acesso?
       </div>
-      {value.length === 0 && (
-        <div style={{ fontSize: '0.78rem', color: CLIENT_ROLES.includes(role) ? 'var(--accent-amber)' : 'var(--text-dim)', background: 'rgba(255,255,255,0.03)', border: '1px dashed rgba(255,255,255,0.12)', borderRadius: '8px', padding: '10px 12px' }}>
+      {all.length === 0 && (
+        <span style={{ fontSize: '0.75rem', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de dar acesso a clientes.</span>
+      )}
+      {value.length === 0 && all.length > 0 && (
+        <div style={{ fontSize: '0.75rem', color: CLIENT_ROLES.includes(role) ? 'var(--accent-amber)' : 'var(--text-dim)' }}>
           {CLIENT_ROLES.includes(role)
-            ? 'Adicione pelo menos um cliente para este usuário.'
-            : 'Nenhum cliente ainda. Sem clientes, o usuário entra mas não vê nada até você liberar algum.'}
+            ? 'Marque pelo menos um cliente.'
+            : 'Nenhum cliente marcado: o usuário entra, mas não vê nada até você liberar algum.'}
         </div>
       )}
-      {value.map((row) => {
-        const name = nameOf(row.clientId, row.clientName);
-        const empty = row.modules.length === 0;
+      {all.map((c) => {
+        const row = value.find((a) => a.clientId === c.id);
+        const on = Boolean(row);
+        const empty = on && row!.modules.length === 0;
         return (
-          <fieldset
-            key={row.clientId}
+          <div
+            key={c.id}
+            role="group"
+            aria-label={`Acesso a ${c.name}`}
             style={{
-              margin: 0,
               minWidth: 0,
-              border: `1px solid ${empty ? 'rgba(245, 158, 11, 0.45)' : 'rgba(255,255,255,0.1)'}`,
+              border: `1px solid ${empty ? 'rgba(245, 158, 11, 0.45)' : on ? 'rgba(16, 185, 129, 0.45)' : 'rgba(255,255,255,0.1)'}`,
               borderRadius: '8px',
-              padding: '10px 12px 12px',
-              background: 'rgba(255,255,255,0.02)',
+              padding: '10px 12px',
+              background: on ? 'rgba(16, 185, 129, 0.05)' : 'rgba(255,255,255,0.02)',
             }}
           >
-            <legend style={{ padding: '0 6px', fontSize: '0.82rem', fontWeight: 700, color: '#F1F5F9', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {name}
-            </legend>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
-              <button type="button" style={quickBtnStyle} onClick={() => update(row.clientId, [...MODULE_KEYS])} aria-label={`Liberar tudo em ${name}`}>
-                Tudo
-              </button>
-              <button type="button" style={quickBtnStyle} onClick={() => update(row.clientId, ['organic'])} aria-label={`Liberar só o Orgânico em ${name}`}>
-                Só Orgânico
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => remove(row.clientId)}
-                aria-label={`Remover acesso a ${name}`}
-                title="Remover este cliente"
-                style={{ padding: '4px 8px', marginLeft: 'auto' }}
-              >
-                <Trash2 size={13} />
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', minWidth: 0, flex: '1 1 160px' }}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={(e) => setClient(c, e.target.checked)}
+                  style={{ width: '17px', height: '17px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                />
+                <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {c.name}
+                </span>
+              </label>
+              {on && (
+                <>
+                  <button type="button" style={quickBtnStyle} onClick={() => update(c.id, [...MODULE_KEYS])} aria-label={`Liberar tudo em ${c.name}`}>
+                    Tudo
+                  </button>
+                  <button type="button" style={quickBtnStyle} onClick={() => update(c.id, ['organic'])} aria-label={`Liberar só o Orgânico em ${c.name}`}>
+                    Só Orgânico
+                  </button>
+                </>
+              )}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 10px' }}>
-              {modules.map((m) => (
-                <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={row.modules.includes(m.key)}
-                    onChange={() => toggle(row, m.key)}
-                    style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
-                  />
-                  <span style={{ minWidth: 0 }}>{m.label}</span>
-                </label>
-              ))}
-            </div>
-            {empty && (
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', marginTop: '6px' }}>
-                Marque pelo menos uma área para este cliente.
-              </div>
+            {on && (
+              <>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '8px 0 2px' }}>Áreas que ele vê neste cliente:</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 10px' }}>
+                  {modules.map((m) => (
+                    <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={row!.modules.includes(m.key)}
+                        onChange={() => toggle(row!, m.key)}
+                        style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                      />
+                      <span style={{ minWidth: 0 }}>{m.label}</span>
+                    </label>
+                  ))}
+                </div>
+                {empty && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', marginTop: '6px' }}>
+                    Marque pelo menos uma área para este cliente.
+                  </div>
+                )}
+              </>
             )}
-          </fieldset>
+          </div>
         );
       })}
-      {remaining.length > 0 ? (
-        <select
-          aria-label="Adicionar cliente a este usuário"
-          value=""
-          onChange={(e) => add(e.target.value)}
-          style={{ ...inputStyle, cursor: 'pointer' }}
-        >
-          <option value="">+ Adicionar cliente…</option>
-          {remaining.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-      ) : clients.length === 0 ? (
-        <span style={{ fontSize: '0.72rem', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de dar acesso a clientes.</span>
-      ) : null}
     </div>
   );
 }
