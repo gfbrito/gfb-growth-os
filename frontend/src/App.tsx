@@ -31,7 +31,27 @@ import {
   logout,
 } from './auth';
 
-const OrganicPanel = lazy(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+/**
+ * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
+ * existe mais. Nesse caso recarrega a página uma vez (pega a versão nova).
+ */
+function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    load().catch((err) => {
+      const KEY = 'gfb:chunk-reload';
+      let last = 0;
+      try { last = Number(sessionStorage.getItem(KEY) || 0); } catch { /* sem storage */ }
+      if (Date.now() - last > 60_000) {
+        try { sessionStorage.setItem(KEY, String(Date.now())); } catch { /* sem storage */ }
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {}); // segura até recarregar
+      }
+      throw err;
+    }),
+  );
+}
+
+const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 
 type AgencyView = 'clients' | 'users' | 'new-client' | 'edit-client' | 'client-portal';
 
