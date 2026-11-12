@@ -1167,7 +1167,7 @@ async function updateInboxItem(
 
 export async function sendInboxReply(req: Request, res: Response): Promise<void> {
   const { text } = req.body;
-  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), (it) => ({
+  const item = await updateInboxItem(String(req.params.id), String(req.params.inboxId), (it) => ({
     status: "SENT",
     replyText: text || it.suggestedReply || "",
     repliedAt: nowIso(),
@@ -1181,7 +1181,7 @@ export async function sendInboxReply(req: Request, res: Response): Promise<void>
 }
 
 export async function rejectInboxReply(req: Request, res: Response): Promise<void> {
-  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), () => ({
+  const item = await updateInboxItem(String(req.params.id), String(req.params.inboxId), () => ({
     status: "REJECTED",
   }));
   if (!item) {
@@ -1193,7 +1193,7 @@ export async function rejectInboxReply(req: Request, res: Response): Promise<voi
 }
 
 export async function ignoreInboxReply(req: Request, res: Response): Promise<void> {
-  const item = await updateInboxItem(String(req.params.id), String(req.params.itemId), () => ({
+  const item = await updateInboxItem(String(req.params.id), String(req.params.inboxId), () => ({
     status: "IGNORED",
   }));
   if (!item) {

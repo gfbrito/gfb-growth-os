@@ -17,7 +17,7 @@ import {
 import { leadOriginCaptureService, websiteClickTrackerService } from "./whatsappAdapter.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
 import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { canAccessClient, isScopedUser } from "../../middlewares/access.js";
 
 /**
  * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
@@ -26,6 +26,18 @@ import { isScopedUser } from "../../middlewares/access.js";
 function effectiveClientId(req: Request, requested: unknown): string {
   if (isScopedUser(req.user)) return req.user?.clientId || "__none__";
   return (typeof requested === "string" && requested) || req.user?.clientId || "cli_sorriso_local";
+}
+
+/**
+ * Rotas públicas (clique no site / webhook de mensagem): o cliente precisa vir no
+ * pedido e existir. Não há mais cliente padrão — antes, sem clientId, tudo caía
+ * em "cli_sorriso_local". Usuário logado restrito só usa clientes permitidos.
+ */
+async function resolvePublicClientId(req: Request, requested: unknown): Promise<string | null> {
+  if (typeof requested !== "string" || !requested || requested.length > 100) return null;
+  if (req.user && !canAccessClient(req.user, requested)) return null;
+  const client = await prisma.client.findUnique({ where: { id: requested }, select: { id: true, isActive: true } });
+  return client && client.isActive !== false ? client.id : null;
 }
 
 /** Registro de outro cliente vira "não encontrado" para usuário restrito. */
@@ -386,9 +398,13 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
 // ==========================================
 
 export async function createWebsiteTrackingClick(req: Request, res: Response): Promise<void> {
+  const clientId = await resolvePublicClientId(req, req.body?.clientId);
+  if (!clientId) {
+    res.status(400).json({ error: "clientId inválido ou ausente" });
+    return;
+  }
   const {
-    clientId = "cli_sorriso_local",
-    phoneDestination = "5511999990000",
+    phoneDestination,
     baseMessage,
     fbp,
     fbc,
@@ -398,6 +414,11 @@ export async function createWebsiteTrackingClick(req: Request, res: Response): P
     adId,
     utms,
   } = req.body;
+
+  if (typeof phoneDestination !== "string" || !/\d{8,}/.test(phoneDestination.replace(/\D/g, ""))) {
+    res.status(400).json({ error: "phoneDestination é obrigatório" });
+    return;
+  }
 
   const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0] || req.ip;
   const userAgent = req.headers["user-agent"] || "";
@@ -426,8 +447,12 @@ export async function createWebsiteTrackingClick(req: Request, res: Response): P
 
 export async function handleInboundWhatsAppMessage(req: Request, res: Response): Promise<void> {
   try {
+    const clientId = await resolvePublicClientId(req, req.body?.clientId);
+    if (!clientId) {
+      res.status(400).json({ error: "clientId inválido ou ausente" });
+      return;
+    }
     const {
-      clientId = "cli_sorriso_local",
       phone,
       contactName,
       messageText,
@@ -435,7 +460,7 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
       rawWebhook,
     } = req.body;
 
-    if (!phone) {
+    if (!phone || typeof phone !== "string") {
       res.status(400).json({ error: "Telefone é obrigatório" });
       return;
     }
@@ -500,7 +525,8 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
       evaluationResults,
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Erro ao processar mensagem" });
+    console.error("[inbound-webhook]", err?.message);
   }
 }
 
