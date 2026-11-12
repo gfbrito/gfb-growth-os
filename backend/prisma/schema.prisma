@@ -94,6 +94,8 @@ model ClientMember {
   clientId        String   @map("client_id")
   userId          String   @map("user_id")
   isPrimaryGestor Boolean  @default(false) @map("is_primary_gestor")
+  /// Módulos liberados neste cliente: dashboard, organic, tasks, reports, crm, whatsapp, media
+  modules         String[] @default(["dashboard", "organic", "tasks", "reports", "crm", "whatsapp", "media"])
   createdAt       DateTime @default(now()) @map("created_at")
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -525,10 +527,8 @@ model WhatsAppInstance {
   proxy          String?
   lastActive     String? @map("last_active")
 
-
   @@map("whatsapp_instances")
 }
-
 
 model ChatConversation {
   id              String   @id @default(cuid())
@@ -841,16 +841,16 @@ model OrganicStore {
 
   // ---- Sincronização com a API do Instagram (organic.sync.ts) ----
   /// IDLE | RUNNING | DONE | ERROR
-  syncStatus    String    @default("IDLE") @map("sync_status")
+  syncStatus        String    @default("IDLE") @map("sync_status")
   /// Etapa atual, em português, para mostrar na tela (ex: "Publicações 40/120")
-  syncStage     String?   @map("sync_stage")
-  syncProgress  Int       @default(0) @map("sync_progress")
-  syncTotal     Int       @default(0) @map("sync_total")
-  syncStartedAt DateTime? @map("sync_started_at")
-  lastSyncedAt  DateTime? @map("last_synced_at")
-  lastError     String?   @map("last_error")
+  syncStage         String?   @map("sync_stage")
+  syncProgress      Int       @default(0) @map("sync_progress")
+  syncTotal         Int       @default(0) @map("sync_total")
+  syncStartedAt     DateTime? @map("sync_started_at")
+  lastSyncedAt      DateTime? @map("last_synced_at")
+  lastError         String?   @map("last_error")
   /// Resultado real de cada chamada à Meta na última sincronização (tela Diagnóstico)
-  syncChecks    Json?     @map("sync_checks")
+  syncChecks        Json?     @map("sync_checks")
   /// Última execução do job leve de stories (organic.sync.ts syncStoriesOnly)
   lastStoriesSyncAt DateTime? @map("last_stories_sync_at") @db.Timestamptz(3)
 
@@ -876,24 +876,24 @@ model OrganicStore {
 
 /// Série diária da conta (datas BRT). Substitui data.historicoDiario.
 model OrganicDailyMetric {
-  clientId          String    @map("client_id")
-  igUserId          String    @map("ig_user_id")
-  date              DateTime  @db.Date
-  reach             Int?
-  reachNonFollower  Int?      @map("reach_non_follower")
-  views             Int?
-  interactions      Int?
-  engagedAccounts   Int?      @map("engaged_accounts")
-  profileLinksTaps  Int?      @map("profile_links_taps")
-  newFollowers      Int?      @map("new_followers")
-  lostFollowers     Int?      @map("lost_followers")
+  clientId         String    @map("client_id")
+  igUserId         String    @map("ig_user_id")
+  date             DateTime  @db.Date
+  reach            Int?
+  reachNonFollower Int?      @map("reach_non_follower")
+  views            Int?
+  interactions     Int?
+  engagedAccounts  Int?      @map("engaged_accounts")
+  profileLinksTaps Int?      @map("profile_links_taps")
+  newFollowers     Int?      @map("new_followers")
+  lostFollowers    Int?      @map("lost_followers")
   /// Snapshot de followers_count no dia (última sync do dia vence)
-  followersCount    Int?      @map("followers_count")
-  followersCountAt  DateTime? @map("followers_count_at") @db.Timestamptz(3)
-  isProvisional     Boolean   @default(false) @map("is_provisional")
+  followersCount   Int?      @map("followers_count")
+  followersCountAt DateTime? @map("followers_count_at") @db.Timestamptz(3)
+  isProvisional    Boolean   @default(false) @map("is_provisional")
   /// Origin of the account metrics: "sync" (Graph API) | "legacy" (JSON backfill, refetched by the sync) | null (snapshot-only row)
-  metricsSource     String?   @map("metrics_source")
-  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  metricsSource    String?   @map("metrics_source")
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   store OrganicStore @relation(fields: [clientId, igUserId], references: [clientId, igUserId], onDelete: Cascade)
 

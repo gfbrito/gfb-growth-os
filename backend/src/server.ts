@@ -19,7 +19,8 @@ import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
-import { authUserMiddleware, requireApiAuth, enforceClientScope, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
+import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
+import { enforceAccess, canAccessClient } from "./middlewares/access.js";
 
 // Global BigInt JSON serialization support
 (BigInt.prototype as any).toJSON = function () {
@@ -72,8 +73,8 @@ io.on("connection", (socket) => {
 
   socket.on("join:client", (clientId: string) => {
     const u = socket.data.user;
-    // Usuário de cliente só entra na sala do próprio cliente
-    if (u?.clientId && (u.growthRole === "CLIENT_OWNER" || u.growthRole === "CLIENT_ATTENDANT") && u.clientId !== clientId) return;
+    // Usuário restrito só entra na sala dos clientes que pode ver
+    if (typeof clientId !== "string" || !canAccessClient(u, clientId)) return;
     socket.join(`client:${clientId}`);
     logger.debug({ socketId: socket.id, clientId }, "Socket joined client room");
   });
@@ -122,8 +123,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 app.use(authUserMiddleware);
 app.use(requireApiAuth);
-app.use(enforceClientScope);
+// O guard de recurso roda antes: ele define o cliente-alvo quando o id do recurso vem na URL
 app.use(clientResourceGuard);
+app.use(enforceAccess);
 
 // Request logging
 app.use((req, res, next) => {

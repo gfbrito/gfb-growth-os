@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
+import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
   acquireTxLock,
@@ -199,14 +200,28 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
+/**
+ * Usuário restrito só pode apontar o lançamento para um chip do próprio cliente-alvo
+ * ou para um chip compartilhado da agência (sem cliente).
+ */
+async function instanceUsableBy(req: Request, clientId: string, instanceKey: unknown): Promise<boolean> {
+  if (!isScopedUser(req.user)) return true;
+  if (instanceKey === undefined || instanceKey === null || instanceKey === "") return true;
+  const inst = await prisma.whatsAppInstance.findUnique({
+    where: { instanceKey: String(instanceKey) },
+    select: { clientId: true },
+  });
+  return Boolean(inst) && (inst!.clientId === null || inst!.clientId === clientId);
+}
+
 export async function listLaunches(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const queryClientId = req.query.clientId as string;
 
   const where: Prisma.LaunchWhereInput = {};
-  if (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") {
-    // RBAC: Clientes só veem os seus próprios lançamentos (B6.1)
-    where.clientId = user.clientId;
+  if (isScopedUser(user)) {
+    // RBAC: usuário restrito (cliente ou GESTOR) só vê lançamentos do cliente-alvo (B6.1)
+    where.clientId = user.clientId || "__none__";
   } else if (queryClientId) {
     where.clientId = queryClientId;
   }
@@ -242,10 +257,14 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
+  const isClientUser = isScopedUser(user);
   const effectiveClientId = isClientUser ? user?.clientId : clientId || user?.clientId;
   if (!effectiveClientId) {
     res.status(400).json({ error: "clientId é obrigatório" });
+    return;
+  }
+  if (!(await instanceUsableBy(req, effectiveClientId, instanceKey))) {
+    res.status(403).json({ error: "Chip de WhatsApp de outro cliente", code: "CLIENT_ACCESS_DENIED" });
     return;
   }
 
@@ -329,7 +348,7 @@ async function findScopedLaunch(req: Request, id: string): Promise<Launch | null
   const user = req.user as any;
   const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) return null;
-  if (user?.growthRole === "CLIENT_OWNER" && launch.clientId !== user.clientId) return null;
+  if (isScopedUser(user) && launch.clientId !== user.clientId) return null;
   return launch;
 }
 
@@ -384,6 +403,11 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
     aiSystemPrompt,
     aiAutoReply,
   } = req.body;
+
+  if (!(await instanceUsableBy(req, launch.clientId, instanceKey))) {
+    res.status(403).json({ error: "Chip de WhatsApp de outro cliente", code: "CLIENT_ACCESS_DENIED" });
+    return;
+  }
 
   const data: Prisma.LaunchUpdateInput = compact({
     name: name !== undefined ? name.trim() : undefined,
@@ -1253,8 +1277,9 @@ export async function listLaunchGroups(req: Request, res: Response): Promise<voi
   // Escopo obrigatório: por lançamento, ou pelos lançamentos de um cliente
   // (usuário de cliente fica sempre preso ao próprio cliente)
   const user = req.user;
-  const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
-  const clientId = isClientUser ? user?.clientId : (req.query.clientId as string) || undefined;
+  // Usuário restrito (cliente ou GESTOR) fica preso ao cliente-alvo
+  const isClientUser = isScopedUser(user);
+  const clientId = isClientUser ? user?.clientId || "__none__" : (req.query.clientId as string) || undefined;
   if (!launchId && !clientId) {
     res.status(400).json({ error: "launchId ou clientId é obrigatório" });
     return;

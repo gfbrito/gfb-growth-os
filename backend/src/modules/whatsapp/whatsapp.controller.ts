@@ -7,9 +7,30 @@ import { sendGateService } from "../../services/sendGateService.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { eventBus } from "../../services/eventBus.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
+import { isScopedUser } from "../../middlewares/access.js";
+
+/**
+ * Chips visíveis ao usuário: irrestrito vê todos; restrito (cliente ou GESTOR) vê
+ * os chips do cliente-alvo e os compartilhados da agência (sem cliente).
+ */
+function instanceScope(req: Request): Prisma.WhatsAppInstanceWhereInput {
+  if (!isScopedUser(req.user)) return {};
+  return { OR: [{ clientId: req.user?.clientId || "__none__" }, { clientId: null }] };
+}
+
+/** Chip que o usuário restrito pode alterar/conectar: só os do próprio cliente-alvo. */
+function canManageInstance(req: Request, inst: { clientId: string | null }): boolean {
+  return !isScopedUser(req.user) || (inst.clientId !== null && inst.clientId === req.user?.clientId);
+}
+
+/** Cliente das conversas/escritas: restrito fica preso ao cliente-alvo. */
+function scopedClientId(req: Request, requested: unknown): string | undefined {
+  if (isScopedUser(req.user)) return req.user?.clientId || "__none__";
+  return typeof requested === "string" && requested ? requested : undefined;
+}
 
 export async function listInstances(req: Request, res: Response): Promise<void> {
-  const instances = await prisma.whatsAppInstance.findMany({ orderBy: { id: "asc" } });
+  const instances = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
   const disconnectedCount = instances.filter((i) => i.status === "DISCONNECTED").length;
 
   res.json({
@@ -36,6 +57,8 @@ export async function createInstance(req: Request, res: Response): Promise<void>
     sentTodayCount: 0,
     lastActive: "Agora mesmo",
     proxy: "Proxy Residencial SP-01",
+    // Chip criado por usuário restrito pertence ao cliente-alvo (não vira chip compartilhado)
+    ...(isScopedUser(req.user) ? { clientId: req.user?.clientId ?? null } : {}),
   };
 
   let newInst;
@@ -63,7 +86,8 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
   const { status } = req.body;
 
   const current = await prisma.whatsAppInstance.findUnique({ where: { instanceKey } });
-  if (!current) {
+  // Restrito só altera chips do próprio cliente (chip compartilhado é só leitura)
+  if (!current || !canManageInstance(req, current)) {
     res.status(404).json({ error: "Instância não encontrada" });
     return;
   }
@@ -99,6 +123,19 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
 }
 
 export async function connectInstance(req: Request, res: Response): Promise<void> {
+  if (isScopedUser(req.user)) {
+    // Restrito precisa informar o chip, e ele tem que ser do próprio cliente-alvo
+    const inst = req.params.instanceKey
+      ? await prisma.whatsAppInstance.findUnique({
+          where: { instanceKey: String(req.params.instanceKey) },
+          select: { clientId: true },
+        })
+      : null;
+    if (!inst || !canManageInstance(req, inst)) {
+      res.status(404).json({ error: "Instância não encontrada" });
+      return;
+    }
+  }
   const instanceKey = String(req.params.instanceKey || "aqc_demo_01");
 
   // Try Evolution API if configured, otherwise provide dynamic QR
@@ -124,9 +161,9 @@ export async function connectInstance(req: Request, res: Response): Promise<void
 }
 
 export async function listChats(req: Request, res: Response): Promise<void> {
-  const { clientId } = req.query;
+  const clientId = scopedClientId(req, req.query.clientId);
   const [disconnected, conversations] = await Promise.all([
-    prisma.whatsAppInstance.findFirst({ where: { status: "DISCONNECTED" }, orderBy: { id: "asc" } }),
+    prisma.whatsAppInstance.findFirst({ where: { status: "DISCONNECTED", ...instanceScope(req) }, orderBy: { id: "asc" } }),
     prisma.chatConversation.findMany({
       where: clientId ? { clientId: String(clientId) } : {},
       // ids "chat_<timestamp>": desc = mais recentes primeiro (o mock fazia unshift)
@@ -153,7 +190,8 @@ export async function listChats(req: Request, res: Response): Promise<void> {
 }
 
 export async function openChat(req: Request, res: Response): Promise<void> {
-  const { leadId, phone, contactName, instanceKey, clientId } = req.body;
+  const { leadId, phone, contactName, instanceKey } = req.body;
+  const clientId = scopedClientId(req, req.body.clientId);
   if (!clientId) {
     res.status(400).json({ error: "clientId é obrigatório" });
     return;
@@ -171,6 +209,15 @@ export async function openChat(req: Request, res: Response): Promise<void> {
   }
 
   const normalizedPhone = '+' + digitsOnly;
+
+  // Restrito não vincula a conversa a lead de outro cliente
+  if (leadId && isScopedUser(req.user)) {
+    const lead = await prisma.lead.findUnique({ where: { id: String(leadId) }, select: { clientId: true } });
+    if (!lead || lead.clientId !== clientId) {
+      res.status(404).json({ error: "Lead não encontrado" });
+      return;
+    }
+  }
 
   // Busca conversa existente do mesmo cliente com o mesmo telefone normalizado
   // (carrega só id/telefones do cliente; a comparação por dígitos é feita em memória)
@@ -202,7 +249,7 @@ export async function openChat(req: Request, res: Response): Promise<void> {
 
   // Verifica se o cliente possui alguma instância conectada
   const activeInstance = await prisma.whatsAppInstance.findFirst({
-    where: { status: "CONNECTED", ...(instanceKey ? { instanceKey } : {}) },
+    where: { status: "CONNECTED", ...(instanceKey ? { instanceKey } : {}), ...instanceScope(req) },
     orderBy: { id: "asc" },
   });
 
@@ -244,10 +291,11 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
   const conv = conversationId
     ? await prisma.chatConversation.findUnique({
         where: { id: String(conversationId) },
-        select: { id: true, chipKey: true, contactName: true },
+        select: { id: true, chipKey: true, contactName: true, clientId: true },
       })
     : null;
-  if (!conv) {
+  // Restrito só envia em conversas do cliente-alvo
+  if (!conv || (isScopedUser(req.user) && conv.clientId !== req.user?.clientId)) {
     res.status(404).json({ error: "Conversa não encontrada" });
     return;
   }
@@ -320,6 +368,17 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
 export async function previewSendGate(req: Request, res: Response): Promise<void> {
   const { text, instanceKey = "", leadName = "Contato" } = req.body;
 
+  if (instanceKey && isScopedUser(req.user)) {
+    const inst = await prisma.whatsAppInstance.findFirst({
+      where: { instanceKey: String(instanceKey), ...instanceScope(req) },
+      select: { id: true },
+    });
+    if (!inst) {
+      res.status(404).json({ error: "Instância não encontrada" });
+      return;
+    }
+  }
+
   const plan = await sendGateService.planDispatch({
     instanceKey,
     rawText: text || "{Olá|Oi|Tudo bem}, {nome}! Segue seu {acesso|link exclusivo}.",
@@ -352,7 +411,8 @@ export async function searchLeadRadar(req: Request, res: Response): Promise<void
 }
 
 export async function importLeadRadar(req: Request, res: Response): Promise<void> {
-  const { items, clientId } = req.body;
+  const { items } = req.body;
+  const clientId = scopedClientId(req, req.body.clientId);
   if (!Array.isArray(items) || items.length === 0) {
     res.status(400).json({ error: "Nenhum lead selecionado para importação" });
     return;

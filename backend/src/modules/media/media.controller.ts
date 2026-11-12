@@ -3,6 +3,17 @@ import { MediaJob } from "@prisma/client";
 import { prisma, nowIso, genId } from "../../services/db.js";
 import { mediaEngineService } from "../../services/mediaEngineService.js";
 import { chunkUploadService } from "../../services/chunkUploadService.js";
+import { isScopedUser } from "../../middlewares/access.js";
+
+/**
+ * Cliente dono do job. Restrito (cliente ou GESTOR) grava sempre no cliente-alvo;
+ * irrestrito pode informar clientId (body/query) ou criar job interno (null).
+ */
+function jobClientId(req: Request): string | null {
+  if (isScopedUser(req.user)) return req.user?.clientId || null;
+  const v = (req.body && typeof req.body.clientId === "string" && req.body.clientId) || req.query.clientId;
+  return typeof v === "string" && v ? v : null;
+}
 
 export interface MockMediaJob {
   id: string;
@@ -36,6 +47,7 @@ function serializeJob(row: MediaJob): MockMediaJob {
 
 /** Cria o job já em PROCESSING e agenda a conclusão simulada (como antes, via setTimeout). */
 async function createProcessingJob(params: {
+  clientId: string | null;
   title: string;
   progress: number;
   durationSeconds: number;
@@ -47,6 +59,7 @@ async function createProcessingJob(params: {
       id: genId("job_cap"),
       type: "CAPTION_REEL_916",
       status: "PROCESSING",
+      clientId: params.clientId,
       title: params.title,
       progress: params.progress,
       durationSeconds: params.durationSeconds,
@@ -69,7 +82,9 @@ async function createProcessingJob(params: {
 export async function listMediaJobs(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     // Mais recentes primeiro (o array antigo usava unshift)
-    const rows = await prisma.mediaJob.findMany({ orderBy: { createdAt: "desc" } });
+    // Restrito só vê jobs do cliente-alvo (nunca os internos, sem cliente)
+    const where = isScopedUser(req.user) ? { clientId: req.user?.clientId || "__none__" } : {};
+    const rows = await prisma.mediaJob.findMany({ where, orderBy: { createdAt: "desc" } });
     res.json({ jobs: rows.map(serializeJob) });
   } catch (err) {
     next(err);
@@ -81,6 +96,7 @@ export async function createCaptionJob(req: Request, res: Response, next: NextFu
     const { title } = req.body;
 
     const newJob = await createProcessingJob({
+      clientId: jobClientId(req),
       title: title || "Novo Vídeo Legendado 9:16.mp4",
       progress: 45,
       durationSeconds: 60,
@@ -115,6 +131,11 @@ export async function exportJobMarkdown(req: Request, res: Response, next: NextF
     job = await prisma.mediaJob.findUnique({ where: { id } });
   } catch (err) {
     next(err);
+    return;
+  }
+  // Restrito: job de outro cliente (ou interno) não existe para ele
+  if (isScopedUser(req.user) && (!job || job.clientId !== req.user?.clientId)) {
+    res.status(404).json({ error: "Job não encontrado" });
     return;
   }
 
@@ -188,6 +209,7 @@ export async function completeChunkUpload(req: Request, res: Response, next: Nex
   try {
     // Cria automaticamente o Job no pipeline de Mídia
     const newJob = await createProcessingJob({
+      clientId: jobClientId(req),
       title: session.fileName,
       progress: 30,
       durationSeconds: 45,

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck } from 'lucide-react';
+import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
+import { MODULE_KEYS, type ModuleKey } from '../auth';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 
@@ -12,23 +13,204 @@ interface UserRow {
   isActive: boolean;
   createdAt: string;
   clients: { id: string; name: string }[];
+  /** Acesso por cliente/área. Vazio para proprietário/administrador (acesso total). */
+  access?: AccessRow[];
+}
+
+interface AccessRow {
+  clientId: string;
+  clientName?: string;
+  modules: ModuleKey[];
 }
 
 interface ClientOption {
   id: string;
   name: string;
-  tradeName?: string;
+}
+
+interface ModuleOption {
+  key: ModuleKey;
+  label: string;
 }
 
 const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint: string; color: string }> = {
-  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total, inclusive usuários', color: '#10B981' },
-  ADMIN: { label: 'Administrador', group: 'agency', hint: 'Acesso total à agência e gerencia usuários', color: '#0EA5E9' },
-  GESTOR: { label: 'Gestor / Parceiro', group: 'agency', hint: 'Opera clientes, tarefas e campanhas', color: '#6366F1' },
-  CLIENT: { label: 'Cliente (dono)', group: 'client', hint: 'Vê somente o painel do próprio cliente', color: '#F59E0B' },
-  COLLABORATOR: { label: 'Atendente do cliente', group: 'client', hint: 'Somente atendimento do próprio cliente', color: '#F472B6' },
+  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total a todos os clientes e aos usuários', color: '#10B981' },
+  ADMIN: { label: 'Administrador', group: 'agency', hint: 'Acesso total a todos os clientes; gerencia usuários', color: '#0EA5E9' },
+  GESTOR: { label: 'Equipe da agência (acesso escolhido)', group: 'agency', hint: 'Trabalha só nos clientes e áreas marcados abaixo', color: '#6366F1' },
+  CLIENT: { label: 'Cliente — dono da conta', group: 'client', hint: 'Vê o painel dos clientes e áreas marcados abaixo', color: '#F59E0B' },
+  COLLABORATOR: { label: 'Cliente — atendente', group: 'client', hint: 'Atendimento: vê só as áreas marcadas abaixo', color: '#F472B6' },
 };
 
 const CLIENT_ROLES: Role[] = ['CLIENT', 'COLLABORATOR'];
+const UNRESTRICTED_ROLES: Role[] = ['OWNER', 'ADMIN'];
+
+/** Rótulos completos (usados se a API não mandar a lista). */
+const DEFAULT_MODULES: ModuleOption[] = [
+  { key: 'dashboard', label: 'Visão geral' },
+  { key: 'organic', label: 'Orgânico (Instagram)' },
+  { key: 'tasks', label: 'Tarefas' },
+  { key: 'reports', label: 'Relatórios' },
+  { key: 'crm', label: 'CRM e vendas' },
+  { key: 'whatsapp', label: 'WhatsApp e lançamentos' },
+  { key: 'media', label: 'Mídia' },
+];
+
+/** Rótulos curtos para o resumo da tabela. */
+const MODULE_SHORT: Record<ModuleKey, string> = {
+  dashboard: 'Visão geral',
+  organic: 'Orgânico',
+  tasks: 'Tarefas',
+  reports: 'Relatórios',
+  crm: 'CRM',
+  whatsapp: 'WhatsApp',
+  media: 'Mídia',
+};
+
+/** Acesso atual do usuário (com fallback para o campo legado `clients` = tudo liberado). */
+function accessOf(u: UserRow): AccessRow[] {
+  if (u.access) return u.access;
+  return u.clients.map((c) => ({ clientId: c.id, clientName: c.name, modules: [...MODULE_KEYS] }));
+}
+
+function accessSummary(u: UserRow): string[] {
+  if (UNRESTRICTED_ROLES.includes(u.role)) return ['Todos os clientes'];
+  const rows = accessOf(u);
+  if (rows.length === 0) return ['Nenhum cliente'];
+  return rows.map((a) => {
+    const name = a.clientName || 'Cliente';
+    if (a.modules.length === MODULE_KEYS.length) return `${name}: tudo`;
+    if (a.modules.length === 0) return `${name}: nenhuma área`;
+    return `${name}: ${MODULE_KEYS.filter((k) => a.modules.includes(k)).map((k) => MODULE_SHORT[k]).join(', ')}`;
+  });
+}
+
+const quickBtnStyle: React.CSSProperties = {
+  padding: '4px 10px',
+  borderRadius: '6px',
+  fontSize: '0.72rem',
+  fontWeight: 600,
+  cursor: 'pointer',
+  color: '#E2E8F0',
+  background: 'rgba(255,255,255,0.05)',
+  border: '1px solid rgba(255,255,255,0.12)',
+  fontFamily: 'inherit',
+};
+
+/** Editor de acesso: clientes que o usuário vê e, em cada um, as áreas liberadas. */
+function AccessEditor({
+  value,
+  onChange,
+  clients,
+  modules,
+  role,
+}: {
+  value: AccessRow[];
+  onChange: (rows: AccessRow[]) => void;
+  clients: ClientOption[];
+  modules: ModuleOption[];
+  role: Role;
+}) {
+  const nameOf = (id: string, fallback?: string) => clients.find((c) => c.id === id)?.name || fallback || 'Cliente';
+  const remaining = clients.filter((c) => !value.some((a) => a.clientId === c.id));
+
+  const update = (clientId: string, mods: ModuleKey[]) =>
+    onChange(value.map((a) => (a.clientId === clientId ? { ...a, modules: MODULE_KEYS.filter((k) => mods.includes(k)) } : a)));
+  const toggle = (row: AccessRow, key: ModuleKey) =>
+    update(row.clientId, row.modules.includes(key) ? row.modules.filter((m) => m !== key) : [...row.modules, key]);
+  const remove = (clientId: string) => onChange(value.filter((a) => a.clientId !== clientId));
+  const add = (clientId: string) => {
+    if (!clientId) return;
+    const c = clients.find((x) => x.id === clientId);
+    onChange([...value, { clientId, clientName: c?.name, modules: [] }]);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+        Clientes e áreas liberadas
+      </div>
+      {value.length === 0 && (
+        <div style={{ fontSize: '0.78rem', color: CLIENT_ROLES.includes(role) ? 'var(--accent-amber)' : 'var(--text-dim)', background: 'rgba(255,255,255,0.03)', border: '1px dashed rgba(255,255,255,0.12)', borderRadius: '8px', padding: '10px 12px' }}>
+          {CLIENT_ROLES.includes(role)
+            ? 'Adicione pelo menos um cliente para este usuário.'
+            : 'Nenhum cliente ainda. Sem clientes, o usuário entra mas não vê nada até você liberar algum.'}
+        </div>
+      )}
+      {value.map((row) => {
+        const name = nameOf(row.clientId, row.clientName);
+        const empty = row.modules.length === 0;
+        return (
+          <fieldset
+            key={row.clientId}
+            style={{
+              margin: 0,
+              minWidth: 0,
+              border: `1px solid ${empty ? 'rgba(245, 158, 11, 0.45)' : 'rgba(255,255,255,0.1)'}`,
+              borderRadius: '8px',
+              padding: '10px 12px 12px',
+              background: 'rgba(255,255,255,0.02)',
+            }}
+          >
+            <legend style={{ padding: '0 6px', fontSize: '0.82rem', fontWeight: 700, color: '#F1F5F9', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {name}
+            </legend>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+              <button type="button" style={quickBtnStyle} onClick={() => update(row.clientId, [...MODULE_KEYS])} aria-label={`Liberar tudo em ${name}`}>
+                Tudo
+              </button>
+              <button type="button" style={quickBtnStyle} onClick={() => update(row.clientId, ['organic'])} aria-label={`Liberar só o Orgânico em ${name}`}>
+                Só Orgânico
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => remove(row.clientId)}
+                aria-label={`Remover acesso a ${name}`}
+                title="Remover este cliente"
+                style={{ padding: '4px 8px', marginLeft: 'auto' }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 10px' }}>
+              {modules.map((m) => (
+                <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={row.modules.includes(m.key)}
+                    onChange={() => toggle(row, m.key)}
+                    style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                  />
+                  <span style={{ minWidth: 0 }}>{m.label}</span>
+                </label>
+              ))}
+            </div>
+            {empty && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', marginTop: '6px' }}>
+                Marque pelo menos uma área para este cliente.
+              </div>
+            )}
+          </fieldset>
+        );
+      })}
+      {remaining.length > 0 ? (
+        <select
+          aria-label="Adicionar cliente a este usuário"
+          value=""
+          onChange={(e) => add(e.target.value)}
+          style={{ ...inputStyle, cursor: 'pointer' }}
+        >
+          <option value="">+ Adicionar cliente…</option>
+          {remaining.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      ) : clients.length === 0 ? (
+        <span style={{ fontSize: '0.72rem', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de dar acesso a clientes.</span>
+      ) : null}
+    </div>
+  );
+}
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
@@ -64,7 +246,7 @@ async function readError(r: Response): Promise<string> {
   return data.error || 'Não foi possível salvar. Tente novamente.';
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -81,7 +263,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
       }}
     >
-      <div className="glass-panel" style={{ width: '100%', maxWidth: '460px', padding: '24px', maxHeight: '90vh', overflowY: 'auto' }}>
+      <div className="glass-panel" style={{ width: '100%', maxWidth: wide ? '580px' : '460px', padding: '24px', maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
           <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>{title}</h3>
           <button type="button" onClick={onClose} aria-label="Fechar" className="btn btn-secondary" style={{ padding: '4px 6px' }}>
@@ -142,6 +324,7 @@ function UserFormModal({
   user,
   assignableRoles,
   clients,
+  modules,
   isSelf,
   onClose,
   onSaved,
@@ -149,6 +332,7 @@ function UserFormModal({
   user: UserRow | null;
   assignableRoles: Role[];
   clients: ClientOption[];
+  modules: ModuleOption[];
   isSelf: boolean;
   onClose: () => void;
   onSaved: (u: UserRow, password?: string) => void;
@@ -158,7 +342,7 @@ function UserFormModal({
   const [email, setEmail] = useState(user?.email ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'GESTOR');
-  const [clientId, setClientId] = useState(user?.clients[0]?.id ?? '');
+  const [access, setAccess] = useState<AccessRow[]>(() => (user ? accessOf(user) : []));
   const [password, setPassword] = useState(editing ? '' : generatePassword());
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -169,20 +353,28 @@ function UserFormModal({
     return (Object.keys(ROLE_INFO) as Role[]).filter((r) => set.has(r));
   }, [assignableRoles, user]);
   const needsClient = CLIENT_ROLES.includes(role);
+  const unrestricted = UNRESTRICTED_ROLES.includes(role);
   const roleLocked = isSelf || (user ? !assignableRoles.includes(user.role) : false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (needsClient && !clientId) {
-      setError('Selecione o cliente deste usuário');
-      return;
+    if (!unrestricted) {
+      if (needsClient && access.length === 0) {
+        setError('Escolha pelo menos um cliente para este usuário');
+        return;
+      }
+      const empty = access.find((a) => a.modules.length === 0);
+      if (empty) {
+        setError(`Marque pelo menos uma área para ${clients.find((c) => c.id === empty.clientId)?.name || empty.clientName || 'cada cliente'}`);
+        return;
+      }
     }
     setSaving(true);
     try {
       const body: Record<string, unknown> = { name, phone: phone || null };
       if (!roleLocked) body.role = role;
-      if (needsClient) body.clientId = clientId;
+      if (!unrestricted) body.access = access.map((a) => ({ clientId: a.clientId, modules: a.modules }));
       if (password) body.password = password;
       if (!editing) body.email = email;
       const r = await fetch(editing ? `/api/admin/users/${user!.id}` : '/api/admin/users', {
@@ -204,7 +396,7 @@ function UserFormModal({
   };
 
   return (
-    <Modal title={editing ? 'Editar usuário' : 'Novo usuário'} onClose={onClose}>
+    <Modal title={editing ? 'Editar usuário' : 'Novo usuário'} onClose={onClose} wide>
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <label style={labelStyle}>
           Nome
@@ -234,19 +426,12 @@ function UserFormModal({
           </select>
           <span style={{ fontWeight: 400, fontSize: '0.72rem', color: 'var(--text-dim)' }}>{ROLE_INFO[role].hint}</span>
         </label>
-        {needsClient && (
-          <label style={labelStyle}>
-            Cliente
-            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required style={{ ...inputStyle, cursor: 'pointer' }}>
-              <option value="">Selecione…</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.tradeName || c.name}</option>
-              ))}
-            </select>
-            {clients.length === 0 && (
-              <span style={{ fontWeight: 400, fontSize: '0.72rem', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de criar usuários de cliente.</span>
-            )}
-          </label>
+        {unrestricted ? (
+          <div style={{ fontSize: '0.8rem', color: 'var(--accent-green)', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', padding: '10px 12px' }}>
+            Acesso total a todos os clientes
+          </div>
+        ) : (
+          <AccessEditor value={access} onChange={setAccess} clients={clients} modules={modules} role={role} />
         )}
         <PasswordField
           label={editing ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial'}
@@ -298,6 +483,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [assignableRoles, setAssignableRoles] = useState<Role[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [modules, setModules] = useState<ModuleOption[]>(DEFAULT_MODULES);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'agency' | 'client'>('all');
@@ -308,14 +494,22 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [ru, rc] = await Promise.all([fetch('/api/admin/users'), fetch('/api/clients')]);
+      const ru = await fetch('/api/admin/users');
       if (!ru.ok) throw new Error(await readError(ru));
       const du = await ru.json();
       setUsers(du.users);
       setAssignableRoles(du.assignableRoles);
-      if (rc.ok) {
-        const dc = await rc.json();
-        setClients(Array.isArray(dc) ? dc : dc.clients || []);
+      if (Array.isArray(du.modules) && du.modules.length) setModules(du.modules);
+      if (Array.isArray(du.clientsAvailable)) {
+        setClients(du.clientsAvailable);
+      } else {
+        // API antiga: cai para a lista de clientes
+        const rc = await fetch('/api/clients');
+        if (rc.ok) {
+          const dc = await rc.json();
+          const list = Array.isArray(dc) ? dc : dc.clients || [];
+          setClients(list.map((c: any) => ({ id: c.id, name: c.tradeName || c.name })));
+        }
       }
     } catch (e: any) {
       setError(e.message || 'Erro ao carregar usuários');
@@ -402,7 +596,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
               <tr style={{ textAlign: 'left', color: '#64748B', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Cliente</th>
+                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
                 <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
               </tr>
@@ -425,8 +619,10 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                         {info.label}
                       </span>
                     </td>
-                    <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>
-                      {u.clients.length ? u.clients.map((c) => c.name).join(', ') : '—'}
+                    <td style={{ padding: '12px 16px', color: 'var(--text-muted)', fontSize: '0.78rem', maxWidth: '320px' }}>
+                      {accessSummary(u).map((line, i) => (
+                        <div key={i} style={{ lineHeight: 1.45 }}>{line}</div>
+                      ))}
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: u.isActive ? 'var(--accent-green)' : 'var(--text-dim)' }}>
@@ -466,6 +662,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
           user={editing === 'new' ? null : editing}
           assignableRoles={assignableRoles}
           clients={clients}
+          modules={modules}
           isSelf={editing !== 'new' && editing.id === currentUserId}
           onClose={() => setEditing(null)}
           onSaved={(saved, password) => {

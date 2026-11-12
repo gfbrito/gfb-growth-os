@@ -21,7 +21,15 @@ import { ClientWhatsApp } from './components/ClientWhatsApp';
 import { ClientMedia } from './components/ClientMedia';
 import { ClientMiniClickUp } from './components/ClientMiniClickUp';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
-import { type AuthUser, isClientUser, logout } from './auth';
+import {
+  type AuthUser,
+  isClientUser,
+  isRestrictedUser,
+  allowedModules,
+  setActiveClient as switchActiveClient,
+  writeActiveClientCookie,
+  logout,
+} from './auth';
 
 const OrganicPanel = lazy(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 
@@ -45,9 +53,18 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+const ALL_CLIENT_TABS: ClientNavTab[] = ['dashboard', 'organic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
+
+/** Aba inicial: Orgânico se liberado, senão a primeira liberada. */
+function pickTab(allowed: ClientNavTab[], preferred: ClientNavTab = 'organic'): ClientNavTab | null {
+  if (allowed.includes(preferred)) return preferred;
+  if (allowed.includes('organic')) return 'organic';
+  return allowed[0] ?? null;
+}
+
 const GROWTH_ROLE_LABEL: Record<AuthUser['growthRole'], string> = {
   MASTER_AGENCY: 'Agência',
-  AGENCY_OPERATOR: 'Operador da agência',
+  AGENCY_OPERATOR: 'Equipe da agência',
   CLIENT_OWNER: 'Dono da conta',
   CLIENT_ATTENDANT: 'Atendimento',
 };
@@ -62,6 +79,10 @@ export function App({ user }: { user: AuthUser }) {
   const [agencyView, setAgencyView] = useState<AgencyView>(clientUser ? 'client-portal' : 'clients');
   const [showChangePassword, setShowChangePassword] = useState(false);
   const canManageUsers = ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(user.role);
+  // Usuário restrito (equipe com acesso escolhido ou usuário de cliente): só os clientes/áreas liberados
+  const restricted = isRestrictedUser(user);
+  const accessClients = user.clients ?? [];
+  const canManageClients = !restricted;
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [activeClient, setActiveClient] = useState<any>(null);
 
@@ -72,6 +93,32 @@ export function App({ user }: { user: AuthUser }) {
 
   // Client Portal Tabs
   const [clientTab, setClientTab] = useState<ClientNavTab>('organic');
+
+  // Abas liberadas para o cliente aberto (null = todas)
+  const allowedTabs: ClientNavTab[] | null = activeClient ? allowedModules(user, activeClient.id) : null;
+  const visibleTabs: ClientNavTab[] = allowedTabs ?? ALL_CLIENT_TABS;
+  const visibleTabsKey = visibleTabs.join(',');
+  // Nunca renderiza (nem dispara chamadas de) uma aba não liberada, nem por um quadro
+  const shownTab: ClientNavTab | null = visibleTabs.includes(clientTab) ? clientTab : null;
+
+  // Se a aba atual não é liberada, vai para a primeira liberada
+  useEffect(() => {
+    if (!activeClient) return;
+    if (!visibleTabs.includes(clientTab)) {
+      const next = pickTab(visibleTabs);
+      if (next) setClientTab(next);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeClient?.id, visibleTabsKey, clientTab]);
+
+  // Só navega para abas liberadas (ex.: atalhos do dashboard)
+  const goToTab = useCallback(
+    (tab: ClientNavTab) => {
+      if (visibleTabs.includes(tab)) setClientTab(tab);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleTabsKey],
+  );
   const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
   const [whatsappSubTab, setWhatsappSubTab] = useState<WhatsAppSubTab>('groups');
 
@@ -147,19 +194,60 @@ export function App({ user }: { user: AuthUser }) {
   };
 
   const handleOpenClientPortal = (client: any, tab: ClientNavTab = 'organic') => {
+    // Equipe restrita: o backend usa o cookie como cliente padrão; mantém igual ao cliente aberto
+    if (restricted) writeActiveClientCookie(client.id);
+    const allowed = allowedModules(user, client.id) ?? ALL_CLIENT_TABS;
+    const firstTab = pickTab(allowed, tab) ?? tab;
+    const open = (c: any) => {
+      setActiveClient(c);
+      setClientTab(firstTab);
+      setAgencyView('client-portal');
+    };
     fetch(`/api/clients/${client.id}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        setActiveClient(d?.client || client);
-        setClientTab(tab);
-        setAgencyView('client-portal');
-      })
-      .catch(() => {
-        setActiveClient(client);
-        setClientTab(tab);
-        setAgencyView('client-portal');
-      });
+      .then((d) => open(d?.client || client))
+      .catch(() => open(client));
   };
+
+  // Troca de cliente no topo do portal (usuário restrito com mais de um cliente)
+  const showClientSwitcher = restricted && accessClients.length > 1;
+  const handleSwitchClient = (clientId: string) => {
+    if (!clientId || clientId === activeClient?.id) return;
+    if (clientUser) {
+      // Usuário de cliente: recarrega para /me e todas as telas usarem o novo cliente
+      switchActiveClient(clientId);
+      return;
+    }
+    const target = accessClients.find((c) => c.id === clientId);
+    handleOpenClientPortal({ id: clientId, name: target?.name ?? '' }, clientTab);
+  };
+
+  // Usuário restrito sem nenhum cliente liberado
+  if (restricted && accessClients.length === 0) {
+    return (
+      <div className="app-root" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
+        <main className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '28px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
+          <div
+            style={{
+              width: '40px', height: '40px', borderRadius: '10px', background: '#0F1626',
+              border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}
+            aria-hidden="true"
+          >
+            <TrendingUp size={20} color="var(--accent-green)" />
+          </div>
+          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>Olá, {user.name}</h1>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={() => logout()}>
+            <LogOut size={14} />
+            Sair
+          </button>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app-root" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
@@ -259,12 +347,28 @@ export function App({ user }: { user: AuthUser }) {
               </button>
               <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               </>)}
-              <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
-                {activeClient.tradeName || activeClient.name}
-              </span>
+              {showClientSwitcher ? (
+                <select
+                  className="app-crumbs__switch"
+                  aria-label="Trocar de cliente"
+                  value={activeClient.id}
+                  onChange={(e) => handleSwitchClient(e.target.value)}
+                >
+                  {!accessClients.some((c) => c.id === activeClient.id) && (
+                    <option value={activeClient.id}>{activeClient.tradeName || activeClient.name}</option>
+                  )}
+                  {accessClients.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
+                  {activeClient.tradeName || activeClient.name}
+                </span>
+              )}
               <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               <span
-                className="app-crumbs__tab"
+                className={`app-crumbs__tab${showClientSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
                 style={{
                   fontSize: '0.74rem',
                   fontWeight: 700,
@@ -372,12 +476,13 @@ export function App({ user }: { user: AuthUser }) {
             drawerOpen={drawerOpen}
             onRequestClose={() => closeNav()}
             onNavigate={handleDrawerNavigate}
+            allowedTabs={allowedTabs}
           />
 
           {/* Client Main Workspace */}
           <main id="client-main" tabIndex={-1} className="app-main" style={{ flex: 1, minWidth: 0, padding: '24px 28px', overflowY: 'auto', background: 'var(--bg-canvas)', outline: 'none' }}>
             <ErrorBoundary>
-              {clientTab === 'organic' && (
+              {shownTab === 'organic' && (
                 <Suspense
                   fallback={
                     <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
@@ -388,17 +493,17 @@ export function App({ user }: { user: AuthUser }) {
                   <OrganicPanel client={activeClient} userRole={userRole} />
                 </Suspense>
               )}
-              {clientTab === 'dashboard' && (
+              {shownTab === 'dashboard' && (
                 <ClientDashboard
                   clientData={{}}
                   clientName={activeClient.tradeName || activeClient.name}
-                  onNavigateToTab={(tab: ClientNavTab) => setClientTab(tab)}
+                  onNavigateToTab={(tab: ClientNavTab) => goToTab(tab)}
                 />
               )}
-              {clientTab === 'reports' && (
+              {shownTab === 'reports' && (
                 <ClientReports clientId={activeClient.id} />
               )}
-              {clientTab === 'crm' && (
+              {shownTab === 'crm' && (
                 <ClientCrm
                   clientId={activeClient.id}
                   clientName={activeClient.tradeName || activeClient.name}
@@ -407,22 +512,31 @@ export function App({ user }: { user: AuthUser }) {
                   onChangeSubTab={setCrmSubTab}
                 />
               )}
-              {clientTab === 'whatsapp' && (
+              {shownTab === 'whatsapp' && (
                 <ClientWhatsApp
                   clientId={activeClient.id}
                   subTab={whatsappSubTab}
                   onChangeSubTab={setWhatsappSubTab}
                 />
               )}
-              {clientTab === 'media' && (
+              {shownTab === 'media' && (
                 <ClientMedia />
               )}
-              {clientTab === 'tasks' && (
+              {shownTab === 'tasks' && (
                 <ClientMiniClickUp
                   clientId={activeClient.id}
                   clientName={activeClient.tradeName || activeClient.name}
                   userRole={userRole}
+                  canManageRoutines={!restricted}
                 />
+              )}
+              {visibleTabs.length === 0 && (
+                <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>Nenhuma área liberada</h2>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
+                  </p>
+                </div>
               )}
             </ErrorBoundary>
           </main>
@@ -447,22 +561,27 @@ export function App({ user }: { user: AuthUser }) {
                   setAgencyView('new-client');
                 }}
                 onSelectClient={(client) => {
+                  if (!canManageClients) {
+                    handleOpenClientPortal(client);
+                    return;
+                  }
                   setSelectedClientId(client.id);
                   setAgencyView('edit-client');
                 }}
+                canManageClients={canManageClients}
                 onOpenOrganic={(client) => {
                   handleOpenClientPortal(client, 'organic');
                 }}
               />
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
-            {agencyView === 'new-client' && (
+            {agencyView === 'new-client' && canManageClients && (
               <ClientRegistration
                 onClientCreated={handleClientSaved}
                 onCancel={() => setAgencyView('clients')}
               />
             )}
-            {agencyView === 'edit-client' && (
+            {agencyView === 'edit-client' && canManageClients && (
               <ClientRegistration
                 clientId={selectedClientId}
                 onClientCreated={handleClientSaved}

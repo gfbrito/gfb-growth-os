@@ -1,5 +1,18 @@
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
+import { isScopedUser } from "../../middlewares/access.js";
+
+/** Escapa texto vindo do banco (nomes/e-mails de compradores) antes de montar HTML. */
+function escapeHtml(v: unknown): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** Campo de CSV: neutraliza fórmula (=,+,-,@) e aspas. */
+function csvField(v: unknown): string {
+  let t = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+  return `"${t.replace(/"/g, '""')}"`;
+}
 
 /** Percentual seguro (meta zerada → 0, sem divisão por zero / NaN). */
 function safePct(part: number, total: number): number {
@@ -122,9 +135,9 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     return;
   }
 
-  // RBAC Enforcement: Client users cannot access other clients' data
-  if ((user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") && user?.clientId) {
-    if (req.params.clientId && req.params.clientId !== user.clientId) {
+  // Usuário restrito (CLIENT, COLLABORATOR e GESTOR) só vê o cliente-alvo
+  if (isScopedUser(user)) {
+    if (!user?.clientId || (req.params.clientId && req.params.clientId !== user.clientId)) {
       res.status(403).json({ error: { code: "FORBIDDEN", message: "Acesso negado a dados de outro cliente" } });
       return;
     }
@@ -219,7 +232,8 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
  * 7.5 Exportação de Relatórios Executivos em PDF/Excel/CSV
  */
 export async function exportExecutiveReport(req: Request, res: Response): Promise<void> {
-  const clientId = (req.query.clientId as string) || "";
+  // Usuário restrito exporta só o cliente-alvo
+  const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : (req.query.clientId as string) || "";
   const format = (req.params.format || req.query.format || "csv") as string;
   const client = clientId ? await prisma.client.findUnique({ where: { id: clientId } }) : null;
 
@@ -237,7 +251,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
 
   if (format === "csv" || format === "excel") {
     let csvContent = `RELATÓRIO EXECUTIVO DE FECHAMENTO — GFB GROWTH OS\n`;
-    csvContent += `Cliente:;${client.name}\n`;
+    csvContent += `Cliente:;${csvField(client.name)}\n`;
     csvContent += `Data de Emissão:;${new Date().toLocaleDateString("pt-BR")}\n`;
     csvContent += `Faturamento Total:;R$ ${totalRevenue.toLocaleString("pt-BR")}\n`;
     csvContent += `Meta do Lançamento:;R$ ${goal.toLocaleString("pt-BR")}\n`;
@@ -245,7 +259,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
 
     csvContent += `ID Transação;Cliente;E-mail;Produto;Valor Bruto (R$);Status;Plataforma;Data\n`;
     for (const o of clientOrders) {
-      csvContent += `${o.id};"${o.leadName}";${o.leadEmail};"${o.productName}";${(Number(o.grossAmountCents) / 100).toFixed(2)};${o.status};${o.platform};${o.createdAt}\n`;
+      csvContent += `${csvField(o.id)};${csvField(o.leadName)};${csvField(o.leadEmail)};${csvField(o.productName)};${(Number(o.grossAmountCents) / 100).toFixed(2)};${csvField(o.status)};${csvField(o.platform)};${csvField(o.createdAt)}\n`;
     }
 
     const filename = `relatorio_executivo_${client.slug}_${Date.now()}.${format === "excel" ? "xls" : "csv"}`;
@@ -261,7 +275,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
   <html>
   <head>
     <meta charset="utf-8">
-    <title>Relatório Executivo — ${client.name}</title>
+    <title>Relatório Executivo — ${escapeHtml(client.name)}</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #1e293b; }
       .header { border-bottom: 2px solid #059669; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; }
@@ -278,7 +292,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
     <div class="header">
       <div>
         <div class="title">GFB Growth OS — Relatório Executivo</div>
-        <div>Cliente: <strong>${client.name}</strong> • Campanha: <strong>Lançamento MTC 2026</strong></div>
+        <div>Cliente: <strong>${escapeHtml(client.name)}</strong> • Campanha: <strong>Lançamento MTC 2026</strong></div>
       </div>
       <div>Data: ${new Date().toLocaleDateString("pt-BR")}</div>
     </div>
@@ -321,13 +335,13 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
           .map(
             (o) => `
           <tr>
-            <td>${o.id}</td>
-            <td>${o.leadName}</td>
-            <td>${o.leadEmail}</td>
-            <td>${o.productName}</td>
+            <td>${escapeHtml(o.id)}</td>
+            <td>${escapeHtml(o.leadName)}</td>
+            <td>${escapeHtml(o.leadEmail)}</td>
+            <td>${escapeHtml(o.productName)}</td>
             <td>R$ ${(Number(o.grossAmountCents) / 100).toFixed(2)}</td>
-            <td>${o.status}</td>
-            <td>${o.createdAt.slice(0, 10)}</td>
+            <td>${escapeHtml(o.status)}</td>
+            <td>${escapeHtml(String(o.createdAt).slice(0, 10))}</td>
           </tr>
         `
           )

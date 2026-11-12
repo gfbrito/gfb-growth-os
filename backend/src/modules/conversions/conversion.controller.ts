@@ -17,6 +17,21 @@ import {
 import { leadOriginCaptureService, websiteClickTrackerService } from "./whatsappAdapter.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
 import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
+import { isScopedUser } from "../../middlewares/access.js";
+
+/**
+ * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
+ * cliente-alvo escolhido pelo middleware de acesso — nunca cai no cliente padrão.
+ */
+function effectiveClientId(req: Request, requested: unknown): string {
+  if (isScopedUser(req.user)) return req.user?.clientId || "__none__";
+  return (typeof requested === "string" && requested) || req.user?.clientId || "cli_sorriso_local";
+}
+
+/** Registro de outro cliente vira "não encontrado" para usuário restrito. */
+function outOfScope(req: Request, recordClientId: string | null | undefined): boolean {
+  return isScopedUser(req.user) && recordClientId !== req.user?.clientId;
+}
 
 /** Funil padrão devolvido quando o cliente ainda não tem etapas próprias. */
 const DEFAULT_STAGES = [...LOCAL_BUSINESS_DEFAULT_STAGES];
@@ -26,7 +41,7 @@ const DEFAULT_STAGES = [...LOCAL_BUSINESS_DEFAULT_STAGES];
 // ==========================================
 
 export async function listConversionRules(req: Request, res: Response): Promise<void> {
-  const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
+  const clientId = effectiveClientId(req, req.query.clientId);
   const client = await prisma.client.findUnique({ where: { id: clientId } });
 
   if (!client) {
@@ -60,8 +75,8 @@ export async function createConversionRule(req: Request, res: Response): Promise
     return;
   }
 
+  const clientId = effectiveClientId(req, req.body.clientId);
   const {
-    clientId = "cli_sorriso_local",
     name,
     stage,
     metaEvent,
@@ -117,7 +132,7 @@ export async function updateConversionRule(req: Request, res: Response): Promise
   const id = String(req.params.id);
   const row = await prisma.conversionRule.findUnique({ where: { id } });
 
-  if (!row) {
+  if (!row || outOfScope(req, row.clientId)) {
     res.status(404).json({ error: "Regra não encontrada" });
     return;
   }
@@ -158,7 +173,9 @@ export async function deleteConversionRule(req: Request, res: Response): Promise
   }
 
   const id = String(req.params.id);
-  const { count } = await prisma.conversionRule.deleteMany({ where: { id } });
+  const { count } = await prisma.conversionRule.deleteMany({
+    where: { id, ...(isScopedUser(req.user) ? { clientId: req.user?.clientId || "__none__" } : {}) },
+  });
   if (count === 0) {
     res.status(404).json({ error: "Regra não encontrada" });
     return;
@@ -172,7 +189,7 @@ export async function deleteConversionRule(req: Request, res: Response): Promise
 // ==========================================
 
 export async function listReviewQueue(req: Request, res: Response): Promise<void> {
-  const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
+  const clientId = effectiveClientId(req, req.query.clientId);
   const items = await prisma.conversionReviewQueueItem.findMany({
     where: { clientId, status: "PENDING" },
     orderBy: { createdAt: "desc" },
@@ -190,7 +207,7 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
   const id = String(req.params.id);
   const item = await prisma.conversionReviewQueueItem.findUnique({ where: { id } });
 
-  if (!item || item.status !== "PENDING") {
+  if (!item || item.status !== "PENDING" || outOfScope(req, item.clientId)) {
     res.status(404).json({ error: "Item não encontrado ou já processado" });
     return;
   }
@@ -259,7 +276,7 @@ export async function rejectReviewQueueItem(req: Request, res: Response): Promis
   const id = String(req.params.id);
   // Atualização condicional (só PENDING): atômica e já valida existência/estado
   const { count } = await prisma.conversionReviewQueueItem.updateMany({
-    where: { id, status: "PENDING" },
+    where: { id, status: "PENDING", ...(isScopedUser(req.user) ? { clientId: req.user?.clientId || "__none__" } : {}) },
     data: {
       status: "REJECTED",
       reviewedAt: nowIso(),
@@ -280,7 +297,7 @@ export async function rejectReviewQueueItem(req: Request, res: Response): Promis
 // ==========================================
 
 export async function listAuditLogs(req: Request, res: Response): Promise<void> {
-  const clientId = (req.query.clientId as string) || req.user?.clientId || "cli_sorriso_local";
+  const clientId = effectiveClientId(req, req.query.clientId);
   const railFilter = req.query.rail as string;
 
   const logs = await prisma.conversionAuditLog.findMany({
@@ -293,7 +310,8 @@ export async function listAuditLogs(req: Request, res: Response): Promise<void> 
 
 export async function updateConversionSettings(req: Request, res: Response): Promise<void> {
   const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
-  const { clientId = "cli_sorriso_local", businessType, conversionTrackingEnabled, simulationMode, wabaAccountId, wabaDatasetId } = req.body;
+  const { businessType, conversionTrackingEnabled, simulationMode, wabaAccountId, wabaDatasetId } = req.body;
+  const clientId = effectiveClientId(req, req.body.clientId);
 
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) {
@@ -491,7 +509,8 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
 // ==========================================
 
 export async function markManualSale(req: Request, res: Response): Promise<void> {
-  const { clientId = "cli_sorriso_local", leadId, amountCents } = req.body;
+  const { leadId, amountCents } = req.body;
+  const clientId = effectiveClientId(req, req.body.clientId);
 
   if (!leadId || !amountCents || BigInt(amountCents) <= BigInt(0)) {
     res.status(400).json({ error: "leadId e amountCents maior que zero são obrigatórios" });
@@ -503,7 +522,8 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
     prisma.lead.findUnique({ where: { id: String(leadId) } }),
   ]);
 
-  if (!client || !lead) {
+  // O lead precisa ser do mesmo cliente (senão a venda/CAPI de um cliente usaria lead de outro)
+  if (!client || !lead || lead.clientId !== client.id) {
     res.status(404).json({ error: "Cliente ou Lead não encontrado" });
     return;
   }

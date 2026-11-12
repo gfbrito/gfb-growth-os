@@ -5,25 +5,39 @@ import type { MockCrmSettings } from "../../services/domainTypes.js";
 import { csvImporterService } from "../../services/csvImporterService.js";
 import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
+import { isScopedUser } from "../../middlewares/access.js";
 
+/**
+ * Usuário restrito (CLIENT, COLLABORATOR e GESTOR com clientes atribuídos) fica
+ * preso ao cliente-alvo escolhido pelo middleware de acesso (user.clientId).
+ */
 function isClientUser(req: Request): boolean {
-  const user = req.user as any;
-  return (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") && Boolean(user?.clientId);
+  return isScopedUser(req.user);
 }
 
 function getEffectiveClientId(req: Request, fallback = ""): string {
   const user = req.user as any;
   if (isClientUser(req)) {
-    return user.clientId;
+    // Sem cliente-alvo: "__none__" garante resultado vazio (nunca "todos os clientes")
+    return user?.clientId || "__none__";
   }
   return (req.query.clientId as string) || fallback;
 }
 
 /** clientId para escrita: usuário de cliente sempre grava no próprio cliente. */
 function getWriteClientId(req: Request, bodyClientId?: string): string {
-  if (isClientUser(req)) return (req.user as any).clientId;
+  if (isClientUser(req)) {
+    const own = (req.user as any)?.clientId;
+    if (!own) throw Object.assign(new Error("Usuário sem cliente vinculado"), { status: 403 });
+    return own;
+  }
   if (!bodyClientId) throw Object.assign(new Error("clientId é obrigatório"), { status: 400 });
   return bodyClientId;
+}
+
+/** Registro de outro cliente vira "não encontrado" para usuário restrito. */
+function outOfScope(req: Request, recordClientId: string | null | undefined): boolean {
+  return isClientUser(req) && recordClientId !== (req.user as any)?.clientId;
 }
 
 function normalizeLeadPhone(phone: any): string {
@@ -133,7 +147,7 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const existing = await prisma.lead.findUnique({ where: { id } });
 
-  if (!existing) {
+  if (!existing || outOfScope(req, existing.clientId)) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
@@ -180,7 +194,9 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
 
 export async function deleteLead(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const { count } = await prisma.lead.deleteMany({ where: { id } });
+  const { count } = await prisma.lead.deleteMany({
+    where: { id, ...(isClientUser(req) ? { clientId: (req.user as any)?.clientId || "__none__" } : {}) },
+  });
 
   if (count === 0) {
     res.status(404).json({ error: "Lead não encontrado" });
@@ -378,7 +394,7 @@ export async function updateRecoveryStatus(req: Request, res: Response): Promise
   const { status } = req.body;
 
   let item = await prisma.recoveryItem.findUnique({ where: { id } });
-  if (!item) {
+  if (!item || outOfScope(req, item.clientId)) {
     res.status(404).json({ error: "Item de recuperação não encontrado" });
     return;
   }
@@ -523,7 +539,7 @@ export async function updateAutomation(req: Request, res: Response): Promise<voi
   const { isActive, delayMinutes, templateMessage } = req.body;
 
   const rule = await prisma.automationRule.findUnique({ where: { id } });
-  if (!rule) {
+  if (!rule || outOfScope(req, rule.clientId)) {
     res.status(404).json({ error: "Regra de automação não encontrada" });
     return;
   }
@@ -641,7 +657,7 @@ export async function markNotificationRead(req: Request, res: Response): Promise
   const id = String(req.params.id);
   const existing = await prisma.operationalNotification.findUnique({ where: { id } });
 
-  if (!existing) {
+  if (!existing || outOfScope(req, existing.clientId)) {
     res.status(404).json({ error: "Notificação não encontrada" });
     return;
   }

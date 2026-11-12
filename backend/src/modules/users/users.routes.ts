@@ -5,7 +5,10 @@
  * Regras:
  *  - ADMIN só cria/edita GESTOR, CLIENT e COLLABORATOR (não mexe em OWNER/ADMIN).
  *  - Ninguém altera o próprio papel nem desativa a si mesmo.
- *  - CLIENT / COLLABORATOR precisam estar vinculados a um cliente da organização.
+ *  - Acesso por cliente e por módulo (client_members.modules):
+ *      OWNER/ADMIN veem tudo (vínculos são limpos);
+ *      GESTOR vê só os clientes/módulos atribuídos (pode ficar sem nenhum);
+ *      CLIENT / COLLABORATOR precisam de pelo menos um cliente com um módulo.
  *  - Não há exclusão definitiva: usuário é desativado (preserva histórico de tarefas/comentários).
  */
 import { Router, Request, Response, NextFunction } from "express";
@@ -14,6 +17,7 @@ import { z } from "zod";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { MODULE_KEYS, MODULE_LABELS, isUnrestrictedRole, sanitizeModules } from "../../middlewares/access.js";
 
 const router = wrapAsyncRouter(Router());
 
@@ -48,6 +52,7 @@ async function serializeUsers(organizationId: string, userIds?: string[]) {
           clientAccesses: {
             where: { client: { organizationId } },
             include: { client: { select: { id: true, name: true, tradeName: true } } },
+            orderBy: { createdAt: "asc" },
           },
         },
       },
@@ -66,20 +71,71 @@ async function serializeUsers(organizationId: string, userIds?: string[]) {
       id: ca.client.id,
       name: ca.client.tradeName || ca.client.name,
     })),
+    access: isUnrestrictedRole(m.role)
+      ? []
+      : m.user.clientAccesses.map((ca) => ({
+          clientId: ca.client.id,
+          clientName: ca.client.tradeName || ca.client.name,
+          modules: sanitizeModules(ca.modules),
+        })),
   }));
 }
 
-async function assertClientInOrg(clientId: string, organizationId: string): Promise<boolean> {
-  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
-  return Boolean(client && client.organizationId === organizationId);
+const accessItemSchema = z.object({
+  clientId: z.string().min(1),
+  modules: z.array(z.enum(MODULE_KEYS)).min(1, "Marque pelo menos uma área para cada cliente"),
+});
+const accessSchema = z.array(accessItemSchema).max(500);
+type AccessInput = z.infer<typeof accessSchema>;
+
+/**
+ * Valida a lista de acessos para o perfil. Retorna a lista normalizada ou uma
+ * mensagem de erro. Perfis irrestritos sempre recebem lista vazia.
+ */
+async function resolveAccess(
+  role: UserRole,
+  input: AccessInput | undefined,
+  organizationId: string,
+): Promise<{ ok: true; access: AccessInput } | { ok: false; error: string }> {
+  if (isUnrestrictedRole(role)) return { ok: true, access: [] };
+  const list = input ?? [];
+  const ids = list.map((a) => a.clientId);
+  if (new Set(ids).size !== ids.length) return { ok: false, error: "Cliente repetido na lista de acessos" };
+  if (ids.length) {
+    const found = await prisma.client.count({ where: { id: { in: ids }, organizationId } });
+    if (found !== ids.length) return { ok: false, error: "Cliente inválido na lista de acessos" };
+  }
+  if (CLIENT_ROLES.includes(role) && list.length === 0) {
+    return { ok: false, error: "Escolha pelo menos um cliente para este usuário" };
+  }
+  return { ok: true, access: list.map((a) => ({ clientId: a.clientId, modules: sanitizeModules(a.modules) })) };
+}
+
+/** Converte o campo legado clientId (um cliente, tudo liberado) em lista de acessos. */
+function legacyAccess(clientId: string | null | undefined): AccessInput | undefined {
+  if (clientId === undefined) return undefined;
+  return clientId ? [{ clientId, modules: [...MODULE_KEYS] }] : [];
 }
 
 router.use("/api/admin/users", requireUserManager);
 
 // Lista usuários da organização
 router.get("/api/admin/users", async (req: Request, res: Response) => {
-  const users = await serializeUsers(req.user!.organizationId!);
-  res.json({ users, assignableRoles: rolesAllowedFor(req.user!.role) });
+  const orgId = req.user!.organizationId!;
+  const [users, clients] = await Promise.all([
+    serializeUsers(orgId),
+    prisma.client.findMany({
+      where: { organizationId: orgId },
+      select: { id: true, name: true, tradeName: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  res.json({
+    users,
+    assignableRoles: rolesAllowedFor(req.user!.role),
+    modules: MODULE_KEYS.map((key) => ({ key, label: MODULE_LABELS[key] })),
+    clientsAvailable: clients.map((c) => ({ id: c.id, name: c.tradeName || c.name })),
+  });
 });
 
 const createSchema = z.object({
@@ -89,6 +145,7 @@ const createSchema = z.object({
   password: z.string().min(10, "A senha precisa ter pelo menos 10 caracteres"),
   role: z.enum(ASSIGNABLE_ROLES),
   clientId: z.string().optional().nullable(),
+  access: accessSchema.optional(),
 });
 
 router.post("/api/admin/users", async (req: Request, res: Response) => {
@@ -105,11 +162,10 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     res.status(403).json({ error: "Você não pode criar usuários com esse perfil" });
     return;
   }
-  if (CLIENT_ROLES.includes(role)) {
-    if (!data.clientId || !(await assertClientInOrg(data.clientId, orgId))) {
-      res.status(400).json({ error: "Selecione o cliente deste usuário" });
-      return;
-    }
+  const resolved = await resolveAccess(role, data.access ?? legacyAccess(data.clientId), orgId);
+  if (!resolved.ok) {
+    res.status(400).json({ error: resolved.error });
+    return;
   }
 
   const existing = await prisma.user.findUnique({ where: { email: data.email } });
@@ -124,8 +180,10 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
       data: { name: data.name, email: data.email, phone: data.phone || null, passwordHash },
     });
     await tx.organizationMember.create({ data: { organizationId: orgId, userId: u.id, role } });
-    if (CLIENT_ROLES.includes(role) && data.clientId) {
-      await tx.clientMember.create({ data: { clientId: data.clientId, userId: u.id } });
+    if (resolved.access.length) {
+      await tx.clientMember.createMany({
+        data: resolved.access.map((a) => ({ clientId: a.clientId, userId: u.id, modules: a.modules })),
+      });
     }
     return u;
   });
@@ -140,6 +198,7 @@ const updateSchema = z.object({
   password: z.string().min(10, "A senha precisa ter pelo menos 10 caracteres").optional(),
   role: z.enum(ASSIGNABLE_ROLES).optional(),
   clientId: z.string().optional().nullable(),
+  access: accessSchema.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -190,19 +249,26 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
     }
   }
 
-  // Vínculo com cliente
-  const needsClient = CLIENT_ROLES.includes(newRole);
-  let clientIdToSet: string | null | undefined = undefined; // undefined = não mexer
-  if (needsClient) {
-    const current = await prisma.clientMember.findFirst({ where: { userId: targetId } });
-    const desired = data.clientId !== undefined ? data.clientId : current?.clientId;
-    if (!desired || !(await assertClientInOrg(desired, orgId))) {
-      res.status(400).json({ error: "Selecione o cliente deste usuário" });
+  // Acessos por cliente/módulo: só regrava quando veio lista nova ou o perfil mudou
+  const requested = data.access ?? legacyAccess(data.clientId);
+  const roleChanged = data.role !== undefined && newRole !== membership.role;
+  let accessToSet: AccessInput | undefined = undefined; // undefined = não mexer
+  if (requested !== undefined || roleChanged) {
+    let base = requested;
+    if (base === undefined) {
+      const current = await prisma.clientMember.findMany({
+        where: { userId: targetId, client: { organizationId: orgId } },
+        orderBy: { createdAt: "asc" },
+      });
+      base = current.map((c) => ({ clientId: c.clientId, modules: sanitizeModules(c.modules) as AccessInput[number]["modules"] }))
+        .filter((c) => c.modules.length > 0);
+    }
+    const resolved = await resolveAccess(newRole, base, orgId);
+    if (!resolved.ok) {
+      res.status(400).json({ error: resolved.error });
       return;
     }
-    if (desired !== current?.clientId) clientIdToSet = desired;
-  } else if (CLIENT_ROLES.includes(membership.role)) {
-    clientIdToSet = null; // deixou de ser usuário de cliente
+    accessToSet = resolved.access;
   }
 
   await prisma.$transaction(async (tx) => {
@@ -218,9 +284,13 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
     if (data.role !== undefined && newRole !== membership.role) {
       await tx.organizationMember.update({ where: { id: membership.id }, data: { role: newRole } });
     }
-    if (clientIdToSet !== undefined) {
-      await tx.clientMember.deleteMany({ where: { userId: targetId } });
-      if (clientIdToSet) await tx.clientMember.create({ data: { userId: targetId, clientId: clientIdToSet } });
+    if (accessToSet !== undefined) {
+      await tx.clientMember.deleteMany({ where: { userId: targetId, client: { organizationId: orgId } } });
+      if (accessToSet.length) {
+        await tx.clientMember.createMany({
+          data: accessToSet.map((a) => ({ userId: targetId, clientId: a.clientId, modules: a.modules })),
+        });
+      }
     }
   });
 

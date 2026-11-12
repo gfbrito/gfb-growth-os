@@ -67,6 +67,8 @@ interface ClientSidebarProps {
   onRequestClose?: () => void;
   /** Chamado após uma navegação "folha" (aba ou sub-aba), para fechar o drawer. */
   onNavigate?: () => void;
+  /** Abas liberadas para o usuário neste cliente. null/undefined = todas. */
+  allowedTabs?: ClientNavTab[] | null;
 }
 
 export const CRM_SUB_ITEMS: { id: CrmSubTab; label: string; icon: React.ComponentType<{ size?: number; color?: string; className?: string }>; badge?: string }[] = [
@@ -111,6 +113,7 @@ export function ClientSidebar({
   drawerOpen = false,
   onRequestClose,
   onNavigate,
+  allowedTabs,
 }: ClientSidebarProps) {
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -211,8 +214,10 @@ export function ClientSidebar({
     },
   ];
 
-  const menuItems =
-    userRole === 'CLIENT_ATTENDANT'
+  // Com lista de acesso (usuário restrito), ela manda; sem ela, mantém a regra antiga do atendente
+  const menuItems = allowedTabs
+    ? allMenuItems.filter((i) => allowedTabs.includes(i.id))
+    : userRole === 'CLIENT_ATTENDANT'
       ? allMenuItems.filter((i) => i.id === 'whatsapp')
       : allMenuItems;
 

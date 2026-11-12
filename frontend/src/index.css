@@ -951,3 +951,32 @@ textarea::placeholder {
   .client-sidebar,
   .client-sidebar.is-open { transition: none; }
 }
+
+/* Troca de cliente no topo do portal (usuário com acesso a mais de um cliente) */
+.app-crumbs__switch {
+  max-width: 240px;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #F1F5F9;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.app-crumbs__switch option { background: #0B0F19; color: #F1F5F9; }
+.app-crumbs__switch:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .app-crumbs { flex: 1 1 auto; }
+  .app-crumbs__switch { flex: 1 1 0; width: 0; max-width: 100%; min-height: 36px; font-size: 0.82rem; }
+}
+@media (max-width: 480px) {
+  /* Sem espaço para o seletor e a aba lado a lado: a aba já aparece no menu */
+  .app-crumbs__tab--with-switch { display: none; }
+}

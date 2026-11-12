@@ -49,11 +49,13 @@ import { TaskRoutinesModal } from './TaskRoutinesModal';
 interface TaskBoardProps {
   scope: TaskScope;
   viewerRole?: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
+  /** false para a equipe com acesso restrito: rotinas são configuração da agência inteira. */
+  canManageRoutines?: boolean;
 }
 
 const KANBAN_COLUMNS: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'AWAITING_APPROVAL', 'DONE'];
 
-export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY' }: TaskBoardProps) {
+export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutines = true }: TaskBoardProps) {
   const isAgencyScope = scope.kind === 'agency';
   const isAgencyMaster = viewerRole === 'MASTER_AGENCY';
   const isAttendant = viewerRole === 'CLIENT_ATTENDANT';
@@ -375,7 +377,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY' }: TaskBoardProp
           )}
 
           {/* Routines Button (Agency Master) */}
-          {isAgencyMaster && (
+          {isAgencyMaster && canManageRoutines && (
             <button
               className="btn btn-secondary"
               onClick={() => setIsRoutinesModalOpen(true)}

@@ -1,15 +1,16 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "../services/prisma.js";
-import { isClientRole } from "./auth.js";
+import { canAccessClient, hasModule, isScopedUser, modulesForPath } from "./access.js";
 
 /**
- * Isolamento por recurso para usuários de cliente (CLIENT_OWNER / CLIENT_ATTENDANT).
+ * Isolamento por recurso para usuários restritos (GESTOR / CLIENT / COLLABORATOR).
  *
- * enforceClientScope cobre clientId vindo em query/body; este guard cobre as rotas
+ * enforceAccess cobre clientId vindo em query/body; este guard cobre as rotas
  * que recebem o ID de um recurso na URL (ex: /api/launches/:id/leads). Ele descobre
  * a qual cliente o recurso pertence e, se não for o cliente do usuário, responde 404
- * (sem revelar que o recurso existe). Recurso inexistente segue para o handler.
- * Usuários da agência não passam por aqui.
+ * (sem revelar que o recurso existe). Também confere se o módulo da rota está
+ * liberado para o cliente dono do recurso. Recurso inexistente segue para o handler.
+ * Usuários irrestritos (OWNER/ADMIN) não passam por aqui.
  */
 type Resolver = (id: string) => Promise<string | null | undefined>;
 
@@ -89,7 +90,7 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
 
 export async function clientResourceGuard(req: Request, res: Response, next: NextFunction): Promise<void> {
   const user = req.user;
-  if (!user || !isClientRole(user.growthRole)) return next();
+  if (!user || !isScopedUser(user)) return next();
 
   const rule = RULES.find((r) => r.pattern.test(req.path));
   if (!rule) return next();
@@ -98,11 +99,19 @@ export async function clientResourceGuard(req: Request, res: Response, next: Nex
     const id = decodeURIComponent(req.path.match(rule.pattern)![1]);
     const ownerClientId = await rule.resolve(id);
     if (ownerClientId === undefined) return next(); // não existe: o handler responde 404
-    if (ownerClientId === null && rule.allowShared) return next();
-    if (ownerClientId !== user.clientId) {
+    // Chip compartilhado: restrito só consulta, não altera nem pareia
+    if (ownerClientId === null && rule.allowShared && req.method === "GET" && !/\/connect\//i.test(req.path)) return next();
+    const modules = modulesForPath(req.method.toUpperCase(), req.path);
+    if (
+      ownerClientId === null ||
+      !canAccessClient(user, ownerClientId) ||
+      (modules !== null && !hasModule(user, ownerClientId, modules))
+    ) {
       res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
       return;
     }
+    // O recurso pode ser de outro cliente permitido: os handlers usam user.clientId
+    user.clientId = ownerClientId;
     next();
   } catch (err) {
     next(err);

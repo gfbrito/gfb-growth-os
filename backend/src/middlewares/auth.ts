@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { prisma } from "../services/prisma.js";
 import { UserRole } from "@prisma/client";
+import { ACTIVE_CLIENT_COOKIE, type AccessMap, isUnrestrictedRole, sanitizeModules } from "./access.js";
 
 export type GrowthOsRole = "MASTER_AGENCY" | "AGENCY_OPERATOR" | "CLIENT_OWNER" | "CLIENT_ATTENDANT";
 
@@ -13,9 +14,14 @@ export interface AuthenticatedUser {
   role: UserRole;
   growthRole?: GrowthOsRole;
   organizationId?: string;
+  /** Cliente ativo. Para usuário restrito, sempre um dos clientes de `access`. */
   clientId?: string;
   clientName?: string;
   clientSlug?: string;
+  /** clientId → módulos liberados. null = irrestrito (OWNER/ADMIN/SUPER_ADMIN). */
+  access: AccessMap | null;
+  /** Clientes do usuário restrito, na ordem de vínculo (para trocar o cliente ativo). */
+  scopedClients?: Array<{ id: string; name: string; slug: string }>;
 }
 
 declare global {
@@ -64,15 +70,17 @@ export function extractToken(req: Request): string | undefined {
  * e — para usuários de cliente — o cliente vinculado.
  * Retorna null se o usuário não existe ou está inativo.
  */
-export async function loadAuthenticatedUser(userId: string): Promise<AuthenticatedUser | null> {
+export async function loadAuthenticatedUser(
+  userId: string,
+  preferredClientId?: string | null,
+): Promise<AuthenticatedUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
       memberships: { take: 1, orderBy: { createdAt: "asc" } },
       clientAccesses: {
-        take: 1,
         orderBy: { createdAt: "asc" },
-        include: { client: { select: { id: true, name: true, slug: true } } },
+        include: { client: { select: { id: true, name: true, tradeName: true, slug: true, organizationId: true } } },
       },
     },
   });
@@ -82,28 +90,56 @@ export async function loadAuthenticatedUser(userId: string): Promise<Authenticat
   const membership = user.memberships[0];
   const role = membership?.role ?? UserRole.CLIENT;
   const growthRole = toGrowthRole(role);
-  const access = user.clientAccesses[0];
-
-  return {
+  const base = {
     id: user.id,
     email: user.email,
     name: user.name,
     role,
     growthRole,
     organizationId: membership?.organizationId,
-    clientId: isClientRole(growthRole) ? access?.client.id : undefined,
-    clientName: isClientRole(growthRole) ? access?.client.name : undefined,
-    clientSlug: isClientRole(growthRole) ? access?.client.slug : undefined,
   };
+
+  if (isUnrestrictedRole(role)) return { ...base, access: null };
+
+  // Restrito: só clientes da própria organização, com pelo menos um módulo
+  const accesses = user.clientAccesses.filter(
+    (ca) => ca.client.organizationId === membership?.organizationId && sanitizeModules(ca.modules).length > 0,
+  );
+  const access: AccessMap = {};
+  for (const ca of accesses) access[ca.client.id] = sanitizeModules(ca.modules);
+  const active =
+    (preferredClientId && accesses.find((ca) => ca.client.id === preferredClientId)) || accesses[0] || null;
+
+  return {
+    ...base,
+    access,
+    scopedClients: accesses.map((ca) => ({
+      id: ca.client.id,
+      name: ca.client.tradeName || ca.client.name,
+      slug: ca.client.slug,
+    })),
+    clientId: active?.client.id,
+    clientName: active ? active.client.tradeName || active.client.name : undefined,
+    clientSlug: active?.client.slug,
+  };
+}
+
+/** Cliente pedido pelo navegador: header X-Client-Id ou cookie do cliente ativo. */
+export function requestedClientId(req: Request): string | undefined {
+  const header = req.headers["x-client-id"];
+  if (typeof header === "string" && header) return header;
+  const cookie = req.cookies?.[ACTIVE_CLIENT_COOKIE];
+  return typeof cookie === "string" && cookie ? cookie : undefined;
 }
 
 /**
  * Middleware global: se houver um token válido, popula req.user. Não bloqueia —
  * quem bloqueia é requireAuth / requireApiAuth.
  *
- * Usuários da agência podem "entrar" na visão de um cliente com o header
- * X-Client-Id; usuários de cliente ficam SEMPRE presos ao próprio cliente
- * (o header é ignorado para eles).
+ * Usuários irrestritos podem "entrar" na visão de um cliente com o header
+ * X-Client-Id. Usuários restritos (GESTOR/CLIENT/COLLABORATOR) só trocam entre
+ * os próprios clientes (header ou cookie gfb_active_client); fora disso, ficam
+ * no primeiro cliente vinculado.
  */
 export async function authUserMiddleware(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const token = extractToken(req);
@@ -111,9 +147,11 @@ export async function authUserMiddleware(req: Request, _res: Response, next: Nex
 
   try {
     const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { sub: string };
-    const user = await loadAuthenticatedUser(decoded.sub);
+    const wanted = requestedClientId(req);
+    const user = await loadAuthenticatedUser(decoded.sub, wanted);
     if (user) {
-      if (!isClientRole(user.growthRole)) {
+      // Irrestrito: o header escolhe o cliente da visão (o cookie só vale para restritos)
+      if (user.access === null) {
         const headerClientId = req.headers["x-client-id"];
         if (typeof headerClientId === "string" && headerClientId) user.clientId = headerClientId;
       }
@@ -175,29 +213,5 @@ export function requireApiAuth(req: Request, res: Response, next: NextFunction):
     res.status(401).json({ error: "Authentication required", code: "UNAUTHORIZED" });
     return;
   }
-  next();
-}
-
-/**
- * Isolamento de usuários de cliente: se a requisição informa um clientId
- * (query, body ou params) diferente do cliente do usuário, responde 403.
- * Quando não informa, a query recebe o clientId do próprio usuário.
- * Usuários da agência não são afetados.
- */
-export function enforceClientScope(req: Request, res: Response, next: NextFunction): void {
-  const user = req.user;
-  if (!user || !isClientRole(user.growthRole)) return next();
-  if (!user.clientId) {
-    res.status(403).json({ error: "Usuário sem cliente vinculado", code: "NO_CLIENT" });
-    return;
-  }
-  const candidates = [req.query?.clientId, req.body?.clientId, (req.params as any)?.clientId].filter(
-    (v) => typeof v === "string" && v !== ""
-  );
-  if (candidates.some((v) => v !== user.clientId)) {
-    res.status(403).json({ error: "Acesso negado a este cliente", code: "CLIENT_ACCESS_DENIED" });
-    return;
-  }
-  if (req.query && !req.query.clientId) (req.query as any).clientId = user.clientId;
   next();
 }

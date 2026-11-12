@@ -14,9 +14,57 @@ export interface AuthUser {
   clientName: string | null;
   clientSlug: string | null;
   organization: { id: string; name: string; slug: string } | null;
+  /**
+   * Clientes que o usuário pode acessar e, em cada um, as áreas liberadas.
+   * null = irrestrito (proprietário/administrador vê todos os clientes e áreas).
+   */
+  clients?: AccessClient[] | null;
+}
+
+/** Áreas (módulos) do portal do cliente. Mesmas chaves das abas do ClientSidebar. */
+export const MODULE_KEYS = ['dashboard', 'organic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'] as const;
+export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+export interface AccessClient {
+  id: string;
+  name: string;
+  slug: string;
+  modules: ModuleKey[];
 }
 
 export const isClientUser = (u: AuthUser) => u.growthRole === 'CLIENT_OWNER' || u.growthRole === 'CLIENT_ATTENDANT';
+
+/** Usuário preso a uma lista de clientes/áreas (tudo que não é proprietário/administrador). */
+export const isRestrictedUser = (u: AuthUser) => Array.isArray(u.clients);
+
+/**
+ * Áreas liberadas para o usuário num cliente. null = todas (usuário irrestrito).
+ * Cliente fora da lista do usuário restrito => [] (nenhuma).
+ */
+export function allowedModules(user: AuthUser, clientId: string | null | undefined): ModuleKey[] | null {
+  if (!Array.isArray(user.clients)) return null;
+  if (!clientId) return [];
+  const entry = user.clients.find((c) => c.id === clientId);
+  if (!entry) return [];
+  return MODULE_KEYS.filter((k) => entry.modules.includes(k));
+}
+
+export const ACTIVE_CLIENT_COOKIE = 'gfb_active_client';
+
+/** Grava o cliente ativo no cookie lido pelo backend (sem recarregar). */
+export function writeActiveClientCookie(clientId: string) {
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${ACTIVE_CLIENT_COOKIE}=${encodeURIComponent(clientId)}; path=/; SameSite=Lax; max-age=31536000${secure}`;
+}
+
+/**
+ * Troca o cliente ativo: grava o cookie e recarrega o app, para que /api/auth/me
+ * e todas as telas passem a usar o novo cliente.
+ */
+export function setActiveClient(clientId: string) {
+  writeActiveClientCookie(clientId);
+  window.location.reload();
+}
 
 const AUTH_EXPIRED_EVENT = 'gfb:auth-expired';
 const nativeFetch = window.fetch.bind(window);

@@ -6,6 +6,7 @@
 
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
+import { isScopedUser } from "../../middlewares/access.js";
 
 /**
  * Cliente dono do webhook. Os endpoints legados não carregam o cliente na URL,
@@ -228,7 +229,8 @@ export const handleEduzzWebhook = async (req: Request, res: Response) => {
  */
 export const simulateWebhook = async (req: Request, res: Response) => {
   try {
-    const clientId = resolveWebhookClientId(req);
+    // Usuário restrito só simula no cliente-alvo (ignora header/body)
+    const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : resolveWebhookClientId(req);
     if (!clientId) {
       return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
     }
@@ -327,8 +329,8 @@ export const getLeadTimeline = async (req: Request, res: Response) => {
 
     // Usuário de cliente só enxerga leads do próprio cliente
     const user = req.user;
-    const isClientUser = user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT";
-    if (!profile || (isClientUser && user?.clientId && profile.lead.clientId !== user.clientId)) {
+    // Usuário restrito (inclusive GESTOR) só enxerga leads do cliente-alvo
+    if (!profile || (isScopedUser(user) && profile.lead.clientId !== user?.clientId)) {
       return res.status(404).json({ success: false, message: "Lead não encontrado" });
     }
 

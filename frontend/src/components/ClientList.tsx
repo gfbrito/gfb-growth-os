@@ -88,9 +88,11 @@ interface ClientListProps {
   onNewClient: () => void;
   onSelectClient: (client: ClientSummary) => void;
   onOpenOrganic?: (client: ClientSummary) => void;
+  /** false para a equipe com acesso restrito: esconde "Novo cliente" e "Editar". */
+  canManageClients?: boolean;
 }
 
-export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: ClientListProps) {
+export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canManageClients = true }: ClientListProps) {
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -178,6 +180,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
           </div>
         </div>
 
+        {canManageClients && (
         <button
           onClick={onNewClient}
           style={{
@@ -199,6 +202,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
           <Plus size={16} />
           Novo Cliente
         </button>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -390,9 +394,11 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
             <div style={{ fontSize: '0.84rem', color: '#64748B', marginBottom: '20px' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Tente alterar os filtros de busca'
-                : 'Cadastre o primeiro cliente para começar'}
+                : canManageClients
+                  ? 'Cadastre o primeiro cliente para começar'
+                  : 'Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.'}
             </div>
-            {!searchQuery && filterStatus === 'ALL' && (
+            {!searchQuery && filterStatus === 'ALL' && canManageClients && (
               <button
                 onClick={onNewClient}
                 style={{
@@ -558,7 +564,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
                   <button
                     onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
-                    title="Acessar Painel Orgânico do Instagram"
+                    title={canManageClients ? 'Acessar Painel Orgânico do Instagram' : 'Abrir o painel deste cliente'}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -574,9 +580,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
                     }}
                   >
                     <InstagramIcon size={12} color="#F472B6" />
-                    Orgânico
+                    {canManageClients ? 'Orgânico' : 'Abrir'}
                   </button>
 
+                  {canManageClients && (
                   <button
                     onClick={() => onSelectClient(client)}
                     title="Configurações do Cliente"
@@ -592,6 +599,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
                   >
                     Editar
                   </button>
+                  )}
                 </div>
               </div>
             ))}

@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { prisma } from "../../services/prisma.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
+import { isScopedUser, canAccessClient } from "../../middlewares/access.js";
 import { readOrganicData, patchOrganicData } from "./organic.store.js";
 import type { OrganicStoreData } from "./organic.store.js";
 import {
@@ -138,7 +139,12 @@ router.use(
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const user = req.user;
     const clientId = String(req.params.clientId);
-    if (user && CLIENT_GROWTH_ROLES.includes(user.growthRole || "") && user.clientId !== clientId) {
+    // Usuário restrito (cliente, colaborador ou GESTOR) só acessa os clientes liberados
+    const scoped = isScopedUser(user);
+    const denied = scoped
+      ? !canAccessClient(user, clientId)
+      : Boolean(user && CLIENT_GROWTH_ROLES.includes(user.growthRole || "") && user.clientId !== clientId);
+    if (denied) {
       return fail(res, 403, "ACESSO_NEGADO", "Acesso negado a este cliente.");
     }
     const client = await prisma.client.findUnique({
@@ -148,7 +154,6 @@ router.use(
     if (!client) return fail(res, 404, "CLIENTE_NAO_ENCONTRADO", "Cliente não encontrado.");
     if (
       user &&
-      !CLIENT_GROWTH_ROLES.includes(user.growthRole || "") &&
       user.role !== "SUPER_ADMIN" &&
       user.organizationId !== client.organizationId
     ) {

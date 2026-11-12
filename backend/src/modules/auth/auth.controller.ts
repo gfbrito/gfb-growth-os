@@ -10,6 +10,7 @@ import {
   REFRESH_COOKIE,
   AuthenticatedUser,
   loadAuthenticatedUser,
+  requestedClientId,
 } from "../../middlewares/auth.js";
 
 const loginSchema = z.object({
@@ -66,6 +67,11 @@ async function buildUserPayload(authUser: AuthenticatedUser) {
       slug: ca.client.slug,
       isPrimaryGestor: ca.isPrimaryGestor,
     })),
+    // null = irrestrito (vê todos os clientes e todas as áreas)
+    clients:
+      authUser.access === null
+        ? null
+        : (authUser.scopedClients ?? []).map((c) => ({ ...c, modules: authUser.access![c.id] ?? [] })),
   };
 }
 
@@ -125,7 +131,7 @@ export async function login(req: Request, res: Response): Promise<void> {
     }
 
     loginFailures.delete(key);
-    const authUser = await loadAuthenticatedUser(user.id);
+    const authUser = await loadAuthenticatedUser(user.id, requestedClientId(req));
     if (!authUser) {
       res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
       return;
@@ -155,7 +161,7 @@ export async function refresh(req: Request, res: Response): Promise<void> {
   try {
     const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET) as { sub: string; typ?: string };
     if (decoded.typ !== "refresh") throw new Error("wrong token type");
-    const authUser = await loadAuthenticatedUser(decoded.sub);
+    const authUser = await loadAuthenticatedUser(decoded.sub, requestedClientId(req));
     if (!authUser) throw new Error("user inactive");
     issueSession(res, authUser.id);
     res.json({ user: await buildUserPayload(authUser) });

@@ -4,6 +4,7 @@ import { triggerClientSync } from "../organic/organic.sync.js";
 import { redact } from "../organic/organic.graph.js";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
+import { isScopedUser } from "../../middlewares/access.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -21,12 +22,11 @@ const asyncHandler =
     fn(req, res, next).catch(next);
   };
 
-const CLIENT_GROWTH_ROLES = ["CLIENT_OWNER", "CLIENT_ATTENDANT"];
-
 interface ClientScope {
   orgId: string;
-  /** Preenchido quando o usuário é do lado do cliente: só pode acessar este clientId. */
-  restrictToClientId?: string;
+  /** Preenchido para usuário restrito: só pode acessar estes clientIds. */
+  restrictToClientIds?: string[];
+  /** Usuário restrito (GESTOR/CLIENT/COLLABORATOR): não cadastra nem edita clientes. */
   isClientUser: boolean;
 }
 
@@ -37,18 +37,18 @@ function resolveScope(req: Request, res: Response): ClientScope | null {
     res.status(401).json({ error: "Autenticação necessária", code: "UNAUTHORIZED" });
     return null;
   }
-  const isClientUser = CLIENT_GROWTH_ROLES.includes(req.user?.growthRole || "");
+  const scoped = isScopedUser(req.user);
   return {
     orgId,
-    isClientUser,
-    // Usuário de cliente sem clientId não enxerga nenhum cliente
-    restrictToClientId: isClientUser ? req.user?.clientId || "__sem_cliente__" : undefined,
+    isClientUser: scoped,
+    // Restrito sem nenhum cliente não enxerga nenhum
+    restrictToClientIds: scoped ? Object.keys(req.user!.access ?? {}) : undefined,
   };
 }
 
 /** Busca um cliente respeitando organização e restrição de usuário-cliente. */
 async function findScopedClient(scope: ClientScope, id: string): Promise<Client | null> {
-  if (scope.restrictToClientId && scope.restrictToClientId !== id) return null;
+  if (scope.restrictToClientIds && !scope.restrictToClientIds.includes(id)) return null;
   return prisma.client.findFirst({ where: { id, organizationId: scope.orgId } });
 }
 
@@ -211,7 +211,7 @@ router.get("/api/clients", asyncHandler(async (req: Request, res: Response) => {
   const filtered = await prisma.client.findMany({
     where: {
       organizationId: scope.orgId,
-      ...(scope.restrictToClientId ? { id: scope.restrictToClientId } : {}),
+      ...(scope.restrictToClientIds ? { id: { in: scope.restrictToClientIds } } : {}),
     },
     orderBy: { createdAt: "asc" }, // mesma ordem de inserção do antigo array
   });

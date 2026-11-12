@@ -4,6 +4,7 @@ import { MockTask, TaskStatus, TaskPriority, TaskKind, TaskArea, TaskVisibility,
 import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
 import { handleTaskCompletionRecurrence, validateCanReopen } from "./recurrence.service.js";
 import { toTask, taskCreateData, historyData, toHistoryEvent, toInt, findActiveTask } from "./task.mapper.js";
+import { isScopedUser, canAccessClient, hasModule } from "../../middlewares/access.js";
 
 /**
  * Calcula os campos derivados de várias tarefas de uma vez (spec 5.1),
@@ -54,8 +55,13 @@ async function enrichTask(task: MockTask, today: string, isClientViewer: boolean
   return enriched;
 }
 
-/** Cliente (CLIENT_OWNER) só enxerga tarefas do próprio clientId com visibility = 'CLIENT'. */
+/**
+ * Cliente (CLIENT_OWNER) só enxerga tarefas do próprio clientId com visibility = 'CLIENT'.
+ * Usuário restrito (inclusive GESTOR) só enxerga tarefas do cliente-alvo; tarefa
+ * interna da agência (sem cliente) fica oculta para ele.
+ */
 function isHiddenFromClient(user: any, task: MockTask): boolean {
+  if (isScopedUser(user) && (!task.clientId || task.clientId !== user.clientId)) return true;
   return user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT");
 }
 
@@ -95,6 +101,9 @@ export async function listTasks(req: Request, res: Response): Promise<void> {
     // Cliente só vê tarefas do seu próprio clientId E com visibility = 'CLIENT'
     scope.clientId = user.clientId || "";
     scope.visibility = "CLIENT";
+  } else if (isScopedUser(user)) {
+    // GESTOR restrito: só tarefas do cliente-alvo (nunca as internas, sem cliente)
+    scope.clientId = user.clientId || "";
   } else if (clientId) {
     // Agência vê tudo; se filtrou por clientId, restringe
     if (clientId === "internal" || clientId === "null") {
@@ -176,7 +185,12 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
   let seriesOccurrences: any[] = [];
   if (task.seriesId) {
     const others = await prisma.task.findMany({
-      where: { deletedAt: null, seriesId: task.seriesId, id: { not: task.id } },
+      where: {
+        deletedAt: null,
+        seriesId: task.seriesId,
+        id: { not: task.id },
+        ...(isScopedUser(user) ? { clientId: task.clientId } : {}),
+      },
       select: { id: true, title: true, status: true, dueDate: true, completedAt: true },
     });
     seriesOccurrences = others.sort((a, b) =>
@@ -249,7 +263,8 @@ export async function createTask(req: Request, res: Response): Promise<void> {
     area: (area as TaskArea) || "OTHER",
     // Cliente sempre cria com visibility = 'CLIENT' e seu próprio clientId
     visibility: isClientOwner ? "CLIENT" : ((visibility as TaskVisibility) || "INTERNAL"),
-    clientId: isClientOwner ? user.clientId : (clientId !== undefined ? clientId : null),
+    // Usuário restrito sempre grava no cliente-alvo (não cria tarefa interna nem de outro cliente)
+    clientId: isClientOwner || isScopedUser(user) ? user.clientId : (clientId !== undefined ? clientId : null),
     // Cliente não escolhe responsável
     assignedUserId: isClientOwner ? null : (assignedUserId || null),
     source: "MANUAL",
@@ -311,6 +326,22 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   // RBAC 5.2: Cliente não pode editar campos de tarefa diretamente (apenas ações de aprovação)
   if (user?.growthRole === "CLIENT_OWNER") {
     res.status(403).json({ error: "Clientes não têm permissão para editar campos da tarefa" });
+    return;
+  }
+
+  if (isHiddenFromClient(user, original)) {
+    res.status(404).json({ error: "Tarefa não encontrada" });
+    return;
+  }
+
+  // Restrito só move a tarefa para outro cliente seu com o módulo de tarefas (nunca para "interna")
+  if (
+    isScopedUser(user) &&
+    req.body.clientId !== undefined &&
+    req.body.clientId !== original.clientId &&
+    (!req.body.clientId || !canAccessClient(user, req.body.clientId) || !hasModule(user, req.body.clientId, ["tasks"]))
+  ) {
+    res.status(403).json({ error: "Acesso negado a este cliente", code: "CLIENT_ACCESS_DENIED" });
     return;
   }
 
@@ -466,6 +497,8 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       await tx.task.updateMany({
         where: {
           seriesId: currentTask.seriesId,
+          // Restrito: nunca altera ocorrências de outro cliente
+          ...(isScopedUser(user) ? { clientId: original.clientId } : {}),
           status: { not: "DONE" },
           id: { not: currentTask.id },
           deletedAt: null,
@@ -646,7 +679,7 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
   }
 
   const task = await findActiveTask(id);
-  if (!task || !task.checklists) {
+  if (!task || !task.checklists || isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa ou checklist não encontrado" });
     return;
   }
@@ -682,7 +715,8 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
   }
 
   const { count } = await prisma.task.updateMany({
-    where: { id, deletedAt: null },
+    // Restrito só exclui tarefas do cliente-alvo
+    where: { id, deletedAt: null, ...(isScopedUser(user) ? { clientId: user.clientId || "" } : {}) },
     data: { deletedAt: nowIso() },
   });
   if (count === 0) {
@@ -816,7 +850,8 @@ export async function getTaskConfig(req: Request, res: Response): Promise<void> 
  */
 export async function updateTaskConfig(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  if (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT") {
+  // Configuração é da organização inteira: usuário restrito (inclusive GESTOR) não altera
+  if (user?.growthRole === "CLIENT_OWNER" || user?.growthRole === "CLIENT_ATTENDANT" || isScopedUser(user)) {
     res.status(403).json({ error: "Apenas agência pode alterar configurações de tarefas" });
     return;
   }
