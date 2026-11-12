@@ -804,7 +804,7 @@ async function stageDaily(ctx: Ctx): Promise<void> {
       NOME,
       okDays === 0 && dias.length ? "ERRO" : nFail ? "PARCIAL" : "OK",
       `${okDays} de ${dias.length} dias atualizados · ${total} dias no histórico` +
-        (nFail ? ` (${nFail} chamadas falharam: ${summarizeKinds(failures)}; verifique a permissão instagram_manage_insights)` : "")
+        (nFail ? ` (${nFail === 1 ? "1 chamada falhou" : `${nFail} chamadas falharam`}: ${summarizeKinds(failures)}${failures.has("permission") ? "; verifique a permissão instagram_manage_insights" : ""})` : "")
     );
   } catch (err) {
     await rethrowFatal(ctx, err);
@@ -910,7 +910,7 @@ async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void
       ctx,
       NOME,
       atualizadas === 0 && windows.length - finais > 0 ? "ERRO" : nFail ? "PARCIAL" : "OK",
-      `${atualizadas} janelas atualizadas · ${finais} já fechadas` + (nFail ? ` (${nFail} chamadas falharam: ${summarizeKinds(failures)})` : "")
+      `${atualizadas} janelas atualizadas · ${finais} já fechadas` + (nFail ? ` (${nFail === 1 ? "1 chamada falhou" : `${nFail} chamadas falharam`}: ${summarizeKinds(failures)})` : "")
     );
   } catch (err) {
     await rethrowFatal(ctx, err);

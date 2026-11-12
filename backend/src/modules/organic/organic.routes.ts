@@ -380,7 +380,7 @@ async function gerarAcoes(b: Base): Promise<AcaoDTO[]> {
       if (fila.totalLeads) partes.push(plural(fila.totalLeads, "possível lead", "possíveis leads"));
       if (fila.totalCriticas) partes.push(plural(fila.totalCriticas, "crítica", "críticas"));
       if (fila.totalPerguntas) partes.push(plural(fila.totalPerguntas, "pergunta", "perguntas"));
-      if (fila.maisAntigoHoras != null) partes.push(`mais antigo há ${fila.maisAntigoHoras} h`);
+      if (fila.maisAntigoHoras != null) partes.push(fila.maisAntigoHoras >= 48 ? `mais antigo há ${Math.floor(fila.maisAntigoHoras / 24)} dias` : `mais antigo há ${fila.maisAntigoHoras} h`);
       acoes.push({
         id: "acao_comentarios",
         prioridade: fila.totalLeads > 0 || fila.totalCriticas > 0 ? 1 : 2,
@@ -638,7 +638,8 @@ router.get(`${BASE}/comentarios`, asyncHandler(async (req, res) => {
   if (categoria != null && categoria !== "" && !CATEGORIAS.includes(categoria as CategoriaComentario)) {
     return fail(res, 400, "PARAMETRO_INVALIDO", "Categoria inválida.", { aceitos: CATEGORIAS });
   }
-  const st = status == null || status === "" ? "ALL" : STATUS_QUERY[String(status)];
+  const stKey = String(status ?? "");
+  const st = stKey === "" ? "ALL" : Object.hasOwn(STATUS_QUERY, stKey) ? STATUS_QUERY[stKey] : undefined;
   if (!st) return fail(res, 400, "PARAMETRO_INVALIDO", "Status inválido.", { aceitos: Object.keys(STATUS_QUERY) });
   const limit = intParam(req.query.limit, 50, 1, 200);
   const offset = intParam(req.query.offset, 0, 0, 1_000_000);
@@ -733,7 +734,7 @@ router.post(`${BASE}/comentarios/:id/status`, asyncHandler(async (req, res) => {
   const ctx = ctxOf(res);
   const id = String(req.params.id);
   const status = req.body?.status as ComentarioStatus | undefined;
-  if (!status || !(status in STATUS_DOMINIO)) {
+  if (typeof status !== "string" || !Object.hasOwn(STATUS_DOMINIO, status)) {
     return fail(res, 400, "PARAMETRO_INVALIDO", "Status inválido.", { aceitos: Object.keys(STATUS_DOMINIO) });
   }
   const atual = await getComment(ctx.clientId, ctx.igUserId, id);
