@@ -177,7 +177,8 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
       {s.rotinas.length === 0 ? (
         <p className="o-muted" style={{ margin: 0 }}>Nenhuma rotina executada ainda para esta conta.</p>
       ) : (
-        <div className="o-table-wrap" role="region" aria-label="Rotinas de atualização" tabIndex={0}>
+        <><p className="t-scroll-hint o-xs o-muted" aria-hidden="true">Deslize a tabela para o lado para ver todas as colunas →</p>
+        <div className="o-table-wrap t-scroll-x" role="region" aria-label="Rotinas de atualização" tabIndex={0}>
           <table className="o-table">
             <thead>
               <tr>
@@ -204,7 +205,7 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
               ))}
             </tbody>
           </table>
-        </div>
+        </div></>
       )}
     </Card>
   );
@@ -250,7 +251,8 @@ function PaginasCard({ d }: { d: StatusResponse }) {
         <p className="o-muted" style={{ margin: 0 }}>Nenhuma Página com formulário encontrada nos anúncios desta conta.</p>
       ) : (
         <>
-          <div className="o-table-wrap" role="region" aria-label="Páginas e formulários" tabIndex={0}>
+          <p className="t-scroll-hint o-xs o-muted" aria-hidden="true">Deslize a tabela para o lado para ver todas as colunas →</p>
+        <div className="o-table-wrap t-scroll-x" role="region" aria-label="Páginas e formulários" tabIndex={0}>
             <table className="o-table">
               <thead>
                 <tr>

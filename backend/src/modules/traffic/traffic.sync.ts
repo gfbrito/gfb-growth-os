@@ -1099,7 +1099,7 @@ export async function getAdsSyncStatus(clientId: string, adAccountId: string): P
     SELECT DISTINCT ON (job) job, started_at, finished_at, status, rows, message FROM ads_sync_log
     WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId}
     ORDER BY job, started_at DESC`;
-  const okRow = await prisma.adsSyncLog.findFirst({ where: { clientId, adAccountId, status: { in: ["ok", "parcial"] } }, orderBy: { finishedAt: "desc" }, select: { finishedAt: true } });
+  const okRow = await prisma.adsSyncLog.findFirst({ where: { clientId, adAccountId, status: { in: ["ok", "parcial"] }, job: { in: ALL_JOBS } }, orderBy: { finishedAt: "desc" }, select: { finishedAt: true } });
   const byJob = new Map(last.map((r) => [r.job, r]));
   // latest error that was not followed by a success of the same job
   let lastError: AdsSyncStatus["lastError"] = null;

@@ -7,7 +7,7 @@ import * as repo from "./traffic.repo.js";
 import type { CampaignRow, AdsetRow, AdRow, CreativeUniqueRow, AdsAccountRow, InsightRow } from "./traffic.repo.js";
 import { fetchLiveToday, fetchPeriodReach, fetchBreakdown, getAdsSyncStatus, isAdsSyncRunning } from "./traffic.sync.js";
 import type { LiveToday, LiveRow, AdsSyncStatus, AdsJob } from "./traffic.sync.js";
-import { adsGetAll, lastUsage } from "./traffic.graph.js";
+import { adsGetAll, lastUsage, listManagedPages } from "./traffic.graph.js";
 import {
   resolvePeriodo, todayBRT, brtNow, addDays, diffDays, eachDay, dowOf, daysInMonth, fmtDate,
   emptySums, addInto, sumAll, ratio, round, metric, metricasLinha, pct, cpmOf, resultsOf,
@@ -1056,6 +1056,10 @@ export async function buildStatus(ctx: TrafficCtx): Promise<StatusResponse> {
     getAdsSyncStatus(ctx.clientId, ctx.conta),
     repo.countLeadsByPage(ctx.clientId, ctx.conta),
   ]);
+  // page names come from lead forms; pages without forms get the name from me/accounts (cached 50 min)
+  const pageNames = pages.some((p) => !p.pageName)
+    ? new Map((await within(listManagedPages(ctx.clientId)).catch(() => null) ?? []).map((p) => [p.id, p.name]))
+    : new Map<string, string | null>();
   const u = lastUsage(ctx.clientId);
   const cap = account?.spendCap ?? null;
   const spent = account?.amountSpent ?? null;
@@ -1083,7 +1087,7 @@ export async function buildStatus(ctx: TrafficCtx): Promise<StatusResponse> {
       }),
     },
     cobertura: { primeiro_dia: sync.coverage.firstDay, ultimo_dia: sync.coverage.lastDay, dias: sync.coverage.days, lacunas: groupGaps(sync.coverage.missingDays) },
-    paginas: pages.map((p) => ({ id: p.pageId, nome: p.pageName, formularios: p.forms, leads_meta: p.leadsMeta, leads_baixados: p.leadsBaixados })),
+    paginas: pages.map((p) => ({ id: p.pageId, nome: p.pageName ?? pageNames.get(p.pageId) ?? null, formularios: p.forms, leads_meta: p.leadsMeta, leads_baixados: p.leadsBaixados })),
     uso_api: u ? { conta_pct: usagePct(u.account), app_pct: usagePct(u.app), em: u.at } : null,
   };
 }

@@ -218,7 +218,7 @@ export function MonthGoalsCard(p: { mes: MesAtualDTO; metas: MetasDTO; r: Result
   return (
     <Card
       title={<><Target size={16} aria-hidden="true" /> Mês atual <InfoTip text={info.mesAtual} label="Como a projeção é calculada?" /></>}
-      subtitle={`Dia ${mes.dias_passados} de ${mes.dias_no_mes}${metas.origem === 'cadastro_cliente' ? ' · metas do cadastro do cliente' : metas.origem === 'painel' ? ' · metas definidas no painel' : ''}`}
+      subtitle={`Hoje é dia ${Math.min(mes.dias_passados + 1, mes.dias_no_mes)} de ${mes.dias_no_mes} · ritmo calculado até ontem${metas.origem === 'cadastro_cliente' ? ' · metas do cadastro do cliente' : metas.origem === 'painel' ? ' · metas definidas no painel' : ''}`}
     >
       <div className="o-stack" style={{ gap: 16 }}>
         <GoalMeter

@@ -359,7 +359,18 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
       });
     }
     if (inp.diaDoMes <= 7) puladas.push({ tipo: "abaixo_verba", motivo: "Avaliado a partir do dia 8 do mês." });
-    else if (p < verba * 0.85) {
+    else if (p < verba * 0.85 && (p <= 0 || inp.ritmo?.status === "sem_orcamento")) {
+      // nothing delivering: "raise budgets" would be wrong advice
+      add({
+        tipo: "abaixo_verba", idSuffix: "conta", gravidade: "medio", impacto: verba - p,
+        titulo: "Verba do mês sem veiculação",
+        descricao: p > 0
+          ? `Nada está veiculando agora; no ritmo do mês ele fecha em ${m(p)}, ${num((1 - p / verba) * 100, 0)}% abaixo da verba de ${m(verba)}.`
+          : `Nenhum gasto no mês até ontem, com verba planejada de ${m(verba)}.`,
+        acao: "Ative as campanhas planejadas ou, se a conta está parada de propósito, apague a verba do mês em Configurações.",
+        entidade: ent("conta", "conta", "Conta de anúncios"), valor: m(p),
+      });
+    } else if (p < verba * 0.85) {
       add({
         tipo: "abaixo_verba", idSuffix: "conta", gravidade: "baixo", impacto: verba - p,
         titulo: "Gastando abaixo da verba do mês",

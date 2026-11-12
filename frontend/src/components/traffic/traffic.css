@@ -102,3 +102,16 @@
 }
 
 .traffic .t-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--o-s4); align-items: start; }
+
+/* tabelas largas no celular: sombra na borda que ainda tem conteúdo + dica */
+.traffic .t-scroll-hint { display: none; margin: 0 0 6px; }
+@media (max-width: 719px) {
+  .traffic .t-scroll-hint { display: block; }
+  .traffic .t-scroll-x {
+    background:
+      linear-gradient(to right, var(--o-card), var(--o-card)) left / 24px 100% no-repeat local,
+      linear-gradient(to left, var(--o-card), var(--o-card)) right / 24px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(0,0,0,.45), transparent) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,.45), transparent) right / 12px 100% no-repeat scroll;
+  }
+}
