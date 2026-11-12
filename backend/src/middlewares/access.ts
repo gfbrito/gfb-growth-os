@@ -12,12 +12,13 @@ import { Request, Response, NextFunction } from "express";
 import { UserRole } from "@prisma/client";
 import { isPublicRoute } from "./auth.js";
 
-export const MODULE_KEYS = ["dashboard", "organic", "tasks", "reports", "crm", "whatsapp", "media"] as const;
+export const MODULE_KEYS = ["dashboard", "organic", "traffic", "tasks", "reports", "crm", "whatsapp", "media"] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   dashboard: "Visão geral",
   organic: "Orgânico (Instagram)",
+  traffic: "Tráfego pago",
   tasks: "Tarefas",
   reports: "Relatórios",
   crm: "CRM e vendas",
@@ -74,6 +75,7 @@ export function hasModule(
  */
 const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: string[] }> = [
   { pattern: /^\/api\/organic(\/|$)/i, modules: ["organic"] },
+  { pattern: /^\/api\/traffic(\/|$)/i, modules: ["traffic"] },
   // Relatórios lê a lista de tarefas para montar o relatório
   { pattern: /^\/api\/tasks\/?$/i, modules: ["tasks", "reports"], methods: ["GET"] },
   // Configuração da organização e encerramento de série: só irrestritos (nega por padrão)
@@ -113,6 +115,7 @@ function isSharedPath(method: string, path: string, req?: Request): boolean {
 /** Rotas que recebem o clientId do cliente-alvo direto no caminho. */
 const CLIENT_IN_PATH: RegExp[] = [
   /^\/api\/organic\/([^/]+)/i,
+  /^\/api\/traffic\/([^/]+)/i,
   /^\/api\/dashboard\/client\/([^/]+)/i,
   /^\/api\/clients\/([^/]+)\/?$/i,
 ];

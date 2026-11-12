@@ -94,8 +94,8 @@ model ClientMember {
   clientId        String   @map("client_id")
   userId          String   @map("user_id")
   isPrimaryGestor Boolean  @default(false) @map("is_primary_gestor")
-  /// Módulos liberados neste cliente: dashboard, organic, tasks, reports, crm, whatsapp, media
-  modules         String[] @default(["dashboard", "organic", "tasks", "reports", "crm", "whatsapp", "media"])
+  /// Módulos liberados neste cliente: dashboard, organic, traffic, tasks, reports, crm, whatsapp, media
+  modules         String[] @default(["dashboard", "organic", "traffic", "tasks", "reports", "crm", "whatsapp", "media"])
   createdAt       DateTime @default(now()) @map("created_at")
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -1084,4 +1084,310 @@ model SpeakerSample {
   speaker Speaker @relation(fields: [speakerId], references: [id], onDelete: Cascade)
 
   @@map("speaker_samples")
+}
+
+// -----------------------------------------------------------------------------
+// 11. TRÁFEGO PAGO (Meta Ads) — modules/traffic (traffic.sync.ts grava, traffic.repo.ts lê)
+// Ids da Meta são String. Dinheiro em Decimal(14,2) na moeda da conta.
+// Datas de insights (DATE) no fuso da conta de anúncios (date_start da Meta).
+// Sem FK para clients (mesmo padrão do orgânico): apagar o cliente não apaga histórico de mídia.
+// -----------------------------------------------------------------------------
+
+model AdsAccount {
+  clientId            String    @map("client_id")
+  adAccountId         String    @map("ad_account_id")
+  name                String?
+  currency            String?
+  timezoneName        String?   @map("timezone_name")
+  accountStatus       Int?      @map("account_status")
+  disableReason       Int?      @map("disable_reason")
+  spendCap            Decimal?  @map("spend_cap") @db.Decimal(14, 2)
+  amountSpent         Decimal?  @map("amount_spent") @db.Decimal(14, 2)
+  businessId          String?   @map("business_id")
+  /// Estado interno do sync (ex.: cursores, pausa por limite de uso)
+  syncState           Json      @default("{}") @map("sync_state")
+  lastFullSyncAt      DateTime? @map("last_full_sync_at") @db.Timestamptz(3)
+  lastStructureSyncAt DateTime? @map("last_structure_sync_at") @db.Timestamptz(3)
+  lastInsightsSyncAt  DateTime? @map("last_insights_sync_at") @db.Timestamptz(3)
+  lastLeadsSyncAt     DateTime? @map("last_leads_sync_at") @db.Timestamptz(3)
+  /// Primeiro dia carregado pelo backfill de insights diários
+  backfilledFrom      DateTime? @map("backfilled_from") @db.Date
+  /// { tipoResultado, custoMeta, verbaMes, metaResultadosMes } (TrafficSettingsDTO)
+  settings            Json      @default("{}")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([clientId, adAccountId])
+  @@map("ads_accounts")
+}
+
+model AdsCampaign {
+  clientId         String    @map("client_id")
+  id               String
+  adAccountId      String    @map("ad_account_id")
+  name             String
+  status           String?
+  effectiveStatus  String?   @map("effective_status")
+  configuredStatus String?   @map("configured_status")
+  objective        String?
+  dailyBudget      Decimal?  @map("daily_budget") @db.Decimal(14, 2)
+  lifetimeBudget   Decimal?  @map("lifetime_budget") @db.Decimal(14, 2)
+  bidStrategy      String?   @map("bid_strategy")
+  issuesInfo       Json?     @map("issues_info")
+  startTime        DateTime? @map("start_time") @db.Timestamptz(3)
+  stopTime         DateTime? @map("stop_time") @db.Timestamptz(3)
+  createdTime      DateTime? @map("created_time") @db.Timestamptz(3)
+  updatedTime      DateTime? @map("updated_time") @db.Timestamptz(3)
+  raw              Json?
+  seenAt           DateTime  @default(now()) @map("seen_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, adAccountId])
+  @@map("ads_campaigns")
+}
+
+model AdsAdset {
+  clientId         String    @map("client_id")
+  id               String
+  adAccountId      String    @map("ad_account_id")
+  campaignId       String    @map("campaign_id")
+  name             String
+  status           String?
+  effectiveStatus  String?   @map("effective_status")
+  configuredStatus String?   @map("configured_status")
+  optimizationGoal String?   @map("optimization_goal")
+  billingEvent     String?   @map("billing_event")
+  promotedObject   Json?     @map("promoted_object")
+  dailyBudget      Decimal?  @map("daily_budget") @db.Decimal(14, 2)
+  lifetimeBudget   Decimal?  @map("lifetime_budget") @db.Decimal(14, 2)
+  bidStrategy      String?   @map("bid_strategy")
+  /// LEARNING | SUCCESS | FAIL | null (learning_stage_info.status)
+  learningStage    String?   @map("learning_stage")
+  issuesInfo       Json?     @map("issues_info")
+  startTime        DateTime? @map("start_time") @db.Timestamptz(3)
+  endTime          DateTime? @map("end_time") @db.Timestamptz(3)
+  createdTime      DateTime? @map("created_time") @db.Timestamptz(3)
+  updatedTime      DateTime? @map("updated_time") @db.Timestamptz(3)
+  raw              Json?
+  seenAt           DateTime  @default(now()) @map("seen_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, adAccountId])
+  @@index([clientId, campaignId])
+  @@map("ads_adsets")
+}
+
+model AdsAd {
+  clientId         String    @map("client_id")
+  id               String
+  adAccountId      String    @map("ad_account_id")
+  campaignId       String    @map("campaign_id")
+  adsetId          String    @map("adset_id")
+  name             String
+  status           String?
+  effectiveStatus  String?   @map("effective_status")
+  configuredStatus String?   @map("configured_status")
+  creativeId       String?   @map("creative_id")
+  /// -> AdsCreativeUnique.key
+  creativeKey      String?   @map("creative_key")
+  reviewFeedback   Json?     @map("review_feedback")
+  issuesInfo       Json?     @map("issues_info")
+  createdTime      DateTime? @map("created_time") @db.Timestamptz(3)
+  updatedTime      DateTime? @map("updated_time") @db.Timestamptz(3)
+  raw              Json?
+  seenAt           DateTime  @default(now()) @map("seen_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, adAccountId])
+  @@index([clientId, adsetId])
+  @@index([clientId, adAccountId, creativeKey])
+  @@map("ads_ads")
+}
+
+model AdsCreative {
+  clientId     String   @map("client_id")
+  id           String
+  adAccountId  String   @map("ad_account_id")
+  title        String?
+  body         String?
+  ctaType      String?  @map("cta_type")
+  linkUrl      String?  @map("link_url")
+  objectType   String?  @map("object_type")
+  videoIds     String[] @default([]) @map("video_ids")
+  imageHashes  String[] @default([]) @map("image_hashes")
+  /// asset_feed_spec presente (criativo dinâmico)
+  isDynamic    Boolean  @default(false) @map("is_dynamic")
+  /// vídeos + imagens do asset_feed_spec (ou 1)
+  assetCount   Int      @default(1) @map("asset_count")
+  /// URL da Meta (expira)
+  thumbnailUrl String?  @map("thumbnail_url")
+  pageId       String?  @map("page_id")
+  uniqueKey    String?  @map("unique_key")
+  raw          Json?
+  seenAt       DateTime @default(now()) @map("seen_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, adAccountId])
+  @@map("ads_creatives")
+}
+
+/// Criativo único = o mesmo arquivo (vídeo/imagem) somado em todas as campanhas/conjuntos/anúncios.
+model AdsCreativeUnique {
+  clientId       String    @map("client_id")
+  adAccountId    String    @map("ad_account_id")
+  /// video:<videoId> | image:<imageHash> | creative:<creativeId>
+  key            String
+  /// video | imagem | carrossel | outro
+  kind           String
+  mediaId        String?   @map("media_id")
+  durationS      Float?    @map("duration_s")
+  /// relativo à raiz de uploads (ads/<clientId>/<sha1>.jpg)
+  thumbPath      String?   @map("thumb_path")
+  thumbSourceUrl String?   @map("thumb_source_url")
+  title          String?
+  body           String?
+  cta            String?
+  isDynamic      Boolean   @default(false) @map("is_dynamic")
+  assetCount     Int       @default(1) @map("asset_count")
+  firstSeen      DateTime? @map("first_seen") @db.Timestamptz(3)
+  lastSeen       DateTime? @map("last_seen") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([clientId, adAccountId, key])
+  @@map("ads_creative_unique")
+}
+
+/// Insights diários por anúncio (nível ad, time_increment=1, atribuição unificada). Hoje nunca é gravado.
+model AdsInsightDaily {
+  clientId         String   @map("client_id")
+  adAccountId      String   @map("ad_account_id")
+  campaignId       String   @map("campaign_id")
+  adsetId          String   @map("adset_id")
+  adId             String   @map("ad_id")
+  date             DateTime @db.Date
+  spend            Decimal  @default(0) @db.Decimal(14, 2)
+  impressions      Int      @default(0)
+  reach            Int      @default(0)
+  frequency        Float?
+  clicks           Int      @default(0)
+  inlineLinkClicks Int      @default(0) @map("inline_link_clicks")
+  /// action_type lead (formulário + pixel)
+  leads            Int      @default(0)
+  /// onsite_conversion.lead_grouped
+  leadsForm        Int      @default(0) @map("leads_form")
+  /// offsite_conversion.fb_pixel_lead
+  leadsSite        Int      @default(0) @map("leads_site")
+  /// onsite_conversion.messaging_conversation_started_7d
+  messages         Int      @default(0)
+  purchases        Int      @default(0)
+  purchaseValue    Decimal  @default(0) @map("purchase_value") @db.Decimal(14, 2)
+  registrations    Int      @default(0)
+  landingPageViews Int      @default(0) @map("landing_page_views")
+  video3s          Int      @default(0) @map("video_3s")
+  thruplays        Int      @default(0)
+  videoP25         Int      @default(0) @map("video_p25")
+  videoP50         Int      @default(0) @map("video_p50")
+  videoP75         Int      @default(0) @map("video_p75")
+  videoP100        Int      @default(0) @map("video_p100")
+  videoPlays       Int      @default(0) @map("video_plays")
+  actions          Json?
+  actionValues     Json?    @map("action_values")
+  syncedAt         DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
+
+  @@id([clientId, adId, date])
+  @@index([clientId, adAccountId, date])
+  @@index([clientId, campaignId, date])
+  @@index([clientId, adsetId, date])
+  @@map("ads_insights_daily")
+}
+
+/// Cache de consultas por período (alcance, recortes, hora, hoje ao vivo, histórico mensal).
+model AdsInsightPeriodCache {
+  clientId    String   @map("client_id")
+  adAccountId String   @map("ad_account_id")
+  cacheKey    String   @map("cache_key")
+  payload     Json
+  fetchedAt   DateTime @map("fetched_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@id([clientId, adAccountId, cacheKey])
+  @@map("ads_insight_cache")
+}
+
+model AdsLeadForm {
+  clientId      String    @map("client_id")
+  id            String
+  pageId        String    @map("page_id")
+  pageName      String?   @map("page_name")
+  name          String?
+  status        String?
+  /// leads_count da Meta
+  leadsCount    Int?      @map("leads_count")
+  lastFetchedAt DateTime? @map("last_fetched_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, pageId])
+  @@map("ads_lead_forms")
+}
+
+model AdsLead {
+  clientId     String   @map("client_id")
+  id           String
+  adAccountId  String?  @map("ad_account_id")
+  formId       String   @map("form_id")
+  pageId       String?  @map("page_id")
+  createdTime  DateTime @map("created_time") @db.Timestamptz(3)
+  adId         String?  @map("ad_id")
+  adsetId      String?  @map("adset_id")
+  campaignId   String?  @map("campaign_id")
+  adName       String?  @map("ad_name")
+  adsetName    String?  @map("adset_name")
+  campaignName String?  @map("campaign_name")
+  isOrganic    Boolean  @default(false) @map("is_organic")
+  /// fb | ig
+  platform     String?
+  /// Array<{ name, values[] }>
+  fieldData    Json     @default("[]") @map("field_data")
+  name         String?
+  email        String?
+  phone        String?
+  syncedAt     DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
+
+  @@id([clientId, id])
+  @@index([clientId, createdTime(sort: Desc)])
+  @@index([clientId, adAccountId, createdTime(sort: Desc)])
+  @@index([clientId, formId])
+  @@map("ads_leads")
+}
+
+model AdsMarker {
+  id          String   @id @default(cuid())
+  clientId    String   @map("client_id")
+  adAccountId String   @map("ad_account_id")
+  date        DateTime @db.Date
+  text        String
+  createdBy   String?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([clientId, adAccountId, date])
+  @@map("ads_markers")
+}
+
+model AdsSyncLog {
+  id          String    @id @default(cuid())
+  clientId    String    @map("client_id")
+  adAccountId String    @map("ad_account_id")
+  /// estrutura | insights | criativos | conta | leads | backfill | publicos
+  job         String
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// ok | erro | rodando | parcial
+  status      String
+  rows        Int?
+  /// até 500 caracteres, sem token
+  message     String?
+  apiUsage    Json?     @map("api_usage")
+
+  @@index([clientId, adAccountId, job, startedAt(sort: Desc)])
+  @@map("ads_sync_log")
 }

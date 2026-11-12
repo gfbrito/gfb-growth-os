@@ -39,7 +39,7 @@ function InstagramIcon({ size = 16, color = '#E1306C' }: { size?: number; color?
   );
 }
 
-export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'crm' | 'whatsapp' | 'media' | 'tasks';
+export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'whatsapp' | 'media' | 'tasks';
 
 interface ClientSidebarProps {
   activeTab: ClientNavTab;
@@ -176,6 +176,13 @@ export function ClientSidebar({
       label: 'ORGÂNICO (IG)',
       desc: 'Métricas, Postagens & Fila',
       icon: InstagramIcon,
+      badge: null,
+    },
+    {
+      id: 'traffic' as ClientNavTab,
+      label: 'TRÁFEGO PAGO',
+      desc: 'Meta Ads: campanhas, criativos & leads',
+      icon: Megaphone,
       badge: 'NOVO',
     },
     {

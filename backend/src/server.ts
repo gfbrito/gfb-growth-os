@@ -14,9 +14,11 @@ import { trackingRoutes } from "./modules/tracking/tracking.routes.js";
 import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
+import { trafficRoutes } from "./modules/traffic/traffic.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
 import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
+import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
@@ -184,6 +186,7 @@ app.use(trackingRoutes);
 app.use(webhookRoutes);
 app.use(clientRoutes);
 app.use(organicRoutes);
+app.use(trafficRoutes);
 app.use(userRoutes);
 app.use(apiRoutes);
 
@@ -230,6 +233,7 @@ server.listen(PORT, () => {
   logger.info(`🚀 GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
   // Sincronização periódica do Instagram (a cada 6h)
   startOrganicSyncScheduler();
+  startTrafficSyncScheduler();
 });
 
 // Graceful shutdown

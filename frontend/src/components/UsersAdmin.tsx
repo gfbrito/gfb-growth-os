@@ -48,6 +48,7 @@ const UNRESTRICTED_ROLES: Role[] = ['OWNER', 'ADMIN'];
 const DEFAULT_MODULES: ModuleOption[] = [
   { key: 'dashboard', label: 'Visão geral' },
   { key: 'organic', label: 'Orgânico (Instagram)' },
+  { key: 'traffic', label: 'Tráfego pago' },
   { key: 'tasks', label: 'Tarefas' },
   { key: 'reports', label: 'Relatórios' },
   { key: 'crm', label: 'CRM e vendas' },
@@ -59,6 +60,7 @@ const DEFAULT_MODULES: ModuleOption[] = [
 const MODULE_SHORT: Record<ModuleKey, string> = {
   dashboard: 'Visão geral',
   organic: 'Orgânico',
+  traffic: 'Tráfego',
   tasks: 'Tarefas',
   reports: 'Relatórios',
   crm: 'CRM',

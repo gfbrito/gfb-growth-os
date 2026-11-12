@@ -52,6 +52,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 }
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
 type AgencyView = 'clients' | 'users' | 'new-client' | 'edit-client' | 'client-portal';
 
@@ -73,7 +74,7 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
-const ALL_CLIENT_TABS: ClientNavTab[] = ['dashboard', 'organic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
+const ALL_CLIENT_TABS: ClientNavTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
 
 /** Aba inicial: Orgânico se liberado, senão a primeira liberada. */
 function pickTab(allowed: ClientNavTab[], preferred: ClientNavTab = 'organic'): ClientNavTab | null {
@@ -398,7 +399,7 @@ export function App({ user }: { user: AuthUser }) {
                   borderRadius: '4px',
                 }}
               >
-                {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab.toUpperCase()}
+                {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab === 'traffic' ? 'TRÁFEGO PAGO' : clientTab.toUpperCase()}
               </span>
             </div>
           ) : !clientUser ? (
@@ -511,6 +512,17 @@ export function App({ user }: { user: AuthUser }) {
                   }
                 >
                   <OrganicPanel client={activeClient} userRole={userRole} />
+                </Suspense>
+              )}
+              {shownTab === 'traffic' && (
+                <Suspense
+                  fallback={
+                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                      Carregando painel de tráfego…
+                    </div>
+                  }
+                >
+                  <TrafficPanel client={activeClient} userRole={userRole} />
                 </Suspense>
               )}
               {shownTab === 'dashboard' && (

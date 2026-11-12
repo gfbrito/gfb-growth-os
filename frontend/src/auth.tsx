@@ -22,7 +22,7 @@ export interface AuthUser {
 }
 
 /** Áreas (módulos) do portal do cliente. Mesmas chaves das abas do ClientSidebar. */
-export const MODULE_KEYS = ['dashboard', 'organic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'] as const;
+export const MODULE_KEYS = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export interface AccessClient {

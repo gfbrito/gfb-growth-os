@@ -1,0 +1,104 @@
+/* Tráfego pago: complements the organic kit (.organic variables/classes apply because the root is "organic traffic"). */
+
+.traffic .t-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--o-s3); min-width: 0; }
+.traffic .t-conta-nome { font-weight: 600; color: var(--o-text); overflow-wrap: anywhere; }
+.traffic .t-select {
+  min-height: 34px; max-width: 100%; padding: 6px 10px;
+  border-radius: var(--o-r-btn); border: 1px solid var(--o-border-strong);
+  background: var(--o-card-inset); color: var(--o-text); font: inherit; font-size: var(--o-fs-md);
+}
+.traffic .t-select:focus-visible { outline: 2px solid var(--accent-green); outline-offset: 2px; }
+
+/* sync bar */
+.traffic .t-syncbar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--o-s3);
+  padding: 10px 14px; border-radius: var(--o-r-card); border: 1px solid var(--o-border);
+  position: relative; overflow: hidden; font-size: var(--o-fs-md); line-height: 1.4;
+}
+.traffic .t-syncbar--ok { background: var(--o-pos-bg); }
+.traffic .t-syncbar--ok svg:first-child { color: var(--o-pos); }
+.traffic .t-syncbar--info { background: var(--o-info-bg); }
+.traffic .t-syncbar--info svg:first-child { color: var(--o-info); }
+.traffic .t-syncbar--idle { background: var(--o-card); }
+.traffic .t-syncbar strong { color: var(--o-text); }
+.traffic .t-syncbar-text { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1 1 260px; }
+.traffic .t-syncbar-progress {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 35%; background: var(--o-info);
+  animation: gfb-indeterminate 1.4s ease-in-out infinite;
+}
+
+.traffic .t-banner {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: var(--o-r-card);
+  font-size: var(--o-fs-md); line-height: 1.45;
+}
+.traffic .t-banner > svg { flex-shrink: 0; margin-top: 2px; }
+.traffic .t-banner--warn { background: var(--o-warn-bg); border: 1px solid var(--accent-amber-border); }
+.traffic .t-banner--warn > svg { color: var(--o-warn); }
+.traffic .t-banner--info { background: var(--o-info-bg); border: 1px solid var(--accent-cyan-border); }
+.traffic .t-banner--info > svg { color: var(--o-info); }
+
+.traffic .t-steps { list-style: none; margin: var(--o-s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.traffic .t-steps li { display: flex; align-items: center; gap: 8px; font-size: var(--o-fs-md); }
+.traffic .t-step-dot { display: inline-block; width: 10px; height: 10px; margin: 2px; border-radius: 50%; border: 1.5px solid var(--o-text-3); }
+
+/* KPI grid: denser than organic so 10 cards fit nicely */
+.traffic .t-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: var(--o-s3); }
+@media (max-width: 480px) {
+  .traffic .t-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--o-s2); }
+  .traffic .t-kpis .o-kpi { padding: var(--o-s2) var(--o-s3); }
+  .traffic .t-kpis .o-kpi-value { font-size: 18px; }
+  .traffic .t-kpis .o-var-cmp { display: none; }
+}
+
+/* alerts */
+.traffic .t-alerts { list-style: none; margin: 0; padding: 0; }
+.traffic .t-alert { display: flex; flex-wrap: wrap; gap: var(--o-s2) var(--o-s3); padding: var(--o-s3) 0; border-bottom: 1px solid var(--o-border); align-items: flex-start; }
+.traffic .t-alert:last-child { border-bottom: 0; }
+.traffic .t-alert-sev { flex: 0 0 auto; width: 4px; align-self: stretch; border-radius: 2px; }
+.traffic .t-alert-sev--critico { background: var(--o-neg); }
+.traffic .t-alert-sev--alto { background: #E69F00; }
+.traffic .t-alert-sev--medio { background: var(--o-warn); opacity: .75; }
+.traffic .t-alert-sev--baixo { background: var(--o-text-3); }
+.traffic .t-alert-go { flex: 0 0 auto; margin-left: auto; }
+.traffic .t-alert-body { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.traffic .t-alert-title { font-weight: 600; color: var(--o-text); font-size: var(--o-fs-md); overflow-wrap: anywhere; }
+.traffic .t-alert-desc { color: var(--o-text-2); font-size: var(--o-fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.traffic .t-alert-acao { color: var(--o-text); font-size: var(--o-fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* meters (ritmo, mês atual) */
+.traffic .t-meter { position: relative; height: 14px; border-radius: 4px; background: var(--o-card-inset); overflow: visible; }
+.traffic .t-meter-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.traffic .t-meter-proj { position: absolute; top: 0; bottom: 0; border-radius: 4px; background-image: repeating-linear-gradient(45deg, rgba(148,163,184,.35) 0 3px, transparent 3px 7px); }
+.traffic .t-meter-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #F8FAFC; border-radius: 1px; box-shadow: 0 0 0 1px #0F1524; }
+.traffic .t-meter-scale { display: flex; justify-content: space-between; font-size: var(--o-fs-xs); color: var(--o-text-3); margin-top: 4px; }
+
+.traffic .t-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: var(--o-s2) var(--o-s3); margin: 0; }
+.traffic .t-dl dt { font-size: var(--o-fs-xs); color: var(--o-text-2); display: flex; align-items: center; gap: 2px; }
+.traffic .t-dl dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--o-text); font-size: var(--o-fs-lg); }
+
+/* decomposição */
+.traffic .t-factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--o-s2); }
+@media (max-width: 520px) { .traffic .t-factors { grid-template-columns: 1fr; } }
+.traffic .t-factor { border: 1px solid var(--o-border); border-radius: var(--o-r-btn); padding: var(--o-s2) var(--o-s3); display: flex; flex-direction: column; gap: 4px; background: var(--o-card-inset); }
+.traffic .t-factor[data-main="true"] { border-color: var(--o-border-strong); box-shadow: inset 0 0 0 1px var(--o-text-3); }
+.traffic .t-factor-name { font-size: var(--o-fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--o-text-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.traffic .t-factor-vals { font-variant-numeric: tabular-nums; font-size: var(--o-fs-md); color: var(--o-text); }
+.traffic .t-contrib { height: 8px; border-radius: 3px; background: var(--o-card); overflow: hidden; }
+.traffic .t-contrib > span { display: block; height: 100%; }
+
+/* heatmap 7×8 */
+.traffic .t-heat { display: grid; gap: 3px; grid-template-columns: 34px repeat(8, minmax(30px, 1fr)); }
+.traffic .t-heat .o-heat-cell { min-height: 34px; }
+@media (max-width: 480px) {
+  .traffic .t-heat { gap: 2px; grid-template-columns: 30px repeat(8, minmax(0, 1fr)); }
+  .traffic .t-heat .o-heat-cell { min-height: 30px; font-size: 10px; padding: 0; }
+  .traffic .t-heat .o-heat-head { font-size: 9px; }
+}
+
+.traffic .t-marcos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--o-fs-sm); color: var(--o-text-2); }
+.traffic .t-marco-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;
+  background: #CC79A7; color: #0B101A; font-size: 11px; font-weight: 800; margin-right: 6px; flex-shrink: 0;
+}
+
+.traffic .t-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--o-s4); align-items: start; }

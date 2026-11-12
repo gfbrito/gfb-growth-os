@@ -1,0 +1,101 @@
+// ===== traffic.types.ts (shared; keep identical in backend and frontend) =====
+export type TrafficPeriodKey = 'hoje' | 'ontem' | '7d' | '14d' | '30d' | 'este_mes' | 'mes_passado' | '90d';
+export type ResultType = 'leads' | 'mensagens' | 'compras' | 'cadastros' | 'cliques';
+export type Nivel = 'conta' | 'campanha' | 'conjunto' | 'anuncio' | 'criativo';
+export type EntityStatus = 'ativo' | 'pausado' | 'arquivado' | 'reprovado' | 'em_revisao' | 'com_problema' | 'concluido' | 'outro';
+export type Aprendizado = 'aprendendo' | 'limitado' | 'concluido' | null;
+export type Gravidade = 'critico' | 'alto' | 'medio' | 'baixo';
+export type FadigaStatus = 'sem_sinal' | 'atencao' | 'fadiga' | 'pouco_volume';
+
+export interface PeriodoDTO {
+  key: TrafficPeriodKey; inicio: string; fim: string; label: string; // YYYY-MM-DD, BRT
+  comparacao: { inicio: string; fim: string; label: string } | null;
+  inclui_hoje: boolean; // rolling windows end YESTERDAY; only 'hoje' and 'este_mes' include today (live data)
+  hora_corte: number | null; // for 'hoje': BRT hour used to compare with the same hour yesterday
+}
+export interface Metric { valor: number | null; anterior: number | null; variacao_pct: number | null; melhor: 'maior' | 'menor' | 'neutro'; }
+export interface ResultadoInfo { tipo: ResultType; label: string; label_singular: string; custo_label: string; auto: boolean; motivo: string; } // e.g. {tipo:'leads', label:'Leads', label_singular:'lead', custo_label:'CPL'}; motivo explains the auto choice
+export interface MetasDTO { tipo_resultado: ResultType | 'auto'; custo_meta: number | null; verba_mes: number | null; meta_resultados_mes: number | null; origem: 'painel' | 'cadastro_cliente' | 'nenhuma'; }
+
+export interface ContaDTO { id: string; nome: string; moeda: string | null; status: number | null; status_label: string; sincronizada: boolean; ultima_sync: string | null; sincronizando: boolean; }
+export interface ContasResponse { contas: ContaDTO[]; token_ok: boolean; pode_editar: boolean; }
+
+export interface KpisDTO {
+  investimento: Metric; resultados: Metric; custo_por_resultado: Metric;
+  ctr: Metric; impressoes: Metric; alcance: Metric; frequencia: Metric; cliques_link: Metric; cpc: Metric; cpm: Metric;
+  resultados_site: Metric | null; custo_site: Metric | null; // only for tipo 'leads' when pixel leads exist
+  receita: Metric | null; roas: Metric | null;               // only for tipo 'compras'
+  escopo_resultado: string; // e.g. "CPL, CTR e CPM consideram só as 12 campanhas de leads (R$ 4.210 de R$ 5.540 investidos)."
+}
+export interface DiaDTO { data: string; investimento: number; resultados: number; custo: number | null; faixa: { min: number; max: number } | null; parcial: boolean; }
+export interface RitmoDTO { gasto_hoje: number; orcamento_diario_ativo: number | null; pct_gasto: number | null; pct_dia_decorrido: number; hora: number; status: 'adiantado' | 'no_ritmo' | 'atrasado' | 'sem_orcamento'; texto: string; }
+export interface DecomposicaoDTO {
+  atual: { custo: number | null; cpm: number | null; ctr: number | null; conversao: number | null };
+  anterior: { custo: number | null; cpm: number | null; ctr: number | null; conversao: number | null };
+  contribuicao: { cpm: number; ctr: number; conversao: number } | null; // % of the log-change of cost explained by each factor (sum = 100 in absolute terms), null if not computable
+  principal: 'cpm' | 'ctr' | 'conversao' | null; texto: string;
+}
+export interface MapaCalorDTO { fonte: 'formularios' | 'insights_hora'; celulas: Array<{ dow: number; faixa: number; valor: number }>; total: number; } // dow 0=domingo..6, faixa 0..7 = 00-03h..21-24h
+export interface MesDTO { mes: string; investimento: number; resultados: number | null; custo: number | null; }
+export interface LacunaDTO { inicio: string; fim: string; dias: number; }
+export interface MesAtualDTO { investido: number; verba_mes: number | null; projecao_gasto: number | null; resultados: number; meta_resultados: number | null; projecao_resultados: number | null; dias_passados: number; dias_no_mes: number; }
+export interface VisaoGeralResponse {
+  periodo: PeriodoDTO; resultado: ResultadoInfo; kpis: KpisDTO;
+  diario: DiaDTO[]; marcos: Array<{ id: string; data: string; texto: string }>;
+  ritmo: RitmoDTO | null; decomposicao: DecomposicaoDTO | null; mapa_calor: MapaCalorDTO | null;
+  mensal: MesDTO[]; lacunas: LacunaDTO[]; mes_atual: MesAtualDTO; metas: MetasDTO;
+  atualizado_em: string | null; ao_vivo_em: string | null;
+}
+
+export interface AlertaDTO { id: string; tipo: string; gravidade: Gravidade; titulo: string; descricao: string; acao: string; entidade: { nivel: Nivel; id: string; nome: string } | null; valor: string | null; }
+export interface AlertasResponse { alertas: AlertaDTO[]; avaliado_em: string; regras_puladas: Array<{ tipo: string; motivo: string }>; }
+
+export interface MetricasLinha { investimento: number; resultados: number; custo: number | null; impressoes: number; alcance: number | null; frequencia: number | null; cliques_link: number; ctr: number | null; cpc: number | null; cpm: number | null; receita: number | null; roas: number | null; }
+export interface EntidadeLinha {
+  id: string; nivel: 'campanha' | 'conjunto' | 'anuncio'; nome: string;
+  status: EntityStatus; status_meta: string | null; entregando: boolean;
+  orcamento: { tipo: 'diario' | 'total' | 'no_conjunto' | 'na_campanha'; valor: number | null } | null;
+  aprendizado: Aprendizado; objetivo: string | null; objetivo_label: string | null; resultado: ResultadoInfo;
+  filhos: number; metricas: MetricasLinha; problemas: string[];
+  thumb: string | null; criativo_key: string | null; // ad level only (thumb = API path, see midia)
+}
+export interface CampanhasResponse { periodo: PeriodoDTO; linhas: EntidadeLinha[]; totais: MetricasLinha; } // GET campanhas?nivel=campanha | ?nivel=conjunto&pai=<campaignId> | ?nivel=anuncio&pai=<adsetId>; &status=ativos|todos (default ativos = ativo or spent in period)
+
+export interface CriativoCard {
+  key: string; tipo: 'video' | 'imagem' | 'carrossel' | 'outro'; thumb: string | null; titulo: string | null;
+  anuncios: number; campanhas: number; ativo: boolean; dinamico: boolean; ativos_no_criativo: number;
+  metricas: MetricasLinha & { gancho: number | null; thruplays: number | null; retencao_100: number | null };
+  fadiga: FadigaStatus;
+}
+export interface CriativosResponse { periodo: PeriodoDTO; resultado: ResultadoInfo; criativos: CriativoCard[]; pouco_volume: CriativoCard[]; criterio_volume: string; }
+export interface CriativoDetalheResponse {
+  periodo: PeriodoDTO; resultado: ResultadoInfo; criativo: CriativoCard & { duracao_s: number | null; video: string | null; textos: Array<{ titulo: string | null; corpo: string | null; cta: string | null }>; primeira_vez: string | null; ultima_vez: string | null };
+  retencao: { p25: number | null; p50: number | null; p75: number | null; p100: number | null; base: 'reproducoes' } | null; // % of video plays
+  diario: DiaDTO[];
+  vida: { dias: Array<{ data: string; ctr: number | null; custo: number | null; frequencia: number | null; investimento: number }>; fadiga: { status: FadigaStatus; motivo: string; ctr_inicio: number | null; ctr_recente: number | null } };
+  anuncios: Array<{ id: string; nome: string; campanha: string; conjunto: string; status: EntityStatus; metricas: MetricasLinha }>;
+}
+// midia: GET /api/traffic/:clientId/midia/:key/thumb  → image bytes (Cache-Control private, max-age=86400) | 404
+//        GET /api/traffic/:clientId/midia/:key/video  → 302 to a fresh Meta source URL | 404
+// `thumb` and `video` fields in DTOs are these relative API paths (URL-encode the key), or null.
+
+export interface LeadDTO { id: string; criado_em: string; nome: string | null; email: string | null; telefone: string | null; formulario: string | null; campanha: string | null; conjunto: string | null; anuncio: string | null; organico: boolean; plataforma: string | null; }
+export interface LeadsResponse { leads: LeadDTO[]; proximo: string | null; total: number; formularios: Array<{ id: string; nome: string }>; } // GET leads?periodo=&cursor=&q=&formulario=&campanha=  (limit 50)
+export interface LeadDetalheResponse { lead: LeadDTO & { campos: Array<{ nome: string; valor: string }> }; linha_tempo: Array<{ em: string; texto: string }>; }
+// GET leads.csv?periodo=&q=&formulario= → text/csv; charset=utf-8, BOM, `;` separator, formula-injection neutralized (prefix ' when a cell starts with = + - @ tab CR)
+
+export type Recorte = 'estado' | 'posicionamento' | 'idade_genero';
+export interface PublicoLinha { chave: string; label: string; investimento: number; resultados: number; custo: number | null; impressoes: number; ctr: number | null; pct_investimento: number; pct_resultados: number | null; }
+export interface PublicosResponse { periodo: PeriodoDTO; resultado: ResultadoInfo; recorte: Recorte; linhas: PublicoLinha[]; nota: string; atualizado_em: string | null; } // nota explains reach is not summed
+
+export interface StatusResponse {
+  conta: { id: string; nome: string | null; status: number | null; status_label: string; motivo_bloqueio: string | null; limite_gasto: number | null; gasto_total: number | null; restante_pct: number | null; moeda: string | null };
+  token: { valido: boolean; mensagem: string | null };
+  sync: { rodando: boolean; ultima_ok: string | null; ultimo_erro: { em: string; job: string; mensagem: string } | null; rotinas: Array<{ job: string; label: string; ultima_execucao: string | null; status: 'ok' | 'erro' | 'rodando' | 'parcial' | null; duracao_ms: number | null; linhas: number | null; mensagem: string | null; proxima: string | null }> };
+  cobertura: { primeiro_dia: string | null; ultimo_dia: string | null; dias: number; lacunas: LacunaDTO[] };
+  paginas: Array<{ id: string; nome: string | null; formularios: number; leads_meta: number | null; leads_baixados: number }>;
+  uso_api: { conta_pct: number | null; app_pct: number | null; em: string | null } | null;
+}
+export interface SyncResponse { iniciado: boolean; motivo: string | null; } // POST sync (409 when running)
+export interface ConfigResponse { metas: MetasDTO; } // GET config, PUT config body: { tipo_resultado, custo_meta, verba_mes, meta_resultados_mes }
+// marcos: GET marcos → { marcos: Array<{id,data,texto}> }; POST marcos {data,texto} → {marco}; DELETE marcos/:id → {ok:true}
