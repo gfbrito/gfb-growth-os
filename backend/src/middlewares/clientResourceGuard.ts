@@ -16,7 +16,7 @@ type Resolver = (id: string) => Promise<string | null | undefined>;
 const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }> = [
   {
     // /api/launches/groups/:id (precisa vir antes de /api/launches/:id)
-    pattern: /^\/api\/launches\/groups\/([^/]+)/,
+    pattern: /^\/api\/launches\/groups\/([^/]+)/i,
     resolve: async (id) => {
       const g = await prisma.launchGroup.findUnique({ where: { id }, select: { launchId: true } });
       if (!g) return undefined;
@@ -24,11 +24,11 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     },
   },
   {
-    pattern: /^\/api\/launches\/(?!groups$|groups\/|participant-webhook$)([^/]+)/,
+    pattern: /^\/api\/launches\/(?!groups$|groups\/|participant-webhook$)([^/]+)/i,
     resolve: async (id) => (await prisma.launch.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/tasks\/(?!config$)([^/]+)/,
+    pattern: /^\/api\/tasks\/(?!config$)([^/]+)/i,
     // Tarefa sem cliente é interna da agência: cliente nunca acessa
     resolve: async (id) => {
       const t = await prisma.task.findUnique({ where: { id }, select: { clientId: true } });
@@ -36,33 +36,33 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     },
   },
   {
-    pattern: /^\/api\/crm\/leads\/([^/]+)/,
+    pattern: /^\/api\/crm\/leads\/([^/]+)/i,
     resolve: async (id) => (await prisma.lead.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/crm\/automations\/([^/]+)/,
+    pattern: /^\/api\/crm\/automations\/([^/]+)/i,
     resolve: async (id) => (await prisma.automationRule.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/crm\/notifications\/([^/]+)/,
+    pattern: /^\/api\/crm\/notifications\/([^/]+)/i,
     resolve: async (id) =>
       (await prisma.operationalNotification.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/crm\/recovery\/([^/]+)/,
+    pattern: /^\/api\/crm\/recovery\/([^/]+)/i,
     resolve: async (id) => (await prisma.recoveryItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/crm\/conversions\/rules\/([^/]+)/,
+    pattern: /^\/api\/crm\/conversions\/rules\/([^/]+)/i,
     resolve: async (id) => (await prisma.conversionRule.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/crm\/conversions\/review-queue\/([^/]+)/,
+    pattern: /^\/api\/crm\/conversions\/review-queue\/([^/]+)/i,
     resolve: async (id) =>
       (await prisma.conversionReviewQueueItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/media\/jobs\/([^/]+)/,
+    pattern: /^\/api\/media\/jobs\/([^/]+)/i,
     resolve: async (id) => {
       const j = await prisma.mediaJob.findUnique({ where: { id }, select: { clientId: true } });
       return j ? j.clientId ?? "__agency__" : undefined;
@@ -70,7 +70,7 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
   },
   {
     // Chips compartilhados (sem cliente) podem ser consultados; de outro cliente, não
-    pattern: /^\/api\/whatsapp\/(?:instances|connect)\/([^/]+)/,
+    pattern: /^\/api\/whatsapp\/(?:instances|connect)\/([^/]+)/i,
     resolve: async (instanceKey) => {
       const i = await prisma.whatsAppInstance.findUnique({ where: { instanceKey }, select: { clientId: true } });
       return i ? i.clientId : undefined;
@@ -78,11 +78,11 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     allowShared: true,
   },
   {
-    pattern: /^\/api\/organic\/([^/]+)/,
+    pattern: /^\/api\/organic\/([^/]+)/i,
     resolve: async (clientId) => clientId,
   },
   {
-    pattern: /^\/api\/dashboard\/client\/([^/]+)/,
+    pattern: /^\/api\/dashboard\/client\/([^/]+)/i,
     resolve: async (clientId) => clientId,
   },
 ];

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   TrendingUp,
   LayoutDashboard,
@@ -7,13 +7,13 @@ import {
   LogOut,
   Users,
   KeyRound,
+  Menu,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
 import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
 import { ClientRegistration } from './components/ClientRegistration';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
-import { OrganicPanel } from './components/organic/OrganicPanel';
 import { ClientDashboard } from './components/ClientDashboard';
 import { ClientReports } from './components/ClientReports';
 import { ClientCrm } from './components/ClientCrm';
@@ -23,7 +23,34 @@ import { ClientMiniClickUp } from './components/ClientMiniClickUp';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { type AuthUser, isClientUser, logout } from './auth';
 
+const OrganicPanel = lazy(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+
 type AgencyView = 'clients' | 'users' | 'new-client' | 'edit-client' | 'client-portal';
+
+// Abaixo deste breakpoint a sidebar do cliente vira drawer off-canvas (ver "app shell mobile" no index.css)
+const SHELL_DRAWER_QUERY = '(max-width: 900px)';
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : false,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+const GROWTH_ROLE_LABEL: Record<AuthUser['growthRole'], string> = {
+  MASTER_AGENCY: 'Agência',
+  AGENCY_OPERATOR: 'Operador da agência',
+  CLIENT_OWNER: 'Dono da conta',
+  CLIENT_ATTENDANT: 'Atendimento',
+};
 
 export function App({ user }: { user: AuthUser }) {
   // O perfil vem do usuário logado. Operadores da agência usam a mesma visão da agência;
@@ -47,6 +74,51 @@ export function App({ user }: { user: AuthUser }) {
   const [clientTab, setClientTab] = useState<ClientNavTab>('organic');
   const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
   const [whatsappSubTab, setWhatsappSubTab] = useState<WhatsAppSubTab>('groups');
+
+  // Drawer de navegação (mobile)
+  const isDrawerLayout = useMediaQuery(SHELL_DRAWER_QUERY);
+  const [navOpen, setNavOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerOpen = isDrawerLayout && navOpen && agencyView === 'client-portal';
+
+  const closeNav = useCallback((restoreFocus = true) => {
+    setNavOpen(false);
+    if (restoreFocus) {
+      // devolve o foco ao botão que abriu o menu
+      requestAnimationFrame(() => menuButtonRef.current?.focus());
+    }
+  }, []);
+
+  // Fecha o drawer ao voltar para desktop ou sair do portal
+  useEffect(() => {
+    if (!isDrawerLayout || agencyView !== 'client-portal') setNavOpen(false);
+  }, [isDrawerLayout, agencyView]);
+
+  // Esc fecha (mesmo com foco fora do drawer) e trava o scroll do body enquanto aberto
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNav();
+    };
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerOpen, closeNav]);
+
+  // Navegação a partir do drawer: fecha e leva o foco ao conteúdo
+  const handleDrawerNavigate = useCallback(() => {
+    if (!isDrawerLayout) return;
+    setNavOpen(false);
+    requestAnimationFrame(() => {
+      const main = document.getElementById('client-main');
+      main?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+    });
+  }, [isDrawerLayout]);
 
   // Load clients on initial mount
   useEffect(() => {
@@ -90,9 +162,10 @@ export function App({ user }: { user: AuthUser }) {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+    <div className="app-root" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
       {/* Global Top Navbar (Dark GFB Theme) */}
       <header
+        className={`app-header${agencyView === 'client-portal' && activeClient ? ' app-header--portal' : ''}`}
         style={{
           borderBottom: '1px solid var(--border-subtle)',
           background: 'rgba(9, 13, 20, 0.95)',
@@ -106,9 +179,24 @@ export function App({ user }: { user: AuthUser }) {
           justifyContent: 'space-between',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="app-header__left" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          {/* Hamburger (só aparece no layout mobile, dentro do portal do cliente) */}
+          {agencyView === 'client-portal' && activeClient && (
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="app-menu-btn"
+              onClick={() => setNavOpen((o) => !o)}
+              aria-label={drawerOpen ? 'Fechar menu do cliente' : 'Abrir menu do cliente'}
+              aria-expanded={drawerOpen}
+              aria-controls="client-sidebar"
+            >
+              <Menu size={20} />
+            </button>
+          )}
           {/* Logo Mark */}
           <div
+            className="app-header__brand"
             onClick={goToAgency}
             style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
           >
@@ -127,28 +215,30 @@ export function App({ user }: { user: AuthUser }) {
             >
               <TrendingUp size={17} color="var(--accent-green)" />
             </div>
-            <div>
+            <div className="app-header__wordmark">
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: '#fff' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
-                <span className="badge" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
+                <span className="badge app-header__version" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
                   v2.4
                 </span>
               </div>
-              <div style={{ fontSize: '0.65rem', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
+              <div className="app-header__tagline" style={{ fontSize: '0.65rem', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
                 TRAFFIC · CAPI GATEWAY · CRM · ORGANIC
               </div>
             </div>
           </div>
 
-          <div style={{ height: '20px', width: '1px', background: 'var(--border-subtle)' }} />
+          <div className="app-header__sep" style={{ height: '20px', width: '1px', background: 'var(--border-subtle)' }} />
 
           {/* Active Section Indicator & Breadcrumbs */}
           {agencyView === 'client-portal' && activeClient ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="app-crumbs" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               {!clientUser && (<>
               <button
+                className="app-crumbs__back"
+                aria-label="Voltar para clientes"
                 onClick={goToAgency}
                 style={{
                   display: 'inline-flex',
@@ -167,13 +257,14 @@ export function App({ user }: { user: AuthUser }) {
                 <ArrowLeft size={13} />
                 Clientes
               </button>
-              <ChevronRight size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               </>)}
-              <span style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
+              <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
                 {activeClient.tradeName || activeClient.name}
               </span>
-              <ChevronRight size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               <span
+                className="app-crumbs__tab"
                 style={{
                   fontSize: '0.74rem',
                   fontWeight: 700,
@@ -187,7 +278,7 @@ export function App({ user }: { user: AuthUser }) {
               </span>
             </div>
           ) : !clientUser ? (
-            <nav style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
+            <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
               {[
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
@@ -217,7 +308,7 @@ export function App({ user }: { user: AuthUser }) {
                       }}
                     >
                       <Icon size={14} color={active ? '#0EA5E9' : 'currentColor'} />
-                      {t.label}
+                      <span className="app-agency-nav__label">{t.label}</span>
                     </button>
                   );
                 })}
@@ -226,10 +317,10 @@ export function App({ user }: { user: AuthUser }) {
         </div>
 
         {/* Right Status & Profile */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           {/* Usuário logado */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
-            <div style={{ textAlign: 'right', lineHeight: 1.2 }}>
+          <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
+            <div className="app-header__user-text" style={{ textAlign: 'right', lineHeight: 1.2 }}>
               <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
               <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
@@ -259,7 +350,11 @@ export function App({ user }: { user: AuthUser }) {
 
       {/* Main Content Area */}
       {agencyView === 'client-portal' && activeClient ? (
-        <div style={{ display: 'flex', flex: 1, minHeight: 'calc(100vh - 58px)' }}>
+        <div className="app-shell" style={{ display: 'flex', flex: 1, minHeight: 'calc(100vh - 58px)' }}>
+          {/* Backdrop do drawer (mobile) */}
+          {drawerOpen && (
+            <div className="app-drawer-backdrop" onClick={() => closeNav()} aria-hidden="true" />
+          )}
           {/* Client Left Navigation Sidebar */}
           <ClientSidebar
             activeTab={clientTab}
@@ -271,13 +366,27 @@ export function App({ user }: { user: AuthUser }) {
             clientName={activeClient.tradeName || activeClient.name}
             onSwitchToAgency={goToAgency}
             userRole={userRole}
+            currentUserName={user.name || undefined}
+            currentUserRoleLabel={GROWTH_ROLE_LABEL[user.growthRole]}
+            isDrawer={isDrawerLayout}
+            drawerOpen={drawerOpen}
+            onRequestClose={() => closeNav()}
+            onNavigate={handleDrawerNavigate}
           />
 
           {/* Client Main Workspace */}
-          <main style={{ flex: 1, padding: '24px 28px', overflowY: 'auto', background: 'var(--bg-canvas)' }}>
+          <main id="client-main" tabIndex={-1} className="app-main" style={{ flex: 1, minWidth: 0, padding: '24px 28px', overflowY: 'auto', background: 'var(--bg-canvas)', outline: 'none' }}>
             <ErrorBoundary>
               {clientTab === 'organic' && (
-                <OrganicPanel client={activeClient} />
+                <Suspense
+                  fallback={
+                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                      Carregando painel orgânico…
+                    </div>
+                  }
+                >
+                  <OrganicPanel client={activeClient} userRole={userRole} />
+                </Suspense>
               )}
               {clientTab === 'dashboard' && (
                 <ClientDashboard
@@ -319,7 +428,7 @@ export function App({ user }: { user: AuthUser }) {
           </main>
         </div>
       ) : (
-        <main style={{ flex: 1, padding: '32px 28px' }}>
+        <main className="app-main app-main--agency" style={{ flex: 1, minWidth: 0, padding: '32px 28px' }}>
           <ErrorBoundary>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>

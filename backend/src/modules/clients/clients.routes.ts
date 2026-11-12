@@ -1,9 +1,12 @@
 import { Router, Request, Response, NextFunction, RequestHandler } from "express";
 import { Prisma, Client } from "@prisma/client";
 import { triggerClientSync } from "../organic/organic.sync.js";
+import { redact } from "../organic/organic.graph.js";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
+import { rateLimit } from "../../middlewares/rateLimit.js";
 
-const router = Router();
+// caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
+const router = Router({ caseSensitive: true });
 
 /**
  * Cadastro de clientes — persistido em Postgres (model Client do Prisma).
@@ -49,11 +52,62 @@ async function findScopedClient(scope: ClientScope, id: string): Promise<Client 
   return prisma.client.findFirst({ where: { id, organizationId: scope.orgId } });
 }
 
-/** Remove chaves null (o arquivo JSON antigo simplesmente não tinha essas chaves). */
+/**
+ * Remove chaves null (o arquivo JSON antigo simplesmente não tinha essas chaves).
+ * O metaToken NUNCA sai na resposta: quando o objeto o contém, devolve só
+ * hasMetaToken e metaTokenLast4.
+ */
 function serializeClient(client: Record<string, unknown>): Record<string, unknown> {
+  const { metaToken, ...rest } = client;
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(client)) if (v !== null) out[k] = v;
+  for (const [k, v] of Object.entries(rest)) if (v !== null) out[k] = v;
+  if ("metaToken" in client) {
+    const hasMetaToken = typeof metaToken === "string" && metaToken.length > 0;
+    out.hasMetaToken = hasMetaToken;
+    out.metaTokenLast4 = hasMetaToken && metaToken.length >= 8 ? metaToken.slice(-4) : null;
+  }
   return out;
+}
+
+function forbidClientUser(res: Response): void {
+  res.status(403).json({ error: "Acesso negado", code: "ACESSO_NEGADO" });
+}
+
+/** Token novo só quando vier string não vazia; vazio/ausente/null = manter o atual. */
+function newMetaToken(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  return t ? t : undefined;
+}
+
+/** Chave canônica (ids ordenados) do conjunto de contas do Instagram salvo. */
+function igIdSet(v: unknown): string {
+  if (!Array.isArray(v)) return "";
+  return v
+    .map((a) => (a && typeof a === "object" ? String((a as { id?: unknown }).id ?? "") : ""))
+    .filter(Boolean)
+    .sort()
+    .join(",");
+}
+
+const IG_ID_RE = /^\d{5,20}$/;
+
+/** Valida ids de Instagram (entram no caminho das chamadas à Graph API). Devolve a mensagem de erro ou null. */
+function invalidInstagramIds(body: Record<string, any>): string | null {
+  const accounts = body.selectedInstagramAccounts;
+  if (accounts !== undefined && accounts !== null) {
+    if (!Array.isArray(accounts)) return "selectedInstagramAccounts deve ser uma lista";
+    for (const a of accounts) {
+      const id = a && typeof a === "object" ? (a as { id?: unknown }).id : undefined;
+      if (typeof id !== "string" || !IG_ID_RE.test(id)) return "ID de conta do Instagram inválido";
+    }
+  }
+  const ids = body.selectedInstagramIds;
+  if (ids !== undefined && ids !== null) {
+    if (!Array.isArray(ids)) return "selectedInstagramIds deve ser uma lista";
+    for (const id of ids) if (typeof id !== "string" || !IG_ID_RE.test(id)) return "ID de conta do Instagram inválido";
+  }
+  return null;
 }
 
 function generateSlug(name: string): string {
@@ -108,7 +162,7 @@ const STR_OPT = [
   "addressStreet", "addressNumber", "addressComplement", "addressNeighborhood", "addressCity",
   "addressState", "addressZip", "segment", "website", "instagramHandle", "managerId", "origin",
   "relationshipStartDate", "billingEmail", "billingNotes", "contractStartDate", "contractEndDate",
-  "adjustmentIndex", "adjustmentDate", "contractFileUrl", "cancellationReason", "metaToken",
+  "adjustmentIndex", "adjustmentDate", "contractFileUrl", "cancellationReason",
   "metaBusinessId", "metaPageId", "metaPageName", "metaIgAccountId", "mainObjective", "internalNotes",
   "assignedGestorId", "pixelKey", "pixelId", "wabaAccountId", "wabaDatasetId",
 ] as const;
@@ -142,6 +196,9 @@ function buildUpdateData(body: Record<string, any>): Prisma.ClientUncheckedUpdat
   for (const k of BOOL) if (has(k) && body[k] !== null) data[k] = !!body[k];
   for (const k of STR_ARR) if (has(k)) data[k] = toStrArr(body[k]);
   for (const k of JSON_ARR) if (has(k)) data[k] = toJson(Array.isArray(body[k]) ? body[k] : []);
+  // metaToken: só substitui quando vier preenchido (o GET não devolve mais o token)
+  const token = newMetaToken(body.metaToken);
+  if (token) data.metaToken = token;
 
   return data as Prisma.ClientUncheckedUpdateInput;
 }
@@ -197,7 +254,6 @@ router.get("/api/clients/:id", asyncHandler(async (req: Request, res: Response, 
   if (!client) {
     return res.status(404).json({ error: "Cliente não encontrado" });
   }
-  // Obs: metaToken continua sendo devolvido (o formulário de edição o reutiliza)
   res.json({ client: serializeClient(client) });
 }));
 
@@ -214,6 +270,9 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
   if (!body.name || !String(body.name).trim()) {
     return res.status(400).json({ error: "Nome do cliente é obrigatório" });
   }
+  const igError = invalidInstagramIds(body);
+  if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
+  const metaToken = newMetaToken(body.metaToken);
 
   const now = nowIso();
   const buildData = (slug: string): Prisma.ClientUncheckedCreateInput => ({
@@ -261,8 +320,8 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
     cancellationReason: body.cancellationReason || undefined,
     adBudgetCents: toBig(body.adBudgetCents || 0),
     adBudgetPayer: body.adBudgetPayer || "CLIENTE",
-    metaToken: body.metaToken || undefined,
-    metaTokenValid: body.metaTokenValid !== undefined ? !!body.metaTokenValid : !!body.metaToken,
+    metaToken,
+    metaTokenValid: body.metaTokenValid !== undefined ? !!body.metaTokenValid : !!metaToken,
     metaBusinessId: body.metaBusinessId || undefined,
     metaPageId: body.metaPageId || undefined,
     metaPageName: body.metaPageName || undefined,
@@ -321,6 +380,11 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
 router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) => {
   const scope = resolveScope(req, res);
   if (!scope) return;
+  if (scope.isClientUser) return forbidClientUser(res);
+
+  const body: Record<string, any> = req.body || {};
+  const igError = invalidInstagramIds(body);
+  if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
 
   const existing = await findScopedClient(scope, String(req.params.id));
   if (!existing) {
@@ -330,12 +394,16 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
   // Merge parcial: id, organizationId, slug e createdAt são imutáveis
   const updated = await prisma.client.update({
     where: { id: existing.id },
-    data: { ...buildUpdateData(req.body || {}), updatedAt: nowIso() },
+    data: { ...buildUpdateData(body), updatedAt: nowIso() },
   });
 
-  // Token ou contas do Instagram alterados: sincroniza de novo
+  // Sincroniza de novo só com token novo ou quando o conjunto de contas do Instagram mudou
+  const tokenChanged = newMetaToken(body.metaToken) !== undefined && newMetaToken(body.metaToken) !== existing.metaToken;
+  const igChanged =
+    body.selectedInstagramAccounts !== undefined &&
+    igIdSet(existing.selectedInstagramAccounts) !== igIdSet(updated.selectedInstagramAccounts);
   if (
-    (req.body.metaToken !== undefined || req.body.selectedInstagramAccounts !== undefined) &&
+    (tokenChanged || igChanged) &&
     updated.metaToken &&
     Array.isArray(updated.selectedInstagramAccounts) &&
     updated.selectedInstagramAccounts.length
@@ -404,11 +472,7 @@ async function validateMetaToken(token: string) {
           debugData?.error?.message ||
           adData?.error?.message ||
           "Token inválido ou expirado";
-        return {
-          valid: false,
-          error: rawError,
-          details: { meData, debugData, adData },
-        };
+        return { valid: false, error: redact(String(rawError)) };
       }
     }
 
@@ -458,7 +522,12 @@ async function validateMetaToken(token: string) {
 
     const businesses = Array.isArray(bizData?.data) ? bizData.data : [];
     const rawAdAccounts = Array.isArray(adData?.data) ? adData.data : [];
-    const pages = Array.isArray(pageData?.data) ? pageData.data : [];
+    // Remove o access_token de cada página: nunca vai para o navegador
+    const pages = (Array.isArray(pageData?.data) ? pageData.data : []).map((p: any) => {
+      if (!p || typeof p !== "object") return p;
+      const { access_token: _pageToken, ...page } = p;
+      return page;
+    });
 
     // Formata contas de anúncios com identificadores limpos
     const adAccounts = rawAdAccounts.map((acc: any) => ({
@@ -545,16 +614,33 @@ async function validateMetaToken(token: string) {
     return {
       valid: false,
       error: "Erro ao comunicar com a API da Meta",
-      details: err.message,
+      details: redact(String(err?.message ?? err)),
     };
   }
 }
 
+/** Só papéis da agência validam tokens Meta (evita oráculo de tokens para usuários-cliente). */
+const requireAgency: RequestHandler = (req, res, next) => {
+  const scope = resolveScope(req, res);
+  if (!scope) return;
+  if (scope.isClientUser) return forbidClientUser(res);
+  next();
+};
+
+// Compartilhado pelas duas rotas de validação: 10 chamadas/min por usuário
+const validateTokenLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 10,
+  key: (req) => (req.user?.id ? `user:${req.user.id}` : ""),
+});
+
 // POST /api/clients/validate-meta-token — Validação standalone (ex: na tela de novo cliente)
 router.post(
   "/api/clients/validate-meta-token",
+  requireAgency,
+  validateTokenLimiter,
   asyncHandler(async (req: Request, res: Response) => {
-    const { token } = req.body;
+    const token = newMetaToken(req.body?.token);
     if (!token) {
       return res.status(400).json({ valid: false, error: "Token é obrigatório" });
     }
@@ -565,8 +651,11 @@ router.post(
 );
 
 // POST /api/clients/:id/validate-meta-token — Validação e vinculo a cliente existente
+// Sem token no body, usa o token salvo do cliente (o formulário de edição lista as contas sem ver o token).
 router.post(
   "/api/clients/:id/validate-meta-token",
+  requireAgency,
+  validateTokenLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const scope = resolveScope(req, res);
     if (!scope) return;
@@ -576,13 +665,14 @@ router.post(
       return res.status(404).json({ valid: false, error: "Cliente não encontrado" });
     }
 
-    const { token } = req.body;
+    const token = newMetaToken(req.body?.token) ?? newMetaToken(client.metaToken);
     if (!token) {
-      return res.status(400).json({ valid: false, error: "Token é obrigatório" });
+      return res.status(400).json({ valid: false, error: "Cliente sem token salvo. Informe um token." });
     }
 
     const result = await validateMetaToken(token);
-    if (result.valid) {
+    // Só marca como válido quando o token validado é o que está salvo
+    if (result.valid && token === newMetaToken(client.metaToken)) {
       await prisma.client.update({
         where: { id: client.id },
         data: {

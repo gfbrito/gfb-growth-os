@@ -29,6 +29,8 @@ import { authUserMiddleware, requireApiAuth, enforceClientScope, loadAuthenticat
 const app = express();
 // Atrás do Traefik (Easypanel): confia no X-Forwarded-* para IP real e cookie secure
 app.set("trust proxy", 1);
+// Rotas case-sensitive: "/API/..." não pode casar com "/api/..." por fora do portão de auth
+app.set("case sensitive routing", true);
 const server = http.createServer(app);
 
 // Realtime Socket.IO configuration
@@ -106,6 +108,18 @@ app.use(
 app.use(cookieParser(env.COOKIE_SECRET));
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+// Routers criados com Router() não herdam "case sensitive routing": prefixo /api com
+// caixa diferente (ex.: "/API/organic/...") é recusado antes de chegar a qualquer router.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const head = req.path.slice(0, 5);
+  if (head.toLowerCase() === "/api/" || req.path.toLowerCase() === "/api") {
+    if (!req.path.startsWith("/api")) {
+      res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+      return;
+    }
+  }
+  next();
+});
 app.use(authUserMiddleware);
 app.use(requireApiAuth);
 app.use(enforceClientScope);

@@ -1,268 +1,206 @@
-import React from 'react';
-import {
-  X,
-  Printer,
-  Sparkles,
-  Trophy,
-  CheckCircle2,
-  Calendar,
-  Layers,
-  Users,
-  Radio,
-  Eye,
-  Heart,
-} from 'lucide-react';
-import type { OrganicKpisState, OrganicPost } from './organic.types';
+import { useMemo, useState } from 'react';
+import { Printer } from 'lucide-react';
+import type { BoletimResponse } from './organic.types';
+import { Modal } from './ui/Modal';
+import { useOrganic, useOrganicApi } from './ui/api';
+import { DataGate, PartialBadge } from './ui/StateViews';
+import { KpiCard } from './ui/KpiCard';
+import { PostCard } from './ui/PostCard';
+import { kpiLabel } from './ui/glossary';
+import { TZ, fmtInt, fmtPct, fmtSigned, fmtDateTimeBRT, DASH } from './ui/format';
 
-interface OrganicReportModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  perfil: string;
-  clientName: string;
-  mes: string;
-  kpis: OrganicKpisState;
-  topPosts: OrganicPost[];
-  temaCampeao: string;
-  semanasComMetaCumprida: string;
+interface MesOpcao { value: string; label: string; }
+
+/** Mês corrente em Brasília como {ano, mes(1-12)}. */
+function mesAtualBRT(): { ano: number; mes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  const ano = Number(parts.find((p) => p.type === 'year')?.value);
+  const mes = Number(parts.find((p) => p.type === 'month')?.value);
+  return { ano, mes };
 }
 
-export function OrganicReportModal({
-  isOpen,
-  onClose,
-  perfil,
-  clientName,
-  mes,
-  kpis,
-  topPosts,
-  temaCampeao,
-  semanasComMetaCumprida,
-}: OrganicReportModalProps) {
-  if (!isOpen) return null;
+function ultimos12Meses(): MesOpcao[] {
+  const { ano, mes } = mesAtualBRT();
+  const nomeMes = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+  const out: MesOpcao[] = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(Date.UTC(ano, mes - 1 - i, 15));
+    const value = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const label = nomeMes.format(d) + (i === 0 ? ' (em andamento)' : '');
+    out.push({ value, label });
+  }
+  return out;
+}
 
-  const handlePrint = () => {
-    window.print();
-  };
+function capitalizarPrimeira(t: string): string {
+  return t ? t.charAt(0).toLocaleUpperCase('pt-BR') + t.slice(1) : t;
+}
+
+function plural(n: number, um: string, varios: string) {
+  return n === 1 ? um : varios;
+}
+
+function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string }) {
+  const k = b.kpis;
+  const comp = b.periodo.comparacao?.label ?? null;
+  const seg = kpiLabel('seguidores');
+  const alc = kpiLabel('alcance', k.alcance.metodo);
+  const ce = kpiLabel('contasEngajadas', k.contasEngajadas.metodo);
+  const inter = kpiLabel('interacoes');
+  const taxa = kpiLabel('taxaEngajamento', k.taxaEngajamento.metodo);
+  const fora = kpiLabel('foraDaBolhaPct', k.foraDaBolhaPct.metodo);
+  const views = kpiLabel('views');
+  const toques = kpiLabel('toquesPerfil');
+  const cob = b.periodo.cobertura;
+  const s = b.semanas;
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(0, 0, 0, 0.85)',
-        backdropFilter: 'blur(6px)',
-        zIndex: 110,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          width: '840px',
-          maxWidth: '95vw',
-          maxHeight: '92vh',
-          background: '#0B1120',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
-          borderRadius: '16px',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Actions Bar (hidden when printing) */}
-        <div
-          className="no-print"
-          style={{
-            padding: '16px 24px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'rgba(255, 255, 255, 0.02)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge badge-green" style={{ fontSize: '0.72rem' }}>
-              BOLETIM EXECUTIVO MENSAL
-            </span>
-            <span style={{ fontSize: '0.8rem', color: '#94A3B8' }}>{mes}</span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              onClick={handlePrint}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '8px',
-                background: '#10B981',
-                color: '#fff',
-                border: 'none',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Printer size={14} /> Imprimir / Salvar PDF
-            </button>
-            <button
-              onClick={onClose}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: 'none',
-                color: '#94A3B8',
-                borderRadius: '8px',
-                padding: '6px',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={18} />
-            </button>
+    <article style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4)' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--o-s3)', flexWrap: 'wrap', borderBottom: '1px solid var(--o-border)', paddingBottom: 'var(--o-s3)' }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="o-label">Boletim mensal do Instagram</div>
+          <h3 style={{ margin: '4px 0 0', fontSize: 'var(--o-fs-h)', color: 'var(--o-text)' }}>{capitalizarPrimeira(b.rotuloMes)}</h3>
+          <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+            {clientName ? `${clientName} · ` : ''}@{b.perfil}
           </div>
         </div>
-
-        {/* Printable Document Body */}
-        <div
-          id="boletim-imprimivel"
-          style={{
-            padding: '36px 40px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '24px',
-            color: '#F1F5F9',
-          }}
-        >
-          {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid rgba(255, 255, 255, 0.1)', paddingBottom: '20px' }}>
-            <div>
-              <div style={{ fontSize: '0.75rem', letterSpacing: '0.08em', color: '#10B981', fontWeight: 800 }}>
-                GFB DIGITAL · RELATÓRIO EXECUTIVO DE REDES SOCIAIS
-              </div>
-              <h1 style={{ margin: '6px 0 2px', fontSize: '1.6rem', fontWeight: 800, color: '#fff' }}>
-                Boletim Mensal Orgânico · {clientName}
-              </h1>
-              <div style={{ fontSize: '0.88rem', color: '#94A3B8' }}>
-                Instagram: <strong style={{ color: '#38BDF8' }}>@{perfil}</strong> · Período de Análise: <strong>{mes}</strong>
-              </div>
-            </div>
-
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.7rem', color: '#64748B' }}>Emissão Oficial</div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#E2E8F0' }}>
-                {new Date().toLocaleDateString('pt-BR')}
-              </div>
-            </div>
-          </div>
-
-          {/* KPI Summary 4-Col */}
-          <div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-              1. Indicadores Principais de Performance
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', padding: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '0.7rem', color: '#64748B' }}>Alcance Total</div>
-                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff' }}>
-                  {kpis.alcance.valor ? kpis.alcance.valor.toLocaleString('pt-BR') : '–'}
-                </div>
-                <div style={{ fontSize: '0.68rem', color: '#10B981' }}>+{kpis.alcance.variacaoPct ?? 0}% vs anterior</div>
-              </div>
-
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', padding: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '0.7rem', color: '#64748B' }}>Visualizações</div>
-                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#8B5CF6' }}>
-                  {kpis.views.valor ? kpis.views.valor.toLocaleString('pt-BR') : '–'}
-                </div>
-                <div style={{ fontSize: '0.68rem', color: '#10B981' }}>+{kpis.views.variacaoPct ?? 0}% vs anterior</div>
-              </div>
-
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', padding: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '0.7rem', color: '#64748B' }}>Saldo de Seguidores</div>
-                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#10B981' }}>
-                  +{kpis.seguidores.saldo}
-                </div>
-                <div style={{ fontSize: '0.68rem', color: '#94A3B8' }}>{(kpis.seguidores?.total ?? 0).toLocaleString('pt-BR')} totais</div>
-              </div>
-
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', padding: '14px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <div style={{ fontSize: '0.7rem', color: '#64748B' }}>Taxa Mediana Engaj.</div>
-                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38BDF8' }}>
-                  {kpis.taxaEngajamento.valor}%
-                </div>
-                <div style={{ fontSize: '0.68rem', color: '#64748B' }}>Benchmark do nicho</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Highlights & Top Content */}
-          <div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-              2. Top 3 Publicações Campeãs do Mês
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {topPosts.slice(0, 3).map((p, idx) => (
-                <div
-                  key={p.id}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.02)',
-                    borderRadius: '8px',
-                    padding: '12px 16px',
-                    border: '1px solid rgba(255, 255, 255, 0.05)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <span style={{ fontWeight: 800, fontSize: '1rem', color: '#F59E0B' }}>#{idx + 1}</span>
-                    <span style={{ fontSize: '0.72rem', background: 'rgba(255, 255, 255, 0.06)', padding: '2px 6px', borderRadius: '4px' }}>
-                      {p.mediaProductType}
-                    </span>
-                    <span style={{ fontSize: '0.82rem', color: '#E2E8F0', maxWidth: '380px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {p.legenda}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '14px', fontSize: '0.76rem' }}>
-                    <span>Alcance: <strong style={{ color: '#fff' }}>{p.reach?.toLocaleString('pt-BR')}</strong></span>
-                    <span>Taxa: <strong style={{ color: '#10B981' }}>{p.taxaEngajamento}%</strong></span>
-                    <span>Salvos: <strong style={{ color: '#38BDF8' }}>{p.saved}</strong></span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Strategic Takeaways */}
-          <div style={{ background: 'rgba(16, 185, 129, 0.08)', borderRadius: '10px', padding: '16px 20px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#34D399', marginBottom: '6px' }}>
-              3. Conclusão & Próximos Passos
-            </div>
-            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.8rem', color: '#CBD5E1', lineHeight: 1.6 }}>
-              <li>
-                <strong>Tema Campeão:</strong> {temaCampeao}. Manter 50% da grade com este direcionamento editorial.
-              </li>
-              <li>
-                <strong>Constância Editorial:</strong> {semanasComMetaCumprida}. Cumprimento de metas acima de 75%.
-              </li>
-              <li>
-                <strong>Validação para Tráfego:</strong> O post #1 atingiu o Percentil 75 e já foi encaminhado para a equipe de mídia paga impulsionar como Dark Post.
-              </li>
-            </ul>
-          </div>
+        <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text-2)', textAlign: 'right' }}>
+          <div>Período: {b.periodo.label}</div>
+          <div>Comparado com: {comp ?? 'sem comparação'}</div>
+          <div>Emitido em {fmtDateTimeBRT(b.emitidoEm)} (horário de Brasília)</div>
         </div>
+      </header>
+
+      {(cob.diasComDados < cob.diasNoPeriodo || b.periodo.incluiProvisorios) && (
+        <div style={{ display: 'flex', gap: 'var(--o-s2)', flexWrap: 'wrap' }}>
+          {cob.diasComDados < cob.diasNoPeriodo && (
+            <PartialBadge tone="warn">Dados em {cob.diasComDados} de {cob.diasNoPeriodo} dias do mês</PartialBadge>
+          )}
+          {b.periodo.incluiProvisorios && <PartialBadge tone="info">Inclui dias com números provisórios</PartialBadge>}
+        </div>
+      )}
+
+      <section aria-labelledby="bol-kpis">
+        <h4 id="bol-kpis" className="o-label" style={{ margin: '0 0 8px' }}>Resultados do mês</h4>
+        <div className="o-grid">
+          <KpiCard
+            label={seg.label}
+            tooltip={seg.tooltip}
+            value={fmtInt(k.seguidores.total)}
+            variacao={k.seguidores.variacao}
+            comparadoCom={comp}
+            sub={`Saldo ${fmtSigned(k.seguidores.saldo)} · novos ${fmtInt(k.seguidores.ganhos)} · deixaram de seguir ${fmtInt(k.seguidores.perdidos)}`}
+          />
+          <KpiCard
+            label={alc.label}
+            tooltip={alc.tooltip}
+            value={fmtInt(k.alcance.valor)}
+            variacao={k.alcance.variacao}
+            comparadoCom={comp}
+            sub={k.alcance.medianaPorPost != null ? `Mediana por post: ${fmtInt(k.alcance.medianaPorPost)} (n=${fmtInt(k.alcance.nPosts)})` : undefined}
+          />
+          <KpiCard label={ce.label} tooltip={ce.tooltip} value={fmtInt(k.contasEngajadas.valor)} variacao={k.contasEngajadas.variacao} comparadoCom={comp} />
+          <KpiCard label={inter.label} tooltip={inter.tooltip} value={fmtInt(k.interacoes.valor)} variacao={k.interacoes.variacao} comparadoCom={comp} />
+          <KpiCard label={taxa.label} tooltip={taxa.tooltip} value={fmtPct(k.taxaEngajamento.valor, 2)} variacao={k.taxaEngajamento.variacao} comparadoCom={comp} />
+          <KpiCard label={fora.label} tooltip={fora.tooltip} value={fmtPct(k.foraDaBolhaPct.valor, 1)} variacao={k.foraDaBolhaPct.variacao} comparadoCom={comp} />
+          <KpiCard label={views.label} tooltip={views.tooltip} value={fmtInt(k.views.valor)} variacao={k.views.variacao} comparadoCom={comp} />
+          <KpiCard label={toques.label} tooltip={toques.tooltip} value={fmtInt(k.toquesPerfil.valor)} variacao={k.toquesPerfil.variacao} comparadoCom={comp} />
+        </div>
+      </section>
+
+      <section aria-labelledby="bol-top3">
+        <h4 id="bol-top3" className="o-label" style={{ margin: '0 0 8px' }}>Melhores publicações do mês</h4>
+        <p className="o-muted" style={{ margin: '0 0 8px', fontSize: 'var(--o-fs-sm)' }}>
+          Por salvos + compartilhamentos por mil contas alcançadas, entre posts fora da maturação.
+        </p>
+        {b.top3.length === 0 ? (
+          <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-md)' }}>Nenhuma publicação elegível no mês.</p>
+        ) : (
+          <div className="o-grid">
+            {b.top3.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="intencao" compact />)}
+          </div>
+        )}
+      </section>
+
+      <div className="o-grid">
+        <section aria-labelledby="bol-tema" className="o-card" style={{ padding: 'var(--o-s4)' }}>
+          <h4 id="bol-tema" className="o-label" style={{ margin: '0 0 8px' }}>Tema com melhor alcance mediano</h4>
+          {b.temaCampeao ? (
+            <>
+              <div style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>{b.temaCampeao.tema}</div>
+              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+                Alcance mediano de {fmtInt(b.temaCampeao.medianaAlcance)} contas em {fmtInt(b.temaCampeao.n)} {plural(b.temaCampeao.n, 'post', 'posts')}. Entre temas com 3 ou mais posts no mês.
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>{b.motivoSemTema ?? DASH}</div>
+          )}
+        </section>
+        <section aria-labelledby="bol-semanas" className="o-card" style={{ padding: 'var(--o-s4)' }}>
+          <h4 id="bol-semanas" className="o-label" style={{ margin: '0 0 8px' }}>Metas semanais de publicação</h4>
+          {s.completas > 0 ? (
+            <>
+              <div style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>
+                {s.cumpridas} de {s.completas} {plural(s.completas, 'semana', 'semanas')}
+              </div>
+              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+                Semanas completas (segunda a domingo) dentro do mês que atingiram todas as metas.
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>Nenhuma semana completa (segunda a domingo) dentro deste mês.</div>
+          )}
+        </section>
       </div>
+    </article>
+  );
+}
+
+export function OrganicReportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { clientName } = useOrganic();
+  const meses = useMemo(() => (open ? ultimos12Meses() : []), [open]);
+  const [mes, setMes] = useState<string | null>(null);
+  const mesSel = mes ?? meses[1]?.value ?? null;
+  const state = useOrganicApi<BoletimResponse>(open && mesSel ? `boletim/${mesSel}` : null, { withPeriodo: false });
+
+  if (!open) return null;
+
+  const footer = (
+    <div className="no-print" style={{ display: 'flex', gap: 'var(--o-s2)', flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
+      <button type="button" className="o-btn o-btn--ghost" onClick={onClose}>Fechar</button>
+      <button type="button" className="o-btn o-btn--primary" onClick={() => window.print()} disabled={!state.data || state.loading}>
+        <Printer size={13} aria-hidden="true" /> Imprimir
+      </button>
     </div>
+  );
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Boletim mensal"
+      description="Resumo do mês para imprimir ou salvar em PDF"
+      size="xl"
+      printable
+      footer={footer}
+    >
+      <div className="no-print" style={{ marginBottom: 'var(--o-s4)' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)', flexWrap: 'wrap' }}>
+          Mês
+          <select
+            value={mesSel ?? ''}
+            onChange={(e) => setMes(e.target.value)}
+            style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: '4px 8px', maxWidth: '100%' }}
+          >
+            {meses.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <DataGate state={state} loadingVariant="kpis">
+        {(b) => <BoletimBody b={b} clientName={clientName} />}
+      </DataGate>
+    </Modal>
   );
 }
 
 export default OrganicReportModal;
-

@@ -1,245 +1,170 @@
-import React from 'react';
-import {
-  X,
-  CheckCircle2,
-  Shield,
-  Activity,
-  RefreshCw,
-  Server,
-  Zap,
-} from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle2, AlertTriangle, XCircle, Info, RefreshCw, CloudDownload } from 'lucide-react';
+import type { DiagnosticoResponse, EtapaSync } from './organic.types';
+import { Modal } from './ui/Modal';
+import { useOrganic, useOrganicApi, organicRequest } from './ui/api';
+import { DataGate } from './ui/StateViews';
+import { fmtDateTimeBRT, fmtRelative } from './ui/format';
+import { TokenStatusDetails } from './features/TokenBanner';
+import { notifySyncStarted, syncErrorMessage } from './SyncStatusBar';
 
-interface DiagnosticEndpoint {
-  nome: string;
-  status: string;
-  detalhes: string;
-}
+const ETAPA_UI: Record<EtapaSync['status'], { label: string; color: string; bg: string; Icon: typeof CheckCircle2 }> = {
+  OK: { label: 'OK', color: 'var(--o-pos)', bg: 'var(--o-pos-bg)', Icon: CheckCircle2 },
+  PARCIAL: { label: 'Parcial', color: 'var(--o-warn)', bg: 'var(--o-warn-bg)', Icon: AlertTriangle },
+  ERRO: { label: 'Erro', color: 'var(--o-neg)', bg: 'var(--o-neg-bg)', Icon: XCircle },
+};
 
-interface OrganicDiagnosticModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  clientId: string;
-  diagnostico: {
-    diagnosticoGeral: string;
-    versaoApi: string;
-    horarioVerificacao: string;
-    endpoints: DiagnosticEndpoint[];
+function resumoGeral(d: DiagnosticoResponse) {
+  const n = d.etapas.length;
+  const erros = d.etapas.filter((e) => e.status === 'ERRO').length;
+  const parciais = d.etapas.filter((e) => e.status === 'PARCIAL').length;
+  if (d.status === 'NUNCA_SINCRONIZADO' || n === 0) {
+    return { titulo: 'Ainda não sincronizado', color: 'var(--o-text-2)', bg: 'var(--o-card-inset)', Icon: Info };
+  }
+  if (erros > 0) {
+    return { titulo: `${erros} de ${n} ${n === 1 ? 'etapa' : 'etapas'} com erro`, color: 'var(--o-neg)', bg: 'var(--o-neg-bg)', Icon: XCircle };
+  }
+  if (parciais > 0) {
+    return {
+      titulo: parciais === 1 ? '1 etapa parcial' : `${parciais} etapas parciais`,
+      color: 'var(--o-warn)', bg: 'var(--o-warn-bg)', Icon: AlertTriangle,
+    };
+  }
+  return {
+    titulo: n === 1 ? 'A etapa está funcionando' : `Todas as ${n} etapas funcionando`,
+    color: 'var(--o-pos)', bg: 'var(--o-pos-bg)', Icon: CheckCircle2,
   };
-  onRefresh: () => void;
-  loading?: boolean;
 }
 
-export function OrganicDiagnosticModal({
-  isOpen,
-  onClose,
-  clientId,
-  diagnostico,
-  onRefresh,
-  loading = false,
-}: OrganicDiagnosticModalProps) {
-  const erros = diagnostico.endpoints.filter((e) => e.status === 'ERRO').length;
-  const parciais = diagnostico.endpoints.filter((e) => e.status === 'PARCIAL').length;
-  const geral = !diagnostico.endpoints.length
-    ? { titulo: 'Ainda não sincronizado', color: '#94A3B8', bg: 'rgba(148, 163, 184, 0.08)', border: 'rgba(148, 163, 184, 0.2)' }
-    : erros
-    ? { titulo: `${erros} de ${diagnostico.endpoints.length} etapas com erro`, color: '#F87171', bg: 'rgba(244, 63, 94, 0.08)', border: 'rgba(244, 63, 94, 0.25)' }
-    : parciais
-    ? { titulo: `${parciais} etapa(s) parcial(is)`, color: '#FBBF24', bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.25)' }
-    : { titulo: `Todas as ${diagnostico.endpoints.length} etapas funcionando`, color: '#34D399', bg: 'rgba(16, 185, 129, 0.1)', border: 'rgba(16, 185, 129, 0.25)' };
-  const corStatus = (st: string) =>
-    st === 'ERRO'
-      ? { color: '#F87171', bg: 'rgba(244, 63, 94, 0.1)' }
-      : st === 'PARCIAL'
-      ? { color: '#FBBF24', bg: 'rgba(245, 158, 11, 0.1)' }
-      : { color: '#10B981', bg: 'rgba(16, 185, 129, 0.1)' };
-  if (!isOpen) return null;
+export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const ctx = useOrganic();
+  const state = useOrganicApi<DiagnosticoResponse>(open ? 'diagnostico' : null, { withPeriodo: false });
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ tone: 'ok' | 'erro'; text: string } | null>(null);
+
+  if (!open) return null;
+
+  const sincronizar = async () => {
+    setSyncing(true);
+    setSyncMsg(null);
+    const r = await organicRequest<{ started: true }>({ clientId: ctx.clientId, igUserId: ctx.igUserId }, 'sync', { method: 'POST' });
+    setSyncing(false);
+    if (r.ok) {
+      notifySyncStarted(ctx.igUserId);
+      setSyncMsg({ tone: 'ok', text: 'Sincronização iniciada. Acompanhe o progresso na barra de status; clique em "Atualizar" quando terminar.' });
+    } else {
+      setSyncMsg({ tone: 'erro', text: syncErrorMessage(r.error) });
+    }
+  };
+
+  const footer = (
+    <div style={{ display: 'flex', gap: 'var(--o-s2)', flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
+      <button type="button" className="o-btn o-btn--ghost" onClick={() => state.reload()} disabled={state.loading}>
+        <RefreshCw size={13} aria-hidden="true" className={state.loading ? 'animate-spin' : undefined} />
+        Atualizar
+      </button>
+      {ctx.canTriggerSync && (
+        <button type="button" className="o-btn o-btn--primary" onClick={sincronizar} disabled={syncing}>
+          <CloudDownload size={13} aria-hidden="true" />
+          {syncing ? 'Iniciando…' : 'Sincronizar agora'}
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(0, 0, 0, 0.8)',
-        backdropFilter: 'blur(6px)',
-        zIndex: 110,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-      onClick={onClose}
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Diagnóstico da conexão com o Instagram"
+      description="Verifica se a conexão com o Instagram está funcionando"
+      size="lg"
+      footer={footer}
     >
-      <div
-        style={{
-          width: '680px',
-          maxWidth: '95vw',
-          background: '#0B1120',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
-          borderRadius: '16px',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'rgba(255, 255, 255, 0.02)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                background: 'rgba(16, 185, 129, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#10B981',
-              }}
-            >
-              <Activity size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#fff' }}>
-                Diagnóstico de Endpoints Meta Graph API
-              </h3>
-              <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: '#64748B' }}>
-                Auditoria de integridade e permissões de token (Seção 1.3 da especificação)
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              onClick={onRefresh}
-              disabled={loading}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#94A3B8',
-                borderRadius: '6px',
-                padding: '6px 12px',
-                fontSize: '0.74rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-              Verificar
-            </button>
-            <button
-              onClick={onClose}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: 'none',
-                color: '#94A3B8',
-                borderRadius: '6px',
-                padding: '6px',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* General status banner */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4)' }}>
+        {syncMsg && (
           <div
-            style={{
-              padding: '14px 18px',
-              borderRadius: '10px',
-              background: geral.bg,
-              border: `1px solid ${geral.border}`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
+            role={syncMsg.tone === 'erro' ? 'alert' : 'status'}
+            className={`o-badge ${syncMsg.tone === 'erro' ? 'o-badge--warn' : 'o-badge--info'}`}
+            style={{ display: 'block', padding: '8px 12px', whiteSpace: 'normal', fontSize: 'var(--o-fs-md)' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <CheckCircle2 size={20} color={geral.color} />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: geral.color }}>
-                  {geral.titulo}
-                </div>
-                <div style={{ fontSize: '0.74rem', color: '#94A3B8', marginTop: '2px' }}>
-                  {diagnostico.horarioVerificacao
-                    ? `Meta Graph API ${diagnostico.versaoApi} · Última sincronização: ${new Date(diagnostico.horarioVerificacao).toLocaleString('pt-BR')}`
-                    : 'Os resultados aparecem aqui depois da primeira sincronização.'}
-                </div>
-              </div>
-            </div>
-
+            {syncMsg.text}
           </div>
-
-          {/* Endpoints checklist */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>
-              Checklist dos Endpoints da API Meta
-            </div>
-
-            {diagnostico.endpoints.map((ep, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.05)',
-                  borderRadius: '8px',
-                  padding: '10px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#F1F5F9' }}>
-                    {ep.nome}
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: '#64748B', marginTop: '2px' }}>
-                    {ep.detalhes}
-                  </div>
-                </div>
-
-                <span
+        )}
+        <DataGate state={state} loadingVariant="list">
+          {(d) => {
+            const g = resumoGeral(d);
+            return (
+              <>
+                <div
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    color: corStatus(ep.status).color,
-                    background: corStatus(ep.status).bg,
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    whiteSpace: 'nowrap',
+                    padding: '12px 16px', borderRadius: 'var(--o-r-card)', background: g.bg,
+                    border: '1px solid var(--o-border)', display: 'flex', alignItems: 'flex-start', gap: 10,
                   }}
                 >
-                  <CheckCircle2 size={12} /> {ep.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+                  <g.Icon size={20} color={g.color} aria-hidden="true" style={{ flexShrink: 0 }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--o-fs-lg)', color: g.color }}>{g.titulo}</div>
+                    <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', marginTop: 2 }}>
+                      {d.ultimaSincronizacao
+                        ? `Última sincronização: ${fmtDateTimeBRT(d.ultimaSincronizacao)} (${fmtRelative(d.ultimaSincronizacao)}), horário de Brasília`
+                        : 'Os resultados aparecem aqui depois da primeira sincronização.'}
+                    </div>
+                    <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)' }}>
+                      Stories: {d.ultimaSincronizacaoStories ? `${fmtDateTimeBRT(d.ultimaSincronizacaoStories)} (${fmtRelative(d.ultimaSincronizacaoStories)})` : 'ainda não coletados'}
+                      {d.versaoApi ? ` · Meta Graph API ${d.versaoApi}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <section aria-labelledby="diag-etapas">
+                  <h3 id="diag-etapas" className="o-label" style={{ margin: '0 0 8px' }}>Etapas da última sincronização</h3>
+                  {d.etapas.length === 0 ? (
+                    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-md)' }}>Nenhuma etapa registrada ainda.</p>
+                  ) : (
+                    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {d.etapas.map((ep, idx) => {
+                        const ui = ETAPA_UI[ep.status] ?? ETAPA_UI.PARCIAL;
+                        return (
+                          <li
+                            key={`${ep.nome}-${idx}`}
+                            style={{
+                              background: 'var(--o-card-inset)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)',
+                              padding: '10px 14px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                              <div style={{ fontWeight: 600, fontSize: 'var(--o-fs-md)', color: 'var(--o-text)' }}>{ep.nome}</div>
+                              {ep.detalhes && (
+                                <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', marginTop: 2, overflowWrap: 'anywhere' }}>{ep.detalhes}</div>
+                              )}
+                            </div>
+                            <span
+                              style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--o-fs-sm)', fontWeight: 700,
+                                color: ui.color, background: ui.bg, padding: '2px 8px', borderRadius: 'var(--o-r-chip)', whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <ui.Icon size={12} aria-hidden="true" /> {ui.label}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+
+                <section aria-labelledby="diag-token">
+                  <h3 id="diag-token" className="o-label" style={{ margin: '0 0 8px' }}>Token de acesso</h3>
+                  <TokenStatusDetails token={d.token} />
+                </section>
+              </>
+            );
+          }}
+        </DataGate>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 export default OrganicDiagnosticModal;
-

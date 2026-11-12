@@ -137,23 +137,25 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 /**
  * Rotas que continuam públicas (chamadas por sites de clientes, plataformas de
  * pagamento, Evolution API ou pelo lead clicando num link).
+ * Flag `i`: a comparação não depende de maiúsculas (o roteamento é case-sensitive
+ * em server.ts, então "/API/..." nunca chega a um handler público por engano).
  */
 const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp }> = [
-  { method: "GET", pattern: /^\/health$/ },
-  { method: "POST", pattern: /^\/api\/auth\/(login|logout|refresh)$/ },
+  { method: "GET", pattern: /^\/health$/i },
+  { method: "POST", pattern: /^\/api\/auth\/(login|logout|refresh)$/i },
   // Tracking / CAPI (snippet instalado no site do cliente)
-  { method: "GET", pattern: /^\/s\/[^/]+\.js$/ },
-  { method: "POST", pattern: /^\/api\/events$/ },
-  { method: "POST", pattern: /^\/api\/checkout-intent$/ },
+  { method: "GET", pattern: /^\/s\/[^/]+\.js$/i },
+  { method: "POST", pattern: /^\/api\/events$/i },
+  { method: "POST", pattern: /^\/api\/checkout-intent$/i },
   // Webhooks de plataformas de venda
-  { method: "POST", pattern: /^\/api\/webhook\/kiwify\/[^/]+$/ },
-  { method: "POST", pattern: /^\/api\/webhooks\/(kiwify|hotmart|eduzz)$/ },
+  { method: "POST", pattern: /^\/api\/webhook\/kiwify\/[^/]+$/i },
+  { method: "POST", pattern: /^\/api\/webhooks\/(kiwify|hotmart|eduzz)$/i },
   // Lançamentos: redirect do lead e webhook de participantes (Evolution)
-  { method: "GET", pattern: /^\/l\/[^/]+$/ },
-  { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/ },
+  { method: "GET", pattern: /^\/l\/[^/]+$/i },
+  { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i },
   // WhatsApp: clique rastreado do site e mensagens recebidas (Evolution)
-  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/ },
-  { method: "POST", pattern: /^\/api\/whatsapp\/inbound-webhook$/ },
+  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i },
+  { method: "POST", pattern: /^\/api\/whatsapp\/inbound-webhook$/i },
 ];
 
 export function isPublicRoute(method: string, path: string): boolean {
@@ -167,7 +169,8 @@ export function isPublicRoute(method: string, path: string): boolean {
 export function requireApiAuth(req: Request, res: Response, next: NextFunction): void {
   if (req.method === "OPTIONS") return next();
   if (isPublicRoute(req.method, req.path)) return next();
-  if (!req.path.startsWith("/api")) return next();
+  // Prefixo checado sem caixa: "/API/..." também exige login
+  if (!req.path.toLowerCase().startsWith("/api")) return next();
   if (!req.user) {
     res.status(401).json({ error: "Authentication required", code: "UNAUTHORIZED" });
     return;

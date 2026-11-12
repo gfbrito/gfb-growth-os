@@ -205,7 +205,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
           gap: '14px',
           marginBottom: '24px',
         }}
@@ -415,12 +415,13 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
             )}
           </div>
         ) : (
-          <div>
+          <div style={{ overflowX: 'auto' }}>
             {/* Table Header */}
             <div
               style={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 110px 130px 100px 90px 150px',
+                minWidth: '720px',
                 padding: '12px 20px',
                 background: 'rgba(255,255,255,0.02)',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
@@ -447,6 +448,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic }: Clien
                 style={{
                   display: 'grid',
                   gridTemplateColumns: '1fr 110px 130px 100px 90px 150px',
+                minWidth: '720px',
                   padding: '14px 20px',
                   borderBottom: '1px solid rgba(255,255,255,0.04)',
                   cursor: 'pointer',

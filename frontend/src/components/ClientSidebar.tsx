@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   LayoutDashboard,
   BarChart3,
@@ -25,6 +25,7 @@ import {
   LogOut,
   Search,
   ArrowLeft,
+  X,
 } from 'lucide-react';
 import type { CrmSubTab, WhatsAppSubTab } from '../types/crm';
 
@@ -54,6 +55,18 @@ interface ClientSidebarProps {
   totalLeadsCount?: number;
   unreadNotificationsCount?: number;
   clientName?: string;
+  /** Nome real do usuário logado (vem do /me). Sem valor, nada é exibido. */
+  currentUserName?: string;
+  /** Rótulo do perfil do usuário logado (ex.: "Agência", "Dono da conta"). */
+  currentUserRoleLabel?: string;
+  /** true abaixo do breakpoint mobile: a sidebar vira drawer off-canvas. */
+  isDrawer?: boolean;
+  /** Estado do drawer (só relevante quando isDrawer). */
+  drawerOpen?: boolean;
+  /** Pedido para fechar o drawer (botão X / Esc). */
+  onRequestClose?: () => void;
+  /** Chamado após uma navegação "folha" (aba ou sub-aba), para fechar o drawer. */
+  onNavigate?: () => void;
 }
 
 export const CRM_SUB_ITEMS: { id: CrmSubTab; label: string; icon: React.ComponentType<{ size?: number; color?: string; className?: string }>; badge?: string }[] = [
@@ -92,7 +105,45 @@ export function ClientSidebar({
   totalLeadsCount,
   unreadNotificationsCount = 0,
   clientName = 'Cliente',
+  currentUserName,
+  currentUserRoleLabel,
+  isDrawer = false,
+  drawerOpen = false,
+  onRequestClose,
+  onNavigate,
 }: ClientSidebarProps) {
+  const asideRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const drawerActive = isDrawer && drawerOpen;
+
+  // Drawer aberto: foco vai para o botão de fechar
+  useEffect(() => {
+    if (drawerActive) closeBtnRef.current?.focus();
+  }, [drawerActive]);
+
+  // Mantém o foco do teclado dentro do drawer enquanto ele estiver aberto (Esc fecha)
+  const handleDrawerKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!drawerActive) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onRequestClose?.();
+      return;
+    }
+    if (e.key !== 'Tab' || !asideRef.current) return;
+    const focusables = Array.from(
+      asideRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'),
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
   const [isCrmExpanded, setIsCrmExpanded] = useState<boolean>(activeTab === 'crm');
   const [isWhatsAppExpanded, setIsWhatsAppExpanded] = useState<boolean>(activeTab === 'whatsapp');
 
@@ -186,11 +237,20 @@ export function ClientSidebar({
       setIsCrmExpanded(false);
       setIsWhatsAppExpanded(false);
       onSelectTab(itemId);
+      onNavigate?.();
     }
   };
 
   return (
     <aside
+      ref={asideRef}
+      id="client-sidebar"
+      className={`client-sidebar${drawerActive ? ' is-open' : ''}`}
+      aria-label="Menu do cliente"
+      role={isDrawer ? 'dialog' : undefined}
+      aria-modal={drawerActive ? true : undefined}
+      aria-hidden={isDrawer && !drawerOpen ? true : undefined}
+      onKeyDown={handleDrawerKeyDown}
       style={{
         width: '280px',
         minWidth: '280px',
@@ -208,20 +268,25 @@ export function ClientSidebar({
       {/* Client Brand & Status Header */}
       <div style={{ padding: '20px 18px', borderBottom: '1px solid var(--border-subtle)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+          {isDrawer && (
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="client-sidebar__close"
+              onClick={onRequestClose}
+              aria-label="Fechar menu"
+            >
+              <X size={18} />
+            </button>
+          )}
           <img
             src={`https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(clientName)}`}
             alt={clientName}
             style={{ width: '42px', height: '42px', borderRadius: '12px', border: '2px solid var(--accent-cyan)' }}
           />
-          <div style={{ overflow: 'hidden' }}>
-            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#fff', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+          <div style={{ overflow: 'hidden', minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {clientName}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-              <span className="badge badge-cyan" style={{ fontSize: '0.62rem', padding: '1px 6px' }}>
-                ENTERPRISE
-              </span>
-              <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>SaaS Dedicado</span>
             </div>
           </div>
         </div>
@@ -383,6 +448,7 @@ export function ClientSidebar({
                         onClick={() => {
                           if (activeTab !== 'crm') onSelectTab('crm');
                           if (onSelectCrmSubTab) onSelectCrmSubTab(sub.id);
+                          onNavigate?.();
                         }}
                         style={{
                           width: '100%',
@@ -445,6 +511,7 @@ export function ClientSidebar({
                         onClick={() => {
                           if (activeTab !== 'whatsapp') onSelectTab('whatsapp');
                           if (onSelectWhatsAppSubTab) onSelectWhatsAppSubTab(sub.id);
+                          onNavigate?.();
                         }}
                         style={{
                           width: '100%',
@@ -524,21 +591,15 @@ export function ClientSidebar({
                 background: userRole === 'CLIENT_ATTENDANT' ? 'var(--accent-green)' : 'var(--accent-cyan)',
               }}
             />
-            <div>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff' }}>
-                {userRole === 'CLIENT_ATTENDANT'
-                  ? 'Carla Atendente'
-                  : userRole === 'CLIENT_OWNER'
-                  ? clientName
-                  : 'Gisley (Agência Master)'}
-              </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                {userRole === 'CLIENT_ATTENDANT'
-                  ? 'Atendimento WhatsApp'
-                  : userRole === 'CLIENT_OWNER'
-                  ? 'Dona da Conta'
-                  : 'Gestão Master'}
-              </div>
+            <div style={{ minWidth: 0 }}>
+              {currentUserName && (
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {currentUserName}
+                </div>
+              )}
+              {currentUserRoleLabel && (
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{currentUserRoleLabel}</div>
+              )}
             </div>
           </div>
           <button

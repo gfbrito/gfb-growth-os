@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Building2,
   User,
@@ -92,8 +92,11 @@ interface ClientFormData {
   adBudgetPayer: string;
 
   // Tab 3: Integrations (meta token)
+  /** Só guarda um token NOVO digitado; o token salvo nunca vem do servidor. */
   metaToken: string;
   metaTokenValid: boolean;
+  hasMetaToken?: boolean;
+  metaTokenLast4?: string | null;
   metaBusinessId?: string;
   metaPageId?: string;
   metaPageName?: string;
@@ -210,10 +213,6 @@ const STATES = ['AC','AL','AM','AP','BA','CE','DF','ES','GO','MA','MG','MS','MT'
 // ===========================
 // Helpers
 // ===========================
-function formatCurrency(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-
 function parseCurrencyInput(value: string): number {
   const clean = value.replace(/[^\d,]/g, '').replace(',', '.');
   const num = parseFloat(clean);
@@ -600,7 +599,7 @@ function Section({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
           gap: '16px',
           marginLeft: '38px',
         }}
@@ -1013,49 +1012,94 @@ function TabContrato({
   );
 }
 
+/** Estado da validação do token, mantido no ClientRegistration para sobreviver à troca de aba. */
+interface MetaValidationState {
+  validating: boolean;
+  setValidating: React.Dispatch<React.SetStateAction<boolean>>;
+  validationResult: any;
+  setValidationResult: React.Dispatch<React.SetStateAction<any>>;
+  usedStoredToken: boolean;
+  setUsedStoredToken: React.Dispatch<React.SetStateAction<boolean>>;
+  /** true depois da carga automática com o token salvo (uma vez por cliente aberto). */
+  autoLoaded: React.MutableRefObject<boolean>;
+}
+
 function TabIntegracoes({
   form,
   setForm,
+  clientId,
+  meta,
 }: {
   form: ClientFormData;
   setForm: React.Dispatch<React.SetStateAction<ClientFormData>>;
+  clientId?: string | null;
+  meta: MetaValidationState;
 }) {
-  const [validating, setValidating] = useState(false);
-  const [validationResult, setValidationResult] = useState<any>(null);
+  const {
+    validating,
+    setValidating,
+    validationResult,
+    setValidationResult,
+    usedStoredToken,
+    setUsedStoredToken,
+    autoLoaded,
+  } = meta;
+  const typedToken = form.metaToken.trim();
+  // Edição com token salvo: valida pelo servidor sem expor o token
+  const canUseStoredToken = Boolean(clientId && form.hasMetaToken);
+  const canValidate = Boolean(typedToken) || canUseStoredToken;
 
   const handleValidateToken = async () => {
-    if (!form.metaToken.trim()) return;
+    if (!canValidate) return;
+    const useStored = !typedToken;
+    setUsedStoredToken(useStored);
     setValidating(true);
     setValidationResult(null);
 
     try {
-      const res = await fetch('/api/clients/validate-meta-token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: form.metaToken.trim() }),
-      });
-      const data = await res.json();
-      setValidationResult(data);
-      if (data.valid) {
+      const res = useStored
+        ? await fetch(`/api/clients/${encodeURIComponent(String(clientId))}/validate-meta-token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: '' }),
+          })
+        : await fetch('/api/clients/validate-meta-token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: typedToken }),
+          });
+      const data = await res.json().catch(() => null);
+      if (!data || typeof data !== 'object') {
+        setValidationResult({ valid: false, error: `Erro ao validar o token (HTTP ${res.status})` });
+        return;
+      }
+      setValidationResult(res.ok ? data : { ...data, valid: false });
+      if (res.ok && data.valid) {
         setForm((prev) => ({
           ...prev,
           metaTokenValid: true,
           metaBusinessId: data.businesses?.[0]?.id || prev.metaBusinessId,
         }));
       }
-    } catch (err) {
+    } catch {
       setValidationResult({ valid: false, error: 'Erro de conexão com o servidor' });
     } finally {
       setValidating(false);
     }
   };
 
-  // Se o formulário já possui um token salvo (ex: ao editar cliente), valida automaticamente para carregar as contas
+  // Edição de cliente com token salvo: carrega as contas uma vez, usando o token do servidor.
+  // Token vazio digitado nunca é validado automaticamente. Voltar à aba não consulta a Meta de novo.
   useEffect(() => {
-    if (form.metaToken && form.metaToken.trim() && !validationResult && !validating) {
-      handleValidateToken();
-    }
-  }, [form.metaToken]);
+    if (autoLoaded.current || !canUseStoredToken || typedToken) return;
+    autoLoaded.current = true;
+    handleValidateToken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseStoredToken]);
+
+  // Falha ao consultar a Meta com o token salvo: mostra as contas já vinculadas como selecionadas
+  const showSavedAccounts =
+    validationResult && !validationResult.valid && usedStoredToken && form.selectedInstagramAccounts.length > 0;
 
   // Contas de anúncios disponíveis
   const adAccounts = validationResult?.adAccounts || [];
@@ -1186,23 +1230,29 @@ function TabIntegracoes({
                   setForm((prev) => ({ ...prev, metaToken: v }));
                   setValidationResult(null);
                 }}
-                placeholder="EAAxxxxxxxxxxxxxxx..."
+                placeholder={
+                  form.hasMetaToken
+                    ? form.metaTokenLast4
+                      ? `Token salvo (final ${form.metaTokenLast4}). Deixe em branco para manter.`
+                      : 'Token salvo. Deixe em branco para manter.'
+                    : 'EAAxxxxxxxxxxxxxxx...'
+                }
                 icon={<Shield size={15} />}
               />
             </div>
             <button
               type="button"
               onClick={handleValidateToken}
-              disabled={validating || !form.metaToken.trim()}
+              disabled={validating || !canValidate}
               style={{
                 padding: '10px 20px',
                 borderRadius: '8px',
                 border: 'none',
-                background: form.metaToken.trim() ? '#10B981' : '#1E293B',
+                background: canValidate ? '#10B981' : '#1E293B',
                 color: '#fff',
                 fontWeight: 600,
                 fontSize: '0.85rem',
-                cursor: form.metaToken.trim() ? 'pointer' : 'not-allowed',
+                cursor: canValidate ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
@@ -1676,11 +1726,49 @@ function TabIntegracoes({
               <AlertCircle size={18} color="#F43F5E" />
               <div>
                 <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
-                  Token inválido
+                  {usedStoredToken ? 'Não foi possível consultar a Meta com o token salvo' : 'Token inválido'}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px' }}>
                   {validationResult.error || 'Verifique o token e tente novamente'}
                 </div>
+              </div>
+            </div>
+          )}
+          {showSavedAccounts && (
+            <div
+              style={{
+                marginTop: '12px',
+                background: 'rgba(255, 255, 255, 0.02)',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                borderRadius: '10px',
+                padding: '14px 16px',
+              }}
+            >
+              <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '8px' }}>
+                Perfis do Instagram vinculados (mantidos ao salvar):
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {form.selectedInstagramAccounts.map((ig) => (
+                  <div
+                    key={ig.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(232, 121, 249, 0.12)',
+                      border: '1px solid rgba(232, 121, 249, 0.45)',
+                      minWidth: 0,
+                    }}
+                  >
+                    <Check size={14} color="#E879F9" strokeWidth={3} />
+                    <span style={{ color: '#E2E8F0', fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
+                      @{ig.username}
+                      {ig.pageName ? ` · ${ig.pageName}` : ''}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -1857,22 +1945,55 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
   const [saving, setSaving] = useState(false);
   const [loadingClient, setLoadingClient] = useState(Boolean(clientId));
   const [saveResult, setSaveResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Validação do token Meta (fica aqui para não refazer a consulta a cada visita à aba Integrações)
+  const [validating, setValidating] = useState(false);
+  const [validationResult, setValidationResult] = useState<any>(null);
+  const [usedStoredToken, setUsedStoredToken] = useState(false);
+  const autoLoaded = useRef(false);
+  const meta: MetaValidationState = {
+    validating,
+    setValidating,
+    validationResult,
+    setValidationResult,
+    usedStoredToken,
+    setUsedStoredToken,
+    autoLoaded,
+  };
 
   useEffect(() => {
+    autoLoaded.current = false;
+    setValidationResult(null);
+    setUsedStoredToken(false);
+    setLoadError(null);
     if (!clientId) {
       setForm(DEFAULT_FORM);
       setLoadingClient(false);
       return;
     }
 
+    let cancelled = false;
     setLoadingClient(true);
-    fetch(`/api/clients/${clientId}`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetch(`/api/clients/${encodeURIComponent(clientId)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.client) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+        return data;
+      })
       .then((data) => {
-        if (data?.client) {
+        if (cancelled) return;
+        {
           setForm((prev) => ({
             ...prev,
             ...data.client,
+            // O servidor não devolve o token; o campo fica vazio = manter o salvo
+            metaToken: '',
+            hasMetaToken: Boolean(data.client.hasMetaToken),
+            metaTokenLast4: data.client.metaTokenLast4 ?? null,
             selectedAdAccountIds: data.client.selectedAdAccountIds || [],
             selectedAdAccounts: data.client.selectedAdAccounts || [],
             selectedInstagramIds: data.client.selectedInstagramIds || [],
@@ -1880,9 +2001,20 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           }));
         }
       })
-      .catch(console.error)
-      .finally(() => setLoadingClient(false));
-  }, [clientId]);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(err instanceof Error ? err.message : 'Erro de conexão com o servidor');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingClient(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, reloadKey]);
+
+  // Edição sem os dados do cliente carregados: salvar sobrescreveria o cadastro com o formulário vazio
+  const saveBlocked = loadingClient || (isEditing && loadError !== null);
 
   const currentTabIndex = TABS.findIndex((t) => t.id === activeTab);
 
@@ -1904,6 +2036,8 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
   };
 
   const handleSave = async () => {
+    // Evita PUT com o formulário padrão antes de o cliente carregar (ou se a carga falhou)
+    if (saveBlocked) return;
     if (!form.name.trim()) {
       setSaveResult({ success: false, message: 'Nome do cliente é obrigatório' });
       setActiveTab('dados');
@@ -1917,10 +2051,15 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       const url = isEditing ? `/api/clients/${clientId}` : '/api/clients';
       const method = isEditing ? 'PUT' : 'POST';
 
+      // Campos só de leitura não vão no body; token vazio = manter o salvo (não enviado)
+      const { metaToken, hasMetaToken: _hasMetaToken, metaTokenLast4: _metaTokenLast4, ...rest } = form;
+      const payload: Record<string, unknown> = { ...rest };
+      if (metaToken.trim()) payload.metaToken = metaToken.trim();
+
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -1930,6 +2069,14 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           success: true,
           message: data.message || (isEditing ? 'Cliente atualizado com sucesso!' : 'Cliente cadastrado com sucesso!'),
         });
+        if (data.client && typeof data.client.hasMetaToken === 'boolean') {
+          setForm((prev) => ({
+            ...prev,
+            metaToken: '',
+            hasMetaToken: data.client.hasMetaToken,
+            metaTokenLast4: data.client.metaTokenLast4 ?? null,
+          }));
+        }
         if (onClientCreated) {
           onClientCreated(data.client);
         }
@@ -1955,7 +2102,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
         if (form.contractTotalCents && form.contractStartDate) return 'complete';
         return 'partial';
       case 'integracoes':
-        if (!form.metaToken) return 'empty';
+        if (!form.metaToken.trim() && !form.hasMetaToken) return 'empty';
         return 'partial';
       case 'metas':
         if (!form.mainObjective && !form.monthlyLeadsGoal) return 'empty';
@@ -2117,9 +2264,53 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           </div>
         </div>
 
+        {isEditing && loadError && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              flexWrap: 'wrap',
+              marginBottom: '20px',
+              padding: '14px 16px',
+              borderRadius: '10px',
+              background: 'rgba(244, 63, 94, 0.08)',
+              border: '1px solid rgba(244, 63, 94, 0.25)',
+            }}
+          >
+            <AlertCircle size={18} color="#F43F5E" />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
+                Não foi possível carregar o cliente
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px', overflowWrap: 'anywhere' }}>
+                {loadError}. Salvar fica desativado até os dados carregarem.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              disabled={loadingClient}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid rgba(244, 63, 94, 0.4)',
+                background: 'transparent',
+                color: '#F43F5E',
+                fontWeight: 600,
+                fontSize: '0.82rem',
+                cursor: loadingClient ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {loadingClient ? 'Carregando...' : 'Tentar de novo'}
+            </button>
+          </div>
+        )}
+
         {activeTab === 'dados' && <TabDados form={form} setForm={setForm} />}
         {activeTab === 'contrato' && <TabContrato form={form} setForm={setForm} />}
-        {activeTab === 'integracoes' && <TabIntegracoes form={form} setForm={setForm} />}
+        {activeTab === 'integracoes' && <TabIntegracoes form={form} setForm={setForm} clientId={clientId} meta={meta} />}
         {activeTab === 'metas' && <TabMetas form={form} setForm={setForm} />}
       </div>
 
@@ -2212,16 +2403,16 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           ) : (
             <button
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || saveBlocked}
               style={{
                 padding: '10px 28px',
                 borderRadius: '8px',
                 border: 'none',
-                background: saving ? '#065F46' : '#10B981',
+                background: saving || saveBlocked ? '#065F46' : '#10B981',
                 color: '#fff',
                 fontSize: '0.88rem',
                 fontWeight: 700,
-                cursor: saving ? 'not-allowed' : 'pointer',
+                cursor: saving || saveBlocked ? 'not-allowed' : 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',

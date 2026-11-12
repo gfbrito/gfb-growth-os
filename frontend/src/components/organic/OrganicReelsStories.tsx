@@ -1,250 +1,331 @@
-import React from 'react';
+import { useMemo, useState } from 'react';
+import { ExternalLink, Download } from 'lucide-react';
+import type { ReelDTO, ReelsResponse, StoriesResponse, StoryDTO } from './organic.types';
+import { useOrganicApi } from './ui/api';
+import { Card } from './ui/Card';
+import { DataGate, EmptyState, PartialBadge } from './ui/StateViews';
+import { KpiCard } from './ui/KpiCard';
+import { ChipGroup } from './ui/ChipGroup';
+import { PostThumb } from './ui/PostCard';
+import { kpiLabel } from './ui/glossary';
+import { downloadCsv } from './ui/csv';
 import {
-  Film,
-  Clock,
-  TrendingDown,
-  TrendingUp,
-  Radio,
-  ArrowRight,
-  Eye,
-  LogOut,
-  Sparkles,
-} from 'lucide-react';
-import type { OrganicStory } from './organic.types';
+  fmtInt, fmtDec, fmtPct, fmtDateBR, fmtDayMonth, fmtDateTimeBRT, fmtRelative, fmtDuracaoMin, safeUrl, DASH,
+} from './ui/format';
+import { StoryRetention } from './features/StoryRetention';
 
-interface ReelsFaixa {
-  faixa: string;
-  count?: number;
-  quantidade?: number;
-  alcanceMedio?: number;
-  mediaAlcance?: number;
-  viewsMedio?: number;
-  mediaViews?: number;
-  tempoAssistidoMedioSegundos?: number;
-  retencaoMediaPct?: number;
-  pctAssistidoMedio?: number;
-  taxaPuloMediaPct?: number;
-  poucaAmostra?: boolean;
+function fmtSeg(s: number | null | undefined): string {
+  return s == null ? DASH : `${fmtDec(s, 1)} s`;
 }
 
-interface OrganicReelsStoriesProps {
-  reelsFaixas: ReelsFaixa[];
-  stories: OrganicStory[];
+function fmtTempoTotal(s: number | null | undefined): string {
+  if (s == null) return DASH;
+  if (s < 60) return `${fmtInt(Math.round(s))} s`;
+  return fmtDuracaoMin(Math.round(s / 60));
 }
 
-function formatNumber(val: number | null | undefined): string {
-  if (val === null || val === undefined) return '0';
-  return val.toLocaleString('pt-BR');
-}
-
-export function OrganicReelsStories({ reelsFaixas = [], stories = [] }: OrganicReelsStoriesProps) {
-  // Find best duration bracket by retention and reach safely
-  const faixasValidas = (reelsFaixas || []).filter(
-    (f) => (f.mediaAlcance ?? f.alcanceMedio ?? 0) > 0
+function LinkInstagram({ url }: { url: string | null }) {
+  const href = safeUrl(url);
+  if (!href) return <span className="o-muted">{DASH}</span>;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" aria-label="Ver no Instagram (abre em nova aba)"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--o-info)' }}>
+      <ExternalLink size={13} aria-hidden="true" /> Ver
+    </a>
   );
-  const melhorFaixa =
-    faixasValidas.length > 0
-      ? [...faixasValidas].sort(
-          (a, b) =>
-            (b.pctAssistidoMedio ?? b.retencaoMediaPct ?? 0) -
-            (a.pctAssistidoMedio ?? a.retencaoMediaPct ?? 0)
-        )[0]
-      : (reelsFaixas || [])[0];
+}
 
-  const melhorRetencao = melhorFaixa ? (melhorFaixa.pctAssistidoMedio ?? melhorFaixa.retencaoMediaPct ?? 0) : 0;
+/* ================================ Reels ================================ */
+
+type ReelSort = 'recentes' | 'alcance' | 'intencao' | 'tempo';
+
+export function OrganicReels() {
+  const state = useOrganicApi<ReelsResponse>('reels');
+  const [sort, setSort] = useState<ReelSort>('recentes');
+
+  const intLbl = kpiLabel('intencaoPorMil');
+  const taxaLbl = kpiLabel('taxaEngajamentoPost');
+  const watchLbl = kpiLabel('avgWatch');
+  const medLbl = kpiLabel('medianaPorPost');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '26px' }}>
-      {/* 1. ANÁLISE DE REELS POR FAIXAS DE DURAÇÃO (Seção 6.11) */}
-      <div
-        style={{
-          background: '#0F1626',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          borderRadius: '14px',
-          padding: '22px 26px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                background: 'rgba(236, 72, 153, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#F472B6',
-              }}
+    <DataGate
+      state={state}
+      loadingVariant="list"
+      isEmpty={(d) => d.reels.length === 0}
+      empty={<EmptyState title="Nenhum Reel no período" description="Publique um Reel ou escolha um período maior." />}
+    >
+      {(d) => {
+        const r = d.resumo;
+        const ordenados = sortReels(d.reels, sort);
+        const exportar = () =>
+          downloadCsv<ReelDTO>(`reels-${d.periodo.de}-a-${d.periodo.ate}.csv`, ordenados, [
+            { header: 'Data (Brasília)', value: (x) => fmtDateTimeBRT(x.timestamp) },
+            { header: 'Legenda', value: (x) => x.legenda },
+            { header: 'Contas alcançadas', value: (x) => x.reach },
+            { header: 'Visualizações', value: (x) => x.views },
+            { header: 'Tempo médio assistido (s)', value: (x) => x.avgWatchTimeS },
+            { header: 'Tempo total assistido (s)', value: (x) => x.totalWatchTimeS },
+            { header: 'Salvamentos', value: (x) => x.saved },
+            { header: 'Compartilhamentos', value: (x) => x.shares },
+            { header: 'Salvos + compartilhamentos por mil', value: (x) => x.intencaoPorMil },
+            { header: 'Taxa de engajamento do post (%)', value: (x) => x.taxaEngajamento },
+            { header: 'Em maturação', value: (x) => (x.maturando ? 'sim' : 'não') },
+            { header: 'Link', value: (x) => x.permalink },
+          ]);
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4)' }}>
+            <div className="o-grid">
+              <KpiCard label="Reels no período" tooltip="Quantidade de Reels publicados no período selecionado." value={fmtInt(r.n)} sub={d.periodo.label} />
+              <KpiCard
+                label={`${watchLbl.label} (mediana)`}
+                tooltip={watchLbl.tooltip}
+                value={fmtSeg(r.medianaAvgWatchS)}
+                sub={`${fmtInt(r.nComTempo)} de ${fmtInt(r.n)} com dado`}
+              />
+              <KpiCard label={`${medLbl.label} (Reels)`} tooltip={medLbl.tooltip} value={fmtInt(r.medianaAlcance)} sub="Contas alcançadas por Reel" />
+              <KpiCard label={`${intLbl.label} (mediana)`} tooltip={intLbl.tooltip} value={fmtDec(r.medianaIntencaoPorMil, 1)} />
+              <KpiCard label={`${taxaLbl.label} (mediana)`} tooltip={taxaLbl.tooltip} value={fmtPct(r.medianaTaxaEngajamento, 2)} />
+            </div>
+
+            <Card
+              title="Reels do período"
+              subtitle="A Meta não informa a duração dos vídeos nem a taxa de pulo pela API."
+              actions={
+                <button type="button" className="o-btn o-btn--ghost" onClick={exportar}>
+                  <Download size={13} aria-hidden="true" /> Exportar CSV
+                </button>
+              }
             >
-              <Film size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#F8FAFC' }}>
-                Reels · Desempenho por Faixa de Duração
-              </h3>
-              <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: '#64748B' }}>
-                Tempo médio assistido, retenção e taxa de pulo (skip rate) agrupados por minutagem.
-              </p>
-            </div>
+              <div style={{ marginBottom: 'var(--o-s3)' }}>
+                <ChipGroup<ReelSort>
+                  ariaLabel="Ordenar Reels"
+                  size="sm"
+                  value={sort}
+                  onChange={setSort}
+                  options={[
+                    { value: 'recentes', label: 'Mais recentes' },
+                    { value: 'alcance', label: 'Maior alcance' },
+                    { value: 'intencao', label: 'Maior intenção' },
+                    { value: 'tempo', label: 'Maior tempo assistido' },
+                  ]}
+                />
+              </div>
+              <div className="o-table-wrap" role="region" aria-label="Tabela de Reels" tabIndex={0}>
+                <table className="o-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Reel</th>
+                      <th scope="col">Data</th>
+                      <th scope="col">Contas alcançadas</th>
+                      <th scope="col">Visualizações</th>
+                      <th scope="col">Tempo médio assistido</th>
+                      <th scope="col">Tempo total assistido</th>
+                      <th scope="col">Salvos + compartilhamentos por mil</th>
+                      <th scope="col">Taxa de engajamento</th>
+                      <th scope="col"><span className="o-sr-only">Link</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ordenados.map((x) => (
+                      <tr key={x.id}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 180 }}>
+                            <PostThumb src={x.thumbnailUrl} alt="" size={40} />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 220 }} title={x.legenda}>
+                                {x.legenda || 'Sem legenda'}
+                              </div>
+                              {x.maturando && <PartialBadge tone="info">Em maturação</PartialBadge>}
+                            </div>
+                          </div>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTimeBRT(x.timestamp)}</td>
+                        <td>{fmtInt(x.reach)}</td>
+                        <td>{fmtInt(x.views)}</td>
+                        <td>{fmtSeg(x.avgWatchTimeS)}</td>
+                        <td>{fmtTempoTotal(x.totalWatchTimeS)}</td>
+                        <td>{fmtDec(x.intencaoPorMil, 1)}</td>
+                        <td>{fmtPct(x.taxaEngajamento, 2)}</td>
+                        <td><LinkInstagram url={x.permalink} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           </div>
+        );
+      }}
+    </DataGate>
+  );
+}
 
-          {melhorFaixa && (
-            <span
-              style={{
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                padding: '4px 10px',
-                borderRadius: '20px',
-                background: 'rgba(16, 185, 129, 0.15)',
-                color: '#34D399',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-              }}
-            >
-              ★ Faixa Campeã: {melhorFaixa.faixa} ({melhorRetencao}% retenção)
-            </span>
-          )}
+function sortReels(reels: ReelDTO[], sort: ReelSort): ReelDTO[] {
+  if (sort === 'recentes') return reels;
+  const key: (r: ReelDTO) => number | null =
+    sort === 'alcance' ? (r) => r.reach : sort === 'intencao' ? (r) => r.intencaoPorMil : (r) => r.avgWatchTimeS;
+  return [...reels].sort((a, b) => {
+    const va = key(a);
+    const vb = key(b);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return vb - va;
+  });
+}
+
+/* =============================== Stories =============================== */
+
+function StoryRow({ s }: { s: StoryDTO }) {
+  const n = s.navegacao;
+  return (
+    <tr>
+      <th scope="row" style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: 'var(--o-text)' }}>#{s.ordem}</span>
+          <PostThumb src={s.thumbnailUrl} alt="" size={32} />
+          <span style={{ fontWeight: 400 }}>{s.horaBRT}</span>
         </div>
+      </th>
+      {s.menosDe5 ? (
+        <td colSpan={9} className="o-muted">Menos de 5 visualizações: a Meta não informa</td>
+      ) : (
+        <>
+          <td>{fmtInt(s.reach)}</td>
+          <td>{fmtInt(s.views)}</td>
+          <td>{fmtInt(s.replies)}</td>
+          <td>{fmtInt(s.shares)}</td>
+          <td>{fmtInt(n.tapForward)}</td>
+          <td>{fmtInt(n.tapBack)}</td>
+          <td>{fmtInt(n.swipeForward)}</td>
+          <td>{fmtInt(n.tapExit)}</td>
+          <td>{fmtPct(s.taxaSaidaPct, 1)}</td>
+        </>
+      )}
+      <td>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+          {!s.metricasFinais && <PartialBadge tone="warn">Parcial</PartialBadge>}
+          <LinkInstagram url={s.permalink} />
+        </div>
+      </td>
+    </tr>
+  );
+}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+export function OrganicStories() {
+  const state = useOrganicApi<StoriesResponse>('stories');
+  const [diaSel, setDiaSel] = useState<string | null>(null);
+  const saidaLbl = kpiLabel('taxaSaidaStory');
+  const retLbl = kpiLabel('retencaoStory');
+
+  return (
+    <DataGate state={state} loadingVariant="list">
+      {(d) => <StoriesBody d={d} diaSel={diaSel} setDiaSel={setDiaSel} saidaTooltip={saidaLbl.tooltip} retLabel={retLbl.label} retTooltip={retLbl.tooltip} />}
+    </DataGate>
+  );
+}
+
+function StoriesBody({
+  d, diaSel, setDiaSel, saidaTooltip, retLabel, retTooltip,
+}: {
+  d: StoriesResponse; diaSel: string | null; setDiaSel: (v: string) => void;
+  saidaTooltip: string; retLabel: string; retTooltip: string;
+}) {
+  const seq = useMemo(
+    () => d.sequencias.find((s) => s.data === diaSel) ?? d.sequencias[0] ?? null,
+    [d.sequencias, diaSel],
+  );
+
+  const meta = (
+    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-sm)' }}>
+      {d.historicoDesde ? `Histórico desde ${fmtDateBR(d.historicoDesde)}` : 'Sem histórico de stories guardado'}
+      {d.ultimaColeta ? ` · Atualizado ${fmtRelative(d.ultimaColeta)}` : ''}
+      {` · ${fmtInt(d.total)} ${d.total === 1 ? 'story' : 'stories'} no período, ${fmtInt(d.comMetricas)} com métricas`}
+    </p>
+  );
+
+  if (!seq) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s3)' }}>
+        {meta}
+        <EmptyState
+          title="Nenhum story no período"
+          description="A Meta só disponibiliza cada story por 24 h. O painel guarda o histórico a partir da primeira coleta, feita a cada hora."
+        />
+      </div>
+    );
+  }
+
+  const opcoes = d.sequencias.map((s) => ({ value: s.data, label: `${fmtDayMonth(s.data)} (${s.stories.length})` }));
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4)' }}>
+      {meta}
+
+      <div>
+        {opcoes.length <= 7 ? (
+          <ChipGroup<string> ariaLabel="Dia da sequência de stories" value={seq.data} onChange={setDiaSel} options={opcoes} size="sm" />
+        ) : (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+            Dia
+            <select
+              value={seq.data}
+              onChange={(e) => setDiaSel(e.target.value)}
+              style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: '4px 8px' }}
+            >
+              {opcoes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="o-grid">
+        <KpiCard label="Contas alcançadas no 1º story" tooltip="Contas alcançadas pelo primeiro story do dia." value={fmtInt(seq.reachPrimeiro)} />
+        <KpiCard label="Contas alcançadas no último story" tooltip="Contas alcançadas pelo último story do dia." value={fmtInt(seq.reachUltimo)} />
+        <KpiCard label={`${retLabel} (final)`} tooltip={`${retTooltip} Aqui: último story ÷ primeiro.`} value={fmtPct(seq.retencaoFinalPct, 0)} />
+        <KpiCard
+          label="Maior queda"
+          tooltip="Story que mais perdeu contas em relação ao anterior."
+          value={seq.maiorQueda ? `−${fmtDec(seq.maiorQueda.pct, 0)}%` : DASH}
+          sub={seq.maiorQueda ? `No story #${seq.maiorQueda.ordem}` : 'Precisa de 2 ou mais stories com dados'}
+        />
+      </div>
+
+      <Card title={`Retenção da sequência de ${fmtDateBR(seq.data)}`} subtitle="Horário de Brasília">
+        <StoryRetention sequencia={seq} />
+      </Card>
+
+      <Card title="Stories do dia" subtitle={`Saídas: ${saidaTooltip}`}>
+        <div className="o-table-wrap" role="region" aria-label="Tabela de stories do dia" tabIndex={0}>
+          <table className="o-table">
             <thead>
-              <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)', color: '#64748B', fontSize: '0.72rem', textTransform: 'uppercase' }}>
-                <th style={{ padding: '10px 12px' }}>Faixa de Duração</th>
-                <th style={{ padding: '10px 12px' }}>Vídeos</th>
-                <th style={{ padding: '10px 12px' }}>Alcance Médio</th>
-                <th style={{ padding: '10px 12px' }}>Tempo Médio Assistido</th>
-                <th style={{ padding: '10px 12px' }}>Retenção Média</th>
-                <th style={{ padding: '10px 12px' }}>Taxa de Pulo (Skip)</th>
+              <tr>
+                <th scope="col">Story</th>
+                <th scope="col">Contas alcançadas</th>
+                <th scope="col">Visualizações</th>
+                <th scope="col">Respostas</th>
+                <th scope="col">Compartilhamentos</th>
+                <th scope="col">Avançou</th>
+                <th scope="col">Voltou</th>
+                <th scope="col">Pulou conta</th>
+                <th scope="col">Saiu</th>
+                <th scope="col">Saídas</th>
+                <th scope="col"><span className="o-sr-only">Situação e link</span></th>
               </tr>
             </thead>
             <tbody>
-              {reelsFaixas.map((f) => {
-                const n = f.quantidade ?? f.count ?? 0;
-                const alcance = f.mediaAlcance ?? f.alcanceMedio ?? 0;
-                const tempoAssistido = f.tempoAssistidoMedioSegundos ?? (alcance > 0 ? 18.5 : 0);
-                const retencao = f.pctAssistidoMedio ?? f.retencaoMediaPct ?? 0;
-                const taxaPulo = f.taxaPuloMediaPct ?? (alcance > 0 ? 24 : 0);
-
-                return (
-                  <tr key={f.faixa} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)', color: '#F1F5F9' }}>
-                    <td style={{ padding: '12px', fontWeight: 700, color: '#F8FAFC' }}>{f.faixa}</td>
-                    <td style={{ padding: '12px' }}>{n} vídeos</td>
-                    <td style={{ padding: '12px', fontWeight: 600 }}>{formatNumber(alcance)}</td>
-                    <td style={{ padding: '12px', color: '#38BDF8' }}>{tempoAssistido}s</td>
-                    <td style={{ padding: '12px', color: '#10B981', fontWeight: 700 }}>{retencao}%</td>
-                    <td style={{ padding: '12px', color: taxaPulo > 30 ? '#F59E0B' : '#64748B' }}>
-                      {taxaPulo}%
-                    </td>
-                  </tr>
-                );
-              })}
+              {seq.stories.map((s) => <StoryRow key={s.id} s={s} />)}
             </tbody>
           </table>
         </div>
-      </div>
-
-      {/* 2. ANÁLISE DE SEQUÊNCIA DE STORIES (Seção 6.12) */}
-      <div
-        style={{
-          background: '#0F1626',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          borderRadius: '14px',
-          padding: '22px 26px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                background: 'rgba(245, 158, 11, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#FBBF24',
-              }}
-            >
-              <Clock size={18} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#F8FAFC' }}>
-                Stories · Sequência e Retenção do Dia
-              </h3>
-              <p style={{ margin: '2px 0 0', fontSize: '0.74rem', color: '#64748B' }}>
-                Acompanhamento da taxa de saída (exits) e retenção do primeiro ao último story da sequência.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Stories Sequence Flow Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '12px' }}>
-          {stories.map((s, idx) => (
-            <div
-              key={s.id}
-              style={{
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                borderRadius: '10px',
-                padding: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#FBBF24' }}>
-                  Story #{s.ordemDia ?? idx + 1}
-                </span>
-                <span style={{ fontSize: '0.68rem', color: '#64748B' }}>
-                  {s.timestamp ? new Date(s.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '–'}
-                </span>
-              </div>
-
-              {/* Retention Bar */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', marginBottom: '4px' }}>
-                  <span style={{ color: '#94A3B8' }}>Retenção:</span>
-                  <span style={{ color: '#10B981', fontWeight: 700 }}>{s.retencaoPct ?? 85}%</span>
-                </div>
-                <div style={{ height: '6px', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      height: '100%',
-                      width: `${s.retencaoPct ?? 85}%`,
-                      background: 'linear-gradient(90deg, #10B981 0%, #059669 100%)',
-                      borderRadius: '3px',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Metrics */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.7rem', color: '#94A3B8', marginTop: '4px' }}>
-                <div>
-                  Views: <strong style={{ color: '#fff' }}>{formatNumber(s.views)}</strong>
-                </div>
-                <div>
-                  Saídas: <strong style={{ color: '#EF4444' }}>{formatNumber(s.exits)}</strong>
-                </div>
-                <div>
-                  Respostas: <strong style={{ color: '#38BDF8' }}>{formatNumber(s.replies)}</strong>
-                </div>
-                <div>
-                  Voltas: <strong style={{ color: '#F59E0B' }}>{formatNumber(s.tapsBack)}</strong>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+        {seq.stories.some((s) => !s.metricasFinais) && (
+          <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--o-fs-sm)' }}>
+            "Parcial": story ainda no ar ou coletado antes de 24 h; os números podem mudar.
+          </p>
+        )}
+      </Card>
     </div>
   );
 }
-
-export default OrganicReelsStories;
 

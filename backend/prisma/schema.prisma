@@ -851,9 +851,123 @@ model OrganicStore {
   lastError     String?   @map("last_error")
   /// Resultado real de cada chamada à Meta na última sincronização (tela Diagnóstico)
   syncChecks    Json?     @map("sync_checks")
+  /// Última execução do job leve de stories (organic.sync.ts syncStoriesOnly)
+  lastStoriesSyncAt DateTime? @map("last_stories_sync_at") @db.Timestamptz(3)
+
+  // ---- Status do token da Meta (GET /debug_token, organic.graph.ts) ----
+  tokenCheckedAt           DateTime? @map("token_checked_at") @db.Timestamptz(3)
+  tokenIsValid             Boolean?  @map("token_is_valid")
+  tokenType                String?   @map("token_type")
+  tokenNeverExpires        Boolean   @default(false) @map("token_never_expires")
+  tokenExpiresAt           DateTime? @map("token_expires_at") @db.Timestamptz(3)
+  tokenDataAccessExpiresAt DateTime? @map("token_data_access_expires_at") @db.Timestamptz(3)
+  /// string[] de escopos concedidos
+  tokenScopes              Json?     @map("token_scopes")
+  /// Mensagem de erro já sem token (redact)
+  tokenError               String?   @map("token_error")
+
+  dailyMetrics OrganicDailyMetric[]
+  stories      OrganicStory[]
+  comments     OrganicComment[]
 
   @@id([clientId, igUserId])
   @@map("organic_stores")
+}
+
+/// Série diária da conta (datas BRT). Substitui data.historicoDiario.
+model OrganicDailyMetric {
+  clientId          String    @map("client_id")
+  igUserId          String    @map("ig_user_id")
+  date              DateTime  @db.Date
+  reach             Int?
+  reachNonFollower  Int?      @map("reach_non_follower")
+  views             Int?
+  interactions      Int?
+  engagedAccounts   Int?      @map("engaged_accounts")
+  profileLinksTaps  Int?      @map("profile_links_taps")
+  newFollowers      Int?      @map("new_followers")
+  lostFollowers     Int?      @map("lost_followers")
+  /// Snapshot de followers_count no dia (última sync do dia vence)
+  followersCount    Int?      @map("followers_count")
+  followersCountAt  DateTime? @map("followers_count_at") @db.Timestamptz(3)
+  isProvisional     Boolean   @default(false) @map("is_provisional")
+  /// Origin of the account metrics: "sync" (Graph API) | "legacy" (JSON backfill, refetched by the sync) | null (snapshot-only row)
+  metricsSource     String?   @map("metrics_source")
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  store OrganicStore @relation(fields: [clientId, igUserId], references: [clientId, igUserId], onDelete: Cascade)
+
+  @@id([clientId, igUserId, date])
+  @@map("organic_daily_metrics")
+}
+
+/// Histórico de stories (preservados após expirar), com métricas de navegação.
+model OrganicStory {
+  clientId          String    @map("client_id")
+  igUserId          String    @map("ig_user_id")
+  id                String
+  mediaType         String    @map("media_type")
+  postedAt          DateTime  @map("posted_at") @db.Timestamptz(3)
+  permalink         String?
+  mediaUrl          String?   @map("media_url")
+  thumbnailUrl      String?   @map("thumbnail_url")
+  views             Int?
+  reach             Int?
+  replies           Int?
+  shares            Int?
+  follows           Int?
+  profileVisits     Int?      @map("profile_visits")
+  totalInteractions Int?      @map("total_interactions")
+  navigationTotal   Int?      @map("navigation_total")
+  tapForward        Int?      @map("tap_forward")
+  tapBack           Int?      @map("tap_back")
+  swipeForward      Int?      @map("swipe_forward")
+  tapExit           Int?      @map("tap_exit")
+  lessThan5         Boolean   @default(false) @map("less_than_5")
+  metricsFinal      Boolean   @default(false) @map("metrics_final")
+  lastFetchedAt     DateTime? @map("last_fetched_at") @db.Timestamptz(3)
+  extra             Json?
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  store OrganicStore @relation(fields: [clientId, igUserId], references: [clientId, igUserId], onDelete: Cascade)
+
+  @@id([clientId, igUserId, id])
+  @@index([clientId, igUserId, postedAt(sort: Desc)])
+  @@map("organic_stories")
+}
+
+/// Comentários (e respostas, parent_id) com o estado da fila de respostas.
+model OrganicComment {
+  clientId       String    @map("client_id")
+  igUserId       String    @map("ig_user_id")
+  id             String
+  mediaId        String    @map("media_id")
+  parentId       String?   @map("parent_id")
+  text           String
+  username       String
+  userId         String?   @map("user_id")
+  postedAt       DateTime  @map("posted_at") @db.Timestamptz(3)
+  likeCount      Int       @default(0) @map("like_count")
+  fromProfile    Boolean   @default(false) @map("from_profile")
+  hidden         Boolean   @default(false)
+  /// CommentCategory
+  category       String
+  /// PENDING | ANSWERED | IGNORED
+  replyStatus    String    @default("PENDING") @map("reply_status")
+  answeredAt     DateTime? @map("answered_at") @db.Timestamptz(3)
+  /// meta | manual | painel | legacy
+  answeredSource String?   @map("answered_source")
+  answeredBy     String?   @map("answered_by")
+  /// Set when a fully fetched media no longer returns this top-level comment (deleted on Instagram)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  store OrganicStore @relation(fields: [clientId, igUserId], references: [clientId, igUserId], onDelete: Cascade)
+
+  @@id([clientId, igUserId, id])
+  @@index([clientId, igUserId, replyStatus, postedAt(sort: Desc)])
+  @@index([clientId, igUserId, mediaId])
+  @@map("organic_comments")
 }
 
 model MediaJob {

@@ -1,83 +1,131 @@
 /**
- * Sincronização real com a API do Instagram (Graph API da Meta).
+ * Instagram sync (Graph API) of the "Orgânico" module.
  *
- * Baixa, para cada conta do Instagram vinculada a um cliente:
- *  - perfil (seguidores, seguindo, nº de publicações)
- *  - publicações/Reels/carrosséis + métricas por publicação
- *  - stories ativos (últimas 24h) + métricas
- *  - comentários das publicações recentes (e se o perfil já respondeu)
- *  - métricas diárias da conta (alcance, views, interações, contas engajadas,
- *    cliques no link, alcance de não seguidores, seguidores ganhos/perdidos)
- *  - público (idade, gênero, cidade, país) e horários online
- *  - marcações (posts de terceiros que marcam o perfil)
+ * Full sync (syncInstagramAccount), per account, each stage persisted as it finishes:
+ *   token check → profile (+ daily followers snapshot) → media + insights (accumulated)
+ *   → stories → comments (table) → daily account metrics (table) → period unique totals
+ *   → demographics → online followers → tags.
+ * Light job (syncStoriesOnly): stories list + insights + navigation, every ~hour.
+ * Scheduler: backfill first, then a tick every 10 min.
  *
- * O progresso fica nas colunas sync* de OrganicStore para a tela mostrar
- * "Sincronizando…". Cada etapa é independente: se a Meta recusar uma
- * (permissão faltando, métrica indisponível), as outras seguem e o motivo
- * fica registrado em syncChecks (tela Diagnóstico).
+ * Every stage has its own try/catch and reports a SyncCheck; a token error anywhere
+ * aborts the sync and flags the token as invalid. Persisted messages are redacted.
  */
-import { Prisma } from "@prisma/client";
-import { prisma } from "../../services/prisma.js";
-import { env } from "../../config/env.js";
+import type { Prisma } from "@prisma/client";
+import { prisma, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
-import { toJson } from "../../services/db.js";
-import { getOrganicData, saveOrganicData, OrganicStoreData } from "./organic.store.js";
-import { classificarComentario } from "./organic.service.js";
-import type { IgMidia, IgStory, IgComentario, IgDemografiaItem, MediaProductType, MediaType } from "./organic.types.js";
+import {
+  GraphError,
+  TOKEN_INVALID_MESSAGE,
+  checkAndStoreTokenStatus,
+  graphGet,
+  graphGetAll,
+  markTokenInvalid,
+  redact,
+} from "./organic.graph.js";
+import { ensureOrganicStore, patchOrganicData, type OrganicStoreData } from "./organic.store.js";
+import { brtDayStart, dateToDb, dateFromDb } from "./organic.repo.js";
+import { runOrganicBackfill } from "./organic.backfill.js";
+import { classificarComentario, resolvePreferences } from "./organic.service.js";
+import { PERIOD_KEYS, addDays, resolvePeriod, todayBRT } from "./organic.metrics.js";
+import type {
+  CommentCategory,
+  IgDemografiaItem,
+  IgMidia,
+  MediaProductType,
+  MediaType,
+  OrganicPreferences,
+  PeriodUniqueTotals,
+  SyncCheck,
+} from "./organic.domain.js";
 
-const GRAPH = `https://graph.facebook.com/${env.META_GRAPH_API_VERSION || "v20.0"}`;
-const TZ_OFFSET_H = -3; // America/Sao_Paulo (sem horário de verão desde 2019)
-const FIRST_SYNC_DAYS = 30;
-const REFRESH_DAYS = 3; // dias recentes que a Meta ainda pode corrigir
+export type { SyncCheck } from "./organic.domain.js";
+
 const MAX_MEDIA = 150;
-const COMMENTS_MEDIA = 25;
+const INSIGHTS_MAX_AGE_DAYS = 45;
+const MAX_INSIGHT_CALLS = 120;
+const COMMENTS_RECENT_DAYS = 30;
+const COMMENTS_MAX_MEDIA = 60;
+const COMMENTS_PER_MEDIA = 200;
+const REPLIES_PER_COMMENT = 200;
+const SYNC_DEADLINE_MS = 20 * 60_000;
+const PROGRESS_MIN_INTERVAL_MS = 2_000;
+const DAY_MS = 86_400_000;
 
-export interface SyncCheck {
-  nome: string;
-  status: "OK" | "PARCIAL" | "ERRO";
-  detalhes: string;
+type TriggerKind = "manual" | "scheduler" | "client_update";
+
+class SyncAbort extends Error {}
+
+interface Ctx {
+  clientId: string;
+  igUserId: string;
+  token: string;
+  username: string;
+  deadline: number;
+  checks: SyncCheck[];
+  lastProgressAt: number;
 }
 
-class GraphError extends Error {
-  constructor(message: string, public code?: number, public subcode?: number) {
-    super(message);
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const errMsg = (err: unknown) => redact(err instanceof Error ? err.message : String(err));
+
+function guard(ctx: Ctx) {
+  if (Date.now() > ctx.deadline) throw new SyncAbort("Sincronização interrompida: passou de 20 minutos (etapas concluídas foram salvas)");
+}
+
+/** Token errors abort the whole sync; deadline aborts propagate. Everything else is handled by the caller. */
+async function rethrowFatal(ctx: Ctx, err: unknown): Promise<void> {
+  if (err instanceof SyncAbort) throw err;
+  if (err instanceof GraphError && err.kind === "token") {
+    await markTokenInvalid(ctx.clientId, err.message);
+    throw new SyncAbort(TOKEN_INVALID_MESSAGE);
   }
 }
 
-async function graph<T = any>(path: string, token: string, params: Record<string, string | number> = {}): Promise<T> {
-  const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${path}`);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  if (!url.searchParams.has("access_token")) url.searchParams.set("access_token", token);
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  const body: any = await res.json().catch(() => ({}));
-  if (!res.ok || body.error) {
-    const e = body.error || {};
-    throw new GraphError(e.error_user_msg || e.message || `HTTP ${res.status}`, e.code, e.error_subcode);
-  }
-  return body as T;
+function addCheck(ctx: Ctx, nome: string, status: SyncCheck["status"], detalhes: string) {
+  ctx.checks.push({ nome, status, detalhes: redact(detalhes) });
 }
 
-/** Percorre a paginação (paging.next) até `limit` itens. */
-async function graphAll<T = any>(path: string, token: string, params: Record<string, string | number>, limit: number): Promise<T[]> {
-  const out: T[] = [];
-  let page: any = await graph(path, token, params);
-  while (page) {
-    out.push(...(page.data || []));
-    if (out.length >= limit || !page.paging?.next) break;
-    page = await graph(page.paging.next, token);
-  }
-  return out.slice(0, limit);
+function kindLabel(k: string): string {
+  return k === "rate_limit" ? "limite de chamadas" : k === "permission" ? "sem permissão" : k === "not_found" ? "não encontrado" : k === "token" ? "token" : "outros";
+}
+function summarizeKinds(m: Map<string, number>): string {
+  return [...m.entries()].map(([k, n]) => `${n} ${kindLabel(k)}`).join(", ");
+}
+function bump(m: Map<string, number>, err: unknown) {
+  const k = err instanceof GraphError ? err.kind : "other";
+  m.set(k, (m.get(k) ?? 0) + 1);
 }
 
-/**
- * Busca insights tentando primeiro a lista completa de métricas; se a Meta
- * recusar alguma (varia por tipo de mídia/versão), tenta conjuntos menores.
- */
-async function insightsWithFallback(id: string, token: string, metricSets: string[][], extra: Record<string, string> = {}) {
+/** Unix seconds of 00:00 BRT of a BRT date. */
+const brtStartUnix = (d: string) => Math.floor(brtDayStart(d).getTime() / 1000);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+async function setProgress(ctx: Ctx, stage: string, progress: number, total: number) {
+  const now = Date.now();
+  if (now - ctx.lastProgressAt < PROGRESS_MIN_INTERVAL_MS) return;
+  ctx.lastProgressAt = now;
+  await prisma.organicStore
+    .update({
+      where: { clientId_igUserId: { clientId: ctx.clientId, igUserId: ctx.igUserId } },
+      data: { syncStage: stage, syncProgress: progress, syncTotal: total },
+    })
+    .catch(() => {});
+}
+
+/** Insights with decreasing metric sets (Meta refuses some metrics per media type/version). */
+async function insightsWithFallback(
+  id: string,
+  token: string,
+  metricSets: string[][],
+  extra: Record<string, string | number> = {}
+): Promise<Record<string, number>> {
   let lastErr: unknown;
   for (const metrics of metricSets) {
     try {
-      const r = await graph(`${id}/insights`, token, { metric: metrics.join(","), ...extra });
+      const r = await graphGet(`${id}/insights`, token, { metric: metrics.join(","), ...extra });
       const out: Record<string, number> = {};
       for (const m of r.data || []) {
         const v = m.total_value?.value ?? m.values?.[0]?.value;
@@ -86,408 +134,1029 @@ async function insightsWithFallback(id: string, token: string, metricSets: strin
       return out;
     } catch (err) {
       lastErr = err;
-      // Mídia sem insights (ex: publicada antes de virar conta profissional): não insiste
-      if (err instanceof GraphError && /not available|before the business|does not support/i.test(err.message)) break;
+      if (err instanceof GraphError && (err.kind === "token" || err.kind === "rate_limit")) throw err;
+      if (err instanceof GraphError && /not available|before the business|does not support|not enough viewers/i.test(err.message)) break;
     }
   }
   throw lastErr;
 }
 
-// ---------------------------------------------------------------------------
-// Datas no fuso de Brasília
-// ---------------------------------------------------------------------------
-function brtDateStr(d: Date): string {
-  return new Date(d.getTime() + TZ_OFFSET_H * 3600_000).toISOString().slice(0, 10);
-}
-/** Início do dia (00:00 BRT) em segundos Unix. */
-function brtDayStartUnix(dateStr: string): number {
-  return Math.floor(new Date(`${dateStr}T00:00:00.000Z`).getTime() / 1000) - TZ_OFFSET_H * 3600;
-}
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(`${dateStr}T12:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+/** Results of a total_value breakdown: { DIMENSION: value }. */
+function breakdownResults(metric: any): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of metric?.total_value?.breakdowns?.[0]?.results || []) {
+    const k = String(r?.dimension_values?.[0] ?? "");
+    if (k && typeof r.value === "number") out[k.toUpperCase()] = (out[k.toUpperCase()] ?? 0) + r.value;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
-// Progresso
+// Locks (shared by the full sync and the stories job, per account)
 // ---------------------------------------------------------------------------
-type Key = { clientId: string; igUserId: string };
+const fullRunning = new Set<string>();
+const storiesRunning = new Set<string>();
+const chains = new Map<string, Promise<void>>();
+const lockKey = (clientId: string, igUserId: string) => `${clientId}|${igUserId}`;
 
-async function setProgress(key: Key, stage: string, progress: number, total: number) {
-  await prisma.organicStore.update({
-    where: { clientId_igUserId: key },
-    data: { syncStage: stage, syncProgress: progress, syncTotal: total },
+function runExclusive(key: string, fn: () => Promise<void>): Promise<void> {
+  const prev = chains.get(key) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.catch(() => {});
+  chains.set(key, tail);
+  void tail.then(() => {
+    if (chains.get(key) === tail) chains.delete(key);
   });
+  return next;
 }
 
-const running = new Set<string>();
-
-export function isSyncRunning(clientId: string, igUserId: string) {
-  return running.has(`${clientId}|${igUserId}`);
+export function isSyncRunning(clientId: string, igUserId: string): boolean {
+  return fullRunning.has(lockKey(clientId, igUserId));
 }
 
 // ---------------------------------------------------------------------------
-// Sincronização de uma conta
+// Stage: profile
 // ---------------------------------------------------------------------------
-export async function syncInstagramAccount(clientId: string, igUserId: string): Promise<void> {
-  const lockKey = `${clientId}|${igUserId}`;
-  if (running.has(lockKey)) return;
-  running.add(lockKey);
-  const key: Key = { clientId, igUserId };
-  const checks: SyncCheck[] = [];
-  const ok = (nome: string, detalhes: string) => checks.push({ nome, status: "OK", detalhes });
-  const fail = (nome: string, err: unknown) =>
-    checks.push({ nome, status: "ERRO", detalhes: err instanceof Error ? err.message : String(err) });
-
+async function stageProfile(ctx: Ctx): Promise<void> {
+  let perfil: any;
   try {
-    const client = await prisma.client.findUnique({ where: { id: clientId } });
-    const token = client?.metaToken?.trim();
-    const acc = ((client?.selectedInstagramAccounts as any[]) || []).find((a) => a.id === igUserId);
-
-    // Garante a linha (e o documento) antes de marcar o progresso
-    const data: OrganicStoreData = await getOrganicData(clientId, igUserId, acc?.username || "");
-    await prisma.organicStore.update({
-      where: { clientId_igUserId: key },
-      data: { syncStatus: "RUNNING", syncStage: "Conectando à Meta", syncProgress: 0, syncTotal: 0, syncStartedAt: new Date(), lastError: null },
+    perfil = await graphGet(ctx.igUserId, ctx.token, { fields: "id,username,followers_count,follows_count,media_count" });
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    throw new SyncAbort(`A Meta recusou o acesso ao perfil: ${errMsg(err)}`);
+  }
+  const now = new Date();
+  const followersCount = num(perfil.followers_count);
+  if (typeof perfil.username === "string" && perfil.username) ctx.username = perfil.username;
+  await patchOrganicData(ctx.clientId, ctx.igUserId, {
+    username: ctx.username,
+    followersCount,
+    followsCount: num(perfil.follows_count),
+    mediaCount: num(perfil.media_count),
+    perfilColetadoEm: now.toISOString(),
+  });
+  if (followersCount !== null) {
+    const today = todayBRT();
+    // Only the followers snapshot columns; the account metrics of the day are untouched.
+    await prisma.organicDailyMetric.upsert({
+      where: { clientId_igUserId_date: { clientId: ctx.clientId, igUserId: ctx.igUserId, date: dateToDb(today) } },
+      create: {
+        clientId: ctx.clientId,
+        igUserId: ctx.igUserId,
+        date: dateToDb(today),
+        followersCount,
+        followersCountAt: now,
+        isProvisional: true,
+      },
+      update: { followersCount, followersCountAt: now },
     });
+  }
+  // Rows created as provisional (e.g. a snapshot-only row whose daily fetch failed) stop being
+  // provisional once the date is older than today−2 (BRT).
+  await prisma.organicDailyMetric.updateMany({
+    where: { clientId: ctx.clientId, igUserId: ctx.igUserId, isProvisional: true, date: { lt: dateToDb(addDays(todayBRT(), -2)) } },
+    data: { isProvisional: false },
+  });
+  addCheck(ctx, "Perfil", "OK", `@${ctx.username} · ${followersCount ?? "—"} seguidores`);
+}
 
-    if (!client || !token) throw new Error("Cliente sem token da Meta. Cadastre o token no cadastro do cliente.");
-    if (!acc) throw new Error("Esta conta do Instagram não está mais vinculada ao cliente.");
+// ---------------------------------------------------------------------------
+// Stage: media + insights (accumulated by id, never dropped)
+// ---------------------------------------------------------------------------
+function mediaInsightSets(productType: MediaProductType): string[][] {
+  return productType === "REELS"
+    ? [
+        ["reach", "views", "saved", "shares", "total_interactions", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time"],
+        ["reach", "views", "saved", "shares", "total_interactions"],
+        ["reach", "saved", "total_interactions"],
+      ]
+    : [
+        ["reach", "views", "saved", "shares", "total_interactions", "profile_visits", "follows"],
+        ["reach", "views", "saved", "shares", "total_interactions"],
+        ["reach", "saved", "total_interactions"],
+      ];
+}
 
-    // 1. Perfil -------------------------------------------------------------
-    const perfil = await graph(igUserId, token, {
-      fields: "id,username,name,followers_count,follows_count,media_count,profile_picture_url",
-    }).catch((err) => {
-      throw new Error(`A Meta recusou o acesso ao perfil: ${err.message}`);
-    });
-    data.username = perfil.username || data.username;
-    data.followersCount = perfil.followers_count ?? 0;
-    data.followsCount = perfil.follows_count ?? 0;
-    data.mediaCount = perfil.media_count ?? 0;
-    ok("Perfil Básico", `@${perfil.username} · ${data.followersCount} seguidores`);
-
-    // 2. Publicações + métricas -------------------------------------------
-    await setProgress(key, "Lendo publicações", 0, 0);
-    try {
-      const raw = await graphAll(
-        `${igUserId}/media`,
-        token,
-        {
-          fields:
-            "id,caption,media_type,media_product_type,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count",
-          limit: 50,
-        },
-        MAX_MEDIA
-      );
-      const anteriores = new Map(data.midias.map((m) => [m.id, m]));
-      const midias: IgMidia[] = [];
-      let semInsights = 0;
-      for (let i = 0; i < raw.length; i++) {
-        const m = raw[i];
-        if (i % 5 === 0) await setProgress(key, `Publicações ${i}/${raw.length}`, i, raw.length);
-        const mediaType = m.media_type as MediaType;
-        const productType: MediaProductType = mediaType === "CAROUSEL_ALBUM" ? "CAROUSEL" : (m.media_product_type as MediaProductType) || "FEED";
-        const prev = anteriores.get(m.id);
-        const item: IgMidia = {
-          ...(prev || {}),
-          id: m.id,
-          mediaType,
-          mediaProductType: productType,
-          legenda: m.caption || "",
-          permalink: m.permalink,
-          timestamp: m.timestamp,
-          likeCount: m.like_count ?? 0,
-          commentsCount: m.comments_count ?? 0,
-          mediaUrl: m.media_url || m.thumbnail_url || "",
-          thumbnailUrl: m.thumbnail_url || m.media_url || undefined,
-        };
-        try {
-          const sets =
-            productType === "REELS"
-              ? [
-                  ["reach", "views", "saved", "shares", "total_interactions", "likes", "comments", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time"],
-                  ["reach", "views", "saved", "shares", "total_interactions"],
-                  ["reach", "saved", "total_interactions"],
-                ]
-              : [
-                  ["reach", "views", "saved", "shares", "total_interactions", "profile_visits", "follows"],
-                  ["reach", "views", "saved", "shares", "total_interactions"],
-                  ["reach", "saved", "total_interactions"],
-                ];
-          const ins = await insightsWithFallback(m.id, token, sets);
-          item.reach = ins.reach ?? null;
-          item.views = ins.views ?? null;
-          item.saved = ins.saved ?? null;
-          item.shares = ins.shares ?? null;
-          item.totalInteractions = ins.total_interactions ?? (item.likeCount + item.commentsCount);
-          item.profileVisits = ins.profile_visits ?? null;
-          item.follows = ins.follows ?? null;
-          item.avgWatchTimeMs = ins.ig_reels_avg_watch_time ?? null;
-          item.totalWatchTimeMs = ins.ig_reels_video_view_total_time ?? null;
-        } catch {
-          semInsights++;
-          item.totalInteractions = item.likeCount + item.commentsCount;
-        }
-        midias.push(item);
-      }
-      data.midias = midias;
-      checks.push({
-        nome: "Publicações & Métricas",
-        status: semInsights === 0 ? "OK" : semInsights < raw.length ? "PARCIAL" : "ERRO",
-        detalhes:
-          `${raw.length} publicações baixadas` +
-          (semInsights ? ` · ${semInsights} sem métricas (a Meta não fornece para posts antigos ou sem permissão instagram_manage_insights)` : " com métricas"),
+async function stageMedia(ctx: Ctx, data: OrganicStoreData): Promise<IgMidia[]> {
+  const NOME = "Publicações e métricas";
+  try {
+    await setProgress(ctx, "Lendo publicações", 0, 0);
+    const raw = await graphGetAll(
+      `${ctx.igUserId}/media`,
+      ctx.token,
+      { fields: "id,caption,media_type,media_product_type,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count", limit: 50 },
+      MAX_MEDIA
+    );
+    const anteriores = new Map(data.midias.map((m) => [m.id, m]));
+    const fetched = new Map<string, IgMidia>();
+    for (const m of raw) {
+      if (!m?.id) continue;
+      const mediaType = m.media_type as MediaType;
+      const productType: MediaProductType =
+        mediaType === "CAROUSEL_ALBUM" ? "CAROUSEL" : ((m.media_product_type as MediaProductType) || "FEED");
+      const prev = anteriores.get(m.id);
+      fetched.set(m.id, {
+        ...(prev || {}),
+        id: m.id,
+        mediaType,
+        mediaProductType: productType,
+        legenda: m.caption || "",
+        permalink: m.permalink || prev?.permalink || "",
+        timestamp: m.timestamp,
+        likeCount: num(m.like_count) ?? 0,
+        commentsCount: num(m.comments_count) ?? 0,
+        mediaUrl: m.media_url || "",
+        thumbnailUrl: m.thumbnail_url || (mediaType !== "VIDEO" ? m.media_url : undefined) || undefined,
       });
-    } catch (err) {
-      fail("Publicações & Métricas", err);
     }
 
-    // 3. Stories ativos ---------------------------------------------------
-    await setProgress(key, "Lendo stories", 0, 0);
-    try {
-      const raw = await graphAll(`${igUserId}/stories`, token, { fields: "id,media_type,permalink,media_url,thumbnail_url,timestamp" }, 100);
-      const anteriores = new Map(data.stories.map((s) => [s.id, s]));
-      const novos: IgStory[] = [];
-      for (const s of raw) {
-        const item: IgStory = {
-          ...(anteriores.get(s.id) || {}),
-          id: s.id,
-          mediaType: s.media_type,
-          timestamp: s.timestamp,
-          permalink: s.permalink,
-          mediaUrl: s.media_url || s.thumbnail_url || "",
-          thumbnailUrl: s.thumbnail_url || undefined,
-        };
-        try {
-          const ins = await insightsWithFallback(s.id, token, [["reach", "views", "replies", "shares"], ["reach", "replies"]]);
-          item.reach = ins.reach ?? null;
-          item.views = ins.views ?? null;
-          item.replies = ins.replies ?? null;
-          item.shares = ins.shares ?? null;
-          item.menosDe5 = false;
-        } catch {
-          // A Meta não devolve métricas de story com menos de 5 visualizações
-          item.menosDe5 = true;
-        }
-        novos.push(item);
+    // Insights: posts ≤45 days old or never requested; newest first; capped per sync.
+    const now = Date.now();
+    const candidates = [...fetched.values()]
+      .filter((m) => !m.insightsAt || now - Date.parse(m.timestamp) <= INSIGHTS_MAX_AGE_DAYS * DAY_MS)
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, MAX_INSIGHT_CALLS);
+    const failures = new Map<string, number>();
+    const mergeAll = (): IgMidia[] => {
+      // Merge: fetched items + every previously stored item (never dropped).
+      const out: IgMidia[] = [...fetched.values()];
+      for (const old of data.midias) {
+        if (fetched.has(old.id)) continue;
+        // Legacy rows stored media_url (a video) as thumbnail for VIDEO: drop that.
+        if (old.mediaType === "VIDEO" && old.thumbnailUrl && old.thumbnailUrl === old.mediaUrl) out.push({ ...old, thumbnailUrl: undefined });
+        else out.push(old);
       }
-      // Stories somem da API após 24h: mantém o histórico dos que já foram baixados
-      const ids = new Set(novos.map((s) => s.id));
-      data.stories = [...novos, ...data.stories.filter((s) => !ids.has(s.id))]
-        .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-        .slice(0, 500);
-      ok("Stories", `${raw.length} stories ativos agora · ${data.stories.length} no histórico`);
-    } catch (err) {
-      fail("Stories", err);
-    }
-
-    // 4. Comentários das publicações recentes ----------------------------
+      return out.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    };
     try {
-      const recentes = data.midias.filter((m) => m.commentsCount > 0).slice(0, COMMENTS_MEDIA);
-      const anteriores = new Map(data.comentarios.map((c) => [c.id, c]));
-      const coletados: IgComentario[] = [];
-      for (let i = 0; i < recentes.length; i++) {
-        const m = recentes[i];
-        await setProgress(key, `Comentários ${i + 1}/${recentes.length}`, i, recentes.length);
-        const lista = await graphAll(
-          `${m.id}/comments`,
-          token,
-          { fields: "id,text,username,timestamp,like_count,from{id,username},replies{id,username,timestamp}", limit: 50 },
-          200
-        );
-        for (const c of lista) {
-          const prev = anteriores.get(c.id);
-          const respostaDoPerfil = (c.replies?.data || []).find((r: any) => r.username === data.username);
-          const doPerfil = c.username === data.username;
-          coletados.push({
-            id: c.id,
-            midiaId: m.id,
-            midiaTitulo: (m.legenda || "").slice(0, 80),
-            midiaThumbnail: m.thumbnailUrl || m.mediaUrl,
-            origem: "organico",
-            paiId: null,
-            texto: c.text || "",
-            usuario: c.username || c.from?.username || "",
-            usuarioId: c.from?.id,
-            timestamp: c.timestamp,
-            likeCount: c.like_count ?? 0,
-            doPerfil,
-            respondidoEm: respostaDoPerfil?.timestamp || prev?.respondidoEm || null,
-            categoria: prev?.categoria || classificarComentario(c.text || "", data.preferencias),
-          });
-        }
-      }
-      data.comentarios = coletados.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-      ok("Comentários", `${coletados.length} comentários de ${recentes.length} publicações`);
-    } catch (err) {
-      fail("Comentários", err);
-    }
-
-    // 5. Métricas diárias da conta ---------------------------------------
-    try {
-      const hoje = brtDateStr(new Date());
-      const porData = new Map(data.historicoDiario.map((d) => [d.data, d]));
-      const dias: string[] = [];
-      for (let i = FIRST_SYNC_DAYS; i >= 0; i--) {
-        const dia = addDays(hoje, -i);
-        // Primeira vez: 30 dias. Depois: só o que falta + os últimos dias (a Meta ainda ajusta)
-        if (!porData.has(dia) || i <= REFRESH_DAYS) dias.push(dia);
-      }
-
-      // Seguidores ganhos por dia (série dos últimos 30 dias, sem o dia de hoje)
-      const ganhosPorDia = new Map<string, number>();
+    for (let i = 0; i < candidates.length; i++) {
+      guard(ctx);
+      const item = candidates[i];
+      await setProgress(ctx, `Métricas das publicações ${i + 1}/${candidates.length}`, i, candidates.length);
       try {
-        const fc = await graph(`${igUserId}/insights`, token, {
-          metric: "follower_count",
-          period: "day",
-          since: brtDayStartUnix(addDays(hoje, -29)),
-          until: brtDayStartUnix(hoje),
-        });
-        for (const v of fc.data?.[0]?.values || []) ganhosPorDia.set(brtDateStr(new Date(new Date(v.end_time).getTime() - 3600_000)), v.value);
-      } catch {
-        /* contas com menos de 100 seguidores não têm esta métrica */
+        const ins = await insightsWithFallback(item.id, ctx.token, mediaInsightSets(item.mediaProductType));
+        // A smaller fallback set must not erase metrics stored by an earlier, fuller collection.
+        item.reach = ins.reach ?? item.reach ?? null;
+        item.views = ins.views ?? item.views ?? null;
+        item.saved = ins.saved ?? item.saved ?? null;
+        item.shares = ins.shares ?? item.shares ?? null;
+        item.totalInteractions = ins.total_interactions ?? item.totalInteractions ?? null;
+        item.profileVisits = ins.profile_visits ?? item.profileVisits ?? null;
+        item.follows = ins.follows ?? item.follows ?? null;
+        item.avgWatchTimeMs = ins.ig_reels_avg_watch_time ?? item.avgWatchTimeMs ?? null;
+        item.totalWatchTimeMs = ins.ig_reels_video_view_total_time ?? item.totalWatchTimeMs ?? null;
+        item.insightsErro = null;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+        item.insightsErro = errMsg(err).slice(0, 300);
+        // previous metrics (if any) are kept; never a likes+comments fallback
       }
-
-      let falhasDia = 0;
-      let metricasConta = ["views", "total_interactions", "accounts_engaged", "profile_links_taps"];
-      for (let i = 0; i < dias.length; i++) {
-        const dia = dias[i];
-        await setProgress(key, `Métricas diárias ${i + 1}/${dias.length}`, i, dias.length);
-        const janela = { since: brtDayStartUnix(dia), until: brtDayStartUnix(addDays(dia, 1)) };
-        const registro: any = { ...(porData.get(dia) || { data: dia, alcance: 0, interacoes: 0, views: 0, novosSeguidores: 0, foraDaBolhaPct: 0 }) };
-        try {
-          // Total do dia (views, interações, contas engajadas, cliques no link)
-          let tot: Record<string, number> = {};
-          try {
-            tot = await insightsWithFallback(igUserId, token, [metricasConta, ["views", "total_interactions", "accounts_engaged"], ["total_interactions"]], {
-              period: "day",
-              metric_type: "total_value",
-              ...janela,
-            } as any);
-            metricasConta = Object.keys(tot).length ? metricasConta.filter((m) => m in tot) : metricasConta;
-          } catch {
-            /* segue com o alcance */
-          }
-          // Alcance do dia separado entre seguidores e não seguidores
-          const reach = await graph(`${igUserId}/insights`, token, {
-            metric: "reach",
-            period: "day",
-            metric_type: "total_value",
-            breakdown: "follow_type",
-            ...janela,
-          });
-          const tv = reach.data?.[0]?.total_value;
-          const resultados: any[] = tv?.breakdowns?.[0]?.results || [];
-          const naoSeg = resultados.find((r) => r.dimension_values?.[0] === "NON_FOLLOWER")?.value ?? 0;
-          const alcance = tv?.value ?? resultados.reduce((a, r) => a + (r.value || 0), 0);
-
-          registro.alcance = alcance;
-          registro.views = tot.views ?? registro.views ?? 0;
-          registro.interacoes = tot.total_interactions ?? registro.interacoes ?? 0;
-          registro.contasEngajadas = tot.accounts_engaged ?? registro.contasEngajadas ?? 0;
-          registro.cliquesBio = tot.profile_links_taps ?? registro.cliquesBio ?? 0;
-          registro.foraDaBolhaPct = alcance > 0 ? Number(((naoSeg / alcance) * 100).toFixed(1)) : 0;
-
-          // Seguidores ganhos e perdidos no dia
-          try {
-            const fu = await graph(`${igUserId}/insights`, token, {
-              metric: "follows_and_unfollows",
-              period: "day",
-              metric_type: "total_value",
-              breakdown: "follow_type",
-              ...janela,
-            });
-            const res: any[] = fu.data?.[0]?.total_value?.breakdowns?.[0]?.results || [];
-            registro.novosSeguidores = res.find((r) => r.dimension_values?.[0] === "FOLLOWER")?.value ?? ganhosPorDia.get(dia) ?? 0;
-            registro.perdidos = res.find((r) => r.dimension_values?.[0] === "NON_FOLLOWER")?.value ?? 0;
-          } catch {
-            registro.novosSeguidores = ganhosPorDia.get(dia) ?? registro.novosSeguidores ?? 0;
-          }
-          registro.podeMudar = dia >= addDays(hoje, -2);
-          porData.set(dia, registro);
-        } catch (err) {
-          falhasDia++;
-          if (falhasDia === 1) logger.warn({ clientId, igUserId, err: (err as Error).message }, "Falha nas métricas diárias");
-        }
-      }
-      data.historicoDiario = [...porData.values()].sort((a, b) => a.data.localeCompare(b.data)).slice(-400);
-      checks.push({
-        nome: "Insights da Conta (diário)",
-        status: falhasDia === 0 ? "OK" : falhasDia < dias.length ? "PARCIAL" : "ERRO",
-        detalhes:
-          falhasDia === 0
-            ? `${dias.length} dias atualizados · ${data.historicoDiario.length} dias no histórico`
-            : `${dias.length - falhasDia} de ${dias.length} dias atualizados (verifique a permissão instagram_manage_insights)`,
-      });
-    } catch (err) {
-      fail("Insights da Conta (diário)", err);
+      item.insightsAt = new Date().toISOString();
     }
-
-    // 6. Público e horários online ---------------------------------------
-    await setProgress(key, "Lendo público", 0, 0);
-    try {
-      const demografia: IgDemografiaItem[] = [];
-      for (const breakdown of ["age", "gender", "city", "country"] as const) {
-        const r = await graph(`${igUserId}/insights`, token, {
-          metric: "follower_demographics",
-          period: "lifetime",
-          metric_type: "total_value",
-          breakdown,
-        });
-        for (const it of r.data?.[0]?.total_value?.breakdowns?.[0]?.results || []) {
-          demografia.push({ metrica: "follower_demographics", breakdown, chave: it.dimension_values?.[0], valor: it.value });
-        }
-      }
-      data.demografia = demografia;
-      ok("Demografia do Público", `${demografia.length} faixas (idade, gênero, cidade, país)`);
     } catch (err) {
-      fail("Demografia do Público", err);
-    }
-    try {
-      const r = await graph(`${igUserId}/insights`, token, { metric: "online_followers", period: "lifetime" });
-      // A Meta devolve alguns dias; os mais recentes podem vir vazios — usa o mais completo
-      const dias: any[] = r.data?.[0]?.values || [];
-      const valores: Record<string, number> =
-        dias.map((d) => d.value || {}).sort((a, b) => Object.keys(b).length - Object.keys(a).length)[0] || {};
-      // A Meta devolve as horas no fuso do Pacífico; converte para Brasília
-      const agora = new Date();
-      const pacificoH = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }).format(agora));
-      const brtH = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hourCycle: "h23" }).format(agora));
-      const diff = (brtH - pacificoH + 24) % 24;
-      data.onlineFollowers = Object.entries(valores)
-        .map(([h, v]) => ({ hora: (Number(h) + diff) % 24, valor: v }))
-        .sort((a, b) => a.hora - b.hora);
-      ok("Horários Online", data.onlineFollowers.length ? "Horários de pico atualizados" : "A Meta ainda não tem dados de horário");
-    } catch (err) {
-      fail("Horários Online", err);
-    }
-
-    // 7. Marcações ---------------------------------------------------------
-    try {
-      const tags = await graphAll(
-        `${igUserId}/tags`,
-        token,
-        { fields: "id,username,caption,media_type,permalink,timestamp,like_count,comments_count", limit: 50 },
-        100
+      // Deadline/token abort inside the loop: persist what was fetched so far, then rethrow.
+      await patchOrganicData(ctx.clientId, ctx.igUserId, { midias: mergeAll() }).catch((e) =>
+        logger.warn({ clientId: ctx.clientId, igUserId: ctx.igUserId, err: errMsg(e) }, "Falha ao salvar publicações antes de abortar")
       );
-      data.marcacoes = tags.map((t: any) => ({
-        id: t.id,
+      throw err;
+    }
+
+    const merged = mergeAll();
+    await patchOrganicData(ctx.clientId, ctx.igUserId, { midias: merged });
+
+    const nFail = [...failures.values()].reduce((a, b) => a + b, 0);
+    addCheck(
+      ctx,
+      NOME,
+      nFail === 0 ? "OK" : nFail < candidates.length ? "PARCIAL" : "ERRO",
+      `${raw.length} publicações lidas · ${merged.length} guardadas · métricas atualizadas em ${candidates.length - nFail} de ${candidates.length}` +
+        (nFail ? ` (falhas: ${summarizeKinds(failures)})` : "")
+    );
+    return merged;
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+    return data.midias;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: stories (also the light job)
+// ---------------------------------------------------------------------------
+const STORY_METRIC_SETS = [
+  ["reach", "views", "replies", "shares", "total_interactions", "follows", "profile_visits"],
+  ["reach", "views", "replies", "shares"],
+  ["reach", "replies"],
+];
+const NAV_KEYS: Record<string, "tapForward" | "tapBack" | "swipeForward" | "tapExit"> = {
+  TAP_FORWARD: "tapForward",
+  TAP_BACK: "tapBack",
+  SWIPE_FORWARD: "swipeForward",
+  TAP_EXIT: "tapExit",
+};
+
+async function stageStories(ctx: Ctx): Promise<void> {
+  const NOME = "Stories";
+  try {
+    const raw = await graphGetAll(`${ctx.igUserId}/stories`, ctx.token, { fields: "id,media_type,permalink,media_url,thumbnail_url,timestamp" }, 100);
+    const listed = raw.filter((s: any) => s?.id && s?.timestamp);
+    let comMetricas = 0;
+    let menosDe5 = 0;
+    const failures = new Map<string, number>();
+    for (const s of listed) {
+      guard(ctx);
+      const mediaType = (s.media_type as MediaType) || "IMAGE";
+      const metrics: Record<string, number | null> = {};
+      let lessThan5: boolean | null = null;
+      try {
+        const ins = await insightsWithFallback(s.id, ctx.token, STORY_METRIC_SETS);
+        metrics.reach = ins.reach ?? null;
+        metrics.views = ins.views ?? null;
+        metrics.replies = ins.replies ?? null;
+        metrics.shares = ins.shares ?? null;
+        metrics.totalInteractions = ins.total_interactions ?? null;
+        metrics.follows = ins.follows ?? null;
+        metrics.profileVisits = ins.profile_visits ?? null;
+        lessThan5 = false;
+        comMetricas++;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        if (err instanceof GraphError && (/not enough viewers|fewer than|menos de 5/i.test(err.message) || err.subcode === 2108006)) {
+          lessThan5 = true;
+          menosDe5++;
+        } else bump(failures, err);
+      }
+      if (lessThan5 === false) {
+        try {
+          const nav = await graphGet(`${s.id}/insights`, ctx.token, {
+            metric: "navigation",
+            breakdown: "story_navigation_action_type",
+            metric_type: "total_value",
+          });
+          const m = (nav.data || [])[0];
+          const res = breakdownResults(m);
+          metrics.navigationTotal = num(m?.total_value?.value);
+          for (const [dim, field] of Object.entries(NAV_KEYS)) {
+            // Meta omits zero-valued dimensions when other dimensions are present
+            metrics[field] = dim in res ? res[dim] : Object.keys(res).length ? 0 : null;
+          }
+        } catch (err) {
+          await rethrowFatal(ctx, err);
+          bump(failures, err);
+        }
+      }
+      const now = new Date();
+      const thumb = s.thumbnail_url || (mediaType !== "VIDEO" ? s.media_url : null) || null;
+      const nonNull = Object.fromEntries(Object.entries(metrics).filter(([, v]) => v !== null && v !== undefined)) as Record<string, number>;
+      await prisma.organicStory.upsert({
+        where: { clientId_igUserId_id: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: s.id } },
+        create: {
+          clientId: ctx.clientId,
+          igUserId: ctx.igUserId,
+          id: s.id,
+          mediaType,
+          postedAt: new Date(s.timestamp),
+          permalink: s.permalink || null,
+          mediaUrl: s.media_url || null,
+          thumbnailUrl: thumb,
+          ...nonNull,
+          lessThan5: lessThan5 === true,
+          metricsFinal: false,
+          lastFetchedAt: now,
+        },
+        update: {
+          ...(s.permalink ? { permalink: s.permalink } : {}),
+          ...(s.media_url ? { mediaUrl: s.media_url } : {}),
+          ...(thumb ? { thumbnailUrl: thumb } : {}),
+          ...nonNull,
+          ...(lessThan5 !== null ? { lessThan5 } : {}),
+          lastFetchedAt: now,
+        },
+      });
+    }
+    // Stories no longer listed have expired (or were deleted): their last metrics are final.
+    const ids = listed.map((s: any) => String(s.id));
+    await prisma.organicStory.updateMany({
+      where: { clientId: ctx.clientId, igUserId: ctx.igUserId, metricsFinal: false, ...(ids.length ? { id: { notIn: ids } } : {}) },
+      data: { metricsFinal: true },
+    });
+    await prisma.organicStore.update({
+      where: { clientId_igUserId: { clientId: ctx.clientId, igUserId: ctx.igUserId } },
+      data: { lastStoriesSyncAt: new Date() },
+    });
+    const total = await prisma.organicStory.count({ where: { clientId: ctx.clientId, igUserId: ctx.igUserId } });
+    const nFail = [...failures.values()].reduce((a, b) => a + b, 0);
+    addCheck(
+      ctx,
+      NOME,
+      nFail === 0 ? "OK" : "PARCIAL",
+      `${listed.length} stories ativos · ${comMetricas} com métricas` +
+        (menosDe5 ? ` · ${menosDe5} com menos de 5 visualizações` : "") +
+        ` · ${total} no histórico` +
+        (nFail ? ` (falhas: ${summarizeKinds(failures)})` : "")
+    );
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: comments (organic_comments)
+// ---------------------------------------------------------------------------
+interface FetchedComment {
+  id: string;
+  mediaId: string;
+  parentId: string | null;
+  text: string;
+  username: string;
+  userId: string | null;
+  postedAt: Date;
+  likeCount: number;
+  hidden: boolean;
+  fromProfile: boolean;
+}
+
+async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferences): Promise<void> {
+  const NOME = "Comentários";
+  try {
+    const stored = await prisma.organicComment.groupBy({
+      by: ["mediaId"],
+      where: { clientId: ctx.clientId, igUserId: ctx.igUserId, deletedAt: null },
+      _count: { _all: true },
+      orderBy: { mediaId: "asc" },
+    });
+    const storedCount = new Map<string, number>();
+    for (const g of stored) {
+      const n = typeof g._count === "object" && g._count ? (g._count as { _all?: number })._all ?? 0 : 0;
+      storedCount.set(g.mediaId, n);
+    }
+    const since = Date.now() - COMMENTS_RECENT_DAYS * DAY_MS;
+    const alvo = midias
+      .filter((m) => m.commentsCount > 0 && (Date.parse(m.timestamp) >= since || m.commentsCount > (storedCount.get(m.id) ?? 0)))
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, COMMENTS_MAX_MEDIA);
+
+    const isProfile = (from: any, username: string) =>
+      (from?.id && String(from.id) === ctx.igUserId) || (!!ctx.username && username.toLowerCase() === ctx.username.toLowerCase());
+    const classify = (t: string): CommentCategory => classificarComentario(t, prefs);
+
+    let lidos = 0;
+    let novos = 0;
+    let respondidosMeta = 0;
+    let removidos = 0;
+    const failures = new Map<string, number>();
+    for (let i = 0; i < alvo.length; i++) {
+      guard(ctx);
+      const m = alvo[i];
+      await setProgress(ctx, `Comentários ${i + 1}/${alvo.length}`, i, alvo.length);
+      try {
+        const lista = await graphGetAll(
+          `${m.id}/comments`,
+          ctx.token,
+          {
+            fields: "id,text,username,timestamp,like_count,hidden,from{id,username},replies.limit(50){id,text,username,timestamp,like_count,from{id,username}}",
+            limit: 50,
+          },
+          COMMENTS_PER_MEDIA
+        );
+        const rows: FetchedComment[] = [];
+        const profileReplyAt = new Map<string, Date>();
+        for (const c of lista) {
+          if (!c?.id || !c.timestamp) continue;
+          const username = String(c.username || c.from?.username || "");
+          rows.push({
+            id: String(c.id),
+            mediaId: m.id,
+            parentId: null,
+            text: String(c.text || ""),
+            username,
+            userId: c.from?.id ? String(c.from.id) : null,
+            postedAt: new Date(c.timestamp),
+            likeCount: num(c.like_count) ?? 0,
+            hidden: c.hidden === true,
+            fromProfile: !!isProfile(c.from, username),
+          });
+          const replies: any[] = [...(c.replies?.data || [])];
+          let next: string | undefined = c.replies?.paging?.next;
+          while (next && replies.length < REPLIES_PER_COMMENT) {
+            guard(ctx);
+            const page: any = await graphGet(next, ctx.token);
+            replies.push(...(page?.data || []));
+            next = page?.paging?.next;
+          }
+          for (const r of replies.slice(0, REPLIES_PER_COMMENT)) {
+            if (!r?.id || !r.timestamp) continue;
+            const ru = String(r.username || r.from?.username || "");
+            const fromProfile = !!isProfile(r.from, ru);
+            const at = new Date(r.timestamp);
+            rows.push({
+              id: String(r.id),
+              mediaId: m.id,
+              parentId: String(c.id),
+              text: String(r.text || ""),
+              username: ru,
+              userId: r.from?.id ? String(r.from.id) : null,
+              postedAt: at,
+              likeCount: num(r.like_count) ?? 0,
+              hidden: false,
+              fromProfile,
+            });
+            if (fromProfile) {
+              const prev = profileReplyAt.get(String(c.id));
+              if (!prev || at < prev) profileReplyAt.set(String(c.id), at);
+            }
+          }
+        }
+        lidos += rows.length;
+        // Fully fetched media (no truncation): stored top-level comments that Meta no longer
+        // returns were deleted on Instagram → deleted_at; ones that came back are restored.
+        if (lista.length < COMMENTS_PER_MEDIA) {
+          const topIds = rows.filter((r) => r.parentId === null).map((r) => r.id);
+          const del = await prisma.organicComment.updateMany({
+            where: {
+              clientId: ctx.clientId,
+              igUserId: ctx.igUserId,
+              mediaId: m.id,
+              parentId: null,
+              deletedAt: null,
+              ...(topIds.length ? { id: { notIn: topIds } } : {}),
+            },
+            data: { deletedAt: new Date() },
+          });
+          removidos += del.count;
+          if (topIds.length) {
+            await prisma.organicComment.updateMany({
+              where: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: { in: topIds }, deletedAt: { not: null } },
+              data: { deletedAt: null },
+            });
+          }
+        }
+        if (!rows.length) continue;
+
+        const existing = await prisma.organicComment.findMany({
+          where: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: { in: rows.map((r) => r.id) } },
+          select: { id: true, text: true, likeCount: true, hidden: true, category: true, fromProfile: true, replyStatus: true, answeredSource: true },
+        });
+        const byId = new Map(existing.map((e) => [e.id, e]));
+        const toCreate: Prisma.OrganicCommentCreateManyInput[] = [];
+        for (const r of rows) {
+          const category = classify(r.text);
+          const answeredAt = r.parentId === null ? profileReplyAt.get(r.id) : undefined;
+          const ex = byId.get(r.id);
+          if (!ex) {
+            toCreate.push({
+              clientId: ctx.clientId,
+              igUserId: ctx.igUserId,
+              ...r,
+              category,
+              replyStatus: answeredAt ? "ANSWERED" : "PENDING",
+              answeredAt: answeredAt ?? null,
+              answeredSource: answeredAt ? "meta" : null,
+            });
+            if (answeredAt) respondidosMeta++;
+            continue;
+          }
+          if (ex.text !== r.text || ex.likeCount !== r.likeCount || ex.hidden !== r.hidden || ex.category !== category || ex.fromProfile !== r.fromProfile) {
+            await prisma.organicComment.update({
+              where: { clientId_igUserId_id: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: r.id } },
+              data: { text: r.text, likeCount: r.likeCount, hidden: r.hidden, category, fromProfile: r.fromProfile },
+            });
+          }
+          if (answeredAt && ex.replyStatus !== "IGNORED" && (ex.replyStatus === "PENDING" || ex.answeredSource === "manual" || ex.answeredSource === "legacy")) {
+            // Conditional so a concurrent "ignore" from the panel always wins; sync never sets PENDING.
+            const res = await prisma.organicComment.updateMany({
+              where: {
+                clientId: ctx.clientId,
+                igUserId: ctx.igUserId,
+                id: r.id,
+                OR: [{ replyStatus: "PENDING" }, { replyStatus: "ANSWERED", answeredSource: { in: ["manual", "legacy"] } }],
+              },
+              data: { replyStatus: "ANSWERED", answeredSource: "meta", answeredAt, answeredBy: null, updatedAt: new Date() },
+            });
+            respondidosMeta += res.count;
+          }
+        }
+        if (toCreate.length) {
+          const res = await prisma.organicComment.createMany({ data: toCreate, skipDuplicates: true });
+          novos += res.count;
+        }
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+    }
+    const nFail = [...failures.values()].reduce((a, b) => a + b, 0);
+    addCheck(
+      ctx,
+      NOME,
+      nFail === 0 ? "OK" : nFail < alvo.length ? "PARCIAL" : "ERRO",
+      `${lidos} comentários e respostas lidos de ${alvo.length} publicações · ${novos} novos · ${respondidosMeta} respondidos pelo perfil` +
+        (removidos ? ` · ${removidos} apagados no Instagram` : "") +
+        (nFail ? ` (falhas em ${nFail} publicações: ${summarizeKinds(failures)})` : "")
+    );
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: daily account metrics (organic_daily_metrics)
+// ---------------------------------------------------------------------------
+/** Days to fetch: missing in the last 30, the last 4 (Meta may adjust), up to 15 older missing within 90. */
+export function pickDailyDays(today: string, haveData: Set<string>): string[] {
+  const days = new Set<string>();
+  for (let i = 0; i < 30; i++) {
+    const d = addDays(today, -i);
+    if (i <= 3 || !haveData.has(d)) days.add(d);
+  }
+  let older = 0;
+  for (let i = 30; i < 90 && older < 15; i++) {
+    const d = addDays(today, -i);
+    if (!haveData.has(d)) {
+      days.add(d);
+      older++;
+    }
+  }
+  return [...days].sort();
+}
+
+async function stageDaily(ctx: Ctx): Promise<void> {
+  const NOME = "Métricas diárias da conta";
+  try {
+    const today = todayBRT();
+    const existing = await prisma.organicDailyMetric.findMany({
+      where: {
+        clientId: ctx.clientId,
+        igUserId: ctx.igUserId,
+        date: { gte: dateToDb(addDays(today, -89)) },
+        // Rows imported from the legacy JSON (metrics_source = 'legacy') count as missing, so the
+        // sync refetches them (the legacy series has synthesized zeros).
+        AND: [
+          { OR: [{ reach: { not: null } }, { views: { not: null } }, { interactions: { not: null } }] },
+          { OR: [{ metricsSource: null }, { metricsSource: { not: "legacy" } }] },
+        ],
+      },
+      select: { date: true },
+    });
+    const have = new Set(existing.map((r) => dateFromDb(r.date)));
+    const dias = pickDailyDays(today, have);
+    const provisionalFrom = addDays(today, -2);
+    let okDays = 0;
+    const failures = new Map<string, number>();
+    for (let i = 0; i < dias.length; i++) {
+      guard(ctx);
+      const dia = dias[i];
+      await setProgress(ctx, `Métricas diárias ${i + 1}/${dias.length}`, i, dias.length);
+      const janela = { period: "day", metric_type: "total_value", since: brtStartUnix(dia), until: brtStartUnix(addDays(dia, 1)) };
+      const v: {
+        views?: number | null;
+        interactions?: number | null;
+        engagedAccounts?: number | null;
+        profileLinksTaps?: number | null;
+        reach?: number | null;
+        reachNonFollower?: number | null;
+        newFollowers?: number | null;
+        lostFollowers?: number | null;
+      } = {};
+      let anyOk = false;
+
+      try {
+        const tot = await insightsWithFallback(ctx.igUserId, ctx.token, [["views", "total_interactions", "accounts_engaged"], ["views", "total_interactions"], ["total_interactions"]], janela);
+        v.views = tot.views ?? null;
+        v.interactions = tot.total_interactions ?? null;
+        v.engagedAccounts = tot.accounts_engaged ?? null;
+        anyOk = true;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+      try {
+        const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "profile_links_taps", breakdown: "contact_button_type", ...janela });
+        const m = (r.data || [])[0];
+        const res = breakdownResults(m);
+        const vals = Object.values(res);
+        v.profileLinksTaps = vals.length ? vals.reduce((a, b) => a + b, 0) : num(m?.total_value?.value);
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+      try {
+        const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "reach", breakdown: "follow_type", ...janela });
+        const m = (r.data || [])[0];
+        const res = breakdownResults(m);
+        const hasRes = Object.keys(res).length > 0;
+        v.reach = num(m?.total_value?.value) ?? (hasRes ? Object.values(res).reduce((a, b) => a + b, 0) : null);
+        v.reachNonFollower = "NON_FOLLOWER" in res ? res.NON_FOLLOWER : hasRes ? 0 : v.reach === 0 ? 0 : null;
+        anyOk = true;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+      let followsOk = false;
+      try {
+        const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "follows_and_unfollows", breakdown: "follow_type", ...janela });
+        const m = (r.data || [])[0];
+        const res = breakdownResults(m);
+        const hasRes = Object.keys(res).length > 0;
+        const total = num(m?.total_value?.value);
+        v.newFollowers = "FOLLOWER" in res ? res.FOLLOWER : hasRes || total === 0 ? 0 : null;
+        v.lostFollowers = "NON_FOLLOWER" in res ? res.NON_FOLLOWER : hasRes || total === 0 ? 0 : null;
+        followsOk = true;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+
+      if (!anyOk) continue;
+      okDays++;
+      const isProvisional = dia >= provisionalFrom;
+      // Create: nulls for what failed. Update: only overwrite with values fetched now
+      // (a failed call never erases a value fetched earlier).
+      const fetched = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined));
+      const create = {
+        views: null,
+        interactions: null,
+        engagedAccounts: null,
+        profileLinksTaps: null,
+        reach: null,
+        reachNonFollower: null,
+        newFollowers: null,
+        lostFollowers: null,
+        ...v,
+      };
+      if (!followsOk) {
+        create.newFollowers = null;
+        create.lostFollowers = null;
+      }
+      await prisma.organicDailyMetric.upsert({
+        where: { clientId_igUserId_date: { clientId: ctx.clientId, igUserId: ctx.igUserId, date: dateToDb(dia) } },
+        create: { clientId: ctx.clientId, igUserId: ctx.igUserId, date: dateToDb(dia), ...create, isProvisional, metricsSource: "sync" },
+        update: { ...fetched, isProvisional, metricsSource: "sync" },
+      });
+    }
+    const total = await prisma.organicDailyMetric.count({ where: { clientId: ctx.clientId, igUserId: ctx.igUserId } });
+    const nFail = [...failures.values()].reduce((a, b) => a + b, 0);
+    addCheck(
+      ctx,
+      NOME,
+      okDays === 0 && dias.length ? "ERRO" : nFail ? "PARCIAL" : "OK",
+      `${okDays} de ${dias.length} dias atualizados · ${total} dias no histórico` +
+        (nFail ? ` (${nFail} chamadas falharam: ${summarizeKinds(failures)}; verifique a permissão instagram_manage_insights)` : "")
+    );
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: unique-account totals per period window (data.totaisPeriodo)
+// ---------------------------------------------------------------------------
+const MAX_WINDOW_DAYS = 30;
+const TOTAIS_KEEP_DAYS = 120;
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS) + 1;
+function isFullMonth(from: string, to: string): boolean {
+  if (!from.endsWith("-01") || from.slice(0, 7) !== to.slice(0, 7)) return false;
+  return addDays(to, 1).endsWith("-01");
+}
+
+/** Windows of every PeriodKey ≠ todo (current and comparison), ≤30 days, deduplicated. */
+export function periodWindows(today: string): Array<{ from: string; to: string }> {
+  const out = new Map<string, { from: string; to: string }>();
+  for (const key of PERIOD_KEYS) {
+    if (key === "todo") continue;
+    const r = resolvePeriod(key, null, today);
+    for (const w of [{ from: r.from, to: r.to }, r.prev]) {
+      if (!w || daysBetween(w.from, w.to) > MAX_WINDOW_DAYS) continue;
+      out.set(`${w.from}|${w.to}`, w);
+    }
+  }
+  return [...out.values()];
+}
+
+async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void> {
+  const NOME = "Totais únicos por período";
+  try {
+    const today = todayBRT();
+    const stored: Record<string, PeriodUniqueTotals> = { ...(data.totaisPeriodo || {}) };
+    const windows = periodWindows(today);
+    let atualizadas = 0;
+    let finais = 0;
+    const failures = new Map<string, number>();
+    for (const w of windows) {
+      guard(ctx);
+      const k = `${w.from}|${w.to}`;
+      const prev = stored[k];
+      if (prev && w.to < addDays(today, -2) && prev.collectedAt > brtDayStart(addDays(w.to, 3)).toISOString()) {
+        finais++;
+        continue;
+      }
+      const janela = { period: "day", metric_type: "total_value", since: brtStartUnix(w.from), until: brtStartUnix(addDays(w.to, 1)) };
+      const t: PeriodUniqueTotals = {
+        from: w.from,
+        to: w.to,
+        reach: null,
+        reachFollower: null,
+        reachNonFollower: null,
+        reachUnknown: null,
+        accountsEngaged: null,
+        collectedAt: new Date().toISOString(),
+      };
+      let anyOk = false;
+      try {
+        const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "reach", breakdown: "follow_type", ...janela });
+        const m = (r.data || [])[0];
+        const res = breakdownResults(m);
+        const hasRes = Object.keys(res).length > 0;
+        t.reach = num(m?.total_value?.value) ?? (hasRes ? Object.values(res).reduce((a, b) => a + b, 0) : null);
+        t.reachFollower = "FOLLOWER" in res ? res.FOLLOWER : hasRes ? 0 : null;
+        t.reachNonFollower = "NON_FOLLOWER" in res ? res.NON_FOLLOWER : hasRes ? 0 : null;
+        t.reachUnknown = "UNKNOWN" in res ? res.UNKNOWN : null;
+        anyOk = true;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+      try {
+        const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "accounts_engaged", ...janela });
+        t.accountsEngaged = num((r.data || [])[0]?.total_value?.value);
+        anyOk = true;
+      } catch (err) {
+        await rethrowFatal(ctx, err);
+        bump(failures, err);
+      }
+      if (!anyOk) continue;
+      // Keep the values of a previous successful collection when one of the calls failed now
+      if (prev) {
+        for (const f of ["reach", "reachFollower", "reachNonFollower", "reachUnknown", "accountsEngaged"] as const) {
+          if (t[f] === null && prev[f] !== null) t[f] = prev[f];
+        }
+      }
+      stored[k] = t;
+      atualizadas++;
+    }
+    // Prune old rolling windows (full calendar months are kept for the monthly report).
+    const keepFrom = addDays(today, -TOTAIS_KEEP_DAYS);
+    for (const [k, t] of Object.entries(stored)) {
+      if (t.to < keepFrom && !isFullMonth(t.from, t.to)) delete stored[k];
+    }
+    await patchOrganicData(ctx.clientId, ctx.igUserId, { totaisPeriodo: stored });
+    const nFail = [...failures.values()].reduce((a, b) => a + b, 0);
+    addCheck(
+      ctx,
+      NOME,
+      atualizadas === 0 && windows.length - finais > 0 ? "ERRO" : nFail ? "PARCIAL" : "OK",
+      `${atualizadas} janelas atualizadas · ${finais} já fechadas` + (nFail ? ` (${nFail} chamadas falharam: ${summarizeKinds(failures)})` : "")
+    );
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: demographics (per-breakdown, never erased by an empty answer)
+// ---------------------------------------------------------------------------
+async function stageDemographics(ctx: Ctx, data: OrganicStoreData): Promise<void> {
+  const NOME = "Demografia do público";
+  const breakdowns = ["age", "gender", "city", "country"] as const;
+  const result = new Map<string, IgDemografiaItem[]>();
+  const vazias: string[] = [];
+  const erros: string[] = [];
+  for (const breakdown of breakdowns) {
+    try {
+      guard(ctx);
+      const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, {
+        metric: "follower_demographics",
+        period: "lifetime",
+        metric_type: "total_value",
+        breakdown,
+      });
+      const rows: IgDemografiaItem[] = [];
+      for (const it of r.data?.[0]?.total_value?.breakdowns?.[0]?.results || []) {
+        const chave = it?.dimension_values?.[0];
+        if (typeof chave === "string" && typeof it.value === "number") rows.push({ metrica: "follower_demographics", breakdown, chave, valor: it.value });
+      }
+      if (rows.length) result.set(breakdown, rows);
+      else vazias.push(breakdown);
+    } catch (err) {
+      await rethrowFatal(ctx, err);
+      erros.push(`${breakdown}: ${errMsg(err)}`);
+    }
+  }
+  try {
+    if (result.size) {
+      const demografia: IgDemografiaItem[] = [];
+      for (const b of breakdowns) demografia.push(...(result.get(b) ?? data.demografia.filter((d) => d.breakdown === b)));
+      await patchOrganicData(ctx.clientId, ctx.igUserId, { demografia, demografiaColetadaEm: new Date().toISOString() });
+    }
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    erros.push(errMsg(err));
+  }
+  const n = [...result.values()].reduce((a, r) => a + r.length, 0);
+  const status: SyncCheck["status"] = result.size === breakdowns.length && !erros.length ? "OK" : result.size ? "PARCIAL" : erros.length === breakdowns.length ? "ERRO" : "PARCIAL";
+  addCheck(
+    ctx,
+    NOME,
+    status,
+    `${n} faixas atualizadas (${[...result.keys()].join(", ") || "nenhuma"})` +
+      (vazias.length ? ` · sem dados: ${vazias.join(", ")} (dados anteriores mantidos)` : "") +
+      (erros.length ? ` · erros: ${erros.join("; ")}` : "")
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Stage: online followers (Pacific hours → BRT, DST-safe)
+// ---------------------------------------------------------------------------
+function tzOffsetMs(at: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const asUtc = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour") % 24, g("minute"), g("second"));
+  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** Instant of `date` `hour`:00 local time in `timeZone`. */
+export function zonedTimeToUtc(date: string, hour: number, timeZone: string): Date {
+  const naive = Date.parse(`${date}T${String(hour).padStart(2, "0")}:00:00.000Z`);
+  let t = naive - tzOffsetMs(new Date(naive), timeZone);
+  t = naive - tzOffsetMs(new Date(t), timeZone);
+  return new Date(t);
+}
+
+/** Hour 0..23 in America/Sao_Paulo of `hour`:00 America/Los_Angeles on `laDate`. */
+export function pacificHourToBrt(laDate: string, hour: number): number {
+  const at = zonedTimeToUtc(laDate, hour, "America/Los_Angeles");
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hourCycle: "h23" }).format(at)) % 24;
+}
+
+/** YYYY-MM-DD of an instant in America/Los_Angeles. */
+function laDateOf(at: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+}
+
+/** Converts one Meta `values[]` entry (24 Pacific hours) into BRT hours. */
+export function convertOnlineFollowers(endTime: string, value: Record<string, number>): { dia: string; horas: Array<{ hora: number; valor: number }> } {
+  // end_time is the END of the reported day (00:00 PT of the next day): step back 1 s.
+  const dia = laDateOf(new Date(Date.parse(endTime) - 1000));
+  const byHour = new Map<number, number>();
+  for (const [h, v] of Object.entries(value)) {
+    const hn = Number(h);
+    if (!Number.isInteger(hn) || hn < 0 || hn > 23 || typeof v !== "number") continue;
+    const brt = pacificHourToBrt(dia, hn);
+    byHour.set(brt, Math.max(byHour.get(brt) ?? 0, v)); // DST fall-back collision: keep the larger
+  }
+  return { dia, horas: [...byHour.entries()].map(([hora, valor]) => ({ hora, valor })).sort((a, b) => a.hora - b.hora) };
+}
+
+let onlineShapeLogged = false;
+
+async function stageOnline(ctx: Ctx): Promise<void> {
+  const NOME = "Horários online";
+  try {
+    const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "online_followers", period: "lifetime" });
+    const values: any[] = r.data?.[0]?.values || [];
+    if (!onlineShapeLogged) {
+      onlineShapeLogged = true;
+      logger.debug(
+        { entries: values.map((v) => ({ endTime: v?.end_time ?? null, keys: v?.value && typeof v.value === "object" ? Object.keys(v.value).length : 0 })) },
+        "online_followers: formato do payload"
+      );
+    }
+    const full = values
+      .filter((v) => v?.end_time && v?.value && typeof v.value === "object" && Object.keys(v.value).length === 24)
+      .sort((a, b) => String(b.end_time).localeCompare(String(a.end_time)))[0];
+    if (!full) {
+      addCheck(ctx, NOME, "PARCIAL", "Meta não retornou horários (dados anteriores mantidos)");
+      return;
+    }
+    const { dia, horas } = convertOnlineFollowers(String(full.end_time), full.value);
+    await patchOrganicData(ctx.clientId, ctx.igUserId, {
+      onlineFollowers: horas,
+      onlineFollowersDia: dia,
+      onlineFollowersColetadoEm: new Date().toISOString(),
+    });
+    addCheck(ctx, NOME, "OK", `${horas.length} horas (dia de referência ${dia}, horário de Brasília)`);
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stage: tags (stored, not consumed yet)
+// ---------------------------------------------------------------------------
+async function stageTags(ctx: Ctx): Promise<void> {
+  const NOME = "Marcações";
+  try {
+    const tags = await graphGetAll(
+      `${ctx.igUserId}/tags`,
+      ctx.token,
+      { fields: "id,username,caption,media_type,permalink,timestamp,like_count,comments_count", limit: 50 },
+      100
+    );
+    const marcacoes = tags
+      .filter((t: any) => t?.id)
+      .map((t: any) => ({
+        id: String(t.id),
         username: t.username || "",
         caption: t.caption || "",
         mediaType: t.media_type,
         permalink: t.permalink,
         timestamp: t.timestamp,
-        likeCount: t.like_count ?? 0,
-        commentsCount: t.comments_count ?? 0,
+        likeCount: num(t.like_count) ?? 0,
+        commentsCount: num(t.comments_count) ?? 0,
       }));
-      ok("Marcações", `${data.marcacoes.length} publicações que marcam o perfil`);
-    } catch (err) {
-      fail("Marcações", err);
-    }
+    await patchOrganicData(ctx.clientId, ctx.igUserId, { marcacoes });
+    addCheck(ctx, NOME, "OK", `${marcacoes.length} publicações que marcam o perfil`);
+  } catch (err) {
+    await rethrowFatal(ctx, err);
+    addCheck(ctx, NOME, "ERRO", errMsg(err));
+  }
+}
 
-    await saveOrganicData(clientId, igUserId, data);
-    const erros = checks.filter((c) => c.status === "ERRO").length;
+// ---------------------------------------------------------------------------
+// Full sync
+// ---------------------------------------------------------------------------
+async function loadAccount(clientId: string, igUserId: string) {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { metaToken: true, selectedInstagramAccounts: true },
+  });
+  const token = client?.metaToken?.trim() || null;
+  const acc = (Array.isArray(client?.selectedInstagramAccounts) ? (client!.selectedInstagramAccounts as any[]) : []).find(
+    (a) => a && String(a.id) === igUserId
+  );
+  return { client, token, acc: acc as { id: string; username?: string } | undefined };
+}
+
+async function runFullSync(clientId: string, igUserId: string, trigger: TriggerKind): Promise<void> {
+  const key = { clientId, igUserId };
+  const ctx: Ctx = { clientId, igUserId, token: "", username: "", deadline: Date.now() + SYNC_DEADLINE_MS, checks: [], lastProgressAt: 0 };
+  try {
+    const { client, token, acc } = await loadAccount(clientId, igUserId);
+    // Validate before creating the row / marking RUNNING. If a row already exists the error is
+    // recorded on it (catch below); otherwise nothing is created.
+    if (!client || !token) throw new SyncAbort("Cliente sem token da Meta. Cadastre o token no cadastro do cliente.");
+    if (!acc) throw new SyncAbort("Esta conta do Instagram não está mais vinculada ao cliente.");
+    const data = await ensureOrganicStore(clientId, igUserId, acc.username || "");
+    const startedAt = new Date();
+    await prisma.organicStore.update({
+      where: { clientId_igUserId: key },
+      data: { syncStatus: "RUNNING", syncStage: "Conectando à Meta", syncProgress: 0, syncTotal: 0, syncStartedAt: startedAt, lastError: null },
+    });
+    ctx.lastProgressAt = Date.now();
+    ctx.token = token;
+    ctx.username = data.username || acc.username || "";
+
+    // 0. Token. Abort only on an invalid verdict obtained now (a failed check keeps the previous state).
+    const tk = await checkAndStoreTokenStatus(clientId, igUserId, token);
+    if (tk.isValid === false && tk.checkedAt && Date.parse(tk.checkedAt) >= startedAt.getTime()) throw new SyncAbort(TOKEN_INVALID_MESSAGE);
+    addCheck(
+      ctx,
+      "Token da Meta",
+      tk.checkedAt && !tk.error ? "OK" : "PARCIAL",
+      tk.checkedAt && !tk.error
+        ? `${tk.type ?? "token"} válido${tk.neverExpires ? " · não expira" : tk.expiresAt ? ` · expira em ${tk.expiresAt.slice(0, 10)}` : ""}`
+        : `Não foi possível verificar o token: ${tk.error ?? "sem resposta"}`
+    );
+
+    await setProgress(ctx, "Lendo perfil", 0, 0);
+    await stageProfile(ctx);
+    guard(ctx);
+    const midias = await stageMedia(ctx, data);
+    guard(ctx);
+    await setProgress(ctx, "Lendo stories", 0, 0);
+    await stageStories(ctx);
+    guard(ctx);
+    await stageComments(ctx, midias, resolvePreferences(data.preferencias));
+    guard(ctx);
+    await stageDaily(ctx);
+    guard(ctx);
+    await setProgress(ctx, "Totais do período", 0, 0);
+    await stagePeriodTotals(ctx, data);
+    guard(ctx);
+    await setProgress(ctx, "Lendo público", 0, 0);
+    await stageDemographics(ctx, data);
+    guard(ctx);
+    await stageOnline(ctx);
+    guard(ctx);
+    await stageTags(ctx);
+
+    const erros = ctx.checks.filter((c) => c.status === "ERRO").length;
     await prisma.organicStore.update({
       where: { clientId_igUserId: key },
       data: {
@@ -496,68 +1165,170 @@ export async function syncInstagramAccount(clientId: string, igUserId: string): 
         syncProgress: 0,
         syncTotal: 0,
         lastSyncedAt: new Date(),
-        lastError: erros ? `${erros} etapa(s) com erro — veja Diagnóstico API` : null,
-        syncChecks: toJson(checks),
+        lastError: erros ? `${erros} etapa(s) com erro: veja o Diagnóstico` : null,
+        syncChecks: toJson(ctx.checks),
       },
     });
-    logger.info({ clientId, igUserId, midias: data.midias.length, erros }, "Instagram sincronizado");
+    logger.info({ clientId, igUserId, trigger, erros }, "Instagram sincronizado");
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.warn({ clientId, igUserId, err: message }, "Falha na sincronização do Instagram");
-    checks.push({ nome: "Sincronização", status: "ERRO", detalhes: message });
+    const message = errMsg(err);
+    logger.warn({ clientId, igUserId, trigger, err: message }, "Falha na sincronização do Instagram");
+    ctx.checks.push({ nome: "Sincronização", status: "ERRO", detalhes: message });
     await prisma.organicStore
       .update({
         where: { clientId_igUserId: key },
-        data: { syncStatus: "ERROR", syncStage: null, lastError: message, syncChecks: toJson(checks) },
+        data: { syncStatus: "ERROR", syncStage: null, syncProgress: 0, syncTotal: 0, lastError: message, syncChecks: toJson(ctx.checks) },
       })
       .catch(() => {});
+  }
+}
+
+export async function syncInstagramAccount(clientId: string, igUserId: string, opts: { trigger?: TriggerKind } = {}): Promise<void> {
+  const k = lockKey(clientId, igUserId);
+  if (fullRunning.has(k)) return;
+  fullRunning.add(k);
+  try {
+    await runExclusive(k, () => runFullSync(clientId, igUserId, opts.trigger ?? "manual"));
   } finally {
-    running.delete(lockKey);
+    fullRunning.delete(k);
   }
 }
 
-/** Sincroniza todas as contas do Instagram de um cliente (em sequência). */
+// ---------------------------------------------------------------------------
+// Light job: stories only
+// ---------------------------------------------------------------------------
+const TOKEN_RECHECK_MS = 24 * 3600_000;
+
+export async function syncStoriesOnly(clientId: string, igUserId: string): Promise<void> {
+  const k = lockKey(clientId, igUserId);
+  if (fullRunning.has(k) || storiesRunning.has(k)) return;
+  storiesRunning.add(k);
+  try {
+    await runExclusive(k, async () => {
+      const ctx: Ctx = { clientId, igUserId, token: "", username: "", deadline: Date.now() + SYNC_DEADLINE_MS, checks: [], lastProgressAt: Date.now() };
+      try {
+        const { token, acc } = await loadAccount(clientId, igUserId);
+        if (!token || !acc) return;
+        const row = await prisma.organicStore.findUnique({
+          where: { clientId_igUserId: { clientId, igUserId } },
+          select: { tokenCheckedAt: true, tokenIsValid: true },
+        });
+        if (!row) return; // never synced: the full sync creates the row
+        ctx.token = token;
+        if (!row.tokenCheckedAt || Date.now() - row.tokenCheckedAt.getTime() > TOKEN_RECHECK_MS) {
+          const tk = await checkAndStoreTokenStatus(clientId, igUserId, token);
+          if (tk.isValid === false) return;
+        }
+        await stageStories(ctx);
+        const c = ctx.checks[0];
+        if (c && c.status !== "OK") logger.warn({ clientId, igUserId, status: c.status, detalhes: c.detalhes }, "Stories: coleta parcial");
+      } catch (err) {
+        logger.warn({ clientId, igUserId, err: errMsg(err) }, "Falha na coleta de stories");
+      }
+    });
+  } finally {
+    storiesRunning.delete(k);
+  }
+}
+
+/** Syncs every IG account of a client, sequentially. */
 export async function syncClientInstagram(clientId: string): Promise<void> {
-  const client = await prisma.client.findUnique({ where: { id: clientId } });
-  const contas = ((client?.selectedInstagramAccounts as any[]) || []).filter((a) => a?.id);
-  for (const conta of contas) await syncInstagramAccount(clientId, conta.id);
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { selectedInstagramAccounts: true } });
+  const contas = (Array.isArray(client?.selectedInstagramAccounts) ? (client!.selectedInstagramAccounts as any[]) : []).filter((a) => a?.id);
+  for (const conta of contas) await syncInstagramAccount(clientId, String(conta.id), { trigger: "client_update" });
 }
 
-/** Dispara a sincronização sem esperar (para usar em rotas HTTP). */
+/** Fire-and-forget (HTTP routes). */
 export function triggerClientSync(clientId: string): void {
-  syncClientInstagram(clientId).catch((err) => logger.error({ clientId, err: err.message }, "Erro ao sincronizar cliente"));
+  syncClientInstagram(clientId).catch((err) => logger.error({ clientId, err: errMsg(err) }, "Erro ao sincronizar cliente"));
 }
 
 // ---------------------------------------------------------------------------
-// Agendador: a cada 6h sincroniza todos os clientes com token e Instagram
+// Scheduler
 // ---------------------------------------------------------------------------
-const INTERVAL_MS = 6 * 60 * 60 * 1000;
+const TICK_MS = 10 * 60_000;
+const FIRST_TICK_MS = 60_000;
+const FULL_EVERY_MS = 6 * 3600_000;
+const FULL_STARTED_GRACE_MS = 30 * 60_000;
+const STORIES_EVERY_MS = 55 * 60_000;
+const BETWEEN_ACCOUNTS_MS = 2_000;
+let tickRunning = false;
+let schedulerStarted = false;
 
-async function syncAll() {
-  const clientes = await prisma.client.findMany({
-    where: { metaToken: { not: null }, isActive: true },
-    select: { id: true, selectedInstagramAccounts: true },
-  });
-  for (const c of clientes) {
-    if (Array.isArray(c.selectedInstagramAccounts) && c.selectedInstagramAccounts.length) {
-      await syncClientInstagram(c.id).catch(() => {});
+async function tick(): Promise<void> {
+  if (tickRunning) return;
+  tickRunning = true;
+  try {
+    const clientes = await prisma.client.findMany({
+      where: { isActive: true, AND: [{ metaToken: { not: null } }, { NOT: { metaToken: "" } }] },
+      select: { id: true, selectedInstagramAccounts: true },
+    });
+    for (const c of clientes) {
+      const contas = (Array.isArray(c.selectedInstagramAccounts) ? (c.selectedInstagramAccounts as any[]) : []).filter((a) => a?.id);
+      for (const conta of contas) {
+        const igUserId = String(conta.id);
+        try {
+          const row = await prisma.organicStore.findUnique({
+            where: { clientId_igUserId: { clientId: c.id, igUserId } },
+            select: { lastSyncedAt: true, syncStartedAt: true, lastStoriesSyncAt: true },
+          });
+          const now = Date.now();
+          const fullDue = !row?.lastSyncedAt || now - row.lastSyncedAt.getTime() > FULL_EVERY_MS;
+          const startedRecently = !!row?.syncStartedAt && now - row.syncStartedAt.getTime() < FULL_STARTED_GRACE_MS;
+          if (fullDue && !startedRecently) await syncInstagramAccount(c.id, igUserId, { trigger: "scheduler" });
+          else if (row && (!row.lastStoriesSyncAt || now - row.lastStoriesSyncAt.getTime() > STORIES_EVERY_MS)) await syncStoriesOnly(c.id, igUserId);
+          else continue;
+        } catch (err) {
+          logger.error({ clientId: c.id, igUserId, err: errMsg(err) }, "Erro no agendador do Instagram");
+        }
+        await new Promise((r) => setTimeout(r, BETWEEN_ACCOUNTS_MS));
+      }
     }
+  } catch (err) {
+    logger.error({ err: errMsg(err) }, "Erro no agendador do Instagram");
+  } finally {
+    tickRunning = false;
   }
 }
 
+/** Boot: unlock RUNNING rows, run the idempotent backfill, then tick every 10 min (first tick after 60 s). */
 export function startOrganicSyncScheduler(): void {
-  // Destrava sincronizações que ficaram "RUNNING" num restart do container
-  prisma.organicStore
-    .updateMany({ where: { syncStatus: "RUNNING" }, data: { syncStatus: "ERROR", syncStage: null, lastError: "Interrompida (servidor reiniciado)" } })
-    .catch(() => {});
-  // Primeira rodada 1 min após subir; depois a cada 6h
-  setTimeout(() => {
-    syncAll().catch((err) => logger.error({ err: err.message }, "Erro no agendador do Instagram"));
-    setInterval(() => syncAll().catch((err) => logger.error({ err: err.message }, "Erro no agendador do Instagram")), INTERVAL_MS);
-  }, 60_000);
+  if (schedulerStarted) return;
+  schedulerStarted = true;
+  void (async () => {
+    await prisma.organicStore
+      .updateMany({ where: { syncStatus: "RUNNING" }, data: { syncStatus: "ERROR", syncStage: null, lastError: "Interrompida (servidor reiniciado)" } })
+      .catch((err) => logger.warn({ err: errMsg(err) }, "Falha ao destravar sincronizações"));
+    try {
+      const r = await runOrganicBackfill();
+      logger.info(r, "Orgânico: backfill concluído");
+    } catch (err) {
+      logger.error({ err: errMsg(err) }, "Orgânico: falha no backfill (o JSON original continua intacto)");
+    }
+    setTimeout(() => {
+      void tick();
+      setInterval(() => void tick(), TICK_MS);
+    }, FIRST_TICK_MS);
+  })();
 }
 
-export async function getSyncStatus(clientId: string, igUserId: string) {
+// ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+export async function getSyncStatus(
+  clientId: string,
+  igUserId: string
+): Promise<{
+  status: "IDLE" | "RUNNING" | "DONE" | "ERROR";
+  stage: string | null;
+  progress: number;
+  total: number;
+  startedAt: Date | null;
+  lastSyncedAt: Date | null;
+  lastStoriesSyncAt: Date | null;
+  lastError: string | null;
+  checks: SyncCheck[];
+}> {
   const row = await prisma.organicStore.findUnique({
     where: { clientId_igUserId: { clientId, igUserId } },
     select: {
@@ -567,21 +1338,29 @@ export async function getSyncStatus(clientId: string, igUserId: string) {
       syncTotal: true,
       syncStartedAt: true,
       lastSyncedAt: true,
+      lastStoriesSyncAt: true,
       lastError: true,
       syncChecks: true,
     },
   });
+  const running = isSyncRunning(clientId, igUserId);
   if (!row) {
-    return { status: "IDLE", stage: null, progress: 0, total: 0, startedAt: null, lastSyncedAt: null, lastError: null, checks: [] };
+    return { status: running ? "RUNNING" : "IDLE", stage: null, progress: 0, total: 0, startedAt: null, lastSyncedAt: null, lastStoriesSyncAt: null, lastError: null, checks: [] };
   }
+  const s = row.syncStatus;
+  const persisted: "IDLE" | "RUNNING" | "DONE" | "ERROR" = s === "RUNNING" || s === "DONE" || s === "ERROR" ? s : "IDLE";
+  const checks = (Array.isArray(row.syncChecks) ? (row.syncChecks as unknown[]) : [])
+    .filter((c): c is SyncCheck => !!c && typeof c === "object" && typeof (c as SyncCheck).nome === "string")
+    .map((c) => ({ nome: c.nome, status: c.status, detalhes: redact(String(c.detalhes ?? "")) }));
   return {
-    status: isSyncRunning(clientId, igUserId) ? "RUNNING" : row.syncStatus,
+    status: running ? "RUNNING" : persisted,
     stage: row.syncStage,
     progress: row.syncProgress,
     total: row.syncTotal,
     startedAt: row.syncStartedAt,
     lastSyncedAt: row.lastSyncedAt,
-    lastError: row.lastError,
-    checks: (row.syncChecks as Prisma.JsonArray | null) ?? [],
+    lastStoriesSyncAt: row.lastStoriesSyncAt,
+    lastError: row.lastError ? redact(row.lastError) : null,
+    checks,
   };
 }
