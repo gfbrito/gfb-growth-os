@@ -360,6 +360,7 @@ function DailyPanels({ width, pts }: { width: number; pts: DayPoint[] }) {
             <line x1={0} y1={0} x2={0} y2={6} stroke={CHART_COLORS.neutral} strokeOpacity={0.25} strokeWidth={2} />
           </pattern>
         </defs>
+        <rect x={0} y={0} width={w} height={CHART_H} fill="transparent" pointerEvents="all" />
 
         {/* provisional days: hatched band in both panels */}
         {pts.map((p, i) =>
@@ -501,24 +502,31 @@ function Swatch({ f }: { f: FormatoTotais }) {
 
 function FormatTotals({ formatos }: { formatos: FormatoTotais[] }) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
-  const wide = width >= 640;
+  const wide = width >= 620; // transposed table (metric rows × 5 formats) needs ~600 px; below that, cards
   return (
     <div ref={ref}>
       {wide ? (
         <div className="o-table-wrap" role="region" aria-label="Totais por formato" tabIndex={0}>
           <table className="o-table">
+            <caption className="o-sr-only">Totais por formato (alcance somado dos posts)</caption>
             <thead>
               <tr>
-                <th scope="col">Formato</th>
-                {FORMAT_COLS.map((c) => <th key={c.header} scope="col" style={{ textAlign: 'right' }}>{c.header}</th>)}
+                <th scope="col">Métrica</th>
+                {formatos.map((f) => (
+                  <th key={f.tipo} scope="col" style={{ textAlign: 'right' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}><Swatch f={f} />{f.rotulo}</span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {formatos.map((f) => (
-                <tr key={f.tipo}>
-                  <th scope="row" style={{ textAlign: 'left', whiteSpace: 'nowrap' }}><Swatch f={f} />{f.rotulo}</th>
-                  {FORMAT_COLS.map((c) => (
-                    <td key={c.header} style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c.get(f)}</td>
+              {FORMAT_COLS.map((c) => (
+                <tr key={c.header}>
+                  <th scope="row" style={{ textAlign: 'left', whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--o-fs-sm)', fontWeight: 600, color: 'var(--o-text)' }}>
+                    {c.header}
+                  </th>
+                  {formatos.map((f) => (
+                    <td key={f.tipo} style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c.get(f)}</td>
                   ))}
                 </tr>
               ))}

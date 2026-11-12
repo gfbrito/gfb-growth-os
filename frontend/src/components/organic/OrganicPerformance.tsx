@@ -7,6 +7,7 @@ import { KpiCard } from './ui/KpiCard';
 import { kpiLabel } from './ui/glossary';
 import { fmtDec, fmtInt, fmtPct, fmtDayMonth, DASH } from './ui/format';
 import { BestTimeHeatmap } from './features/BestTimeHeatmap';
+import { ScrollTable } from './OrganicReelsStories';
 
 type MetaKey = 'feed' | 'reels' | 'carrossel' | 'stories';
 const METAS: Array<{ key: MetaKey; label: string }> = [
@@ -69,7 +70,7 @@ export function OrganicPerformance() {
   const acimaLbl = kpiLabel('postsAcimaDoNormal');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s5)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s5)', minWidth: 0, maxWidth: '100%' }}>
       <DataGate state={state} loadingVariant="kpis">
         {(d) => {
           const pan = d.postsAcimaDoNormal;
@@ -113,7 +114,7 @@ export function OrganicPerformance() {
                   <EmptyState title="Sem semanas para mostrar" description="As metas aparecem depois da primeira sincronização." />
                 ) : (
                   <>
-                    <div className="o-table-wrap" role="region" aria-label="Metas semanais" tabIndex={0}>
+                    <ScrollTable label="Metas semanais">
                       <table className="o-table">
                         <thead>
                           <tr>
@@ -125,7 +126,7 @@ export function OrganicPerformance() {
                         <tbody>
                           {d.semanas.map((s) => (
                             <tr key={s.inicio}>
-                              <th scope="row" style={{ textAlign: 'left', fontWeight: 600 }}>
+                              <th scope="row" style={{ textAlign: 'left', fontWeight: 600, whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--o-fs-sm)', minWidth: 120 }}>
                                 <div style={{ color: 'var(--o-text)' }}>{s.rotulo}</div>
                                 <div className="o-muted" style={{ fontSize: 'var(--o-fs-xs)', fontWeight: 400 }}>
                                   {fmtDayMonth(s.inicio)} a {fmtDayMonth(s.fim)}
@@ -142,7 +143,7 @@ export function OrganicPerformance() {
                           ))}
                         </tbody>
                       </table>
-                    </div>
+                    </ScrollTable>
                     <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--o-fs-sm)' }}>
                       {completas > 0
                         ? `${cumpridas} de ${completas} ${plural(completas, 'semana completa', 'semanas completas')} no alvo.`
@@ -156,7 +157,9 @@ export function OrganicPerformance() {
         }}
       </DataGate>
 
-      <BestTimeHeatmap />
+      <div style={{ width: 0, minWidth: '100%' }}>
+        <BestTimeHeatmap />
+      </div>
     </div>
   );
 }

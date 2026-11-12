@@ -6,18 +6,21 @@ export function InfoTip(p: { text: string; label?: string }) {
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pinned, setPinned] = useState(false);
+  // Set when the user explicitly closes via click/Esc: suppresses hover/focus re-opening
+  // until the pointer leaves or focus moves away.
+  const [dismissed, setDismissed] = useState(false);
   const [align, setAlign] = useState<'center' | 'start' | 'end'>('center');
   const id = useId();
   const wrapRef = useRef<HTMLSpanElement>(null);
-  const open = hover || focus || pinned;
+  const open = pinned || (!dismissed && (hover || focus));
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setPinned(false); setHover(false); setFocus(false); }
+      if (e.key === 'Escape') { setPinned(false); setDismissed(true); }
     };
     const onDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) { setPinned(false); setHover(false); }
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) { setPinned(false); setHover(false); setDismissed(false); }
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown);
@@ -39,7 +42,7 @@ export function InfoTip(p: { text: string; label?: string }) {
     <span
       className="o-infotip"
       ref={wrapRef}
-      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover(true); }}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') { setHover(true); if (!pinned && !focus) setDismissed(false); } }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') setHover(false); }}
     >
       <button
@@ -48,9 +51,13 @@ export function InfoTip(p: { text: string; label?: string }) {
         aria-label={p.label ?? 'O que é isso?'}
         aria-describedby={id}
         aria-expanded={open}
-        onClick={() => { if (open) { setPinned(false); setHover(false); setFocus(false); } else setPinned(true); }}
+        onClick={() => {
+          // Reliable toggle on mouse, touch and keyboard: click flips the pinned state.
+          if (pinned) { setPinned(false); setDismissed(true); }
+          else { setPinned(true); setDismissed(false); }
+        }}
         onFocus={() => setFocus(true)}
-        onBlur={() => { setFocus(false); }}
+        onBlur={() => { setFocus(false); setDismissed(false); }}
       >
         <Info size={14} aria-hidden="true" />
       </button>

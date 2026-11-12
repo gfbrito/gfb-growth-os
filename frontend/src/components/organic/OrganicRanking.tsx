@@ -31,14 +31,27 @@ function destaqueDe(c: Criterio): 'intencao' | 'engajamento' | 'alcance' {
   return 'intencao';
 }
 
-/** Ordena pelo critério; posts sem o valor ficam fora (não dá para classificar o que não foi medido). */
-function ordenar(itens: RankingItem[], c: Criterio, dir: 'desc' | 'asc'): RankingItem[] {
-  return itens
-    .filter((p) => p[c] !== null)
-    .sort((a, b) => {
-      const d = (a[c] as number) - (b[c] as number);
-      return dir === 'desc' ? -d : d;
-    });
+/**
+ * Ordena pelo critério. Posts sem valor para o critério (a Meta não informou) não são descartados:
+ * vão para o fim, na ordem original, e a interface avisa quantos são.
+ */
+function ordenar(itens: RankingItem[], c: Criterio, dir: 'desc' | 'asc'): { itens: RankingItem[]; semValor: number } {
+  const com = itens.filter((p) => p[c] !== null);
+  const sem = itens.filter((p) => p[c] === null);
+  com.sort((a, b) => {
+    const d = (a[c] as number) - (b[c] as number);
+    return dir === 'desc' ? -d : d;
+  });
+  return { itens: dir === 'desc' ? [...com, ...sem] : com, semValor: sem.length };
+}
+
+function NotaSemValor({ n, criterioLabel }: { n: number; criterioLabel: string }) {
+  if (n === 0) return null;
+  return (
+    <p className="o-muted" role="note" style={{ margin: '0 0 8px' }}>
+      {n === 1 ? '1 post não tem' : `${fmtInt(n)} posts não têm`} valor de {criterioLabel.toLowerCase()} (a Meta não informou) e {n === 1 ? 'aparece' : 'aparecem'} no fim da lista.
+    </p>
+  );
 }
 
 function IndiceAlcance({ v }: { v: number | null }) {
@@ -67,9 +80,14 @@ export function OrganicRanking() {
   const [criterio, setCriterio] = useState<Criterio>('intencaoPorMil');
 
   const data = state.data;
-  const ordenado = useMemo(() => (data ? ordenar(data.ranking, criterio, 'desc') : []), [data, criterio]);
+  const ord = useMemo(() => (data ? ordenar(data.ranking, criterio, 'desc') : { itens: [], semValor: 0 }), [data, criterio]);
+  const ordenado = ord.itens;
+  const candOrd = useMemo(
+    () => (data ? ordenar(data.candidatosAnuncio.posts, criterio, 'desc') : { itens: [], semValor: 0 }),
+    [data, criterio],
+  );
   const piores = useMemo(
-    () => (data && data.ranking.length >= MIN_PARA_PIORES ? ordenar(data.ranking, criterio, 'asc').slice(0, TOP_N) : []),
+    () => (data && data.ranking.length >= MIN_PARA_PIORES ? ordenar(data.ranking, criterio, 'asc').itens.slice(0, TOP_N) : []),
     [data, criterio],
   );
   const criterioLabel = CRITERIOS.find((c) => c.value === criterio)?.label ?? '';
@@ -99,6 +117,10 @@ export function OrganicRanking() {
         const c = d.contagem;
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)', opacity: state.stale ? 0.6 : 1 }} aria-busy={state.stale || undefined}>
+            <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }}>
+              <span className="o-label">Ordenar por</span>
+              <ChipGroup<Criterio> ariaLabel="Critério de ordenação" size="sm" options={CRITERIOS} value={criterio} onChange={setCriterio} />
+            </div>
             <Card
               title={
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -116,7 +138,13 @@ export function OrganicRanking() {
               {cand.posts.length === 0 ? (
                 <EmptyState title="Nenhum candidato a anúncio" description={cand.motivoVazio ?? 'Nenhum post passou do corte nesta janela.'} />
               ) : (
-                <ListaPosts itens={cand.posts} criterio="intencaoPorMil" onOpenLabel="Candidatos a anúncio" />
+                <>
+                  <p className="o-muted" style={{ margin: '0 0 8px' }}>
+                    A seleção usa salvos + compartilhamentos por mil; a ordem abaixo segue o critério escolhido ({criterioLabel.toLowerCase()}).
+                  </p>
+                  <NotaSemValor n={candOrd.semValor} criterioLabel={criterioLabel} />
+                  <ListaPosts itens={candOrd.itens} criterio={criterio} onOpenLabel="Candidatos a anúncio" />
+                </>
               )}
             </Card>
 
@@ -131,10 +159,6 @@ export function OrganicRanking() {
               }
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                  <span className="o-label">Critério</span>
-                  <ChipGroup<Criterio> ariaLabel="Critério de ordenação" size="sm" options={CRITERIOS} value={criterio} onChange={setCriterio} />
-                </div>
                 <p className="o-muted" style={{ margin: 0 }}>
                   Entram no ranking posts com pelo menos {fmtInt(d.regras.alcanceMinimo)} contas alcançadas e fora da maturação ({fmtHoras(d.regras.idadeMinimaHoras)}; Reels: {fmtHoras(d.regras.idadeMinimaHorasReels)}).
                 </p>
@@ -155,7 +179,10 @@ export function OrganicRanking() {
                   description={c.total > 0 ? 'Os posts do período ainda estão em maturação, abaixo do alcance mínimo ou sem métricas.' : 'Não há publicações neste período. Tente ampliar o período.'}
                 />
               ) : (
-                <ListaPosts itens={ordenado.slice(0, TOP_N)} criterio={criterio} onOpenLabel="Melhores do período" />
+                <>
+                  <NotaSemValor n={Math.max(0, Math.min(TOP_N, ordenado.length) - (ordenado.length - ord.semValor))} criterioLabel={criterioLabel} />
+                  <ListaPosts itens={ordenado.slice(0, TOP_N)} criterio={criterio} onOpenLabel="Melhores do período" />
+                </>
               )}
             </Card>
 

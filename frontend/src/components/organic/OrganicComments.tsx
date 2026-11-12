@@ -113,7 +113,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
         <PostThumb src={c.midiaThumbnail} alt={c.midiaLegenda ? `Publicação: ${c.midiaLegenda}` : 'Publicação comentada'} size={44} />
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--o-fs-sm, 12px)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--o-fs-sm, 12px)', overflowWrap: 'anywhere', minWidth: 0 }}>
             <strong style={{ color: 'var(--o-text)' }}>@{c.usuario}</strong>
             <span className="o-muted">{fmtDateTimeBRT(c.timestamp)}</span>
             <span className="o-badge">{CATEGORY_LABELS[c.categoria]}</span>
@@ -138,7 +138,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
             )}
           </div>
           <p style={{ margin: 0, overflowWrap: 'anywhere', color: 'var(--o-text)' }}>{c.texto ?? ''}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--o-fs-sm, 12px)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--o-fs-sm, 12px)', overflowWrap: 'anywhere', minWidth: 0 }}>
             <Sinais c={c} />
             {c.likeCount > 0 && <span className="o-muted">{fmtInt(c.likeCount)} curtidas</span>}
           </div>

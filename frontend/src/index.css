@@ -437,6 +437,7 @@ textarea::placeholder {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  position: relative;
 }
 .organic .o-card-head {
   display: flex;
@@ -632,7 +633,8 @@ textarea::placeholder {
 .organic .o-stale { opacity: .55; transition: opacity .15s ease; }
 
 /* ---- tables ---- */
-.organic .o-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.organic .o-table-wrap { position: relative; display: block; width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.organic .o-card, .organic .o-card-body, .organic .o-grid > *, .organic .o-grid-2 > * { min-width: 0; max-width: 100%; }
 .organic .o-table { width: 100%; border-collapse: collapse; font-size: var(--o-fs-sm); font-variant-numeric: tabular-nums; }
 .organic .o-table th,
 .organic .o-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--o-border); vertical-align: top; }
@@ -755,7 +757,10 @@ textarea::placeholder {
 .organic .o-bar-track { background: var(--o-card-inset); border-radius: 4px; overflow: hidden; height: 12px; width: 100%; }
 
 /* ---- heatmap ---- */
-.organic .o-heat { display: grid; gap: 3px; min-width: 520px; }
+.organic .o-heat { display: grid; gap: 3px; min-width: 470px; }
+.organic .o-scroll-hint { display: flex; justify-content: flex-end; align-items: center; gap: 4px; font-size: var(--o-fs-xs); color: var(--o-text-2); }
+.organic .o-scroll-fade { position: relative; }
+.organic .o-scroll-fade[data-more="true"]::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 28px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--o-card)); }
 .organic .o-heat-cell {
   position: relative;
   min-height: 40px;

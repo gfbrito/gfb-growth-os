@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Clock } from 'lucide-react';
 import type { MelhorHorarioCelula, MelhorHorarioResponse } from '../organic.types';
 import { useOrganicApi } from '../ui/api';
@@ -45,6 +45,18 @@ function Heatmap(p: { d: MelhorHorarioResponse; formato: Formato }) {
     d.melhor ? { r: d.melhor.dia, c: Math.max(0, faixas.findIndex((f) => f.id === d.melhor!.faixa)) } : { r: 0, c: 0 });
   const btnRefs = useRef(new Map<string, HTMLButtonElement>());
   const detailId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => { el.removeEventListener('scroll', check); ro?.disconnect(); };
+  }, []);
 
   const describe = (r: number, ci: number): string => {
     const f = faixas[ci];
@@ -79,7 +91,9 @@ function Heatmap(p: { d: MelhorHorarioResponse; formato: Formato }) {
 
   return (
     <div className="o-stack" style={{ gap: 8 }}>
-      <div className="o-table-wrap" role="region" aria-label="Mapa de calor: dia da semana por faixa de horário" tabIndex={0}>
+      {more && <div className="o-scroll-hint" aria-hidden="true">Deslize para ver mais horários →</div>}
+      <div className="o-scroll-fade" data-more={more}>
+      <div ref={wrapRef} className="o-table-wrap" role="region" aria-label="Mapa de calor: dia da semana por faixa de horário" tabIndex={0}>
         <div className="o-heat" style={{ gridTemplateColumns: cols }} onMouseLeave={() => setSel(null)}>
           <div aria-hidden="true" />
           {faixas.map((f) => <div key={f.id} className="o-heat-head" aria-hidden="true">{f.rotulo}</div>)}
@@ -117,6 +131,7 @@ function Heatmap(p: { d: MelhorHorarioResponse; formato: Formato }) {
             </div>
           ))}
         </div>
+      </div>
       </div>
 
       <div id={detailId} className="o-small" aria-live="polite" style={{ minHeight: 20, color: 'var(--o-text)' }}>
