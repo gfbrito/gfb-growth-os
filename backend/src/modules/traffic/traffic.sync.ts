@@ -383,8 +383,10 @@ interface SyncState {
   failedVideos?: string[];
   /** consecutive failed runs (any job "erro"); reset on a clean run */
   failCount?: number;
-  /** ISO: the scheduler does not retry before this (10 min × 2^(n−1), cap 6 h) */
+  /** ISO: the scheduler does not retry before this (10 min × 2^(n−1), cap 30 min) */
   nextAttemptAt?: string;
+  /** ISO: last attempt to fill missing days outside the daily run (retried every 30 min) */
+  gapTryAt?: string;
 }
 
 async function getState(clientId: string, adAccountId: string): Promise<{ tz: string | null; currency: string | null; state: SyncState; backfilledFrom: string | null }> {
@@ -639,20 +641,51 @@ async function loadRange(clientId: string, adAccountId: string, since: string, u
   return n;
 }
 
-async function jobInsights(clientId: string, adAccountId: string): Promise<number> {
-  const { tz, state } = await getState(clientId, adAccountId);
+/** Day ranges inside [from, to] not yet in `covered` (oldest first). */
+export function gapsIn(covered: Array<[string, string]>, from: string, to: string): Array<[string, string]> {
+  const gaps: Array<[string, string]> = [];
+  if (from > to) return gaps;
+  let cur = from;
+  for (const [s, u] of mergeRanges(covered)) {
+    if (u < cur) continue;
+    if (s > to) break;
+    if (s > cur) gaps.push([cur, addDays(s, -1)]);
+    cur = addDays(u, 1);
+    if (cur > to) return gaps;
+  }
+  if (cur <= to) gaps.push([cur, to]);
+  return gaps;
+}
+
+/** Missing days (not fetched yet) between the start of the stored history and yesterday. */
+export async function pendingGaps(clientId: string, adAccountId: string): Promise<Array<[string, string]>> {
+  const { tz, state, backfilledFrom } = await getState(clientId, adAccountId);
+  if (!backfilledFrom) return [];
   const yesterday = addDays(dayIn(tz), -1);
-  let since = addDays(yesterday, -(RESTATE_DAYS - 1));
-  // extend over gaps (server down for days): from the day after the last covered day
-  const covered = mergeRanges(state.covered ?? []);
-  const lastCovered = covered.length ? covered[covered.length - 1][1] : null;
-  if (lastCovered && lastCovered < since) since = addDays(lastCovered, 1);
   const floor = addDays(yesterday, -(BACKFILL_DAYS - 1));
-  if (since < floor) since = floor;
-  const n = await loadRange(clientId, adAccountId, since, yesterday);
-  await fillMissingStructure(clientId, adAccountId);
-  await refreshMonthly(clientId, adAccountId, false);
-  await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastInsightsSyncAt: new Date() } });
+  return gapsIn(state.covered ?? [], backfilledFrom > floor ? backfilledFrom : floor, yesterday);
+}
+
+/**
+ * Insights at ad/day level.
+ * - "diario": every missing day of the 90-day window + the last RESTATE_DAYS again (Meta restates late conversions);
+ *   marks the day as done (lastInsightsSyncAt) only after the data is stored.
+ * - "lacunas": only the missing days (between daily runs: server was down, Meta failed, account just linked…).
+ */
+async function jobInsights(clientId: string, adAccountId: string, mode: "diario" | "lacunas" = "diario"): Promise<number> {
+  const { tz, state, backfilledFrom } = await getState(clientId, adAccountId);
+  const yesterday = addDays(dayIn(tz), -1);
+  const floor = addDays(yesterday, -(BACKFILL_DAYS - 1));
+  const start = backfilledFrom && backfilledFrom > floor ? backfilledFrom : floor;
+  const gaps = gapsIn(state.covered ?? [], start, yesterday);
+  const todo = mode === "diario" ? mergeRanges([...gaps, [addDays(yesterday, -(RESTATE_DAYS - 1)), yesterday]]) : gaps;
+  let n = 0;
+  for (const [s, u] of todo) n += await loadRange(clientId, adAccountId, s, u);
+  if (todo.length) await fillMissingStructure(clientId, adAccountId);
+  if (mode === "diario") {
+    await refreshMonthly(clientId, adAccountId, false);
+    await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastInsightsSyncAt: new Date() } });
+  }
   return n;
 }
 
@@ -660,20 +693,9 @@ async function jobBackfill(clientId: string, adAccountId: string): Promise<numbe
   const { tz, state, backfilledFrom } = await getState(clientId, adAccountId);
   const yesterday = addDays(dayIn(tz), -1);
   const from = addDays(yesterday, -(BACKFILL_DAYS - 1));
-  // only the days not fetched yet (later runs only extend)
-  const covered = mergeRanges(state.covered ?? []);
-  const gaps: Array<[string, string]> = [];
-  let cur = from;
-  for (const [s, u] of covered) {
-    if (u < cur) continue;
-    if (s > cur) gaps.push([cur, addDays(s, -1) < yesterday ? addDays(s, -1) : yesterday]);
-    cur = addDays(u, 1);
-    if (cur > yesterday) break;
-  }
-  if (cur <= yesterday) gaps.push([cur, yesterday]);
-  // the last RESTATE_DAYS are always refreshed (Meta restates)
+  // only the days not fetched yet + the last RESTATE_DAYS (Meta restates)
   const restateFrom = addDays(yesterday, -(RESTATE_DAYS - 1));
-  const todo = mergeRanges([...gaps.filter(([s, u]) => s <= u && u >= from), [restateFrom, yesterday]]);
+  const todo = mergeRanges([...gapsIn(state.covered ?? [], from, yesterday), [restateFrom, yesterday]]);
   let n = 0;
   for (const [s, u] of todo) n += await loadRange(clientId, adAccountId, s, u);
   await fillMissingStructure(clientId, adAccountId);
@@ -900,7 +922,8 @@ export async function accountPageIds(clientId: string, adAccountId: string): Pro
   return rows.map((r) => r.page_id).filter((x) => /^\d+$/.test(x));
 }
 
-async function jobLeads(clientId: string, adAccountId: string): Promise<{ rows: number; partial: string | null }> {
+/** full = re-reads the last LEADS_FIRST_DAYS of every form (daily safety pass); otherwise only new leads. */
+async function jobLeads(clientId: string, adAccountId: string, full = false): Promise<{ rows: number; partial: string | null }> {
   const pageIds = await accountPageIds(clientId, adAccountId);
   if (!pageIds.length) return { rows: 0, partial: null };
   const managed = new Map((await listManagedPages(clientId)).map((p) => [p.id, p.name]));
@@ -942,7 +965,7 @@ async function jobLeads(clientId: string, adAccountId: string): Promise<{ rows: 
         continue;
       }
       const last = await prisma.adsLead.findFirst({ where: { clientId, formId }, orderBy: { createdTime: "desc" }, select: { createdTime: true } });
-      const sinceTs = last ? Math.floor(last.createdTime.getTime() / 1000) - 86400 : Math.floor(Date.now() / 1000) - LEADS_FIRST_DAYS * 86400;
+      const sinceTs = last && !full ? Math.floor(last.createdTime.getTime() / 1000) - 86400 : Math.floor(Date.now() / 1000) - LEADS_FIRST_DAYS * 86400;
       let leads: any[];
       try {
         leads = await pageGetAll(clientId, pageId, `${formId}/leads`, {
@@ -982,12 +1005,24 @@ async function jobLeads(clientId: string, adAccountId: string): Promise<{ rows: 
 // ===========================================================================
 const FULL_JOBS: AdsJob[] = ["conta", "estrutura", "insights", "criativos", "leads"];
 const FIRST_JOBS: AdsJob[] = ["conta", "estrutura", "backfill", "criativos", "leads"];
-const ORDER: AdsJob[] = ["conta", "estrutura", "backfill", "insights", "criativos", "leads"];
+/** first sync: structure before the backfill (avoids fetching hundreds of unknown ads one by one) */
+const ORDER_FIRST: AdsJob[] = ["conta", "estrutura", "backfill", "insights", "criativos", "leads"];
+/** daily: insights first, so the numbers are stored even if a later step fails */
+const ORDER_DAILY: AdsJob[] = ["insights", "estrutura", "conta", "criativos", "leads", "backfill"];
+
+export interface SyncOpts {
+  jobs?: AdsJob[];
+  reason?: "agendado" | "manual" | "primeira";
+  /** insights only for missing days (no restatement, does not mark the day as done) */
+  gapsOnly?: boolean;
+  /** leads: re-read the whole 90-day window */
+  fullLeads?: boolean;
+}
 
 export async function syncAdAccount(
   clientId: string,
   adAccountId: string,
-  opts: { jobs?: AdsJob[]; reason?: "agendado" | "manual" | "primeira" } = {}
+  opts: SyncOpts = {}
 ): Promise<{ ok: boolean; jobs: Array<{ job: AdsJob; status: "ok" | "erro" | "parcial"; rows: number; message?: string }> }> {
   if (!/^act_\d+$/.test(adAccountId)) throw new Error("Conta de anúncios inválida");
   const key = runKey(clientId, adAccountId);
@@ -1015,7 +1050,7 @@ export async function syncAdAccount(
 
 const LOCK_TX_MS = 2 * 3600_000;
 const BACKOFF_BASE_MS = 10 * 60_000;
-const BACKOFF_MAX_MS = 6 * 3600_000;
+const BACKOFF_MAX_MS = 30 * 60_000;
 
 /** Failure backoff in syncState (the scheduler reads nextAttemptAt). */
 export function nextBackoff(failCount: number, now = Date.now()): string {
@@ -1036,7 +1071,7 @@ async function recordOutcome(clientId: string, adAccountId: string, ok: boolean)
 async function runJobs(
   clientId: string,
   adAccountId: string,
-  opts: { jobs?: AdsJob[]; reason?: "agendado" | "manual" | "primeira" }
+  opts: SyncOpts
 ): Promise<{ ok: boolean; jobs: Array<{ job: AdsJob; status: "ok" | "erro" | "parcial"; rows: number; message?: string }> }> {
   const results: Array<{ job: AdsJob; status: "ok" | "erro" | "parcial"; rows: number; message?: string }> = [];
   {
@@ -1044,7 +1079,7 @@ async function runJobs(
     let jobs = opts.jobs?.length ? [...new Set(opts.jobs)] : opts.reason === "primeira" || !acc?.backfilledFrom ? FIRST_JOBS : FULL_JOBS;
     // an account never backfilled gets the backfill instead of the 7-day refresh
     if (!acc?.backfilledFrom && jobs.includes("insights")) jobs = jobs.map((j) => (j === "insights" ? "backfill" : j));
-    jobs = ORDER.filter((j) => jobs.includes(j));
+    jobs = (jobs.includes("backfill") ? ORDER_FIRST : ORDER_DAILY).filter((j) => jobs.includes(j));
     let aborted: string | null = null;
     for (const job of jobs) {
       if (aborted) {
@@ -1057,10 +1092,10 @@ async function runJobs(
         let partial: string | null = null;
         if (job === "conta") rows = await jobConta(clientId, adAccountId);
         else if (job === "estrutura") rows = await jobEstrutura(clientId, adAccountId);
-        else if (job === "insights") rows = await jobInsights(clientId, adAccountId);
+        else if (job === "insights") rows = await jobInsights(clientId, adAccountId, opts.gapsOnly ? "lacunas" : "diario");
         else if (job === "backfill") rows = await jobBackfill(clientId, adAccountId);
         else if (job === "criativos") ({ rows, partial } = await jobCriativos(clientId, adAccountId));
-        else if (job === "leads") ({ rows, partial } = await jobLeads(clientId, adAccountId));
+        else if (job === "leads") ({ rows, partial } = await jobLeads(clientId, adAccountId, !!opts.fullLeads));
         const status = partial ? "parcial" : "ok";
         await log.finish(status, rows, partial);
         results.push({ job, status, rows, ...(partial ? { message: partial } : {}) });
@@ -1072,7 +1107,7 @@ async function runJobs(
         if (err instanceof AdsGraphError && err.isTokenError) aborted = "Token da Meta inválido: sincronização interrompida";
       }
     }
-    const insightsOk = results.some((r) => (r.job === "insights" || r.job === "backfill") && r.status !== "erro");
+    const insightsOk = !opts.gapsOnly && results.some((r) => (r.job === "insights" || r.job === "backfill") && r.status !== "erro");
     const allOk = results.every((r) => r.status !== "erro");
     const structured = jobs.includes("estrutura") || !!(await prisma.adsAccount.findUnique({ where: { clientId_adAccountId: { clientId, adAccountId } }, select: { lastStructureSyncAt: true } }))?.lastStructureSyncAt;
     if (insightsOk && allOk && structured) {
@@ -1206,7 +1241,13 @@ function addLive(a: LiveRow, b: LiveRow): LiveRow {
   return out;
 }
 
-/** Live data for today (and yesterday up to the same hour). Not stored; cached 5 min. */
+/** Minutes today's live numbers stay cached (env LIVE_CACHE_MINUTES, default 15). */
+export function liveCacheMs(): number {
+  const n = Number(process.env.LIVE_CACHE_MINUTES);
+  return (Number.isFinite(n) && n >= 1 && n <= 120 ? n : 15) * 60_000;
+}
+
+/** Live data for today (and yesterday up to the same hour). Not stored in ads_insights_daily; cached LIVE_CACHE_MINUTES. */
 export async function fetchLiveToday(clientId: string, adAccountId: string): Promise<LiveToday> {
   const cached = await readCache<LiveToday>(clientId, adAccountId, "hoje");
   if (cached && cached.hourBRT === hourBRT()) return cached;
@@ -1240,7 +1281,7 @@ export async function fetchLiveToday(clientId: string, adAccountId: string): Pro
       yesterday = [...byAd.values()];
     }
     const payload: LiveToday = { fetchedAt: new Date().toISOString(), hourBRT: hour, today: today.map(liveRow), yesterdaySameHour: yesterday };
-    await putCache(clientId, adAccountId, "hoje", payload, 5 * 60_000);
+    await putCache(clientId, adAccountId, "hoje", payload, liveCacheMs());
     return payload;
   });
 }
@@ -1295,7 +1336,7 @@ export async function fetchBreakdown(
           registrations: x.registrations,
         };
       });
-      await putCache(clientId, adAccountId, key, out, includesToday ? 15 * 60_000 : 6 * 3600_000);
+      await putCache(clientId, adAccountId, key, out, includesToday ? liveCacheMs() : 6 * 3600_000);
       await log.finish("ok", out.length, `${recorte} ${since}..${until}`);
       return out;
     } catch (err) {
@@ -1331,9 +1372,17 @@ export async function fetchPeriodReach(
       impressions: toInt(r?.impressions),
       frequency: Number.isFinite(Number(r?.frequency)) ? Number(r.frequency) : 0,
     }));
-    await putCache(clientId, adAccountId, key, out, until >= dayIn(tz) ? 15 * 60_000 : 6 * 3600_000);
+    await putCache(clientId, adAccountId, key, out, until >= dayIn(tz) ? liveCacheMs() : 6 * 3600_000);
     return out;
   });
+}
+
+/** "Atualizar agora": drops today's caches (live numbers, reach and Públicos up to today) and fetches today again. */
+export async function refreshToday(clientId: string, adAccountId: string): Promise<LiveToday> {
+  const { tz } = await getState(clientId, adAccountId);
+  const today = dayIn(tz);
+  await prisma.adsInsightPeriodCache.deleteMany({ where: { clientId, adAccountId, OR: [{ cacheKey: "hoje" }, { cacheKey: { endsWith: `:${today}` } }] } });
+  return fetchLiveToday(clientId, adAccountId);
 }
 
 /** Daily retention: expired caches (> 7 days past expiry, except `mensal`) and sync logs older than 30 days. */

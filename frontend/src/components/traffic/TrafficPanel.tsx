@@ -112,7 +112,7 @@ interface WorkspaceProps {
 function syncErrorMessage(err: ApiFailure): string {
   if (err.status === 409) return 'Já existe uma sincronização em andamento para esta conta.';
   if (err.status === 403) return 'Seu perfil de acesso não pode iniciar sincronizações.';
-  if (err.status === 429) return 'Muitas sincronizações em pouco tempo. Aguarde alguns minutos e tente de novo.';
+  if (err.status === 429) return err.message || 'Os números de hoje acabaram de ser atualizados. Tente de novo em 1 minuto.';
   if (err.status === 0) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
   return err.message || 'Não foi possível iniciar a sincronização.';
 }
@@ -189,6 +189,11 @@ function TrafficWorkspace(props: WorkspaceProps) {
       const r = await trafficRequest<SyncResponse>(clientId, 'sync', { method: 'POST', conta });
       if (r && r.iniciado === false) {
         setActionMsg({ tone: 'erro', text: r.motivo || 'A sincronização não foi iniciada.' });
+      } else if (contaInfo?.sincronizada) {
+        // already synced: the server refreshed today's numbers from Meta
+        setActionMsg({ tone: 'ok', text: 'Números de hoje atualizados agora.' });
+        setRefreshKey((k) => k + 1);
+        return;
       } else {
         wasRunning.current = true;
         setContas((prev) => prev && { ...prev, contas: prev.contas.map((c) => (c.id === conta ? { ...c, sincronizando: true } : c)) });
@@ -201,7 +206,7 @@ function TrafficWorkspace(props: WorkspaceProps) {
     } finally {
       setStarting(false);
     }
-  }, [clientId, conta]);
+  }, [clientId, conta, contaInfo?.sincronizada]);
 
   // Relative "há X min" stays fresh.
   useEffect(() => {
@@ -364,12 +369,12 @@ function SyncBar(p: {
           ) : ultima ? (
             <>
               <strong title={fmtDateTimeBRT(ultima)}>Dados atualizados {fmtRelative(ultima, nowMs)}</strong>
-              <span className="o-muted"> · {fmtDateTimeBRT(ultima)} · atualização automática ao longo do dia; “hoje” vem ao vivo da Meta</span>
+              <span className="o-muted"> · {fmtDateTimeBRT(ultima)} · histórico gravado todo dia às 01:30, leads a cada 5 min; “hoje” vem ao vivo da Meta</span>
             </>
           ) : (
             <span className="o-muted">
               {contaInfo && !contaInfo.sincronizada ? 'A primeira sincronização desta conta ainda não foi concluída.' : 'Os dados desta conta ainda não foram baixados.'}
-              {!podeEditar ? ' A sincronização automática roda a cada 10 minutos.' : ''}
+              {!podeEditar ? ' A primeira sincronização começa sozinha em até 5 minutos.' : ''}
             </span>
           )}
           {p.actionMsg && (
@@ -380,7 +385,7 @@ function SyncBar(p: {
       {podeEditar && (
         <button type="button" className="o-btn" onClick={p.onSync} disabled={running || starting}>
           <RefreshCw size={13} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
-          {running ? 'Sincronizando' : starting ? 'Iniciando…' : 'Atualizar agora'}
+          {running ? 'Sincronizando' : starting ? 'Atualizando…' : 'Atualizar agora'}
         </button>
       )}
       {running && <div className="t-syncbar-progress" role="progressbar" aria-label="Sincronização em andamento" />}
@@ -425,7 +430,7 @@ function FirstSyncState(p: { running: boolean; podeEditar: boolean; starting: bo
             ? 'Estamos baixando da Meta as campanhas, os últimos 90 dias de números, os criativos e os leads. Isso pode levar alguns minutos; esta tela se atualiza sozinha.'
             : p.podeEditar
               ? 'Inicie a primeira sincronização para baixar campanhas, os últimos 90 dias de números, criativos e leads.'
-              : 'A sincronização automática roda a cada 10 minutos. Volte em instantes.'}
+              : 'A primeira sincronização começa sozinha em até 5 minutos. Volte em instantes.'}
         </p>
         {rotinas.length > 0 && (
           <ul className="t-steps" aria-label="Etapas da sincronização">

@@ -12,7 +12,7 @@ import { rateLimit } from "../../middlewares/rateLimit.js";
 import { isScopedUser, canAccessClient, isUnrestrictedRole } from "../../middlewares/access.js";
 import * as repo from "./traffic.repo.js";
 import type { LeadRowDb } from "./traffic.repo.js";
-import { syncAdAccount, isAdsSyncRunning } from "./traffic.sync.js";
+import { refreshToday, syncAdAccount, isAdsSyncRunning } from "./traffic.sync.js";
 import { thumbAbsolutePath, getVideoSourceUrl } from "./traffic.media.js";
 import {
   buildVisaoGeral, buildAlertas, buildCampanhas, buildCriativos, buildCriativoDetalhe, buildPublicos, buildStatus,
@@ -413,11 +413,11 @@ router.get(`${BASE}/status`, withConta, asyncHandler(async (_req, res) => {
 // Sync
 // ==========================================
 const syncLimiter = rateLimit({
-  windowMs: 10 * 60_000,
-  max: 3,
+  windowMs: 60_000,
+  max: 1,
   key: (req) => `traffic-sync:${String(req.params.clientId ?? "")}|${normAct(typeof req.query.conta === "string" ? req.query.conta : "") ?? "?"}`,
   code: "SYNC_LIMITE",
-  message: "Muitas atualizações seguidas. Tente de novo em alguns minutos.",
+  message: "Os números de hoje acabaram de ser atualizados. Tente de novo em 1 minuto.",
 });
 
 router.post(`${BASE}/sync`, withConta, somenteEditor, asyncHandler(async (req, res) => {
@@ -427,14 +427,24 @@ router.post(`${BASE}/sync`, withConta, somenteEditor, asyncHandler(async (req, r
     return res.status(409).json({ ...body, error: body.motivo, code: "SYNC_EM_ANDAMENTO" });
   }
   if (!ctx.client.metaTokenOk) return fail(res, 409, "TOKEN_INVALIDO", "Token do Meta ausente ou inválido. Reconecte no cadastro do cliente.");
+  // account never synced: start the first sync (90 days) in the background
+  const acc = await repo.getAccount(ctx.clientId, ctx.conta);
+  if (!acc?.backfilledFrom) {
+    syncAdAccount(ctx.clientId, ctx.conta, { reason: "primeira" }).catch((e) => console.error("[traffic] primeira sincronização falhou:", safeMessage(e)));
+    const body: SyncResponse = { iniciado: true, motivo: null };
+    return res.status(202).json(body);
+  }
   let liberado = false;
   syncLimiter(req, res, () => { liberado = true; });
   if (!liberado) return;
-  syncAdAccount(ctx.clientId, ctx.conta, { reason: "manual", jobs: ["conta", "estrutura", "insights", "criativos", "leads"] }).catch((e) => {
-    console.error("[traffic] sync manual falhou:", safeMessage(e));
-  });
+  // "Atualizar agora" = today's numbers again (the stored history is kept up to date by the scheduler)
+  try {
+    await refreshToday(ctx.clientId, ctx.conta);
+  } catch (e) {
+    return fail(res, 502, "META_FALHOU", `A Meta não respondeu agora: ${safeMessage(e)}`);
+  }
   const body: SyncResponse = { iniciado: true, motivo: null };
-  res.status(202).json(body);
+  res.status(200).json(body);
 }));
 
 // ==========================================

@@ -147,7 +147,7 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
   const s = d.sync;
   return (
     <Card
-      title={<>Rotinas de atualização <InfoTip label="O que são as rotinas?" text="Tarefas que buscam os dados na Meta: estrutura (campanhas, conjuntos e anúncios), insights (números diários), criativos, situação da conta e leads. Os números de hoje vêm ao vivo da Meta e não dependem das rotinas." /></>}
+      title={<>Rotinas de atualização <InfoTip label="O que são as rotinas?" text="Uma vez por dia, a partir de 01:30: números dos últimos 7 dias (a Meta ainda ajusta conversões atrasadas), campanhas/conjuntos/anúncios, situação da conta, criativos e uma passada completa nos leads. O dia só conta como concluído quando os números foram gravados; se a Meta falhar, tenta de novo em até 30 min. Dias que ficarem sem dado são preenchidos sozinhos. Leads: a cada 5 min no horário comercial (seg–sáb, 8h–20h) e a cada 15 min fora dele. Os números de hoje vêm ao vivo da Meta ao abrir a tela e ficam guardados por 15 min; “Atualizar agora” busca de novo (no máximo 1 vez por minuto)." /></>}
       subtitle={s.rodando ? 'Atualização em andamento… esta tela se atualiza sozinha.' : `Última atualização completa: ${s.ultima_ok ? `${fmtDateTimeBRT(s.ultima_ok)} (${fmtRelative(s.ultima_ok)})` : DASH}`}
       actions={
         <button
@@ -158,7 +158,7 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
           aria-describedby={!ctx.podeEditar ? 'sync-perm' : undefined}
         >
           <RefreshCw size={14} aria-hidden="true" />
-          {s.rodando ? 'Atualizando…' : p.enviando ? 'Iniciando…' : 'Atualizar agora'}
+          {s.rodando ? 'Atualizando…' : p.enviando ? 'Atualizando…' : 'Atualizar agora'}
         </button>
       }
     >
@@ -343,7 +343,7 @@ export function TrafficStatus() {
     try {
       const r = await trafficRequest<SyncResponse>(ctx.clientId, 'sync', { method: 'POST', conta: ctx.conta });
       if (r && r.iniciado === false) setAviso({ tone: 'info', texto: r.motivo ?? 'A atualização não foi iniciada.' });
-      else { setAviso({ tone: 'info', texto: 'Atualização iniciada. Pode levar alguns minutos.' }); setAguardando(true); }
+      else setAviso({ tone: 'info', texto: 'Números de hoje atualizados agora. O histórico é gravado pelas rotinas automáticas.' });
       state.reload();
     } catch (e) {
       const f = e as ApiFailure;

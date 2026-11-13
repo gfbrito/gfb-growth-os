@@ -15,6 +15,7 @@ import {
   buildDaily, decompose, ritmo as ritmoOf, groupGaps, projectMonth, mapStatus, mapLearning, classifyFatigue,
 } from "./traffic.metrics.js";
 import type { Sums, DayInput, FatigueDay } from "./traffic.metrics.js";
+import { leadsEveryMs } from "./traffic.scheduler.js";
 import { evaluateAlerts, accountStatusLabel, DISABLE_REASON_LABEL } from "./traffic.alerts.js";
 import type { AlertCreative } from "./traffic.alerts.js";
 import type {
@@ -1022,14 +1023,13 @@ const JOB_LABEL: Record<string, string> = {
 export function nextRun(job: string, lastRunAt: string | null, nowMs: number = Date.now()): string | null {
   if (process.env.TRAFFIC_SYNC_DISABLED === "1" || job === "backfill" || job === "publicos") return null;
   const now = brtNow(nowMs);
-  const nextDaily = () => {
+  if (job !== "leads") {
+    // daily run from 01:30 BRT (insights, estrutura, conta, criativos; leads also get a full pass)
     let d = now.date;
     if (now.hour > 1 || (now.hour === 1 && now.minute >= 30)) d = addDays(d, 1);
     return new Date(Date.parse(`${d}T01:30:00-03:00`)).toISOString();
-  };
-  if (job === "insights" || job === "criativos") return nextDaily();
-  const daytime = now.hour >= 7 && now.hour < 23;
-  const step = (daytime ? 30 : 120) * 60_000;
+  }
+  const step = leadsEveryMs(new Date(nowMs));
   const base = lastRunAt ? Date.parse(lastRunAt) + step : nowMs;
   return new Date(Math.max(base, nowMs)).toISOString();
 }

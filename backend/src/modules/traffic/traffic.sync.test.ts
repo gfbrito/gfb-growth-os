@@ -241,20 +241,43 @@ test("scheduler dueJobs", () => {
   const at = (iso: string) => new Date(iso);
   assert.equal(sched.dueJobs(null)?.reason, "primeira");
   const base = { lastFullSyncAt: at("2026-11-12T05:00:00Z"), backfilledFrom: at("2026-08-14T00:00:00Z") };
-  // 10:00 BRT, daily already done after 01:30 BRT, leads 10 min ago → nothing
-  assert.equal(sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-12T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T12:50:00Z") }, at("2026-11-12T13:00:00Z")), null);
-  // leads 40 min ago, daytime → leads/conta/estrutura
-  assert.deepEqual(sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-12T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T12:20:00Z") }, at("2026-11-12T13:00:00Z"))?.jobs, ["conta", "estrutura", "leads"]);
-  // insights last ran yesterday, now 02:00 BRT → daily full
-  assert.deepEqual(sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T04:55:00Z") }, at("2026-11-12T05:00:00Z"))?.jobs, ["conta", "estrutura", "insights", "criativos", "leads"]);
-  // 01:00 BRT (before cutoff), leads 1 h ago at night (2 h cadence) → nothing
-  assert.equal(sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T03:00:00Z") }, at("2026-11-12T04:00:00Z")), null);
+  const done = { ...base, lastInsightsSyncAt: at("2026-11-12T05:00:00Z") };
+  // Thu 10:00 BRT, daily done, leads 3 min ago → nothing
+  assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-12T12:57:00Z") }, at("2026-11-12T13:00:00Z")), null);
+  // business hours: leads 5 min ago → leads only
+  assert.deepEqual(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-12T12:55:00Z") }, at("2026-11-12T13:00:00Z"))?.jobs, ["leads"]);
+  // 22:00 BRT: leads 10 min ago → nothing (15-min cadence); 15 min ago → leads
+  assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:50:00Z") }, at("2026-11-13T01:00:00Z")), null);
+  assert.deepEqual(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:45:00Z") }, at("2026-11-13T01:00:00Z"))?.jobs, ["leads"]);
+  // Sunday 10:00 BRT → 15-min cadence
+  assert.equal(sched.isBusinessHours(at("2026-11-15T13:00:00Z")), false);
+  assert.equal(sched.isBusinessHours(at("2026-11-14T13:00:00Z")), true);
+  // 02:00 BRT, insights last ran yesterday → daily, insights first, full leads pass
+  const daily = sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T04:55:00Z") }, at("2026-11-12T05:00:00Z"));
+  assert.deepEqual(daily?.jobs, ["insights", "estrutura", "conta", "criativos", "leads"]);
+  assert.equal(daily?.opts?.fullLeads, true);
+  // 01:00 BRT (before cutoff), leads 10 min ago → nothing
+  assert.equal(sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T03:50:00Z") }, at("2026-11-12T04:00:00Z")), null);
+  // missing days: filled after 00:20 BRT, not again within 30 min
+  const g = { ...done, lastLeadsSyncAt: at("2026-11-12T12:59:00Z") };
+  assert.deepEqual(sched.dueJobs(g, at("2026-11-12T13:00:00Z"), { has: true, lastTryAt: null })?.opts, { gapsOnly: true });
+  assert.equal(sched.dueJobs(g, at("2026-11-12T13:00:00Z"), { has: true, lastTryAt: at("2026-11-12T12:45:00Z") }), null);
+  assert.deepEqual(sched.dueJobs(g, at("2026-11-12T13:00:00Z"), { has: true, lastTryAt: at("2026-11-12T12:30:00Z") })?.jobs, ["insights"]);
+  assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T03:09:00Z") }, at("2026-11-13T03:10:00Z"), { has: true, lastTryAt: null }), null); // 00:10 BRT
 });
 
-test("failure backoff: 10 min doubling, capped at 6 h; scheduler helpers", () => {
+test("gapsIn: missing day ranges inside a window", () => {
+  assert.deepEqual(sync.gapsIn([], "2026-11-01", "2026-11-05"), [["2026-11-01", "2026-11-05"]]);
+  assert.deepEqual(sync.gapsIn([["2026-11-01", "2026-11-05"]], "2026-11-01", "2026-11-05"), []);
+  assert.deepEqual(sync.gapsIn([["2026-10-01", "2026-11-02"], ["2026-11-04", "2026-11-04"]], "2026-11-01", "2026-11-06"), [["2026-11-03", "2026-11-03"], ["2026-11-05", "2026-11-06"]]);
+  assert.deepEqual(sync.gapsIn([["2026-11-03", "2026-11-10"]], "2026-11-01", "2026-11-05"), [["2026-11-01", "2026-11-02"]]);
+  assert.deepEqual(sync.gapsIn([["2026-11-01", "2026-11-01"]], "2026-11-05", "2026-11-04"), []);
+});
+
+test("failure backoff: 10 min doubling, capped at 30 min; scheduler helpers", () => {
   const now = Date.parse("2026-11-12T12:00:00Z");
   const mins = (n: number) => (Date.parse(sync.nextBackoff(n, now)) - now) / 60_000;
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 20].map(mins), [10, 20, 40, 80, 160, 320, 360, 360]);
+  assert.deepEqual([1, 2, 3, 4, 20].map(mins), [10, 20, 30, 30, 30]);
   assert.equal(sched.normAct("123"), "act_123");
   assert.equal(sched.normAct("act_123"), "act_123");
   assert.ok(sched.inBackoff({ nextAttemptAt: new Date(now + 60_000).toISOString() }, now));
