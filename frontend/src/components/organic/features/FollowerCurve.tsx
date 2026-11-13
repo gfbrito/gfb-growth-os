@@ -226,6 +226,7 @@ export function FollowerCurve() {
                 <>
                   {validos.length <= 1 && <p className="o-small o-muted">Mais dias necessários para desenhar a curva do total; abaixo, o saldo diário.</p>}
                   {saldoTodoZero && <p className="o-small o-muted">Sem variação de seguidores no período.</p>}
+                  {(() => { const ult = d.pontos.filter((q) => q.saldo !== null).pop(); const fim = d.pontos[d.pontos.length - 1]; return ult && fim && ult.data < fim.data ? <p className="o-xs o-muted">Novos e deixaram de seguir vão até {fmtDateBR(ult.data)}: a Meta entrega esses números com até 48 h de atraso. O total de seguidores é lido a cada 15 min.</p> : null; })()}
                   <ChartFrame
                     title="Seguidores por dia"
                     summary={summary}

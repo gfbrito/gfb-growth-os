@@ -64,6 +64,8 @@ interface Ctx {
   deadline: number;
   checks: SyncCheck[];
   lastProgressAt: number;
+  /** light background job: never writes progress to the store row */
+  quiet?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +107,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 async function setProgress(ctx: Ctx, stage: string, progress: number, total: number) {
   const now = Date.now();
-  if (now - ctx.lastProgressAt < PROGRESS_MIN_INTERVAL_MS) return;
+  if (ctx.quiet || now - ctx.lastProgressAt < PROGRESS_MIN_INTERVAL_MS) return;
   ctx.lastProgressAt = now;
   await prisma.organicStore
     .update({
@@ -685,7 +687,8 @@ export function pickDailyDays(today: string, haveData: Set<string>): string[] {
   return [...days].sort();
 }
 
-async function stageDaily(ctx: Ctx): Promise<void> {
+/** recentOnly: just today and the 2 previous days (the light 15-min job); otherwise the 90-day catch-up. */
+async function stageDaily(ctx: Ctx, recentOnly = false): Promise<void> {
   const NOME = "Métricas diárias da conta";
   try {
     const today = todayBRT();
@@ -704,7 +707,7 @@ async function stageDaily(ctx: Ctx): Promise<void> {
       select: { date: true },
     });
     const have = new Set(existing.map((r) => dateFromDb(r.date)));
-    const dias = pickDailyDays(today, have);
+    const dias = recentOnly ? [addDays(today, -2), addDays(today, -1), today] : pickDailyDays(today, have);
     const provisionalFrom = addDays(today, -2);
     let okDays = 0;
     const failures = new Map<string, number>();
@@ -1216,7 +1219,7 @@ export async function syncStoriesOnly(clientId: string, igUserId: string): Promi
   storiesRunning.add(k);
   try {
     await runExclusive(k, async () => {
-      const ctx: Ctx = { clientId, igUserId, token: "", username: "", deadline: Date.now() + SYNC_DEADLINE_MS, checks: [], lastProgressAt: Date.now() };
+      const ctx: Ctx = { clientId, igUserId, token: "", username: "", deadline: Date.now() + SYNC_DEADLINE_MS, checks: [], lastProgressAt: Date.now(), quiet: true };
       try {
         const { token, acc } = await loadAccount(clientId, igUserId);
         if (!token || !acc) return;
@@ -1231,6 +1234,14 @@ export async function syncStoriesOnly(clientId: string, igUserId: string): Promi
           if (tk.isValid === false) return;
         }
         const t0 = Date.now();
+        // followers total (snapshot of today) + account metrics of the last 3 days, then stories
+        try {
+          await stageProfile(ctx);
+          await stageDaily(ctx, true);
+        } catch (err) {
+          logger.warn({ clientId, igUserId, err: errMsg(err) }, "Orgânico: falha na atualização rápida de perfil/métricas");
+        }
+        ctx.checks = [];
         const r = await stageStories(ctx);
         const c = ctx.checks[0];
         if (r && c?.status !== "ERRO")
@@ -1260,11 +1271,12 @@ export function triggerClientSync(clientId: string): void {
 // ---------------------------------------------------------------------------
 // Scheduler
 // ---------------------------------------------------------------------------
-const TICK_MS = 10 * 60_000;
+const TICK_MS = 5 * 60_000;
 const FIRST_TICK_MS = 60_000;
-const FULL_EVERY_MS = 6 * 3600_000;
+const FULL_EVERY_MS = 2 * 3600_000;
 const FULL_STARTED_GRACE_MS = 30 * 60_000;
-const STORIES_EVERY_MS = 55 * 60_000;
+/** light job (profile/followers, last 3 days of account metrics, stories) every 15 min */
+const STORIES_EVERY_MS = 15 * 60_000 - 60_000;
 const BETWEEN_ACCOUNTS_MS = 2_000;
 let tickRunning = false;
 let schedulerStarted = false;
