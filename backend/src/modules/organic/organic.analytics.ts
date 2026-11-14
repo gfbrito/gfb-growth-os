@@ -331,7 +331,9 @@ export function curvaSeguidores(
       novos,
       perdidos,
       saldo: novos != null && perdidos != null ? novos - perdidos : null,
-      provisorio: r ? r.isProvisional : diffDays(d, today) <= 2,
+      // Seguidores: provisório só enquanto o dia não tem os números da Meta (até 48 h) ou é hoje.
+      // Dia que já tem novos/deixaram de seguir é tratado como fechado, mesmo dentro das 48 h.
+      provisorio: d === today || ((novos == null || perdidos == null) && diffDays(d, today) <= 2),
     });
   }
 
