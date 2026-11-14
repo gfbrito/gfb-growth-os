@@ -46,7 +46,8 @@ function dailyCutoff(now = new Date()): Date {
 export function isBusinessHours(now = new Date()): boolean {
   const b = brtNow(now);
   const h = b.getUTCHours();
-  return b.getUTCDay() !== 0 && h >= 8 && h < 20;
+  const dow = b.getUTCDay();
+  return dow >= 1 && dow <= 5 && h >= 8 && h < 18; // seg a sex, 08:00–18:00 (BRT)
 }
 
 /** Leads cadence in ms at this moment. */

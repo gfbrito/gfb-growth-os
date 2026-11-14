@@ -249,9 +249,14 @@ test("scheduler dueJobs", () => {
   // 22:00 BRT: leads 10 min ago → nothing (15-min cadence); 15 min ago → leads
   assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:50:00Z") }, at("2026-11-13T01:00:00Z")), null);
   assert.deepEqual(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:45:00Z") }, at("2026-11-13T01:00:00Z"))?.jobs, ["leads"]);
-  // Sunday 10:00 BRT → 15-min cadence
-  assert.equal(sched.isBusinessHours(at("2026-11-15T13:00:00Z")), false);
-  assert.equal(sched.isBusinessHours(at("2026-11-14T13:00:00Z")), true);
+  // seg a sex 08:00–18:00 BRT → 5 min; sábado, domingo e fora do horário → 15 min
+  assert.equal(sched.isBusinessHours(at("2026-11-15T13:00:00Z")), false); // domingo 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-14T13:00:00Z")), false); // sábado 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T13:00:00Z")), true); // sexta 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T11:00:00Z")), true); // sexta 08:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T20:59:00Z")), true); // sexta 17:59
+  assert.equal(sched.isBusinessHours(at("2026-11-13T21:00:00Z")), false); // sexta 18:00
+  assert.equal(sched.leadsEveryMs(at("2026-11-14T13:00:00Z")), 15 * 60_000);
   // 02:00 BRT, insights last ran yesterday → daily, insights first, full leads pass
   const daily = sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T04:55:00Z") }, at("2026-11-12T05:00:00Z"));
   assert.deepEqual(daily?.jobs, ["insights", "estrutura", "conta", "criativos", "leads"]);

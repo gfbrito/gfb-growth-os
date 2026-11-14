@@ -1200,9 +1200,22 @@ async function putCache(clientId: string, adAccountId: string, cacheKey: string,
   });
 }
 
-async function readCache<T>(clientId: string, adAccountId: string, cacheKey: string): Promise<T | null> {
+async function readCache<T>(clientId: string, adAccountId: string, cacheKey: string, maxStaleMs = 0): Promise<T | null> {
   const r = await prisma.adsInsightPeriodCache.findUnique({ where: { clientId_adAccountId_cacheKey: { clientId, adAccountId, cacheKey } } });
-  return r && r.expiresAt.getTime() > Date.now() ? (r.payload as T) : null;
+  return r && r.expiresAt.getTime() + maxStaleMs > Date.now() ? (r.payload as T) : null;
+}
+
+/** Periods touching the last 7 days (Meta still corrects them) use the live TTL; older ones 12 h. */
+const OLD_PERIOD_TTL_MS = 12 * 3600_000;
+/** When Meta fails, the last copy is shown for up to 30 days instead of an error. */
+const STALE_FALLBACK_MS = 30 * 86400_000;
+function periodTtlMs(until: string, tz: string | null): number {
+  return until >= addDaysStr(dayIn(tz), -6) ? liveCacheMs() : OLD_PERIOD_TTL_MS;
+}
+function addDaysStr(d: string, n: number): string {
+  const x = new Date(`${d}T12:00:00.000Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
 }
 
 /** single-flight per cache key (several panels asking at once → one Meta call) */
@@ -1306,7 +1319,6 @@ export async function fetchBreakdown(
   if (cached) return cached;
   return once(`${clientId}|${adAccountId}|${key}`, async () => {
     const { tz } = await getState(clientId, adAccountId);
-    const includesToday = until >= dayIn(tz);
     const bd = BREAKDOWNS[recorte];
     const withReach = recorte !== "hora";
     const log = await new JobLog(clientId, adAccountId, "publicos").start();
@@ -1336,11 +1348,16 @@ export async function fetchBreakdown(
           registrations: x.registrations,
         };
       });
-      await putCache(clientId, adAccountId, key, out, includesToday ? liveCacheMs() : 6 * 3600_000);
+      await putCache(clientId, adAccountId, key, out, periodTtlMs(until, tz));
       await log.finish("ok", out.length, `${recorte} ${since}..${until}`);
       return out;
     } catch (err) {
       await log.finish("erro", 0, errMsg(err));
+      const stale = await readCache<BreakdownRow[]>(clientId, adAccountId, key, STALE_FALLBACK_MS).catch(() => null);
+      if (stale) {
+        logger.warn({ clientId, adAccountId, key, err: errMsg(err) }, "Meta Ads: falha nos Públicos, mostrando a última cópia");
+        return stale;
+      }
       throw err;
     }
   });
@@ -1359,20 +1376,30 @@ export async function fetchPeriodReach(
   if (cached) return cached;
   return once(`${clientId}|${adAccountId}|${key}`, async () => {
     const { tz } = await getState(clientId, adAccountId);
-    const rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
-      level,
-      time_range: JSON.stringify({ since, until }),
-      fields: level === "campaign" ? "campaign_id,reach,impressions,frequency" : "reach,impressions,frequency",
-      use_unified_attribution_setting: "true",
-      limit: 500,
-    });
+    let rows: any[];
+    try {
+      rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
+        level,
+        time_range: JSON.stringify({ since, until }),
+        fields: level === "campaign" ? "campaign_id,reach,impressions,frequency" : "reach,impressions,frequency",
+        use_unified_attribution_setting: "true",
+        limit: 500,
+      });
+    } catch (err) {
+      const stale = await readCache<Array<{ id: string; reach: number; impressions: number; frequency: number }>>(clientId, adAccountId, key, STALE_FALLBACK_MS).catch(() => null);
+      if (stale) {
+        logger.warn({ clientId, adAccountId, key, err: errMsg(err) }, "Meta Ads: falha no alcance, mostrando a última cópia");
+        return stale;
+      }
+      throw err;
+    }
     const out = rows.map((r) => ({
       id: level === "campaign" ? String(r?.campaign_id ?? "") : adAccountId,
       reach: toInt(r?.reach),
       impressions: toInt(r?.impressions),
       frequency: Number.isFinite(Number(r?.frequency)) ? Number(r.frequency) : 0,
     }));
-    await putCache(clientId, adAccountId, key, out, until >= dayIn(tz) ? liveCacheMs() : 6 * 3600_000);
+    await putCache(clientId, adAccountId, key, out, periodTtlMs(until, tz));
     return out;
   });
 }
@@ -1385,9 +1412,9 @@ export async function refreshToday(clientId: string, adAccountId: string): Promi
   return fetchLiveToday(clientId, adAccountId);
 }
 
-/** Daily retention: expired caches (> 7 days past expiry, except `mensal`) and sync logs older than 30 days. */
+/** Daily retention: expired caches (> 30 days past expiry, the error fallback window; except `mensal`) and sync logs older than 30 days. */
 export async function cleanupTrafficData(): Promise<{ cache: number; logs: number }> {
-  const cache = await prisma.adsInsightPeriodCache.deleteMany({ where: { cacheKey: { not: "mensal" }, expiresAt: { lt: new Date(Date.now() - 7 * 86400_000) } } });
+  const cache = await prisma.adsInsightPeriodCache.deleteMany({ where: { cacheKey: { not: "mensal" }, expiresAt: { lt: new Date(Date.now() - STALE_FALLBACK_MS) } } });
   const logs = await prisma.adsSyncLog.deleteMany({ where: { startedAt: { lt: new Date(Date.now() - 30 * 86400_000) }, status: { not: "rodando" } } });
   return { cache: cache.count, logs: logs.count };
 }
