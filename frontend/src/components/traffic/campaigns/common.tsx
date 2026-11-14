@@ -213,6 +213,8 @@ export const TIPS = {
   receita: 'Valor das compras atribuídas pela Meta (pixel/API de conversões) no período.',
   roas: 'ROAS = receita ÷ investimento. Ex.: 3× quer dizer R$ 3 de receita para cada R$ 1 investido.',
   impressoes: 'Quantas vezes os anúncios foram exibidos.',
+  custoQualificado: 'Custo por qualificado = investimento ÷ leads marcados como Qualificado ou Venda na aba Leads, pela data do lead. Calculado sobre as somas do período.',
+  taxaQualificacao: 'Taxa de qualificação = leads marcados como Qualificado ou Venda na aba Leads ÷ leads do formulário, pela data do lead, no mesmo recorte.',
   gancho: 'Gancho = visualizações de 3 segundos ÷ impressões × 100. Mede quantas pessoas pararam para assistir o começo do vídeo.',
   thruplays: 'ThruPlays: reproduções de pelo menos 15 segundos (ou do vídeo inteiro, se for mais curto).',
   retencao: 'Retenção = reproduções que chegaram a 25%, 50%, 75% e 100% do vídeo ÷ reproduções iniciadas × 100.',
@@ -240,4 +242,10 @@ export function FadigaBadge(p: { status: FadigaStatus; motivo?: string | null; w
 export function hasRevenue(rows: Array<{ metricas: MetricasLinha; resultado?: ResultadoInfo }>, totais?: MetricasLinha | null): boolean {
   if (totais && totais.receita !== null) return true;
   return rows.some((r) => r.resultado?.tipo === 'compras' || r.metricas.receita !== null);
+}
+
+/** Há algum lead qualificado no recorte? Só então as colunas do funil aparecem. */
+export function hasQualificados(rows: Array<{ metricas: MetricasLinha }>, totais?: MetricasLinha | null): boolean {
+  if (totais && (totais.qualificados ?? 0) > 0) return true;
+  return rows.some((r) => (r.metricas.qualificados ?? 0) > 0);
 }

@@ -106,11 +106,11 @@ export function trafficGet<T>(clientId: string, path: string, params?: Params, s
   return doFetch<T>(trafficUrl(clientId, path, params), { method: 'GET', signal });
 }
 
-/** POST/PUT/DELETE /api/traffic/:clientId/<path>?conta=... Throws ApiFailure. */
+/** POST/PUT/PATCH/DELETE /api/traffic/:clientId/<path>?conta=... Throws ApiFailure. */
 export async function trafficRequest<T>(
   clientId: string,
   path: string,
-  init: { method: 'POST' | 'PUT' | 'DELETE'; body?: unknown; conta: string },
+  init: { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; conta: string },
 ): Promise<T> {
   return doFetch<T>(trafficUrl(clientId, path, { conta: init.conta }), { method: init.method, body: init.body });
 }

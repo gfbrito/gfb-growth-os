@@ -15,6 +15,8 @@ import {
   buildDaily, decompose, ritmo as ritmoOf, groupGaps, projectMonth, mapStatus, mapLearning, classifyFatigue,
 } from "./traffic.metrics.js";
 import type { Sums, DayInput, FatigueDay } from "./traffic.metrics.js";
+import { loadLeadCounts, qualRatios, qualKpis, sumCounts, sumForIds } from "./traffic.qualificados.js";
+import type { QualCounts } from "./traffic.qualificados.js";
 import { leadsEveryMs } from "./traffic.scheduler.js";
 import { evaluateAlerts, accountStatusLabel, DISABLE_REASON_LABEL } from "./traffic.alerts.js";
 import type { AlertCreative } from "./traffic.alerts.js";
@@ -308,6 +310,35 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
     const kB = buildKpis(T, sumAll(baseAgg.values()), allP, tpB, tpP, reachBase?.get("conta") ?? null, reachPrev?.get("conta") ?? null, baseAgg, prevAgg, isT, resultado, ctx.client);
     for (const [k, m] of Object.entries(kpis)) {
       if (m && typeof m === "object" && "variacao_pct" in m) (m as Metric).variacao_pct = ((kB as unknown as Record<string, Metric | null>)[k])?.variacao_pct ?? null;
+    }
+  }
+
+  // Funil de leads: custo por lead qualificado e taxa de qualificação (só quando o resultado é leads e há qualificados)
+  if (T === "leads") {
+    try {
+      const soft = (since: string, until: string) => loadLeadCounts(ctx.clientId, ctx.conta, since, until);
+      const [qCur, qPrev, qBase] = await Promise.all([
+        soft(P.inicio, P.fim),
+        comp && !liveCompare ? soft(comp.inicio, comp.fim) : Promise.resolve(null),
+        baseToYesterday ? soft(P.inicio, y) : Promise.resolve(null),
+      ]);
+      // Mesmo recorte do investimento: só campanhas desta conta do tipo de resultado principal
+      // (o total de qCur inclui leads de outras contas que compartilham a Página).
+      const cntCur = sumForIds(qCur.campanha, typeIds);
+      const cntPrev = qPrev ? sumForIds(qPrev.campanha, typeIds) : null;
+      const cntBase = qBase ? sumForIds(qBase.campanha, typeIds) : null;
+      if (cntCur.qualificados > 0) {
+        const q = qualKpis(cntCur, tp.spend, cntPrev, tpP && cntPrev ? tpP.spend : null);
+        if (cntBase && tpB) {
+          const qb = qualKpis(cntBase, tpB.spend, cntPrev, tpP && cntPrev ? tpP.spend : null);
+          q.qualificados.variacao_pct = qb.qualificados.variacao_pct;
+          q.custo_qualificado.variacao_pct = qb.custo_qualificado.variacao_pct;
+          q.taxa_qualificacao.variacao_pct = qb.taxa_qualificacao.variacao_pct;
+        }
+        Object.assign(kpis, q);
+      }
+    } catch (e) {
+      console.warn("[traffic] leads qualificados indisponível:", safeMessage(e));
     }
   }
 
@@ -852,6 +883,10 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
   ]);
   const metas = resolveMetas(account?.settings, ctx.client);
   const live = P.inclui_hoje ? await liveSafe(ctx) : null;
+  const qualP: Promise<QualCounts | null> = loadLeadCounts(ctx.clientId, ctx.conta, P.inicio, P.fim).catch((e) => {
+    console.warn("[traffic] leads qualificados indisponível:", safeMessage(e));
+    return null;
+  });
   const by = nivel === "campanha" ? "campaignId" : nivel === "conjunto" ? "adsetId" : "adId";
   const [{ agg: campAgg }, { agg }] = await Promise.all([
     aggregate(ctx, P.inicio, P.fim, "campaignId", live, today),
@@ -874,11 +909,15 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
   else if (nivel === "conjunto") reach = await within(adsetReach(ctx, P.inicio, P.fim));
   else if (pai && st.adsets.some((x) => x.id === pai)) reach = await within(entityReach(ctx, pai, "ad", P.inicio, P.fim));
 
+  const qual = await qualP;
+  const qualMap = qual ? qual[nivel === "campanha" ? "campanha" : nivel === "conjunto" ? "conjunto" : "anuncio"] : null;
   const linhas: EntidadeLinha[] = [];
   const mk = (base: Omit<EntidadeLinha, "metricas" | "resultado"> & { campaignId: string }, s: Sums): EntidadeLinha => {
     const { campaignId, ...rest } = base;
     const info = infoOf(campaignId);
-    return { ...rest, resultado: info, metricas: metricasLinha(s, info.tipo, reach?.get(base.id) ?? null) };
+    const metricas = metricasLinha(s, info.tipo, reach?.get(base.id) ?? null);
+    if (qualMap && info.tipo === "leads") Object.assign(metricas, qualRatios(s.spend, qualMap.get(base.id)));
+    return { ...rest, resultado: info, metricas };
   };
   if (nivel === "campanha") {
     for (const c of st.campaigns) {
@@ -948,6 +987,9 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
   const totais: MetricasLinha = { ...metricasLinha(tot, resultado.tipo, totReach) };
   totais.resultados = resultsOf(totT, resultado.tipo);
   totais.custo = round(ratio(totT.spend, totais.resultados), 2);
+  if (qualMap && resultado.tipo === "leads") {
+    Object.assign(totais, qualRatios(totT.spend, sumCounts(visible.filter((l) => l.resultado.tipo === "leads").map((l) => qualMap.get(l.id)))));
+  }
   if (resultado.tipo === "compras") {
     totais.receita = round(totT.purchaseValue, 2);
     totais.roas = round(ratio(totT.purchaseValue, totT.spend), 2);

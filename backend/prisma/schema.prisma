@@ -187,6 +187,8 @@ model Client {
   selectedAdAccounts        Json     @default("[]") @map("selected_ad_accounts")
   selectedInstagramIds      String[] @default([]) @map("selected_instagram_ids")
   selectedInstagramAccounts Json     @default("[]") @map("selected_instagram_accounts")
+  /// Conjunto de dados (dataset/pixel) da Meta que recebe as etapas dos leads (API de Conversões, integração de CRM)
+  leadsDatasetId            String?  @map("leads_dataset_id")
 
   mainObjective           String? @map("main_objective")
   monthlyLeadsGoal        Int?    @map("monthly_leads_goal")
@@ -1353,11 +1355,53 @@ model AdsLead {
   phone        String?
   syncedAt     DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
 
+  // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
+  /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO
+  stage            String    @default("NOVO")
+  stageChangedAt   DateTime? @map("stage_changed_at") @db.Timestamptz(3)
+  stageChangedBy   String?   @map("stage_changed_by")
+  /// NAO_ATENDE | SEM_PERFIL | SEM_ORCAMENTO | DUPLICADO | DADOS_FALSOS | OUTRO
+  disqualifyReason String?   @map("disqualify_reason")
+  disqualifyNote   String?   @map("disqualify_note")
+  saleValue        Decimal?  @map("sale_value") @db.Decimal(14, 2)
+  saleCurrency     String?   @map("sale_currency")
+
   @@id([clientId, id])
+  @@index([clientId, stage, createdTime(sort: Desc)])
   @@index([clientId, createdTime(sort: Desc)])
   @@index([clientId, adAccountId, createdTime(sort: Desc)])
   @@index([clientId, formId])
   @@map("ads_leads")
+}
+
+/// Histórico de etapas dos leads + fila de envio para a Meta (API de Conversões).
+model AdsLeadStageEvent {
+  id           String    @id @default(cuid())
+  clientId     String    @map("client_id")
+  leadId       String    @map("lead_id")
+  fromStage    String    @map("from_stage")
+  toStage      String    @map("to_stage")
+  userId       String?   @map("user_id")
+  userName     String?   @map("user_name")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Contact | QualifiedLead | Purchase | DisqualifiedLead | null (não envia)
+  metaEvent    String?   @map("meta_event")
+  /// NAO_ENVIA | PENDENTE | ENVIADO | ERRO | IGNORADO
+  metaStatus   String    @default("NAO_ENVIA") @map("meta_status")
+  metaAttempts Int       @default(0) @map("meta_attempts")
+  metaNextAt   DateTime? @map("meta_next_at") @db.Timestamptz(3)
+  metaSentAt   DateTime? @map("meta_sent_at") @db.Timestamptz(3)
+  metaError    String?   @map("meta_error")
+  metaTraceId  String?   @map("meta_trace_id")
+  datasetId    String?   @map("dataset_id")
+  reason       String?
+  note         String?
+  value        Decimal?  @db.Decimal(14, 2)
+  currency     String?
+
+  @@index([clientId, leadId, createdAt])
+  @@index([metaStatus, metaNextAt])
+  @@map("ads_lead_stage_events")
 }
 
 model AdsMarker {

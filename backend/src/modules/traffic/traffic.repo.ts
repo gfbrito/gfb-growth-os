@@ -122,6 +122,15 @@ export interface LeadRowDb {
   email: string | null;
   phone: string | null;
   fieldData: Array<{ name: string; values: string[] }>;
+  // ---- funil (traffic.pipeline.ts) ----
+  stage: string;
+  stageChangedAt: string | null;
+  stageChangedBy: string | null;
+  disqualifyReason: string | null;
+  disqualifyNote: string | null;
+  /** Decimal → number */
+  saleValue: number | null;
+  saleCurrency: string | null;
 }
 
 type Sums = Omit<InsightRow, "date" | "adAccountId" | "campaignId" | "adsetId" | "adId">;
@@ -405,6 +414,13 @@ function leadRow(l: LeadDb, formName: string | null): LeadRowDb {
     email: l.email,
     phone: l.phone,
     fieldData: fd.map((f) => ({ name: String(f?.name ?? ""), values: Array.isArray(f?.values) ? f.values.map(String) : [] })),
+    stage: l.stage,
+    stageChangedAt: l.stageChangedAt ? l.stageChangedAt.toISOString() : null,
+    stageChangedBy: l.stageChangedBy,
+    disqualifyReason: l.disqualifyReason,
+    disqualifyNote: l.disqualifyNote,
+    saleValue: numOrNull(l.saleValue),
+    saleCurrency: l.saleCurrency,
   };
 }
 
@@ -425,10 +441,20 @@ function decCursor(c: string | null | undefined): { t: Date; id: string } | null
   }
 }
 
-export async function listLeads(
-  clientId: string,
-  opts: { adAccountId?: string; since?: string; until?: string; cursor?: string | null; limit: number; q?: string; formId?: string; formIds?: string[]; campaignId?: string; adId?: string }
-): Promise<{ rows: LeadRowDb[]; nextCursor: string | null; total: number }> {
+export interface LeadQuery {
+  adAccountId?: string;
+  since?: string;
+  until?: string;
+  q?: string;
+  formId?: string;
+  formIds?: string[];
+  campaignId?: string;
+  adId?: string;
+  /** etapa do funil (NOVO, CONTATO, ...) */
+  stage?: string;
+}
+
+function leadWhere(clientId: string, opts: LeadQuery): Prisma.AdsLeadWhereInput {
   const where: Prisma.AdsLeadWhereInput = { clientId };
   if (opts.adAccountId) where.adAccountId = opts.adAccountId;
   if (opts.since || opts.until) where.createdTime = { ...(opts.since ? { gte: brtStart(opts.since) } : {}), ...(opts.until ? { lt: brtEndExcl(opts.until) } : {}) };
@@ -436,6 +462,7 @@ export async function listLeads(
   else if (opts.formIds) where.formId = { in: opts.formIds };
   if (opts.campaignId) where.campaignId = opts.campaignId;
   if (opts.adId) where.adId = opts.adId;
+  if (opts.stage) where.stage = opts.stage;
   const q = opts.q?.trim();
   if (q) {
     const digits = q.replace(/\D/g, "");
@@ -448,6 +475,14 @@ export async function listLeads(
       { adName: { contains: q, mode: "insensitive" } },
     ];
   }
+  return where;
+}
+
+export async function listLeads(
+  clientId: string,
+  opts: LeadQuery & { cursor?: string | null; limit: number }
+): Promise<{ rows: LeadRowDb[]; nextCursor: string | null; total: number }> {
+  const where = leadWhere(clientId, opts);
   const limit = Math.max(1, Math.min(500, Math.floor(opts.limit) || 50));
   const cur = decCursor(opts.cursor);
   const pageWhere: Prisma.AdsLeadWhereInput = cur ? { AND: [where, { OR: [{ createdTime: { lt: cur.t } }, { createdTime: cur.t, id: { lt: cur.id } }] }] } : where;
@@ -459,6 +494,64 @@ export async function listLeads(
   const forms = await formNames(clientId, [...new Set(page.map((l) => l.formId))]);
   const last = page[page.length - 1];
   return { rows: page.map((l) => leadRow(l, forms.get(l.formId) ?? null)), nextCursor: rows.length > limit && last ? encCursor(last.createdTime, last.id) : null, total };
+}
+
+/** Leads por etapa com os mesmos filtros (o filtro de etapa, se vier, é ignorado). */
+export async function countLeadsByStage(clientId: string, opts: LeadQuery): Promise<Map<string, number>> {
+  const { stage: _ignored, ...rest } = opts;
+  const g = await prisma.adsLead.groupBy({ by: ["stage"], where: leadWhere(clientId, rest), _count: { _all: true } });
+  return new Map(g.map((r) => [r.stage, r._count._all]));
+}
+
+/** Soma dos valores de venda (etapa VENDA) com os mesmos filtros. */
+export async function sumSaleValue(clientId: string, opts: LeadQuery): Promise<number> {
+  const a = await prisma.adsLead.aggregate({ where: leadWhere(clientId, { ...opts, stage: "VENDA" }), _sum: { saleValue: true } });
+  return num(a._sum.saleValue);
+}
+
+export interface LeadStageEventRow {
+  id: string;
+  fromStage: string;
+  toStage: string;
+  userId: string | null;
+  userName: string | null;
+  createdAt: string;
+  metaEvent: string | null;
+  metaStatus: string;
+  metaError: string | null;
+  metaSentAt: string | null;
+  reason: string | null;
+  note: string | null;
+  value: number | null;
+  currency: string | null;
+}
+
+/** Histórico de etapas do lead, do mais antigo para o mais novo. */
+export async function listLeadStageEvents(clientId: string, leadId: string): Promise<LeadStageEventRow[]> {
+  const rows = await prisma.adsLeadStageEvent.findMany({ where: { clientId, leadId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 500 });
+  return rows.map((e) => ({
+    id: e.id,
+    fromStage: e.fromStage,
+    toStage: e.toStage,
+    userId: e.userId,
+    userName: e.userName,
+    createdAt: e.createdAt.toISOString(),
+    metaEvent: e.metaEvent,
+    metaStatus: e.metaStatus,
+    metaError: e.metaError,
+    metaSentAt: e.metaSentAt ? e.metaSentAt.toISOString() : null,
+    reason: e.reason,
+    note: e.note,
+    value: numOrNull(e.value),
+    currency: e.currency,
+  }));
+}
+
+/** Formulário de cada lead pedido (para conferir o escopo da conta). */
+export async function leadFormsByIds(clientId: string, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await prisma.adsLead.findMany({ where: { clientId, id: { in: ids } }, select: { id: true, formId: true } });
+  return new Map(rows.map((r) => [r.id, r.formId]));
 }
 
 async function formNames(clientId: string, ids: string[]): Promise<Map<string, string | null>> {

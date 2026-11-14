@@ -26,6 +26,7 @@ export interface KpisDTO {
   ctr: Metric; impressoes: Metric; alcance: Metric; frequencia: Metric; cliques_link: Metric; cpc: Metric; cpm: Metric;
   resultados_site: Metric | null; custo_site: Metric | null; // only for tipo 'leads' when pixel leads exist
   receita: Metric | null; roas: Metric | null;               // only for tipo 'compras'
+  qualificados?: Metric | null; custo_qualificado?: Metric | null; taxa_qualificacao?: Metric | null; // funil: só para tipo 'leads' quando há leads qualificados no período (taxa em %)
   escopo_resultado: string; // e.g. "CPL, CTR e CPM consideram só as 12 campanhas de leads (R$ 4.210 de R$ 5.540 investidos)."
 }
 export interface DiaDTO { data: string; investimento: number; resultados: number; custo: number | null; faixa: { min: number; max: number } | null; parcial: boolean; }
@@ -51,7 +52,7 @@ export interface VisaoGeralResponse {
 export interface AlertaDTO { id: string; tipo: string; gravidade: Gravidade; titulo: string; descricao: string; acao: string; entidade: { nivel: Nivel; id: string; nome: string } | null; valor: string | null; }
 export interface AlertasResponse { alertas: AlertaDTO[]; avaliado_em: string; regras_puladas: Array<{ tipo: string; motivo: string }>; }
 
-export interface MetricasLinha { investimento: number; resultados: number; custo: number | null; impressoes: number; alcance: number | null; frequencia: number | null; cliques_link: number; ctr: number | null; cpc: number | null; cpm: number | null; receita: number | null; roas: number | null; }
+export interface MetricasLinha { investimento: number; resultados: number; custo: number | null; impressoes: number; alcance: number | null; frequencia: number | null; cliques_link: number; ctr: number | null; cpc: number | null; cpm: number | null; receita: number | null; roas: number | null; /** funil: leads do período (pela data do lead) que chegaram a Qualificado ou Venda; ausente quando não se aplica */ qualificados?: number; custo_qualificado?: number | null; taxa_qualificacao?: number | null; }
 export interface EntidadeLinha {
   id: string; nivel: 'campanha' | 'conjunto' | 'anuncio'; nome: string;
   status: EntityStatus; status_meta: string | null; entregando: boolean;
@@ -80,9 +81,9 @@ export interface CriativoDetalheResponse {
 //        GET /api/traffic/:clientId/midia/:key/video  → 302 to a fresh Meta source URL | 404
 // `thumb` and `video` fields in DTOs are these relative API paths (URL-encode the key), or null.
 
-export interface LeadDTO { id: string; criado_em: string; nome: string | null; email: string | null; telefone: string | null; formulario: string | null; campanha: string | null; conjunto: string | null; anuncio: string | null; organico: boolean; plataforma: string | null; }
-export interface LeadsResponse { leads: LeadDTO[]; proximo: string | null; total: number; formularios: Array<{ id: string; nome: string }>; } // GET leads?periodo=&cursor=&q=&formulario=&campanha=  (limit 50)
-export interface LeadDetalheResponse { lead: LeadDTO & { campos: Array<{ nome: string; valor: string }> }; linha_tempo: Array<{ em: string; texto: string }>; }
+export type LeadDTO = { id: string; criado_em: string; nome: string | null; email: string | null; telefone: string | null; formulario: string | null; campanha: string | null; conjunto: string | null; anuncio: string | null; organico: boolean; plataforma: string | null; } & LeadEtapaCampos
+export interface LeadsResponse { leads: LeadDTO[]; proximo: string | null; total: number; formularios: Array<{ id: string; nome: string }>; contagem_etapas: Record<LeadStage, number>; } // GET leads?periodo=&cursor=&q=&formulario=&campanha=&etapa=  (limit 50; contagem_etapas ignora o filtro etapa)
+export interface LeadDetalheResponse { lead: LeadDTO & { campos: Array<{ nome: string; valor: string }> }; linha_tempo: Array<{ em: string; texto: string }>; historico: LeadEtapaEventoDTO[]; pode_mover: boolean; }
 // GET leads.csv?periodo=&q=&formulario= → text/csv; charset=utf-8, BOM, `;` separator, formula-injection neutralized (prefix ' when a cell starts with = + - @ tab CR)
 
 export type Recorte = 'estado' | 'posicionamento' | 'idade_genero';
@@ -100,3 +101,23 @@ export interface StatusResponse {
 export interface SyncResponse { iniciado: boolean; motivo: string | null; } // POST sync (409 when running)
 export interface ConfigResponse { metas: MetasDTO; } // GET config, PUT config body: { tipo_resultado, custo_meta, verba_mes, meta_resultados_mes }
 // marcos: GET marcos → { marcos: Array<{id,data,texto}> }; POST marcos {data,texto} → {marco}; DELETE marcos/:id → {ok:true}
+
+// ---- Funil de leads (docs/PLANO_FUNIL_LEADS_META.md) ----
+export type LeadStage = 'NOVO' | 'CONTATO' | 'QUALIFICADO' | 'VENDA' | 'DESQUALIFICADO';
+export type DisqualifyReason = 'NAO_ATENDE' | 'SEM_PERFIL' | 'SEM_ORCAMENTO' | 'DUPLICADO' | 'DADOS_FALSOS' | 'OUTRO';
+export type MetaEventName = 'Contact' | 'QualifiedLead' | 'Purchase' | 'DisqualifiedLead';
+export type MetaEnvioStatus = 'NAO_ENVIA' | 'PENDENTE' | 'ENVIADO' | 'ERRO' | 'IGNORADO';
+/** Campos de etapa presentes em todo LeadDTO */
+export interface LeadEtapaCampos { etapa: LeadStage; etapa_em: string | null; motivo: DisqualifyReason | null; motivo_nota: string | null; valor_venda: number | null; moeda_venda: string | null; }
+export interface LeadEtapaEventoDTO { id: string; de: LeadStage; para: LeadStage; por: string | null; em: string; meta_evento: MetaEventName | null; meta_status: MetaEnvioStatus; meta_erro: string | null; meta_enviado_em: string | null; motivo: DisqualifyReason | null; nota: string | null; valor: number | null; moeda: string | null; }
+// PATCH leads/:id/etapa?conta=  body LeadEtapaInput → { lead: LeadDTO }  (400 PARAMETRO_INVALIDO | 403 | 404 LEAD_NAO_ENCONTRADO)
+export interface LeadEtapaInput { etapa: LeadStage; motivo?: DisqualifyReason; nota?: string; valor?: number | null; }
+// POST leads/etapas?conta=  body { ids: string[] (1..100), etapa, motivo?, nota? } → LeadsEtapaLoteResponse  (VENDA em lote sem valor)
+export interface LeadsEtapaLoteResponse { atualizados: number; ignorados: number; }
+// GET leads/funil?conta=&periodo=&q=&formulario=&campanha=[&etapa=&cursor=]  → todas as colunas (25 cartões cada); com etapa= devolve só essa coluna (paginação por cursor)
+export interface LeadsFunilResponse { colunas: Array<{ etapa: LeadStage; total: number; valor_total: number | null; leads: LeadDTO[]; proximo: string | null }>; moeda: string | null; }
+// GET leads-dataset?conta= → LeadsDatasetResponse ; PUT leads-dataset?conta= body { dataset_id: string | null } → LeadsDatasetResponse (só OWNER/ADMIN/GESTOR) ; POST leads-dataset/teste?conta= → LeadsDatasetTesteResponse
+export interface LeadsDatasetResponse { dataset_id: string | null; dataset_nome: string | null; disponiveis: Array<{ id: string; nome: string }> | null; erro_lista: string | null; pode_editar: boolean; }
+export interface LeadsDatasetTesteResponse { ok: boolean; eventos_recebidos: number | null; trace_id: string | null; erro: string | null; /** código para procurar na aba "Testar eventos" do Gerenciador de Eventos */ codigo_teste?: string; }
+// GET leads-meta-status?conta= → LeadsMetaStatusResponse (cartão "Retorno para a Meta" na tela Status)
+export interface LeadsMetaStatusResponse { dataset_id: string | null; enviados_7d: Record<MetaEventName, number>; pendentes: number; erros: number; ultimos_erros: Array<{ lead_id: string; lead_nome: string | null; evento: MetaEventName; erro: string; em: string }>; ultimo_envio: string | null; }

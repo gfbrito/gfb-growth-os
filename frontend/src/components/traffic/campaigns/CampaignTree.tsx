@@ -212,6 +212,7 @@ function CardItem(p: { linha: EntidadeLinha; common: TreeCommon; showTipo: boole
         <dl className="tf-card-metrics">
           {p.common.cols.map((c) => {
             if (c.revenue && linha.resultado.tipo !== 'compras' && linha.metricas.receita === null) return null;
+            if (c.funil && linha.metricas.qualificados === undefined) return null;
             const label = c.key === 'resultados' ? linha.resultado.label : c.key === 'custo' ? linha.resultado.custo_label : c.label(p.common.ctx);
             return (
               <div key={c.key}>

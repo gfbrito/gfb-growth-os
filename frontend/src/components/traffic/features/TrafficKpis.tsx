@@ -7,6 +7,19 @@ import type { TrafficKpiId } from '../ui/glossary';
 import type { KpisDTO, MetasDTO, Metric, PeriodoDTO, ResultadoInfo } from '../traffic.types';
 import { fmtCount, fmtFreq, fmtRatioPct, fmtRoas, metricVar } from './fmt';
 
+type FunilKpiId = 'custo_qualificado' | 'taxa_qualificacao';
+const isFunilKpi = (id: string): id is FunilKpiId => id === 'custo_qualificado' || id === 'taxa_qualificacao';
+const FUNIL_INFO: Record<FunilKpiId, { label: string; tooltip: string }> = {
+  custo_qualificado: {
+    label: 'Custo por qualificado',
+    tooltip: 'Investimento das campanhas de leads ÷ leads marcados como Qualificado ou Venda na aba Leads, pela data do lead. Calculado sobre as somas do período.',
+  },
+  taxa_qualificacao: {
+    label: 'Taxa de qualificação',
+    tooltip: 'Leads marcados como Qualificado ou Venda na aba Leads ÷ leads do formulário, pela data do lead, no mesmo período.',
+  },
+};
+
 type Kind = 'money' | 'count' | 'int' | 'ratio' | 'freq' | 'roas';
 
 function fmtValue(kind: Kind, v: number | null, moeda: string): string {
@@ -29,7 +42,7 @@ function anteriorSub(m: Metric, kind: Kind, moeda: string, cmpLabel: string | nu
 export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: ResultadoInfo; moeda: string; metas: MetasDTO }) {
   const { kpis, periodo, r, moeda, metas } = p;
   const cmp = periodo.comparacao?.label ?? null;
-  const cards: Array<{ id: TrafficKpiId; m: Metric; kind: Kind; extra?: React.ReactNode }> = [
+  const cards: Array<{ id: TrafficKpiId | FunilKpiId; m: Metric; kind: Kind; extra?: React.ReactNode }> = [
     { id: 'investimento', m: kpis.investimento, kind: 'money' },
     { id: 'resultados', m: kpis.resultados, kind: 'count' },
     {
@@ -48,6 +61,10 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
   ];
   if (kpis.resultados_site) cards.push({ id: 'resultados_site', m: kpis.resultados_site, kind: 'count' });
   if (kpis.custo_site) cards.push({ id: 'custo_site', m: kpis.custo_site, kind: 'money' });
+  if (kpis.qualificados && kpis.custo_qualificado && kpis.taxa_qualificacao && (kpis.qualificados.valor ?? 0) > 0) {
+    cards.push({ id: 'custo_qualificado', m: kpis.custo_qualificado, kind: 'money' });
+    cards.push({ id: 'taxa_qualificacao', m: kpis.taxa_qualificacao, kind: 'ratio' });
+  }
   if (kpis.receita) cards.push({ id: 'receita', m: kpis.receita, kind: 'money' });
   if (kpis.roas) cards.push({ id: 'roas', m: kpis.roas, kind: 'roas' });
 
@@ -55,7 +72,7 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
     <div className="o-stack" style={{ gap: 8 }}>
       <div className="t-kpis">
         {cards.map((c) => {
-          const info = kpiInfo(c.id, r);
+          const info = isFunilKpi(c.id) ? FUNIL_INFO[c.id] : kpiInfo(c.id, r);
           const sub = c.extra ?? anteriorSub(c.m, c.kind, moeda, cmp);
           return (
             <KpiCard

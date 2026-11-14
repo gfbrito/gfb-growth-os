@@ -6,6 +6,7 @@ import { InfoTip } from '../organic/ui/InfoTip';
 import { DataGate } from '../organic/ui/StateViews';
 import { DASH, fmtDateBR, fmtDateTimeBRT, fmtInt, fmtPct, fmtRelative } from '../organic/ui/format';
 import type { StatusResponse, SyncResponse } from './traffic.types';
+import { LeadsMetaCard } from './status/LeadsMetaCard';
 import { fmtMoney, trafficRequest, useTraffic, useTrafficApi } from './ui/api';
 
 type JobStatus = StatusResponse['sync']['rotinas'][number]['status'];
@@ -367,6 +368,7 @@ export function TrafficStatus() {
             <ContaCard d={d} />
             <TokenCard d={d} />
           </div>
+          <LeadsMetaCard />
           <SyncCard d={d} onSync={sync} enviando={enviando} aviso={aviso} />
           <div className="o-grid-2">
             <CoberturaCard d={d} />

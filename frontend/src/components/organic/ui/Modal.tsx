@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
+const modalStack: symbol[] = [];
 let openCount = 0;
 let savedOverflow = '';
 
@@ -29,6 +30,8 @@ export function Modal(p: {
       document.body.style.overflow = 'hidden';
     }
     openCount++;
+    const token = Symbol('modal');
+    modalStack.push(token);
 
     const dialog = dialogRef.current;
     const focusFirst = () => {
@@ -41,7 +44,11 @@ export function Modal(p: {
 
     const onKey = (e: KeyboardEvent) => {
       if (!dialog) return;
+      if (modalStack[modalStack.length - 1] !== token) return; // only the topmost modal reacts
+      // A menu/popover that owns Esc/Tab (portal marked data-esc-owner) handles its own keys.
+      if (e.target instanceof Element && e.target.closest('[data-esc-owner]')) return;
       if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
         e.stopPropagation();
         onCloseRef.current();
         return;
@@ -60,6 +67,8 @@ export function Modal(p: {
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKey, true);
+      const idx = modalStack.indexOf(token);
+      if (idx >= 0) modalStack.splice(idx, 1);
       openCount = Math.max(0, openCount - 1);
       if (openCount === 0) document.body.style.overflow = savedOverflow;
       if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {

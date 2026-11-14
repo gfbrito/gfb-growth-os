@@ -1,5 +1,7 @@
 import type { ApiFailure } from '../../organic/ui/api';
-import { trafficUrl } from '../ui/api';
+import { trafficRequest, trafficUrl } from '../ui/api';
+import type { LeadStage, LeadsEtapaLoteResponse } from '../traffic.types';
+import type { StageExtras } from './StageChanger';
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 
@@ -40,4 +42,30 @@ export const PLATAFORMA_LABEL: Record<string, string> = { fb: 'Facebook', ig: 'I
 export function plataformaLabel(p: string | null | undefined): string {
   if (!p) return '—';
   return PLATAFORMA_LABEL[p.toLowerCase()] ?? p;
+}
+
+/** Mudança em lote (POST leads/etapas), em blocos de 100 ids. Soma os resultados. Throws ApiFailure. */
+export class LoteParcialError extends Error {
+  constructor(public parcial: LeadsEtapaLoteResponse, public causa: ApiFailure) {
+    super('Parte dos leads foi movida; tente de novo para os restantes.');
+  }
+}
+
+export async function moverLeadsEmLote(clientId: string, conta: string, ids: string[], etapa: LeadStage, extras: StageExtras): Promise<LeadsEtapaLoteResponse> {
+  const total: LeadsEtapaLoteResponse = { atualizados: 0, ignorados: 0 };
+  for (let i = 0; i < ids.length; i += 100) {
+    const body: Record<string, unknown> = { ids: ids.slice(i, i + 100), etapa };
+    if (extras.motivo) body.motivo = extras.motivo;
+    if (extras.nota) body.nota = extras.nota;
+    let r: LeadsEtapaLoteResponse;
+    try {
+      r = await trafficRequest<LeadsEtapaLoteResponse>(clientId, 'leads/etapas', { method: 'POST', body, conta });
+    } catch (e) {
+      if (i > 0) throw new LoteParcialError(total, asFailure(e));
+      throw e;
+    }
+    total.atualizados += r.atualizados;
+    total.ignorados += r.ignorados;
+  }
+  return total;
 }

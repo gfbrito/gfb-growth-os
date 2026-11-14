@@ -1,10 +1,14 @@
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import { Modal } from '../../organic/ui/Modal';
 import { DataGate } from '../../organic/ui/StateViews';
 import { PartialBadge } from '../../organic/ui/StateViews';
 import { DASH, fmtDateTimeBRT } from '../../organic/ui/format';
-import type { LeadDetalheResponse } from '../traffic.types';
-import { useTrafficApi } from '../ui/api';
-import { plataformaLabel } from './leadsApi';
+import type { LeadDTO, LeadDetalheResponse, LeadEtapaEventoDTO } from '../traffic.types';
+import { fmtMoney, trafficRequest, useTraffic, useTrafficApi } from '../ui/api';
+import { asFailure, plataformaLabel } from './leadsApi';
+import { REASON_LABEL, STAGE_LABEL } from './stages';
+import { StageChanger, useStageChange } from './StageChanger';
 
 function Campo(p: { label: string; children: React.ReactNode }) {
   return (
@@ -15,10 +19,106 @@ function Campo(p: { label: string; children: React.ReactNode }) {
   );
 }
 
+function dataCurta(iso: string): string {
+  const t = fmtDateTimeBRT(iso); // 14/11/2026 15:32
+  const m = /^(\d{2}\/\d{2})\/\d{4} (\d{2}:\d{2})$/.exec(t);
+  return m ? `${m[1]} ${m[2]}` : t;
+}
+
+function MetaStatus({ e }: { e: LeadEtapaEventoDTO }) {
+  switch (e.meta_status) {
+    case 'ENVIADO':
+      return <span className="t-lead-meta t-lead-meta--ok"><CheckCircle2 size={14} aria-hidden="true" />Enviado para a Meta</span>;
+    case 'PENDENTE':
+      return <span className="t-lead-meta t-lead-meta--wait"><Clock size={14} aria-hidden="true" />Pendente de envio para a Meta</span>;
+    case 'ERRO':
+      return <span className="t-lead-meta t-lead-meta--err"><AlertTriangle size={14} aria-hidden="true" />⚠ Erro no envio{e.meta_erro ? `: ${e.meta_erro}` : ''} (o sistema tenta de novo automaticamente, se for possível)</span>;
+    case 'NAO_ENVIA':
+      return e.meta_evento ? <span className="o-xs o-muted">não enviado (sem conjunto de dados)</span> : null;
+    default:
+      return <span className="o-xs o-muted">já enviado antes</span>;
+  }
+}
+
+function MetaStatusSep({ e }: { e: LeadEtapaEventoDTO }) {
+  if (e.meta_status === 'NAO_ENVIA' && !e.meta_evento) return null;
+  return <>· <MetaStatus e={e} /></>;
+}
+
+/** Corrige valor da venda / motivo da desqualificação na mesma etapa (PATCH da mesma etapa). */
+function Correcao(p: { lead: LeadDTO; onDone: (l: LeadDTO) => void }) {
+  const ctx = useTraffic();
+  const { perguntar, dialogs } = useStageChange();
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const etapa = p.lead.etapa;
+  if (etapa !== 'VENDA' && etapa !== 'DESQUALIFICADO') return null;
+
+  const editar = async () => {
+    if (busy) return;
+    setErro(null);
+    const x = await perguntar(etapa);
+    if (!x) return;
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = { etapa };
+      if (etapa === 'VENDA') body.valor = x.valor ?? null;
+      else { if (x.motivo) body.motivo = x.motivo; if (x.nota) body.nota = x.nota; }
+      const r = await trafficRequest<{ lead: LeadDTO }>(ctx.clientId, `leads/${encodeURIComponent(p.lead.id)}/etapa`, { method: 'PATCH', body, conta: ctx.conta });
+      p.onDone(r.lead);
+    } catch (e) {
+      setErro(`Não foi possível salvar a correção. ${asFailure(e).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button type="button" className="o-btn o-btn--ghost" disabled={busy} onClick={() => void editar()}>
+        {etapa === 'VENDA' ? 'Editar valor' : 'Editar motivo'}
+      </button>
+      {erro && <span className="o-xs" role="alert" style={{ color: 'var(--o-danger, #b00020)' }}>{erro}</span>}
+      {dialogs}
+    </>
+  );
+}
+
+function Historico({ itens }: { itens: LeadEtapaEventoDTO[] }) {
+  const ord = [...itens].sort((a, b) => b.em.localeCompare(a.em));
+  return (
+    <section aria-labelledby="lead-hist-t">
+      <h3 id="lead-hist-t" className="o-card-title" style={{ marginBottom: 8 }}>Histórico</h3>
+      {ord.length === 0 ? (
+        <p className="o-muted" style={{ margin: 0 }}>Este lead ainda não mudou de etapa.</p>
+      ) : (
+        <ol className="t-lead-hist">
+          {ord.map((e) => (
+            <li key={e.id}>
+              <div style={{ overflowWrap: 'anywhere' }}>
+                <span className="o-num o-muted">{dataCurta(e.em)}</span> · {e.por?.trim() || 'Sistema'} · {e.de === e.para
+                  ? <strong>{e.para === 'VENDA' ? `Correção: valor ${e.valor !== null ? fmtMoney(e.valor, e.moeda ?? 'BRL') : 'removido'}` : e.para === 'DESQUALIFICADO' ? `Correção: motivo${e.motivo ? ` ${REASON_LABEL[e.motivo]}` : ''}` : 'Correção'}</strong>
+                  : <>{STAGE_LABEL[e.de]} → <strong>{STAGE_LABEL[e.para]}</strong></>} <MetaStatusSep e={e} />
+              </div>
+              {(e.motivo || e.nota || e.valor !== null) && (
+                <div className="o-small o-muted" style={{ overflowWrap: 'anywhere' }}>
+                  {e.motivo && <>Motivo: {REASON_LABEL[e.motivo]}{e.nota ? ` — ${e.nota}` : ''}</>}
+                  {!e.motivo && e.nota && <>Observação: {e.nota}</>}
+                  {e.valor !== null && <>Valor da venda: {fmtMoney(e.valor, e.moeda ?? 'BRL')}</>}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 const val = (s: string | null | undefined) => (s && s.trim() ? s : DASH);
 
 /** Lead detail. Personal data is rendered as text only (no title attributes, no logging). */
-export function LeadDetail(p: { leadId: string | null; onClose: () => void }) {
+export function LeadDetail(p: { leadId: string | null; onClose: () => void; onChanged?: (lead: LeadDTO) => void }) {
   const state = useTrafficApi<LeadDetalheResponse>(`leads/${encodeURIComponent(p.leadId ?? '')}`, undefined, {
     withPeriod: false,
     skip: !p.leadId,
@@ -31,6 +131,23 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void }) {
           const l = d.lead;
           return (
             <div className="o-stack" style={{ gap: 'var(--o-s4)' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span className="o-label">Etapa</span>
+                <StageChanger
+                  lead={l}
+                  disabled={!d.pode_mover}
+                  onChanged={(nl) => { p.onChanged?.(nl); state.reload(); }}
+                />
+                {d.pode_mover && <Correcao lead={l} onDone={(nl) => { p.onChanged?.(nl); state.reload(); }} />}
+                {!d.pode_mover && <span className="o-xs o-muted">Você não tem permissão para mudar a etapa.</span>}
+                {l.etapa === 'DESQUALIFICADO' && l.motivo && (
+                  <span className="o-small o-muted">Motivo: {REASON_LABEL[l.motivo]}{l.motivo_nota ? ` — ${l.motivo_nota}` : ''}</span>
+                )}
+                {l.etapa === 'VENDA' && l.valor_venda !== null && (
+                  <span className="o-small o-muted">Valor: {fmtMoney(l.valor_venda, l.moeda_venda ?? 'BRL')}</span>
+                )}
+              </div>
+
               <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 'var(--o-s3)' }}>
                 <Campo label="Recebido em (Brasília)"><span className="o-num">{fmtDateTimeBRT(l.criado_em)}</span></Campo>
                 <Campo label="Nome">{val(l.nome)}</Campo>
@@ -66,6 +183,8 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void }) {
                   </div>
                 )}
               </section>
+
+              <Historico itens={d.historico ?? []} />
 
               <section aria-labelledby="lead-tl-t">
                 <h3 id="lead-tl-t" className="o-card-title" style={{ marginBottom: 8 }}>Linha do tempo</h3>

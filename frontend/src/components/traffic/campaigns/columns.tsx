@@ -2,7 +2,7 @@ import { DASH } from '../../organic/ui/format';
 import type { EntidadeLinha, MetricasLinha, ResultadoInfo } from '../traffic.types';
 import { TIPS, fmtCount, fmtFreq, fmtRate, fmtRoas } from './common';
 
-export type SortKey = 'nome' | 'investimento' | 'resultados' | 'custo' | 'ctr' | 'cpm' | 'frequencia' | 'cpc' | 'receita' | 'roas';
+export type SortKey = 'nome' | 'investimento' | 'resultados' | 'custo' | 'ctr' | 'cpm' | 'frequencia' | 'cpc' | 'receita' | 'roas' | 'custo_qualificado' | 'taxa_qualificacao';
 export type SortDir = 'asc' | 'desc';
 export interface SortState { key: SortKey; dir: SortDir; }
 
@@ -23,6 +23,8 @@ export interface MetricColumn {
   /** Small suffix under the value when types are mixed (e.g. "leads", "CPL"). */
   hint?: (row: { resultado: ResultadoInfo }, c: ColumnCtx) => string | null;
   revenue?: boolean;
+  /** Funil de leads: só aparece quando alguma linha tem lead qualificado. */
+  funil?: boolean;
 }
 
 export const METRIC_COLUMNS: MetricColumn[] = [
@@ -49,10 +51,18 @@ export const METRIC_COLUMNS: MetricColumn[] = [
     get: (m) => m.receita, fmt: (m, c) => (m.receita === null ? DASH : c.money(m.receita)),
   },
   { key: 'roas', label: () => 'ROAS', tip: () => TIPS.roas, firstDir: 'desc', revenue: true, get: (m) => m.roas, fmt: (m) => fmtRoas(m.roas) },
+  {
+    key: 'custo_qualificado', label: () => 'Custo por qualificado', tip: () => TIPS.custoQualificado, firstDir: 'asc', funil: true,
+    get: (m) => m.custo_qualificado ?? null, fmt: (m, c) => (m.custo_qualificado == null ? DASH : c.money(m.custo_qualificado)),
+  },
+  {
+    key: 'taxa_qualificacao', label: () => 'Taxa de qualificação', tip: () => TIPS.taxaQualificacao, firstDir: 'desc', funil: true,
+    get: (m) => m.taxa_qualificacao ?? null, fmt: (m) => (m.taxa_qualificacao == null ? DASH : fmtRate(m.taxa_qualificacao)),
+  },
 ];
 
-export function visibleColumns(showRevenue: boolean): MetricColumn[] {
-  return METRIC_COLUMNS.filter((c) => showRevenue || !c.revenue);
+export function visibleColumns(showRevenue: boolean, showFunil = false): MetricColumn[] {
+  return METRIC_COLUMNS.filter((c) => (showRevenue || !c.revenue) && (showFunil || !c.funil));
 }
 
 /** Sorts a copy; nulls always last regardless of direction. */

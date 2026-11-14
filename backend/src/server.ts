@@ -19,6 +19,7 @@ import { apiRoutes } from "./routes/api.routes.js";
 import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
 import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
+import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
@@ -234,6 +235,7 @@ server.listen(PORT, () => {
   // Sincronização periódica do Instagram (a cada 6h)
   startOrganicSyncScheduler();
   startTrafficSyncScheduler();
+  startLeadsMetaSender();
 });
 
 // Graceful shutdown

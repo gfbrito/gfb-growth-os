@@ -5,7 +5,7 @@ import { Card } from '../organic/ui/Card';
 import { ChipGroup } from '../organic/ui/ChipGroup';
 import { EmptyState } from '../organic/ui/StateViews';
 import type { CampanhasResponse } from './traffic.types';
-import { TrafficGate, hasRevenue, useIsNarrow } from './campaigns/common';
+import { TrafficGate, hasQualificados, hasRevenue, useIsNarrow } from './campaigns/common';
 import { METRIC_COLUMNS, sameTipo, visibleColumns } from './campaigns/columns';
 import type { ColumnCtx, SortKey, SortState } from './campaigns/columns';
 import { CardList, TableRows, TotalsRow, TreeHead } from './campaigns/CampaignTree';
@@ -50,7 +50,7 @@ export function TrafficCampaigns() {
   const money = useCallback((v: number | null) => fmtMoney(v, moeda), [moeda]);
   const data = st.data;
   const ctx: ColumnCtx = useMemo(() => ({ comum: data ? sameTipo(data.linhas) : null, money }), [data, money]);
-  const cols = useMemo(() => visibleColumns(data ? hasRevenue(data.linhas, data.totais) : false), [data]);
+  const cols = useMemo(() => visibleColumns(data ? hasRevenue(data.linhas, data.totais) : false, data ? hasQualificados(data.linhas, data.totais) : false), [data]);
   const common: TreeCommon = { cols, ctx, sort, status: filtro, expanded, toggle };
 
   const sortOptions = useMemo(

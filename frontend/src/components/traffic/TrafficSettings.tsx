@@ -2,6 +2,7 @@ import { EmptyState } from '../organic/ui/StateViews';
 import { useTraffic } from './ui/api';
 import { MarkersCard } from './settings/MarkersCard';
 import { MetasForm } from './settings/MetasForm';
+import { LeadsDatasetCard } from './settings/LeadsDatasetCard';
 
 export function TrafficSettings() {
   const ctx = useTraffic();
@@ -11,6 +12,7 @@ export function TrafficSettings() {
   return (
     <div className="o-stack" style={{ gap: 'var(--o-s4)' }}>
       <MetasForm />
+      <LeadsDatasetCard />
       <MarkersCard />
     </div>
   );

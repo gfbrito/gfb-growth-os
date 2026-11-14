@@ -22,8 +22,12 @@ import type { TrafficCtx, ClientFallback, NivelArvore } from "./traffic.analytic
 import { isPeriodKey, PERIOD_KEYS, resolvePeriodo, isResultType, isValidDate, todayBRT, addDays } from "./traffic.metrics.js";
 import { accountStatusLabel } from "./traffic.alerts.js";
 import { toCsv, fmtDateTimeBRT } from "./traffic.csv.js";
+import { LEAD_STAGES, STAGE_LABEL, REASON_LABEL, isLeadStage, isDisqualifyReason } from "./traffic.stages.js";
+import { validarEtapa, validarIdsLote, aplicarMudanca, avisarEnvio, podeMover } from "./traffic.pipeline.js";
+import { listDatasets, sendTestEvent, leadsMetaStatus } from "./traffic.leadsMeta.js";
 import type {
   TrafficPeriodKey, ContaDTO, ContasResponse, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
+  LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
 } from "./traffic.types.js";
 
 export const trafficRoutes: Router = Router();
@@ -281,7 +285,7 @@ router.get(`${BASE}/midia/:key/video`, withConta, asyncHandler(async (req, res) 
 // ==========================================
 // Leads
 // ==========================================
-interface LeadFilters { since: string; until: string; q?: string; formId?: string; campaignId?: string }
+interface LeadFilters { since: string; until: string; q?: string; formId?: string; campaignId?: string; stage?: LeadStage }
 
 function leadFilters(req: Request, res: Response): LeadFilters | null {
   const key = periodoKey(req, res);
@@ -293,13 +297,46 @@ function leadFilters(req: Request, res: Response): LeadFilters | null {
   if (f === undefined || (f != null && !NUM_ID_RE.test(f))) return fail(res, 400, "PARAMETRO_INVALIDO", "Formulário inválido."), null;
   const c = strParam(req, "campanha");
   if (c === undefined || (c != null && !NUM_ID_RE.test(c))) return fail(res, 400, "PARAMETRO_INVALIDO", "Campanha inválida."), null;
-  return { since: P.inicio, until: P.fim, q: q?.trim() || undefined, formId: f ?? undefined, campaignId: c ?? undefined };
+  const e = strParam(req, "etapa");
+  if (e === undefined || (e != null && !isLeadStage(e))) return fail(res, 400, "PARAMETRO_INVALIDO", "Etapa inválida.", { aceitos: [...LEAD_STAGES] }), null;
+  return { since: P.inicio, until: P.fim, q: q?.trim() || undefined, formId: f ?? undefined, campaignId: c ?? undefined, stage: e ?? undefined };
 }
 
 function leadDTO(l: LeadRowDb): LeadDTO {
   return {
     id: l.id, criado_em: l.createdTime, nome: l.name, email: l.email, telefone: l.phone, formulario: l.formName ?? l.formId,
     campanha: l.campaignName, conjunto: l.adsetName, anuncio: l.adName, organico: l.isOrganic, plataforma: l.platform,
+    etapa: isLeadStage(l.stage) ? l.stage : "NOVO",
+    etapa_em: l.stageChangedAt,
+    motivo: isDisqualifyReason(l.disqualifyReason) ? l.disqualifyReason : null,
+    motivo_nota: l.disqualifyNote,
+    valor_venda: l.saleValue,
+    moeda_venda: l.saleCurrency,
+  };
+}
+
+const zeroEtapas = (): Record<LeadStage, number> => ({ NOVO: 0, CONTATO: 0, QUALIFICADO: 0, VENDA: 0, DESQUALIFICADO: 0 });
+
+/** Moeda da conta (?conta=); null se a conta ainda não foi sincronizada. */
+async function moedaConta(ctx: TrafficCtx): Promise<string | null> {
+  return (await repo.getAccount(ctx.clientId, ctx.conta))?.currency ?? null;
+}
+
+function eventoDTO(e: repo.LeadStageEventRow): LeadEtapaEventoDTO {
+  return {
+    id: e.id,
+    de: isLeadStage(e.fromStage) ? e.fromStage : "NOVO",
+    para: isLeadStage(e.toStage) ? e.toStage : "NOVO",
+    por: e.userName,
+    em: e.createdAt,
+    meta_evento: (e.metaEvent as MetaEventName | null) ?? null,
+    meta_status: e.metaStatus as MetaEnvioStatus,
+    meta_erro: e.metaError,
+    meta_enviado_em: e.metaSentAt,
+    motivo: isDisqualifyReason(e.reason) ? e.reason : null,
+    nota: e.note,
+    valor: e.value,
+    moeda: e.currency,
   };
 }
 
@@ -333,8 +370,12 @@ router.get(`${BASE}/leads`, withConta, asyncHandler(async (req, res) => {
   const ctx = ctxOf(res);
   const sc = await leadScope(ctx);
   const q = scoped(f, sc);
-  const page = q ? await repo.listLeads(ctx.clientId, { ...q, cursor, limit: 50 }) : { rows: [], nextCursor: null, total: 0 };
-  const body: LeadsResponse = { leads: page.rows.map(leadDTO), proximo: page.nextCursor, total: page.total, formularios: sc.forms };
+  const [page, porEtapa] = q
+    ? await Promise.all([repo.listLeads(ctx.clientId, { ...q, cursor, limit: 50 }), repo.countLeadsByStage(ctx.clientId, q)])
+    : [{ rows: [], nextCursor: null, total: 0 }, new Map<string, number>()];
+  const contagem = zeroEtapas();
+  for (const [k, n] of porEtapa) if (isLeadStage(k)) contagem[k] = n;
+  const body: LeadsResponse = { leads: page.rows.map(leadDTO), proximo: page.nextCursor, total: page.total, formularios: sc.forms, contagem_etapas: contagem };
   res.setHeader("Cache-Control", "private, no-store");
   res.json(body);
 }));
@@ -357,11 +398,17 @@ router.get(`${BASE}/leads.csv`, withConta, csvLimiter, asyncHandler(async (req, 
   const BASE_FIELDS = new Set(["full_name", "first_name", "last_name", "email", "phone_number", "phone"]);
   const extra: string[] = [];
   for (const r of rows) for (const fd of r.fieldData ?? []) if (fd?.name && !BASE_FIELDS.has(fd.name) && !extra.includes(fd.name)) extra.push(fd.name);
-  const header = ["Data", "Nome", "E-mail", "Telefone", "Formulário", "Campanha", "Conjunto", "Anúncio", "Orgânico", "Plataforma", ...extra];
+  const header = ["Data", "Nome", "E-mail", "Telefone", "Formulário", "Campanha", "Conjunto", "Anúncio", "Orgânico", "Plataforma",
+    "Etapa", "Motivo", "Valor da venda", "Data da etapa", ...extra];
   const lines = rows.slice(0, CSV_MAX).map((r) => {
     const fdm = new Map((r.fieldData ?? []).map((x) => [x.name, (x.values ?? []).join(", ")]));
     return [fmtDateTimeBRT(r.createdTime), r.name, r.email, r.phone, r.formName ?? r.formId, r.campaignName, r.adsetName, r.adName,
-      r.isOrganic ? "Sim" : "Não", r.platform, ...extra.map((e) => fdm.get(e) ?? "")];
+      r.isOrganic ? "Sim" : "Não", r.platform,
+      STAGE_LABEL[isLeadStage(r.stage) ? r.stage : "NOVO"],
+      isDisqualifyReason(r.disqualifyReason) ? `${REASON_LABEL[r.disqualifyReason]}${r.disqualifyNote ? `: ${r.disqualifyNote}` : ""}` : "",
+      r.saleValue === null ? "" : r.saleValue.toFixed(2).replace(".", ","),
+      r.stageChangedAt ? fmtDateTimeBRT(r.stageChangedAt) : "",
+      ...extra.map((e) => fdm.get(e) ?? "")];
   });
   const file = `leads-${ctx.conta}-${f.since}-a-${f.until}.csv`;
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -370,12 +417,44 @@ router.get(`${BASE}/leads.csv`, withConta, csvLimiter, asyncHandler(async (req, 
   res.send(toCsv(header, lines));
 }));
 
+const FUNIL_CARTOES = 25;
+
+router.get(`${BASE}/leads/funil`, withConta, asyncHandler(async (req, res) => {
+  const f = leadFilters(req, res);
+  if (!f) return;
+  const cursor = strParam(req, "cursor");
+  if (cursor === undefined || (cursor != null && !CURSOR_RE.test(cursor))) return fail(res, 400, "PARAMETRO_INVALIDO", "Cursor inválido.");
+  if (cursor && !f.stage) return fail(res, 400, "PARAMETRO_INVALIDO", "Informe ?etapa= para paginar uma coluna.");
+  const ctx = ctxOf(res);
+  const [sc, moeda] = await Promise.all([leadScope(ctx), moedaConta(ctx)]);
+  const q = scoped({ ...f, stage: undefined }, sc);
+  const etapas: LeadStage[] = f.stage ? [f.stage] : [...LEAD_STAGES];
+  const colunas: LeadsFunilResponse["colunas"] = await Promise.all(etapas.map(async (etapa) => {
+    if (!q) return { etapa, total: 0, valor_total: etapa === "VENDA" ? 0 : null, leads: [], proximo: null };
+    const [page, soma] = await Promise.all([
+      repo.listLeads(ctx.clientId, { ...q, stage: etapa, cursor: f.stage ? cursor : null, limit: FUNIL_CARTOES }),
+      etapa === "VENDA" ? repo.sumSaleValue(ctx.clientId, q) : Promise.resolve(null),
+    ]);
+    return { etapa, total: page.total, valor_total: soma, leads: page.rows.map(leadDTO), proximo: page.nextCursor };
+  }));
+  const body: LeadsFunilResponse = { colunas, moeda };
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(body);
+}));
+
+/** Lead do cliente e da conta (?conta=), igual ao detalhe; null se não existe ou é de outra conta. */
+async function leadDaConta(ctx: TrafficCtx, id: string): Promise<LeadRowDb | null> {
+  const [l, sc] = await Promise.all([repo.getLead(ctx.clientId, id), leadScope(ctx)]);
+  return l && sc.ids.has(l.formId) ? l : null;
+}
+
 router.get(`${BASE}/leads/:id`, withConta, asyncHandler(async (req, res) => {
   const id = String(req.params.id);
   if (!NUM_ID_RE.test(id)) return fail(res, 400, "PARAMETRO_INVALIDO", "Lead inválido.");
   const ctx = ctxOf(res);
-  const [l, sc] = await Promise.all([repo.getLead(ctx.clientId, id), leadScope(ctx)]);
-  if (!l || !sc.ids.has(l.formId)) return fail(res, 404, "LEAD_NAO_ENCONTRADO", "Lead não encontrado.");
+  const l = await leadDaConta(ctx, id);
+  if (!l) return fail(res, 404, "LEAD_NAO_ENCONTRADO", "Lead não encontrado.");
+  const eventos = await repo.listLeadStageEvents(ctx.clientId, id);
   const origem = l.isOrganic ? "orgânico (sem anúncio)" : l.adName ? `pelo anúncio "${l.adName}"` : "por anúncio";
   const linha: LeadDetalheResponse["linha_tempo"] = [
     { em: l.createdTime, texto: `Preencheu o formulário "${l.formName ?? l.formId}" ${origem}${l.platform ? ` no ${l.platform === "ig" ? "Instagram" : l.platform === "fb" ? "Facebook" : l.platform}` : ""}.` },
@@ -383,9 +462,135 @@ router.get(`${BASE}/leads/:id`, withConta, asyncHandler(async (req, res) => {
   const body: LeadDetalheResponse = {
     lead: { ...leadDTO(l), campos: (l.fieldData ?? []).map((x) => ({ nome: x.name, valor: (x.values ?? []).join(", ") })) },
     linha_tempo: linha,
+    historico: eventos.map(eventoDTO),
+    pode_mover: podeMover(req.user),
   };
   res.setHeader("Cache-Control", "private, no-store");
   res.json(body);
+}));
+
+// ==========================================
+// Funil: mudança de etapa
+// ==========================================
+const etapaLimiter = rateLimit({
+  windowMs: 60_000, max: 60, key: (req) => `traffic-etapa:${req.user?.id ?? ""}`,
+  code: "ETAPA_LIMITE", message: "Muitas mudanças de etapa em pouco tempo. Espere 1 minuto e tente de novo.",
+});
+const loteLimiter = rateLimit({
+  windowMs: 60_000, max: 10, key: (req) => `traffic-etapa-lote:${req.user?.id ?? ""}`,
+  code: "ETAPA_LIMITE", message: "Muitas mudanças em lote em pouco tempo. Espere 1 minuto e tente de novo.",
+});
+
+/** Só quem chegou à área de Tráfego deste cliente (middlewares globais + BASE) e tem id. */
+const somenteQuemMove: RequestHandler = (req, res, next) => {
+  if (!podeMover(req.user)) return fail(res, 403, "ACESSO_NEGADO", "Seu perfil não pode mudar a etapa dos leads.");
+  next();
+};
+
+router.patch(`${BASE}/leads/:id/etapa`, withConta, somenteQuemMove, etapaLimiter, asyncHandler(async (req, res) => {
+  const id = String(req.params.id);
+  if (!NUM_ID_RE.test(id)) return fail(res, 400, "PARAMETRO_INVALIDO", "Lead inválido.");
+  const v = validarEtapa(req.body, { lote: false });
+  if (!v.ok) return fail(res, 400, "PARAMETRO_INVALIDO", v.error, { campo: v.campo });
+  const ctx = ctxOf(res);
+  if (!(await leadDaConta(ctx, id))) return fail(res, 404, "LEAD_NAO_ENCONTRADO", "Lead não encontrado.");
+  const user = req.user!;
+  const r = await aplicarMudanca(ctx.clientId, id, v.value, { userId: user.id, userName: user.name || null, moeda: (await moedaConta(ctx)) ?? "BRL" });
+  if (r.resultado === "NAO_ENCONTRADO") return fail(res, 404, "LEAD_NAO_ENCONTRADO", "Lead não encontrado.");
+  if (r.resultado === "CONFLITO") return fail(res, 409, "ETAPA_CONFLITO", "Outra pessoa acabou de mudar este lead. Atualize a tela e tente de novo.");
+  if (r.pendente) avisarEnvio(ctx.clientId);
+  const l = await repo.getLead(ctx.clientId, id);
+  if (!l) return fail(res, 404, "LEAD_NAO_ENCONTRADO", "Lead não encontrado.");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({ lead: leadDTO(l) });
+}));
+
+router.post(`${BASE}/leads/etapas`, withConta, somenteQuemMove, loteLimiter, asyncHandler(async (req, res) => {
+  const b = req.body;
+  if (!b || typeof b !== "object" || Array.isArray(b)) return fail(res, 400, "CORPO_INVALIDO", "Corpo inválido.");
+  const ids = validarIdsLote(b.ids);
+  if (!ids.ok) return fail(res, 400, "PARAMETRO_INVALIDO", ids.error, { campo: ids.campo });
+  const v = validarEtapa(b, { lote: true });
+  if (!v.ok) return fail(res, 400, "PARAMETRO_INVALIDO", v.error, { campo: v.campo });
+  const ctx = ctxOf(res);
+  const [sc, forms, moeda] = await Promise.all([leadScope(ctx), repo.leadFormsByIds(ctx.clientId, ids.value), moedaConta(ctx)]);
+  const user = req.user!;
+  let atualizados = 0;
+  let ignorados = 0;
+  let pendente = false;
+  for (const id of ids.value) {
+    const form = forms.get(id);
+    if (!form || !sc.ids.has(form)) { ignorados++; continue; }
+    const r = await aplicarMudanca(ctx.clientId, id, v.value, { userId: user.id, userName: user.name || null, moeda: moeda ?? "BRL", lote: true });
+    if (r.resultado === "ATUALIZADO") atualizados++;
+    else ignorados++;
+    pendente ||= r.pendente;
+  }
+  if (pendente) avisarEnvio(ctx.clientId);
+  const body: LeadsEtapaLoteResponse = { atualizados, ignorados };
+  res.json(body);
+}));
+
+// ==========================================
+// Retorno para a Meta: conjunto de dados (dataset) e status
+// ==========================================
+async function datasetBody(req: Request, ctx: TrafficCtx): Promise<LeadsDatasetResponse> {
+  const c = await prisma.client.findUnique({ where: { id: ctx.clientId }, select: { leadsDatasetId: true } });
+  const datasetId = c?.leadsDatasetId ?? null;
+  let disponiveis: LeadsDatasetResponse["disponiveis"] = null;
+  let erro: string | null = null;
+  try {
+    const r = await listDatasets(ctx.clientId, ctx.conta);
+    disponiveis = r.disponiveis;
+    erro = r.erro;
+  } catch (e) {
+    console.warn("[traffic] lista de conjuntos de dados indisponível:", safeMessage(e));
+    erro = "Não foi possível listar os conjuntos de dados agora.";
+  }
+  return {
+    dataset_id: datasetId,
+    dataset_nome: (datasetId && disponiveis?.find((d) => d.id === datasetId)?.nome) || null,
+    disponiveis,
+    erro_lista: erro,
+    pode_editar: podeEditar(req.user),
+  };
+}
+
+router.get(`${BASE}/leads-dataset`, withConta, asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await datasetBody(req, ctxOf(res)));
+}));
+
+router.put(`${BASE}/leads-dataset`, withConta, somenteEditor, asyncHandler(async (req, res) => {
+  const b = req.body;
+  if (!b || typeof b !== "object" || Array.isArray(b) || !("dataset_id" in b)) return fail(res, 400, "CORPO_INVALIDO", "Corpo inválido.");
+  const raw = b.dataset_id;
+  const id = raw === null || raw === "" ? null : typeof raw === "string" || (typeof raw === "number" && Number.isSafeInteger(raw)) ? String(raw).trim() : undefined;
+  if (id === undefined || (id !== null && !NUM_ID_RE.test(id))) return fail(res, 400, "PARAMETRO_INVALIDO", "Conjunto de dados inválido (só números).", { campo: "dataset_id" });
+  const ctx = ctxOf(res);
+  await prisma.client.update({ where: { id: ctx.clientId }, data: { leadsDatasetId: id } });
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await datasetBody(req, ctx));
+}));
+
+const testeLimiter = rateLimit({
+  windowMs: 60_000, max: 5, key: (req) => `traffic-dataset-teste:${String(req.params.clientId ?? "")}`,
+  code: "TESTE_LIMITE", message: "Muitos testes seguidos. Espere 1 minuto e tente de novo.",
+});
+
+router.post(`${BASE}/leads-dataset/teste`, withConta, somenteEditor, testeLimiter, asyncHandler(async (_req, res) => {
+  const ctx = ctxOf(res);
+  try {
+    res.json(await sendTestEvent(ctx.clientId));
+  } catch (e) {
+    console.warn("[traffic] teste do conjunto de dados falhou:", safeMessage(e));
+    return fail(res, 502, "META_FALHOU", "Não foi possível enviar o teste para a Meta agora.");
+  }
+}));
+
+router.get(`${BASE}/leads-meta-status`, withConta, asyncHandler(async (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(await leadsMetaStatus(ctxOf(res).clientId));
 }));
 
 // ==========================================
