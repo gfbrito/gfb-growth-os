@@ -61,7 +61,7 @@ function LeadsTable({ leads, onOpen }: { leads: LeadDTO[]; onOpen: (id: string) 
             <th scope="col">Nome</th>
             <th scope="col">Contato</th>
             <th scope="col">Formulário</th>
-            <th scope="col">Campanha / anúncio</th>
+            <th scope="col">Campanha / conjunto / anúncio</th>
             <th scope="col">Origem</th>
             <th scope="col">Plataforma</th>
           </tr>
@@ -73,9 +73,10 @@ function LeadsTable({ leads, onOpen }: { leads: LeadDTO[]; onOpen: (id: string) 
               <td><NomeBtn l={l} onOpen={onOpen} /></td>
               <td><Contato l={l} /></td>
               <td style={{ minWidth: 140 }}>{dash(l.formulario)}</td>
-              <td style={{ minWidth: 180 }}>
+              <td style={{ minWidth: 200 }}>
                 <div>{dash(l.campanha)}</div>
-                {l.anuncio && <div className="o-muted o-xs">{l.anuncio}</div>}
+                {l.conjunto && <div className="o-muted o-xs">Conjunto: {l.conjunto}</div>}
+                {l.anuncio && <div className="o-muted o-xs">Anúncio: {l.anuncio}</div>}
               </td>
               <td><OrigemBadge organico={l.organico} /></td>
               <td style={{ whiteSpace: 'nowrap' }}>{plataformaLabel(l.plataforma)}</td>
@@ -100,6 +101,8 @@ function LeadsCards({ leads, onOpen }: { leads: LeadDTO[]; onOpen: (id: string) 
           <div className="o-small"><Contato l={l} /></div>
           <div className="o-xs o-muted" style={{ overflowWrap: 'anywhere' }}>
             {dash(l.formulario)} · {dash(l.campanha)}
+            {l.conjunto && <> · Conjunto: {l.conjunto}</>}
+            {l.anuncio && <> · Anúncio: {l.anuncio}</>}
           </div>
         </li>
       ))}
