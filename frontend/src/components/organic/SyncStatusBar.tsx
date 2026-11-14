@@ -248,7 +248,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
               <strong style={{ color: 'var(--o-text)' }}>Dados atualizados {fmtRelative(st.lastSyncedAt, nowMs)}</strong>
               <span className="o-muted">
                 {st.lastStoriesSyncAt ? ` · Stories atualizados ${fmtRelative(st.lastStoriesSyncAt, nowMs)}` : ''}
-                {' · Atualização automática a cada 6 h (stories a cada hora)'}
+                {' · Automático: stories e seguidores a cada 15 min, comentários a cada 30 min, posts novos de hora em hora e coleta completa às 01:30'}
               </span>
               {stale && (
                 <div style={{ color: 'var(--o-warn)', marginTop: 2 }}>

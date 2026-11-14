@@ -237,7 +237,7 @@ function StoriesBody({
         {meta}
         <EmptyState
           title="Nenhum story no período"
-          description="A Meta só disponibiliza cada story por 24 h. O painel guarda o histórico a partir da primeira coleta, feita a cada hora."
+          description="A Meta só disponibiliza cada story por 24 h. O painel guarda o histórico a partir da primeira coleta, feita a cada 15 min."
         />
       </div>
     );

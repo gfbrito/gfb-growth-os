@@ -39,6 +39,14 @@ export interface OrganicStoreData {
     likeCount: number;
     commentsCount: number;
   }>;
+  /** Routine bookkeeping of the scheduler (organic.sync.ts). */
+  rotinas?: {
+    midiasEm?: string | null; // ISO, last OK of the hourly posts task
+    comentariosEm?: string | null; // ISO, last OK of the 30-min comments task
+    diarioEm?: string | null; // ISO, last full (daily) run, OK or not
+    diarioOkDia?: string | null; // BRT date whose daily run is done (OK, or gave up after 3 tries)
+    diarioFalhas?: { dia: string; n: number } | null;
+  };
   /** ISO time the one-shot JSON → tables backfill (v1) finished for this store. */
   backfillV1At?: string | null;
   /** @deprecated legacy, backfill source only. Never read in routes. */ historicoDiario?: any[];

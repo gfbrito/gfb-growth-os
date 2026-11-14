@@ -5,8 +5,12 @@
  *   token check → profile (+ daily followers snapshot) → media + insights (accumulated)
  *   → stories → comments (table) → daily account metrics (table) → period unique totals
  *   → demographics → online followers → tags.
- * Light job (syncStoriesOnly): stories list + insights + navigation, every ~hour.
- * Scheduler: backfill first, then a tick every 10 min.
+ * Light job (syncStoriesOnly), every 15 min: followers snapshot + account metrics of the last 3 days + stories.
+ * Partial tasks: comments of posts up to 7 days (and posts whose count changed) every 30 min;
+ *   post list + insights by post age (insightsDue) every hour.
+ * Daily full run from 01:30 BRT (comments up to 90 days, gaps of the daily series, totals, audience, online, tags),
+ *   retried every 30 min, at most 3 tries a day.
+ * Scheduler (proximaTarefa): backfill first, then a tick every 5 min, one task per account per tick.
  *
  * Every stage has its own try/catch and reports a SyncCheck; a token error anywhere
  * aborts the sync and flags the token as invalid. Persisted messages are redacted.
@@ -20,6 +24,7 @@ import {
   checkAndStoreTokenStatus,
   graphGet,
   graphGetAll,
+  currentUsagePct,
   markTokenInvalid,
   redact,
 } from "./organic.graph.js";
@@ -42,15 +47,35 @@ import type {
 export type { SyncCheck } from "./organic.domain.js";
 
 const MAX_MEDIA = 150;
-const INSIGHTS_MAX_AGE_DAYS = 45;
 const MAX_INSIGHT_CALLS = 120;
-const COMMENTS_RECENT_DAYS = 30;
+/** comments: the 30-min task reads posts up to 7 days old; the daily run up to 90 days */
+const COMMENTS_TASK_DAYS = 7;
+const COMMENTS_DAILY_DAYS = 90;
 const COMMENTS_MAX_MEDIA = 60;
 const COMMENTS_PER_MEDIA = 200;
 const REPLIES_PER_COMMENT = 200;
 const SYNC_DEADLINE_MS = 20 * 60_000;
 const PROGRESS_MIN_INTERVAL_MS = 2_000;
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Post insights cadence by age (builds the growth curve without wasting calls):
+ * up to 48 h → hourly · up to 30 days → daily · up to 90 days → weekly · up to 2 years → monthly · older → never
+ * (a post never read is always due).
+ */
+export function insightsDue(timestamp: string, insightsAt: string | null | undefined, now: number): boolean {
+  const last = insightsAt ? Date.parse(insightsAt) : NaN;
+  if (!Number.isFinite(last)) return true;
+  const age = now - Date.parse(timestamp);
+  const since = now - last;
+  if (!Number.isFinite(age)) return since >= 20 * HOUR_MS;
+  if (age <= 48 * HOUR_MS) return since >= 50 * 60_000;
+  if (age <= 30 * DAY_MS) return since >= 20 * HOUR_MS;
+  if (age <= 90 * DAY_MS) return since >= 7 * DAY_MS - HOUR_MS;
+  if (age <= 730 * DAY_MS) return since >= 30 * DAY_MS - HOUR_MS;
+  return false;
+}
 
 type TriggerKind = "manual" | "scheduler" | "client_update";
 
@@ -272,10 +297,10 @@ async function stageMedia(ctx: Ctx, data: OrganicStoreData): Promise<IgMidia[]> 
       });
     }
 
-    // Insights: posts ≤45 days old or never requested; newest first; capped per sync.
+    // Insights: by post age (insightsDue); newest first; capped per run.
     const now = Date.now();
     const candidates = [...fetched.values()]
-      .filter((m) => !m.insightsAt || now - Date.parse(m.timestamp) <= INSIGHTS_MAX_AGE_DAYS * DAY_MS)
+      .filter((m) => insightsDue(m.timestamp, m.insightsAt, now))
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .slice(0, MAX_INSIGHT_CALLS);
     const failures = new Map<string, number>();
@@ -482,7 +507,7 @@ interface FetchedComment {
   fromProfile: boolean;
 }
 
-async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferences): Promise<void> {
+async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferences, recentDays: number): Promise<void> {
   const NOME = "Comentários";
   try {
     const stored = await prisma.organicComment.groupBy({
@@ -496,7 +521,7 @@ async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferen
       const n = typeof g._count === "object" && g._count ? (g._count as { _all?: number })._all ?? 0 : 0;
       storedCount.set(g.mediaId, n);
     }
-    const since = Date.now() - COMMENTS_RECENT_DAYS * DAY_MS;
+    const since = Date.now() - recentDays * DAY_MS;
     const alvo = midias
       .filter((m) => m.commentsCount > 0 && (Date.parse(m.timestamp) >= since || m.commentsCount > (storedCount.get(m.id) ?? 0)))
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
@@ -1156,7 +1181,7 @@ async function runFullSync(clientId: string, igUserId: string, trigger: TriggerK
     await setProgress(ctx, "Lendo stories", 0, 0);
     await stageStories(ctx);
     guard(ctx);
-    await stageComments(ctx, midias, resolvePreferences(data.preferencias));
+    await stageComments(ctx, midias, resolvePreferences(data.preferencias), COMMENTS_DAILY_DAYS);
     guard(ctx);
     await stageDaily(ctx);
     guard(ctx);
@@ -1183,6 +1208,7 @@ async function runFullSync(clientId: string, igUserId: string, trigger: TriggerK
         syncChecks: toJson(ctx.checks),
       },
     });
+    await markDaily(clientId, igUserId, true, erros === 0);
     logger.info({ clientId, igUserId, trigger, erros }, "Instagram sincronizado");
   } catch (err) {
     const message = errMsg(err);
@@ -1194,6 +1220,7 @@ async function runFullSync(clientId: string, igUserId: string, trigger: TriggerK
         data: { syncStatus: "ERROR", syncStage: null, syncProgress: 0, syncTotal: 0, lastError: message, syncChecks: toJson(ctx.checks) },
       })
       .catch(() => {});
+    await markDaily(clientId, igUserId, false, false);
   }
 }
 
@@ -1269,17 +1296,196 @@ export function triggerClientSync(clientId: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Periodic tasks: posts (hourly) and comments (every 30 min)
+// ---------------------------------------------------------------------------
+type TarefaParcial = "midias" | "comentarios";
+const taskRunning = new Set<string>();
+
+function parseChecks(v: unknown): SyncCheck[] {
+  return (Array.isArray(v) ? (v as unknown[]) : []).filter(
+    (c): c is SyncCheck => !!c && typeof c === "object" && typeof (c as SyncCheck).nome === "string"
+  );
+}
+/** Replaces the checks with the same name, keeps the others (Diagnóstico shows the latest result of each stage). */
+function mergeChecks(prev: SyncCheck[], novos: SyncCheck[]): SyncCheck[] {
+  const nomes = new Set(novos.map((c) => c.nome));
+  return [...prev.filter((c) => !nomes.has(c.nome)), ...novos];
+}
+
+async function readRotinas(clientId: string, igUserId: string): Promise<NonNullable<OrganicStoreData["rotinas"]> | null> {
+  const rows = await prisma.$queryRaw<Array<{ r: unknown }>>`
+    SELECT "data"->'rotinas' AS r FROM "organic_stores" WHERE "client_id" = ${clientId} AND "ig_user_id" = ${igUserId}`;
+  if (!rows.length) return null;
+  const r = rows[0].r;
+  return r && typeof r === "object" ? (r as NonNullable<OrganicStoreData["rotinas"]>) : {};
+}
+
+/** One cheap call: comments/likes count of the latest posts. Returns the merged list and whether a new post appeared. */
+async function refreshCounts(ctx: Ctx, data: OrganicStoreData): Promise<{ midias: IgMidia[]; postNovo: boolean }> {
+  const raw = await graphGetAll(`${ctx.igUserId}/media`, ctx.token, { fields: "id,comments_count,like_count", limit: 50 }, 50);
+  const byId = new Map<string, any>(raw.filter((m: any) => m?.id).map((m: any) => [String(m.id), m]));
+  const conhecidos = new Set(data.midias.map((m) => m.id));
+  const postNovo = [...byId.keys()].some((id) => !conhecidos.has(id));
+  const midias = data.midias.map((m) => {
+    const r = byId.get(m.id);
+    return r ? { ...m, commentsCount: num(r.comments_count) ?? m.commentsCount, likeCount: num(r.like_count) ?? m.likeCount } : m;
+  });
+  if (!postNovo) await patchOrganicData(ctx.clientId, ctx.igUserId, { midias });
+  return { midias, postNovo };
+}
+
+/** Runs one partial task. Returns false when it failed (the scheduler waits 30 min before retrying). */
+async function runPartialTask(clientId: string, igUserId: string, tarefa: TarefaParcial): Promise<boolean> {
+  const k = lockKey(clientId, igUserId);
+  if (fullRunning.has(k) || taskRunning.has(k)) return true;
+  taskRunning.add(k);
+  let ok = false;
+  try {
+    await runExclusive(k, async () => {
+      const ctx: Ctx = { clientId, igUserId, token: "", username: "", deadline: Date.now() + SYNC_DEADLINE_MS, checks: [], lastProgressAt: Date.now(), quiet: true };
+      const t0 = Date.now();
+      try {
+        const { token, acc } = await loadAccount(clientId, igUserId);
+        if (!token || !acc) return;
+        const row = await prisma.organicStore.findUnique({
+          where: { clientId_igUserId: { clientId, igUserId } },
+          select: { tokenIsValid: true },
+        });
+        if (!row || row.tokenIsValid === false) return; // the full sync / light job re-check the token
+        ctx.token = token;
+        let data = await ensureOrganicStore(clientId, igUserId, acc.username || "");
+        ctx.username = data.username || acc.username || "";
+        if (tarefa === "midias") {
+          await stageMedia(ctx, data);
+        } else {
+          let midias: IgMidia[];
+          try {
+            const r = await refreshCounts(ctx, data);
+            midias = r.midias;
+            if (r.postNovo) midias = await stageMedia(ctx, data); // new post: list + insights now, not in up to 1 h
+          } catch (err) {
+            await rethrowFatal(ctx, err);
+            addCheck(ctx, "Comentários", "ERRO", `Não foi possível ler a contagem de comentários: ${errMsg(err)}`);
+            midias = [];
+          }
+          if (midias.length) {
+            data = await ensureOrganicStore(clientId, igUserId);
+            await stageComments(ctx, midias, resolvePreferences(data.preferencias), COMMENTS_TASK_DAYS);
+          }
+        }
+        ok = !ctx.checks.some((c) => c.status === "ERRO");
+        const fresh = await prisma.organicStore.findUnique({ where: { clientId_igUserId: { clientId, igUserId } }, select: { syncChecks: true } });
+        await prisma.organicStore.update({
+          where: { clientId_igUserId: { clientId, igUserId } },
+          data: { syncChecks: toJson(mergeChecks(parseChecks(fresh?.syncChecks), ctx.checks)), ...(ok ? { lastSyncedAt: new Date() } : {}) },
+        });
+        if (ok) {
+          const rot = (await readRotinas(clientId, igUserId)) ?? {};
+          const agora = new Date().toISOString();
+          await patchOrganicData(clientId, igUserId, {
+            rotinas: { ...rot, [tarefa === "midias" ? "midiasEm" : "comentariosEm"]: agora, ...(tarefa === "comentarios" && ctx.checks.some((c) => c.nome === "Publicações e métricas") ? { midiasEm: agora } : {}) },
+          });
+        }
+        logger.info({ clientId, igUserId, tarefa, ok, duracaoMs: Date.now() - t0 }, "Orgânico: tarefa concluída");
+      } catch (err) {
+        ok = false;
+        logger.warn({ clientId, igUserId, tarefa, err: errMsg(err) }, "Orgânico: falha na tarefa");
+      }
+    });
+  } finally {
+    taskRunning.delete(k);
+  }
+  return ok;
+}
+
+/** Daily run bookkeeping: done for the day when OK, or after 3 failed tries (retry every 30 min). */
+const DAILY_FROM_MIN = 90; // 01:30 BRT
+const DAILY_MAX_TRIES = 3;
+const brtMinutesNow = (now = Date.now()) => {
+  const d = new Date(now - 3 * HOUR_MS);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+};
+
+async function markDaily(clientId: string, igUserId: string, concluida: boolean, semErros: boolean): Promise<void> {
+  try {
+    const rot = await readRotinas(clientId, igUserId);
+    if (rot == null) return; // no row (e.g. aborted before the store existed)
+    const r = { ...rot };
+    const agora = new Date().toISOString();
+    const hoje = todayBRT();
+    const vale = brtMinutesNow() >= DAILY_FROM_MIN; // a run before 01:30 does not replace the day's run
+    r.diarioEm = agora;
+    if (concluida) {
+      r.midiasEm = agora;
+      r.comentariosEm = agora;
+    }
+    if (concluida && semErros) {
+      if (vale) r.diarioOkDia = hoje;
+      r.diarioFalhas = null;
+    } else {
+      const n = (r.diarioFalhas?.dia === hoje ? r.diarioFalhas.n : 0) + 1;
+      r.diarioFalhas = { dia: hoje, n };
+      if (vale && n >= DAILY_MAX_TRIES) r.diarioOkDia = hoje;
+    }
+    await patchOrganicData(clientId, igUserId, { rotinas: r });
+  } catch (err) {
+    logger.warn({ clientId, igUserId, err: errMsg(err) }, "Orgânico: falha ao registrar a coleta diária");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Scheduler
 // ---------------------------------------------------------------------------
 const TICK_MS = 5 * 60_000;
 const FIRST_TICK_MS = 60_000;
-const FULL_EVERY_MS = 2 * 3600_000;
 const FULL_STARTED_GRACE_MS = 30 * 60_000;
 /** light job (profile/followers, last 3 days of account metrics, stories) every 15 min */
-const STORIES_EVERY_MS = 15 * 60_000 - 60_000;
+const LIGHT_EVERY_MS = 15 * 60_000 - 60_000;
+const COMMENTS_EVERY_MS = 30 * 60_000 - 60_000;
+const MEDIA_EVERY_MS = 60 * 60_000 - 60_000;
+const RETRY_AFTER_FAIL_MS = 30 * 60_000;
 const BETWEEN_ACCOUNTS_MS = 2_000;
 let tickRunning = false;
 let schedulerStarted = false;
+const lightTriedAt = new Map<string, number>();
+const failedAt = new Map<string, number>();
+
+export type TarefaOrganico = "completa" | "leve" | "comentarios" | "midias";
+export interface EstadoContaOrganico {
+  sincronizada: boolean;
+  completaIniciadaRecente: boolean;
+  leveEm: number | null;
+  comentariosEm: number | null;
+  midiasEm: number | null;
+  diarioEm: number | null;
+  diarioOkDia: string | null;
+  falhaComentariosEm?: number | null;
+  falhaMidiasEm?: number | null;
+}
+
+/**
+ * One task per account per tick, by priority:
+ *   never synced → full · light (stories expire in 24 h) · comments (30 min) · posts (60 min) · daily full from 01:30.
+ * API usage ≥ 90%: light only · ≥ 75%: no full run. A failed task waits 30 min.
+ */
+export function proximaTarefa(e: EstadoContaOrganico, now: number, hojeBRT: string, minutosBRT: number, usoPct: number): TarefaOrganico | null {
+  const venceu = (t: number | null | undefined, every: number) => t == null || now - t >= every;
+  const semFalha = (f: number | null | undefined) => f == null || now - f >= RETRY_AFTER_FAIL_MS;
+  if (!e.sincronizada) return !e.completaIniciadaRecente && usoPct < 75 ? "completa" : null;
+  if (venceu(e.leveEm, LIGHT_EVERY_MS)) return "leve";
+  if (usoPct >= 90) return null;
+  if (venceu(e.comentariosEm, COMMENTS_EVERY_MS) && semFalha(e.falhaComentariosEm)) return "comentarios";
+  if (venceu(e.midiasEm, MEDIA_EVERY_MS) && semFalha(e.falhaMidiasEm)) return "midias";
+  if (usoPct < 75 && minutosBRT >= DAILY_FROM_MIN && e.diarioOkDia !== hojeBRT && venceu(e.diarioEm, RETRY_AFTER_FAIL_MS) && !e.completaIniciadaRecente)
+    return "completa";
+  return null;
+}
+
+const msOf = (v: string | Date | null | undefined): number | null => {
+  if (!v) return null;
+  const t = v instanceof Date ? v.getTime() : Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+};
 
 async function tick(): Promise<void> {
   if (tickRunning) return;
@@ -1293,17 +1499,42 @@ async function tick(): Promise<void> {
       const contas = (Array.isArray(c.selectedInstagramAccounts) ? (c.selectedInstagramAccounts as any[]) : []).filter((a) => a?.id);
       for (const conta of contas) {
         const igUserId = String(conta.id);
+        const k = lockKey(c.id, igUserId);
         try {
           const row = await prisma.organicStore.findUnique({
             where: { clientId_igUserId: { clientId: c.id, igUserId } },
             select: { lastSyncedAt: true, syncStartedAt: true, lastStoriesSyncAt: true },
           });
+          const rot = row ? (await readRotinas(c.id, igUserId)) ?? {} : {};
           const now = Date.now();
-          const fullDue = !row?.lastSyncedAt || now - row.lastSyncedAt.getTime() > FULL_EVERY_MS;
-          const startedRecently = !!row?.syncStartedAt && now - row.syncStartedAt.getTime() < FULL_STARTED_GRACE_MS;
-          if (fullDue && !startedRecently) await syncInstagramAccount(c.id, igUserId, { trigger: "scheduler" });
-          else if (row && (!row.lastStoriesSyncAt || now - row.lastStoriesSyncAt.getTime() > STORIES_EVERY_MS)) await syncStoriesOnly(c.id, igUserId);
-          else continue;
+          const leve = Math.max(msOf(row?.lastStoriesSyncAt) ?? 0, lightTriedAt.get(k) ?? 0);
+          const tarefa = proximaTarefa(
+            {
+              sincronizada: !!row?.lastSyncedAt,
+              completaIniciadaRecente: !!row?.syncStartedAt && now - row.syncStartedAt.getTime() < FULL_STARTED_GRACE_MS,
+              leveEm: leve || null,
+              comentariosEm: msOf(rot.comentariosEm),
+              midiasEm: msOf(rot.midiasEm),
+              diarioEm: msOf(rot.diarioEm),
+              diarioOkDia: rot.diarioOkDia ?? null,
+              falhaComentariosEm: failedAt.get(`${k}|comentarios`) ?? null,
+              falhaMidiasEm: failedAt.get(`${k}|midias`) ?? null,
+            },
+            now,
+            todayBRT(),
+            brtMinutesNow(now),
+            currentUsagePct()
+          );
+          if (!tarefa) continue;
+          if (tarefa === "completa") await syncInstagramAccount(c.id, igUserId, { trigger: "scheduler" });
+          else if (tarefa === "leve") {
+            lightTriedAt.set(k, now);
+            await syncStoriesOnly(c.id, igUserId);
+          } else {
+            const ok = await runPartialTask(c.id, igUserId, tarefa);
+            if (ok) failedAt.delete(`${k}|${tarefa}`);
+            else failedAt.set(`${k}|${tarefa}`, Date.now());
+          }
         } catch (err) {
           logger.error({ clientId: c.id, igUserId, err: errMsg(err) }, "Erro no agendador do Instagram");
         }
@@ -1317,7 +1548,7 @@ async function tick(): Promise<void> {
   }
 }
 
-/** Boot: unlock RUNNING rows, run the idempotent backfill, then tick every 10 min (first tick after 60 s). */
+/** Boot: unlock RUNNING rows, run the idempotent backfill, then tick every 5 min (first tick after 60 s). */
 export function startOrganicSyncScheduler(): void {
   if (schedulerStarted) return;
   schedulerStarted = true;

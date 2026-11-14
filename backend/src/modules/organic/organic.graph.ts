@@ -110,6 +110,11 @@ function applyUsage(headers: Headers) {
   }
 }
 
+/** Last reported API usage (0–100), 0 when the reading is stale. Used by the scheduler to defer heavy tasks. */
+export function currentUsagePct(): number {
+  return Date.now() - throttle.usageAt > USAGE_STALE_MS ? 0 : throttle.usagePct;
+}
+
 async function waitTurn() {
   const now = Date.now();
   if (throttle.pauseUntil > now) await sleep(throttle.pauseUntil - now);
