@@ -46,8 +46,12 @@ export function plataformaLabel(p: string | null | undefined): string {
 
 /** Mudança em lote (POST leads/etapas), em blocos de 100 ids. Soma os resultados. Throws ApiFailure. */
 export class LoteParcialError extends Error {
-  constructor(public parcial: LeadsEtapaLoteResponse, public causa: ApiFailure) {
+  parcial: LeadsEtapaLoteResponse;
+  causa: ApiFailure;
+  constructor(parcial: LeadsEtapaLoteResponse, causa: ApiFailure) {
     super('Parte dos leads foi movida; tente de novo para os restantes.');
+    this.parcial = parcial;
+    this.causa = causa;
   }
 }
 
