@@ -25,11 +25,30 @@ export interface AuthUser {
 export const MODULE_KEYS = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
+/**
+ * Abas dos módulos que têm abas (mesmas chaves do backend e dos painéis).
+ * Permissão "<módulo>:<aba>" libera só aquela aba; a chave do módulo libera todas.
+ */
+export const MODULE_TABS = {
+  traffic: ['visao_geral', 'campanhas', 'criativos', 'leads', 'publicos', 'status', 'configuracoes'],
+  organic: ['visao_geral', 'conteudos', 'ranking', 'reels', 'stories', 'publico', 'comentarios', 'desempenho'],
+} as const;
+export type TabModule = keyof typeof MODULE_TABS;
+export type TabKeyOf<M extends TabModule> = (typeof MODULE_TABS)[M][number];
+/** Chave gravada no acesso: módulo inteiro ou "<módulo>:<aba>". */
+export type AccessKey = ModuleKey | `${TabModule}:${string}`;
+
+export const isTabModule = (m: string): m is TabModule => Object.prototype.hasOwnProperty.call(MODULE_TABS, m);
+
+/** O módulo aparece se a lista tem o módulo inteiro ou alguma aba dele. */
+export const grantsModule = (keys: readonly string[], m: ModuleKey) =>
+  keys.includes(m) || keys.some((k) => k.startsWith(`${m}:`));
+
 export interface AccessClient {
   id: string;
   name: string;
   slug: string;
-  modules: ModuleKey[];
+  modules: AccessKey[];
 }
 
 export const isClientUser = (u: AuthUser) => u.growthRole === 'CLIENT_OWNER' || u.growthRole === 'CLIENT_ATTENDANT';
@@ -46,7 +65,19 @@ export function allowedModules(user: AuthUser, clientId: string | null | undefin
   if (!clientId) return [];
   const entry = user.clients.find((c) => c.id === clientId);
   if (!entry) return [];
-  return MODULE_KEYS.filter((k) => entry.modules.includes(k));
+  return MODULE_KEYS.filter((k) => grantsModule(entry.modules, k));
+}
+
+/**
+ * Abas liberadas de um módulo com abas, na ordem do painel. null = todas
+ * (irrestrito ou módulo inteiro); [] = nenhuma.
+ */
+export function allowedTabs<M extends TabModule>(user: AuthUser, clientId: string | null | undefined, module: M): TabKeyOf<M>[] | null {
+  if (!Array.isArray(user.clients)) return null;
+  const entry = clientId ? user.clients.find((c) => c.id === clientId) : undefined;
+  if (!entry) return [];
+  if (entry.modules.includes(module)) return null;
+  return (MODULE_TABS[module] as readonly TabKeyOf<M>[]).filter((t) => entry.modules.includes(`${module}:${t}` as AccessKey));
 }
 
 export const ACTIVE_CLIENT_COOKIE = 'gfb_active_client';

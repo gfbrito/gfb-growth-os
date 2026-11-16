@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
-import { MODULE_KEYS, type ModuleKey } from '../auth';
+import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, type ModuleKey, type TabModule } from '../auth';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 
@@ -20,7 +20,8 @@ interface UserRow {
 interface AccessRow {
   clientId: string;
   clientName?: string;
-  modules: ModuleKey[];
+  /** Módulo inteiro ("traffic") ou só algumas abas ("traffic:leads"). */
+  modules: AccessKey[];
 }
 
 interface ClientOption {
@@ -28,9 +29,18 @@ interface ClientOption {
   name: string;
 }
 
+interface TabOption {
+  /** Chave gravada: "<módulo>:<aba>". */
+  key: AccessKey;
+  tab: string;
+  label: string;
+}
+
 interface ModuleOption {
   key: ModuleKey;
   label: string;
+  /** Só para módulos com abas (tráfego, orgânico). */
+  tabs?: TabOption[];
 }
 
 const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint: string; color: string }> = {
@@ -56,6 +66,37 @@ const DEFAULT_MODULES: ModuleOption[] = [
   { key: 'media', label: 'Mídia' },
 ];
 
+/** Rótulos das abas (usados se a API não mandar a lista). */
+const DEFAULT_TAB_LABELS: { [M in TabModule]: Record<(typeof MODULE_TABS)[M][number], string> } = {
+  traffic: {
+    visao_geral: 'Visão geral', campanhas: 'Campanhas', criativos: 'Criativos', leads: 'Leads',
+    publicos: 'Públicos', status: 'Status', configuracoes: 'Configurações',
+  },
+  organic: {
+    visao_geral: 'Visão geral', conteudos: 'Conteúdos', ranking: 'Ranking', reels: 'Reels',
+    stories: 'Stories', publico: 'Público', comentarios: 'Comentários', desempenho: 'Desempenho',
+  },
+};
+
+function defaultTabs(m: TabModule): TabOption[] {
+  const labels = DEFAULT_TAB_LABELS[m] as Record<string, string>;
+  return MODULE_TABS[m].map((t) => ({ key: `${m}:${t}` as AccessKey, tab: t, label: labels[t] }));
+}
+
+/** Lista do módulo com as abas (as que a API mandou ou as padrão). */
+function withTabs(list: ModuleOption[]): ModuleOption[] {
+  return list.map((m) => (isTabModule(m.key) && !(Array.isArray(m.tabs) && m.tabs.length) ? { ...m, tabs: defaultTabs(m.key) } : m));
+}
+
+/** Ordem estável e sem redundância: módulos inteiros, depois abas de módulos não inteiros. */
+function normalizeKeys(keys: readonly string[]): AccessKey[] {
+  const mods = MODULE_KEYS.filter((k) => keys.includes(k));
+  const tabs = (Object.keys(MODULE_TABS) as TabModule[]).flatMap((m) =>
+    mods.includes(m) ? [] : MODULE_TABS[m].map((t) => `${m}:${t}`).filter((k) => keys.includes(k)),
+  );
+  return [...mods, ...(tabs as AccessKey[])];
+}
+
 /** Rótulos curtos para o resumo da tabela. */
 const MODULE_SHORT: Record<ModuleKey, string> = {
   dashboard: 'Visão geral',
@@ -80,9 +121,15 @@ function accessSummary(u: UserRow): string[] {
   if (rows.length === 0) return ['Nenhum cliente'];
   return rows.map((a) => {
     const name = a.clientName || 'Cliente';
-    if (a.modules.length === MODULE_KEYS.length) return `${name}: tudo`;
+    if (MODULE_KEYS.every((k) => a.modules.includes(k))) return `${name}: tudo`;
     if (a.modules.length === 0) return `${name}: nenhuma área`;
-    return `${name}: ${MODULE_KEYS.filter((k) => a.modules.includes(k)).map((k) => MODULE_SHORT[k]).join(', ')}`;
+    const parts = MODULE_KEYS.filter((k) => grantsModule(a.modules, k)).map((k) => {
+      if (a.modules.includes(k) || !isTabModule(k)) return MODULE_SHORT[k];
+      const labels = DEFAULT_TAB_LABELS[k] as Record<string, string>;
+      const tabs = MODULE_TABS[k].filter((t) => a.modules.includes(`${k}:${t}` as AccessKey)).map((t) => labels[t]);
+      return `${MODULE_SHORT[k]} (só ${tabs.join(', ')})`;
+    });
+    return `${name}: ${parts.join(', ')}`;
   });
 }
 
@@ -112,10 +159,28 @@ function AccessEditor({
   modules: ModuleOption[];
   role: Role;
 }) {
-  const update = (clientId: string, mods: ModuleKey[]) =>
-    onChange(value.map((a) => (a.clientId === clientId ? { ...a, modules: MODULE_KEYS.filter((k) => mods.includes(k)) } : a)));
+  const [openTabs, setOpenTabs] = useState<Record<string, boolean>>({});
+  const update = (clientId: string, mods: readonly string[]) =>
+    onChange(value.map((a) => (a.clientId === clientId ? { ...a, modules: normalizeKeys(mods) } : a)));
+  /** Marca o módulo inteiro; desmarcar tira o módulo e todas as abas dele. */
   const toggle = (row: AccessRow, key: ModuleKey) =>
-    update(row.clientId, row.modules.includes(key) ? row.modules.filter((m) => m !== key) : [...row.modules, key]);
+    update(
+      row.clientId,
+      grantsModule(row.modules, key)
+        ? row.modules.filter((m) => m !== key && !m.startsWith(`${key}:`))
+        : [...row.modules, key],
+    );
+  /** "Todas as abas" = chave do módulo; escolher abas grava "<módulo>:<aba>". */
+  const setAllTabs = (row: AccessRow, m: TabModule) =>
+    update(row.clientId, [...row.modules.filter((k) => !k.startsWith(`${m}:`)), m]);
+  const toggleTab = (row: AccessRow, m: TabModule, tabKey: AccessKey) => {
+    const all = MODULE_TABS[m].map((t) => `${m}:${t}`);
+    const current = row.modules.includes(m) ? all : row.modules.filter((k) => k.startsWith(`${m}:`));
+    const next = current.includes(tabKey) ? current.filter((k) => k !== tabKey) : [...current, tabKey];
+    const rest = row.modules.filter((k) => k !== m && !k.startsWith(`${m}:`));
+    // Todas marcadas volta a ser o módulo inteiro (inclui abas que vierem a existir)
+    update(row.clientId, next.length === all.length ? [...rest, m] : [...rest, ...next]);
+  };
   const setClient = (c: ClientOption, on: boolean) =>
     onChange(
       on
@@ -187,18 +252,76 @@ function AccessEditor({
               <>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '8px 0 2px' }}>Áreas que ele vê neste cliente:</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 10px' }}>
-                  {modules.map((m) => (
-                    <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
-                      <input
-                        type="checkbox"
-                        checked={row!.modules.includes(m.key)}
-                        onChange={() => toggle(row!, m.key)}
-                        style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
-                      />
-                      <span style={{ minWidth: 0 }}>{m.label}</span>
-                    </label>
-                  ))}
+                  {modules.map((m) => {
+                    const granted = grantsModule(row!.modules, m.key);
+                    const partial = granted && !row!.modules.includes(m.key);
+                    return (
+                      <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={granted}
+                          ref={(el) => { if (el) el.indeterminate = partial; }}
+                          onChange={() => toggle(row!, m.key)}
+                          style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                        />
+                        <span style={{ minWidth: 0 }}>
+                          {m.label}
+                          {partial && <span style={{ color: 'var(--text-dim)', fontSize: '0.7rem' }}> · algumas abas</span>}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
+                {modules
+                  .filter((m) => isTabModule(m.key) && m.tabs?.length && grantsModule(row!.modules, m.key))
+                  .map((m) => {
+                    const mk = m.key as TabModule;
+                    const panelKey = `${c.id}:${mk}`;
+                    const full = row!.modules.includes(mk);
+                    const expanded = openTabs[panelKey] ?? !full;
+                    const panelId = `tabs-${c.id}-${mk}`;
+                    return (
+                      <div key={mk} style={{ marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.08)', paddingTop: '6px' }}>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-controls={panelId}
+                          onClick={() => setOpenTabs((o) => ({ ...o, [panelKey]: !expanded }))}
+                          style={{ ...quickBtnStyle, background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--text-muted)' }}
+                        >
+                          {expanded ? '▾' : '▸'} Escolher abas de {m.label}
+                          <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
+                            {' '}· {full ? 'todas' : `${row!.modules.filter((k) => k.startsWith(`${mk}:`)).length} de ${m.tabs!.length}`}
+                          </span>
+                        </button>
+                        {expanded && (
+                          <div id={panelId} role="group" aria-label={`Abas de ${m.label} em ${c.name}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '2px 10px', padding: '4px 0 0 14px' }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#E2E8F0', padding: '4px 0', cursor: 'pointer', fontWeight: 600 }}>
+                              <input
+                                type="checkbox"
+                                checked={full}
+                                onChange={() => (full ? undefined : setAllTabs(row!, mk))}
+                                disabled={full}
+                                style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                              />
+                              Todas as abas
+                            </label>
+                            {m.tabs!.map((t) => (
+                              <label key={t.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#CBD5E1', padding: '4px 0', cursor: 'pointer', minWidth: 0 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={full || row!.modules.includes(t.key)}
+                                  onChange={() => toggleTab(row!, mk, t.key)}
+                                  style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                                />
+                                <span style={{ minWidth: 0 }}>{t.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 {empty && (
                   <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', marginTop: '6px' }}>
                     Marque pelo menos uma área para este cliente.
@@ -484,7 +607,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [assignableRoles, setAssignableRoles] = useState<Role[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
-  const [modules, setModules] = useState<ModuleOption[]>(DEFAULT_MODULES);
+  const [modules, setModules] = useState<ModuleOption[]>(() => withTabs(DEFAULT_MODULES));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'agency' | 'client'>('all');
@@ -500,7 +623,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
       const du = await ru.json();
       setUsers(du.users);
       setAssignableRoles(du.assignableRoles);
-      if (Array.isArray(du.modules) && du.modules.length) setModules(du.modules);
+      if (Array.isArray(du.modules) && du.modules.length) setModules(withTabs(du.modules));
       if (Array.isArray(du.clientsAvailable)) {
         setClients(du.clientsAvailable);
       } else {

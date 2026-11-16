@@ -39,6 +39,8 @@ const ALL_TABS: Array<{ key: TrafficTabKey; label: string }> = [
 
 /** Tabs whose data does not depend on the selected period. */
 const TABS_SEM_PERIODO: ReadonlySet<TrafficTabKey> = new Set<TrafficTabKey>(['status', 'configuracoes']);
+/** Na aba Leads, as janelas móveis vão até hoje (backend: resolveLeadsPeriodo). */
+const LEADS_ATE_HOJE: ReadonlySet<TrafficPeriodKey> = new Set<TrafficPeriodKey>(['7d', '14d', '30d', '90d']);
 /** Tabs that only make sense once the account has data. */
 const TABS_COM_DADOS: ReadonlySet<TrafficTabKey> = new Set<TrafficTabKey>(['visao_geral', 'campanhas', 'criativos', 'leads', 'publicos']);
 
@@ -64,7 +66,12 @@ function normalizeAccounts(client: any): AdAccount[] {
   return out;
 }
 
-export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT' }: { client: any; userRole?: UserRole }) {
+export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTabs = null }: {
+  client: any;
+  userRole?: UserRole;
+  /** Abas liberadas para o usuário neste cliente (null = todas). */
+  allowedTabs?: readonly TrafficTabKey[] | null;
+}) {
   const accounts = useMemo(() => normalizeAccounts(client), [client?.selectedAdAccounts, client?.selectedAdAccountIds]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<TrafficPeriodKey>('30d');
@@ -99,6 +106,7 @@ export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT' }: { client
       onChangePeriodo={setPeriodo}
       activeTab={activeTab}
       onChangeTab={setActiveTab}
+      allowedTabs={allowedTabs}
     />
   );
 }
@@ -107,6 +115,7 @@ interface WorkspaceProps {
   clientId: string; accounts: AdAccount[]; conta: string; onSelectConta: (id: string) => void; userRole: UserRole;
   periodo: TrafficPeriodKey; onChangePeriodo: (p: TrafficPeriodKey) => void;
   activeTab: TrafficTabKey; onChangeTab: (t: TrafficTabKey) => void;
+  allowedTabs: readonly TrafficTabKey[] | null;
 }
 
 function syncErrorMessage(err: ApiFailure): string {
@@ -119,7 +128,8 @@ function syncErrorMessage(err: ApiFailure): string {
 
 /** Mounted with key = client:account, so switching accounts drops every tab's state. */
 function TrafficWorkspace(props: WorkspaceProps) {
-  const { clientId, accounts, conta, onSelectConta, periodo, onChangePeriodo, activeTab, onChangeTab } = props;
+  const { clientId, accounts, conta, onSelectConta, periodo, onChangePeriodo, activeTab, onChangeTab: changeTabRaw, allowedTabs } = props;
+  const allowedKey = allowedTabs ? allowedTabs.join(',') : '*';
   const account = accounts.find((a) => a.id === conta) ?? accounts[0];
 
   const [refreshKey, setRefreshKey] = useState(0);
@@ -214,23 +224,39 @@ function TrafficWorkspace(props: WorkspaceProps) {
     return () => clearInterval(t);
   }, []);
 
-  const tabs = useMemo(() => ALL_TABS.filter((t) => t.key !== 'configuracoes' || podeEditar), [podeEditar]);
-  const tab: TrafficTabKey = tabs.some((t) => t.key === activeTab) ? activeTab : 'visao_geral';
+  // Só as abas liberadas para o usuário (permissão por aba) e, Configurações, só para quem edita
+  const tabs = useMemo(
+    () => ALL_TABS.filter((t) => (t.key !== 'configuracoes' || podeEditar) && (allowedKey === '*' || allowedKey.split(',').includes(t.key))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [podeEditar, allowedKey],
+  );
+  const tabsKey = tabs.map((t) => t.key).join(',');
+  // Aba atual não liberada (estado antigo, atalho de outra aba) cai na primeira liberada
+  const tab: TrafficTabKey | null = tabs.some((t) => t.key === activeTab) ? activeTab : tabs[0]?.key ?? null;
+  useEffect(() => {
+    if (tab && tab !== activeTab) changeTabRaw(tab);
+  }, [tab, activeTab, changeTabRaw]);
+
+  /** Troca de aba só para abas liberadas (atalhos internos podem apontar para outras). */
+  const onChangeTab = useCallback((t: TrafficTabKey) => {
+    if (tabsKey.split(',').includes(t)) changeTabRaw(t);
+  }, [tabsKey, changeTabRaw]);
 
   const setTab = useCallback((t: TrafficTabKey) => {
+    if (!tabsKey.split(',').includes(t)) return;
     onChangeTab(t);
     if (typeof window !== 'undefined') {
       const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       document.getElementById(`${TAB_ID_PREFIX}-tab-${t}`)?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
     }
-  }, [onChangeTab]);
+  }, [onChangeTab, tabsKey]);
 
   const ctx = useMemo<TrafficContextValue>(() => ({
     clientId, conta, contaNome: contaInfo?.nome || account.name, moeda: contaInfo?.moeda || account.currency || 'BRL',
     periodo, refreshKey, podeEditar, requestRefresh, setTab, openCreative,
   }), [clientId, conta, contaInfo?.nome, contaInfo?.moeda, account.name, account.currency, periodo, refreshKey, podeEditar, requestRefresh, setTab, openCreative]);
 
-  const semPeriodo = TABS_SEM_PERIODO.has(tab);
+  const semPeriodo = tab !== null && TABS_SEM_PERIODO.has(tab);
   const contaOptions = (contas?.contas.length ? contas.contas.filter((c) => accounts.some((a) => a.id === c.id)).map((c) => ({ id: c.id, nome: c.nome })) : accounts.map((a) => ({ id: a.id, nome: a.name })));
   const contaMissing = !!contas && !contaInfo;
 
@@ -281,9 +307,11 @@ function TrafficWorkspace(props: WorkspaceProps) {
             </div>
           </div>
 
-          <Tabs<TrafficTabKey> tabs={tabs} active={tab} onChange={onChangeTab} ariaLabel="Seções de tráfego pago" idPrefix={TAB_ID_PREFIX} />
+          {tab && (
+            <Tabs<TrafficTabKey> tabs={tabs} active={tab} onChange={onChangeTab} ariaLabel="Seções de tráfego pago" idPrefix={TAB_ID_PREFIX} />
+          )}
 
-          <div className="o-row" style={{ minWidth: 0 }}>
+          {tab && <div className="o-row" style={{ minWidth: 0 }}>
             <span className="o-label">Período</span>
             {semPeriodo ? (
               <span className="o-muted" role="note">Esta aba não depende do período.</span>
@@ -296,9 +324,21 @@ function TrafficWorkspace(props: WorkspaceProps) {
                 onChange={onChangePeriodo}
               />
             )}
-          </div>
+            {tab === 'leads' && LEADS_ATE_HOJE.has(periodo) && (
+              <span className="o-muted o-xs" role="note" title="Na aba Leads, os períodos de dias corridos vão até agora; os números de campanhas terminam ontem, como na Meta.">
+                inclui hoje
+              </span>
+            )}
+          </div>}
         </header>
 
+        {!tab ? (
+          !contas && !contasError ? (
+            <LoadingState variant="kpis" label="Carregando a conta de anúncios…" />
+          ) : (
+            <EmptyState title="Nenhuma aba liberada" description="Seu acesso a este cliente não inclui nenhuma aba de tráfego pago disponível para o seu perfil. Fale com a agência." />
+          )
+        ) : (
         <TabPanel idPrefix={TAB_ID_PREFIX} tabKey={tab}>
           <ErrorBoundary key={tab} fallbackTitle="Esta aba encontrou um erro inesperado.">
             {contaMissing ? (
@@ -323,6 +363,7 @@ function TrafficWorkspace(props: WorkspaceProps) {
             )}
           </ErrorBoundary>
         </TabPanel>
+        )}
 
         {creativeKey && (
           <ErrorBoundary key={creativeKey} fallbackTitle="O detalhe do criativo encontrou um erro inesperado." onReset={() => setCreativeKey(null)}>

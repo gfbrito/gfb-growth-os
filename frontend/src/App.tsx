@@ -26,6 +26,7 @@ import {
   isClientUser,
   isRestrictedUser,
   allowedModules,
+  allowedTabs as allowedModuleTabs,
   setActiveClient as switchActiveClient,
   writeActiveClientCookie,
   logout,
@@ -511,7 +512,7 @@ export function App({ user }: { user: AuthUser }) {
                     </div>
                   }
                 >
-                  <OrganicPanel client={activeClient} userRole={userRole} />
+                  <OrganicPanel client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'organic')} />
                 </Suspense>
               )}
               {shownTab === 'traffic' && (
@@ -522,7 +523,7 @@ export function App({ user }: { user: AuthUser }) {
                     </div>
                   }
                 >
-                  <TrafficPanel client={activeClient} userRole={userRole} />
+                  <TrafficPanel client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
                 </Suspense>
               )}
               {shownTab === 'dashboard' && (

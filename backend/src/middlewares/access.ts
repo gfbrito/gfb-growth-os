@@ -28,16 +28,69 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 
 export const ACTIVE_CLIENT_COOKIE = "gfb_active_client";
 
-export type AccessMap = Record<string, ModuleKey[]>;
+/**
+ * Abas dos módulos que têm abas. Uma permissão "<módulo>:<aba>" libera só aquela
+ * aba; a chave do módulo sozinha ("traffic") continua liberando todas.
+ */
+export const MODULE_TABS = {
+  traffic: ["visao_geral", "campanhas", "criativos", "leads", "publicos", "status", "configuracoes"],
+  organic: ["visao_geral", "conteudos", "ranking", "reels", "stories", "publico", "comentarios", "desempenho"],
+} as const;
+export type TabModule = keyof typeof MODULE_TABS;
+export type TabKey<M extends TabModule = TabModule> = (typeof MODULE_TABS)[M][number];
+
+export const TAB_LABELS: { [M in TabModule]: Record<TabKey<M>, string> } = {
+  traffic: {
+    visao_geral: "Visão geral", campanhas: "Campanhas", criativos: "Criativos", leads: "Leads",
+    publicos: "Públicos", status: "Status", configuracoes: "Configurações",
+  },
+  organic: {
+    visao_geral: "Visão geral", conteudos: "Conteúdos", ranking: "Ranking", reels: "Reels",
+    stories: "Stories", publico: "Público", comentarios: "Comentários", desempenho: "Desempenho",
+  },
+};
+
+/** Chave gravada em client_members.modules: módulo inteiro ou "<módulo>:<aba>". */
+export type AccessKey = ModuleKey | `${TabModule}:${string}`;
+
+/** Todas as chaves de aba válidas ("traffic:leads", ...), na ordem das abas. */
+export const TAB_ACCESS_KEYS: string[] = (Object.keys(MODULE_TABS) as TabModule[]).flatMap((m) =>
+  MODULE_TABS[m].map((t) => `${m}:${t}`),
+);
+
+export function isTabModule(v: unknown): v is TabModule {
+  return typeof v === "string" && Object.hasOwn(MODULE_TABS, v);
+}
+
+export function isAccessKey(v: unknown): v is AccessKey {
+  return isModuleKey(v) || (typeof v === "string" && TAB_ACCESS_KEYS.includes(v));
+}
+
+export type AccessMap = Record<string, AccessKey[]>;
 
 export function isModuleKey(v: unknown): v is ModuleKey {
   return typeof v === "string" && (MODULE_KEYS as readonly string[]).includes(v);
 }
 
-/** Normaliza a lista gravada no banco (descarta chaves desconhecidas, remove duplicadas). */
-export function sanitizeModules(list: unknown): ModuleKey[] {
+/**
+ * Normaliza a lista gravada no banco: descarta chaves desconhecidas e duplicadas;
+ * se o módulo inteiro está liberado, as chaves de aba dele são redundantes e saem.
+ * Ordem estável: módulos na ordem de MODULE_KEYS, depois abas na ordem das abas.
+ */
+export function sanitizeModules(list: unknown): AccessKey[] {
   if (!Array.isArray(list)) return [];
-  return MODULE_KEYS.filter((k) => list.includes(k));
+  const modules: AccessKey[] = MODULE_KEYS.filter((k) => list.includes(k));
+  const tabs = TAB_ACCESS_KEYS.filter((k) => list.includes(k) && !modules.includes(k.split(":")[0] as ModuleKey));
+  return [...modules, ...(tabs as AccessKey[])];
+}
+
+/**
+ * Abas liberadas de um módulo dada a lista de chaves de um cliente.
+ * null = todas (módulo inteiro); [] = nenhuma.
+ */
+export function tabsGranted(granted: readonly string[], module: TabModule): string[] | null {
+  if (granted.includes(module)) return null;
+  return MODULE_TABS[module].filter((t) => granted.includes(`${module}:${t}`));
 }
 
 const UNRESTRICTED_ROLES: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.OWNER, UserRole.ADMIN];
@@ -66,7 +119,8 @@ export function hasModule(
   if (!isScopedUser(user)) return true;
   if (!clientId || !Object.hasOwn(user.access!, clientId)) return false;
   const granted = user.access![clientId];
-  return modules.some((m) => granted.includes(m));
+  // Ter só algumas abas de um módulo ("traffic:leads") já libera o módulo; o corte por aba é em hasTabAccess.
+  return modules.some((m) => granted.includes(m) || granted.some((k) => k.startsWith(`${m}:`)));
 }
 
 /**
@@ -104,6 +158,92 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {
   const rule = MODULE_PATHS.find((r) => r.pattern.test(path) && (!r.methods || r.methods.includes(method)));
   return rule ? rule.modules : null;
+}
+
+/**
+ * Rotas dos módulos com abas → abas que as usam (basta ter uma). "*" = usada pela
+ * moldura do painel em qualquer aba (lista de contas, status de sync, token...).
+ * Caminho relativo a /api/<módulo>/:clientId. A primeira regra que casar vale;
+ * rota sem regra é negada a quem só tem algumas abas (nega por padrão).
+ * Escritas continuam sujeitas às checagens de perfil dos próprios routers.
+ */
+type TabRule = { pattern: RegExp; tabs: readonly string[] | "*"; methods?: string[] };
+const ANY = "*" as const;
+const TAB_PATHS: { [M in TabModule]: TabRule[] } = {
+  traffic: [
+    { pattern: /^\/contas\/?$/i, tabs: ANY, methods: ["GET"] },
+    { pattern: /^\/sync\/?$/i, tabs: ANY, methods: ["POST"] },
+    { pattern: /^\/(visao-geral|alertas)\/?$/i, tabs: ["visao_geral"], methods: ["GET"] },
+    { pattern: /^\/campanhas\/?$/i, tabs: ["campanhas"], methods: ["GET"] },
+    // Detalhe do criativo abre a partir de Criativos, Campanhas (árvore) e Visão geral (alertas)
+    { pattern: /^\/criativos\/?$/i, tabs: ["criativos"], methods: ["GET"] },
+    { pattern: /^\/criativos\/[^/]+\/?$/i, tabs: ["criativos", "campanhas", "visao_geral"], methods: ["GET"] },
+    { pattern: /^\/midia\/[^/]+\/(thumb|video)\/?$/i, tabs: ["criativos", "campanhas", "visao_geral"], methods: ["GET"] },
+    { pattern: /^\/leads(\.csv|\/funil|\/campanhas)?\/?$/i, tabs: ["leads"], methods: ["GET"] },
+    { pattern: /^\/leads\/[^/]+\/?$/i, tabs: ["leads"], methods: ["GET"] },
+    { pattern: /^\/leads\/[^/]+\/etapa\/?$/i, tabs: ["leads"], methods: ["PATCH"] },
+    { pattern: /^\/leads\/etapas\/?$/i, tabs: ["leads"], methods: ["POST"] },
+    { pattern: /^\/leads-meta-status\/?$/i, tabs: ["status"], methods: ["GET"] },
+    { pattern: /^\/status\/?$/i, tabs: ["status"], methods: ["GET"] },
+    { pattern: /^\/publicos\/?$/i, tabs: ["publicos"], methods: ["GET"] },
+    { pattern: /^\/(config|leads-dataset)\/?$/i, tabs: ["configuracoes"], methods: ["GET", "PUT"] },
+    { pattern: /^\/leads-dataset\/teste\/?$/i, tabs: ["configuracoes"], methods: ["POST"] },
+    { pattern: /^\/marcos\/?$/i, tabs: ["configuracoes"], methods: ["GET", "POST"] },
+    { pattern: /^\/marcos\/[^/]+\/?$/i, tabs: ["configuracoes"], methods: ["DELETE"] },
+  ],
+  organic: [
+    { pattern: /^\/(sync-status|token-status|diagnostico)\/?$/i, tabs: ANY, methods: ["GET"] },
+    { pattern: /^\/sync\/?$/i, tabs: ANY, methods: ["POST"] },
+    { pattern: /^\/(visao-geral|seguidores-curva|formatos)\/?$/i, tabs: ["visao_geral"], methods: ["GET"] },
+    // Boletim mensal resume a conta inteira: vai junto com a visão geral
+    { pattern: /^\/boletim\/[^/]+\/?$/i, tabs: ["visao_geral"], methods: ["GET"] },
+    { pattern: /^\/conteudos(\/[^/]+)?\/?$/i, tabs: ["conteudos"], methods: ["GET"] },
+    { pattern: /^\/preferencias\/temas\/?$/i, tabs: ["conteudos"], methods: ["GET", "PUT"] },
+    { pattern: /^\/ranking\/?$/i, tabs: ["ranking"], methods: ["GET"] },
+    { pattern: /^\/reels\/?$/i, tabs: ["reels"], methods: ["GET"] },
+    { pattern: /^\/stories\/?$/i, tabs: ["stories"], methods: ["GET"] },
+    { pattern: /^\/publico\/?$/i, tabs: ["publico"], methods: ["GET"] },
+    { pattern: /^\/(comentarios|fila)\/?$/i, tabs: ["comentarios"], methods: ["GET"] },
+    { pattern: /^\/comentarios\/[^/]+\/(responder|status)\/?$/i, tabs: ["comentarios"], methods: ["POST"] },
+    { pattern: /^\/(desempenho|melhor-horario)\/?$/i, tabs: ["desempenho"], methods: ["GET"] },
+  ],
+};
+
+const TAB_MODULE_PATH = /^\/api\/(traffic|organic)\/[^/]+(\/.*)?$/i;
+
+/**
+ * Abas que liberam um caminho de módulo com abas.
+ * - null: o caminho não é de módulo com abas (não se aplica);
+ * - { module, tabs: "*" }: qualquer aba do módulo serve;
+ * - { module, tabs: [] }: rota não mapeada (nega para quem tem só algumas abas).
+ */
+export function tabsForPath(method: string, path: string): { module: TabModule; tabs: readonly string[] | "*" } | null {
+  const m = path.match(TAB_MODULE_PATH);
+  if (!m) return null;
+  const module = m[1].toLowerCase() as TabModule;
+  const rest = m[2] ?? "/";
+  const verb = method.toUpperCase();
+  const rule = TAB_PATHS[module].find((r) => r.pattern.test(rest) && (!r.methods || r.methods.includes(verb)));
+  return { module, tabs: rule ? rule.tabs : [] };
+}
+
+/** Usuário pode chamar este caminho de módulo com abas para o cliente? (true se não se aplica) */
+export function hasTabAccess(
+  user: { access?: AccessMap | null } | undefined,
+  clientId: string | null | undefined,
+  method: string,
+  path: string,
+): boolean {
+  const need = tabsForPath(method, path);
+  if (!need) return true;
+  if (!user) return false;
+  if (!isScopedUser(user)) return true;
+  if (!clientId || !Object.hasOwn(user.access!, clientId)) return false;
+  const tabs = tabsGranted(user.access![clientId], need.module);
+  if (tabs === null) return true; // módulo inteiro
+  if (tabs.length === 0) return false;
+  if (need.tabs === "*") return true;
+  return need.tabs.some((t) => tabs.includes(t));
 }
 
 function isSharedPath(method: string, path: string, req?: Request): boolean {
@@ -177,6 +317,9 @@ export function enforceAccess(req: Request, res: Response, next: NextFunction): 
     if (!target) return deny(res, 403, "NO_CLIENT", "Usuário sem cliente vinculado.");
     if (!hasModule(user, target, modules!)) {
       return deny(res, 403, "MODULE_DENIED", "Seu acesso a este cliente não inclui esta área.");
+    }
+    if (!hasTabAccess(user, target, method, req.path)) {
+      return deny(res, 403, "TAB_DENIED", "Seu acesso a este cliente não inclui esta aba.");
     }
     user.clientId = target;
     if (req.query && !req.query.clientId) (req.query as any).clientId = target;

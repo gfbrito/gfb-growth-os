@@ -19,7 +19,7 @@ import {
   resolveMetas, contaInfo, safeMessage, LiveUnavailable,
 } from "./traffic.analytics.js";
 import type { TrafficCtx, ClientFallback, NivelArvore } from "./traffic.analytics.js";
-import { isPeriodKey, PERIOD_KEYS, resolvePeriodo, isResultType, isValidDate, todayBRT, addDays } from "./traffic.metrics.js";
+import { isPeriodKey, PERIOD_KEYS, resolvePeriodo, resolveLeadsPeriodo, isResultType, isValidDate, todayBRT, addDays } from "./traffic.metrics.js";
 import { accountStatusLabel } from "./traffic.alerts.js";
 import { toCsv, fmtDateTimeBRT } from "./traffic.csv.js";
 import { LEAD_STAGES, STAGE_LABEL, REASON_LABEL, isLeadStage, isDisqualifyReason } from "./traffic.stages.js";
@@ -27,7 +27,7 @@ import { validarEtapa, validarIdsLote, aplicarMudanca, avisarEnvio, podeMover } 
 import { listDatasets, sendTestEvent, leadsMetaStatus } from "./traffic.leadsMeta.js";
 import type {
   TrafficPeriodKey, ContaDTO, ContasResponse, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
-  LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
+  LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsCampanhasResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
 } from "./traffic.types.js";
 
 export const trafficRoutes: Router = Router();
@@ -290,7 +290,8 @@ interface LeadFilters { since: string; until: string; q?: string; formId?: strin
 function leadFilters(req: Request, res: Response): LeadFilters | null {
   const key = periodoKey(req, res);
   if (!key) return null;
-  const P = resolvePeriodo(key);
+  // Leads: janelas móveis incluem hoje (as métricas continuam até ontem)
+  const P = resolveLeadsPeriodo(key);
   const q = strParam(req, "q");
   if (q === undefined || (q != null && q.length > 100)) return fail(res, 400, "PARAMETRO_INVALIDO", "Busca inválida (máx. 100 caracteres)."), null;
   const f = strParam(req, "formulario");
@@ -440,6 +441,19 @@ router.get(`${BASE}/leads/funil`, withConta, asyncHandler(async (req, res) => {
   const body: LeadsFunilResponse = { colunas, moeda };
   res.setHeader("Cache-Control", "private, no-store");
   res.json(body);
+}));
+
+/**
+ * Só id e nome das campanhas da conta, para o filtro da aba Leads. Existe à parte de
+ * GET campanhas para quem tem acesso só à aba Leads não receber gasto e métricas.
+ */
+router.get(`${BASE}/leads/campanhas`, withConta, asyncHandler(async (req, res) => {
+  const key = periodoKey(req, res);
+  if (!key) return;
+  const body = await buildCampanhas(ctxOf(res), key, "campanha", null, "todos");
+  const out: LeadsCampanhasResponse = { linhas: (body?.linhas ?? []).map((l) => ({ id: l.id, nome: l.nome })) };
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(out);
 }));
 
 /** Lead do cliente e da conta (?conta=), igual ao detalhe; null se não existe ou é de outra conta. */

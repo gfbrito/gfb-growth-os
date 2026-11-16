@@ -116,6 +116,7 @@ export interface LeadEtapaInput { etapa: LeadStage; motivo?: DisqualifyReason; n
 export interface LeadsEtapaLoteResponse { atualizados: number; ignorados: number; }
 // GET leads/funil?conta=&periodo=&q=&formulario=&campanha=[&etapa=&cursor=]  → todas as colunas (25 cartões cada); com etapa= devolve só essa coluna (paginação por cursor)
 export interface LeadsFunilResponse { colunas: Array<{ etapa: LeadStage; total: number; valor_total: number | null; leads: LeadDTO[]; proximo: string | null }>; moeda: string | null; }
+export interface LeadsCampanhasResponse { linhas: Array<{ id: string; nome: string }>; } // GET leads/campanhas?conta=&periodo= → filtro de campanhas da aba Leads (sem métricas)
 // GET leads-dataset?conta= → LeadsDatasetResponse ; PUT leads-dataset?conta= body { dataset_id: string | null } → LeadsDatasetResponse (só OWNER/ADMIN/GESTOR) ; POST leads-dataset/teste?conta= → LeadsDatasetTesteResponse
 export interface LeadsDatasetResponse { dataset_id: string | null; dataset_nome: string | null; disponiveis: Array<{ id: string; nome: string }> | null; erro_lista: string | null; pode_editar: boolean; }
 export interface LeadsDatasetTesteResponse { ok: boolean; eventos_recebidos: number | null; trace_id: string | null; erro: string | null; /** código para procurar na aba "Testar eventos" do Gerenciador de Eventos */ codigo_teste?: string; }

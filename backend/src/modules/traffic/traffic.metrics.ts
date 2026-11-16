@@ -100,6 +100,22 @@ export function isPeriodKey(x: unknown): x is TrafficPeriodKey {
 const ROLLING: Partial<Record<TrafficPeriodKey, number>> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 };
 const ROLLING_LABEL: Partial<Record<TrafficPeriodKey, string>> = { "7d": "Últimos 7 dias", "14d": "Últimos 14 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias" };
 
+/** Janela móvel (7d/14d/30d/90d)? */
+export function isRollingPeriod(key: TrafficPeriodKey): boolean {
+  return ROLLING[key] !== undefined;
+}
+
+/**
+ * Período da lista de LEADS (aba Leads, CSV, funil). Igual a resolvePeriodo, mas as
+ * janelas móveis vão até HOJE (BRT): lead chega o dia todo e quem atende quer ver o
+ * de hoje. Métricas/insights continuam terminando ontem (convenção da Meta).
+ */
+export function resolveLeadsPeriodo(key: TrafficPeriodKey, nowMs: number = Date.now()): { inicio: string; fim: string; inclui_hoje: boolean } {
+  const P = resolvePeriodo(key, nowMs);
+  if (!isRollingPeriod(key)) return { inicio: P.inicio, fim: P.fim, inclui_hoje: P.inclui_hoje };
+  return { inicio: P.inicio, fim: brtNow(nowMs).date, inclui_hoje: true };
+}
+
 /**
  * Resolve o período. Janelas móveis terminam ONTEM; só 'hoje' e 'este_mes' incluem hoje (ao vivo).
  * Comparação = janela de mesmo tamanho imediatamente anterior; 'hoje' compara com ontem até a mesma hora;

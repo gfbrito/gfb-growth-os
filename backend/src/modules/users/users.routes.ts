@@ -17,7 +17,7 @@ import { z } from "zod";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
-import { MODULE_KEYS, MODULE_LABELS, isUnrestrictedRole, sanitizeModules } from "../../middlewares/access.js";
+import { MODULE_KEYS, MODULE_LABELS, MODULE_TABS, TAB_LABELS, isAccessKey, isTabModule, isUnrestrictedRole, sanitizeModules, type AccessKey } from "../../middlewares/access.js";
 
 const router = wrapAsyncRouter(Router());
 
@@ -83,7 +83,11 @@ async function serializeUsers(organizationId: string, userIds?: string[]) {
 
 const accessItemSchema = z.object({
   clientId: z.string().min(1),
-  modules: z.array(z.enum(MODULE_KEYS)).min(1, "Marque pelo menos uma área para cada cliente"),
+  // Módulo inteiro ("traffic") ou só algumas abas ("traffic:leads")
+  modules: z
+    .array(z.string().refine((v): v is AccessKey => isAccessKey(v), { message: "Área inválida" }))
+    .min(1, "Marque pelo menos uma área para cada cliente")
+    .transform((v) => v as AccessKey[]),
 });
 const accessSchema = z.array(accessItemSchema).max(500);
 type AccessInput = z.infer<typeof accessSchema>;
@@ -133,7 +137,13 @@ router.get("/api/admin/users", async (req: Request, res: Response) => {
   res.json({
     users,
     assignableRoles: rolesAllowedFor(req.user!.role),
-    modules: MODULE_KEYS.map((key) => ({ key, label: MODULE_LABELS[key] })),
+    modules: MODULE_KEYS.map((key) => ({
+      key,
+      label: MODULE_LABELS[key],
+      ...(isTabModule(key)
+        ? { tabs: MODULE_TABS[key].map((t) => ({ key: `${key}:${t}`, tab: t, label: (TAB_LABELS[key] as Record<string, string>)[t] })) }
+        : {}),
+    })),
     clientsAvailable: clients.map((c) => ({ id: c.id, name: c.tradeName || c.name })),
   });
 });
@@ -260,7 +270,7 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
         where: { userId: targetId, client: { organizationId: orgId } },
         orderBy: { createdAt: "asc" },
       });
-      base = current.map((c) => ({ clientId: c.clientId, modules: sanitizeModules(c.modules) as AccessInput[number]["modules"] }))
+      base = current.map((c) => ({ clientId: c.clientId, modules: sanitizeModules(c.modules) }))
         .filter((c) => c.modules.length > 0);
     }
     const resolved = await resolveAccess(newRole, base, orgId);

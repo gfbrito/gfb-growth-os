@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, FileText } from 'lucide-react';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { SyncStatusBar } from './SyncStatusBar';
@@ -49,7 +49,12 @@ function accountLabel(acc: IgAccount): string {
   return `@${acc.username || acc.name || acc.id}`;
 }
 
-export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT' }: { client: any; userRole?: UserRole }) {
+export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTabs = null }: {
+  client: any;
+  userRole?: UserRole;
+  /** Abas liberadas para o usuário neste cliente (null = todas). */
+  allowedTabs?: readonly OrganicTabKey[] | null;
+}) {
   const accounts: IgAccount[] = useMemo(() => {
     const raw = client?.selectedInstagramAccounts;
     if (!Array.isArray(raw)) return [];
@@ -94,6 +99,7 @@ export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT' }: { client
       onChangePeriodo={setPeriodo}
       activeTab={activeTab}
       onChangeTab={setActiveTab}
+      allowedTabs={allowedTabs}
     />
   );
 }
@@ -110,11 +116,33 @@ interface WorkspaceProps {
   onChangePeriodo: (p: PeriodKeyDTO) => void;
   activeTab: OrganicTabKey;
   onChangeTab: (t: OrganicTabKey) => void;
+  allowedTabs: readonly OrganicTabKey[] | null;
 }
 
 /** Montado com key = cliente:conta, então toda troca de conta descarta o estado das abas. */
 function OrganicWorkspace(props: WorkspaceProps) {
-  const { clientId, clientName, accounts, igUserId, username, onSelectIg, userRole, periodo, onChangePeriodo, activeTab, onChangeTab } = props;
+  const { clientId, clientName, accounts, igUserId, username, onSelectIg, userRole, periodo, onChangePeriodo, activeTab: activeRaw, onChangeTab: changeTabRaw, allowedTabs } = props;
+
+  // Só as abas liberadas para o usuário (permissão por aba)
+  const allowedKey = allowedTabs ? allowedTabs.join(',') : '*';
+  const tabs = useMemo(
+    () => (allowedKey === '*' ? TABS : TABS.filter((t) => allowedKey.split(',').includes(t.key))),
+    [allowedKey],
+  );
+  // Aba atual não liberada cai na primeira liberada
+  const activeTab: OrganicTabKey | null = tabs.some((t) => t.key === activeRaw) ? activeRaw : tabs[0]?.key ?? null;
+  useEffect(() => {
+    if (activeTab && activeTab !== activeRaw) changeTabRaw(activeTab);
+  }, [activeTab, activeRaw, changeTabRaw]);
+  /** Atalhos internos (ex.: Visão geral → Comentários) só levam a abas liberadas. */
+  const onChangeTab = useCallback(
+    (t: OrganicTabKey) => {
+      if (tabs.some((x) => x.key === t)) changeTabRaw(t);
+    },
+    [tabs, changeTabRaw],
+  );
+  // O boletim mensal resume a conta inteira: segue a permissão da Visão geral
+  const canReport = tabs.some((t) => t.key === 'visao_geral');
 
   const [refreshKey, setRefreshKey] = useState(0);
   const [reportOpen, setReportOpen] = useState(false);
@@ -140,7 +168,7 @@ function OrganicWorkspace(props: WorkspaceProps) {
     [clientId, igUserId, username, clientName, periodo, refreshKey, userRole, requestRefresh, openDiagnostic],
   );
 
-  const semPeriodo = TABS_SEM_PERIODO.has(activeTab);
+  const semPeriodo = activeTab !== null && TABS_SEM_PERIODO.has(activeTab);
 
   return (
     <OrganicContext.Provider value={ctx}>
@@ -167,10 +195,12 @@ function OrganicWorkspace(props: WorkspaceProps) {
               )}
             </div>
             <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--o-s2, 8px)' }}>
-              <button type="button" className="o-btn o-btn--primary" onClick={() => setReportOpen(true)}>
-                <FileText size={14} aria-hidden="true" />
-                Boletim mensal
-              </button>
+              {canReport && (
+                <button type="button" className="o-btn o-btn--primary" onClick={() => setReportOpen(true)}>
+                  <FileText size={14} aria-hidden="true" />
+                  Boletim mensal
+                </button>
+              )}
               <button type="button" className="o-btn o-btn--ghost" onClick={openDiagnostic}>
                 <Activity size={14} aria-hidden="true" />
                 Diagnóstico
@@ -178,15 +208,15 @@ function OrganicWorkspace(props: WorkspaceProps) {
             </div>
           </div>
 
-          <Tabs<OrganicTabKey>
-            tabs={TABS}
+          {activeTab && <Tabs<OrganicTabKey>
+            tabs={tabs}
             active={activeTab}
             onChange={onChangeTab}
             ariaLabel="Seções do Instagram orgânico"
             idPrefix={TAB_ID_PREFIX}
-          />
+          />}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--o-s2, 8px)', minWidth: 0 }}>
+          {activeTab && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--o-s2, 8px)', minWidth: 0 }}>
             <span className="o-label">Período</span>
             {semPeriodo ? (
               <span className="o-muted" role="note">Esta aba não depende do período.</span>
@@ -199,9 +229,12 @@ function OrganicWorkspace(props: WorkspaceProps) {
                 onChange={onChangePeriodo}
               />
             )}
-          </div>
+          </div>}
         </header>
 
+        {!activeTab ? (
+          <EmptyState title="Nenhuma aba liberada" description="Seu acesso a este cliente não inclui nenhuma aba do Instagram orgânico. Fale com a agência." />
+        ) : (
         <TabPanel idPrefix={TAB_ID_PREFIX} tabKey={activeTab}>
           <ErrorBoundary key={activeTab} fallbackTitle="Esta aba encontrou um erro inesperado.">
             {activeTab === 'visao_geral' && <OrganicOverview onNavigateTab={onChangeTab} onOpenDiagnostic={openDiagnostic} />}
@@ -214,8 +247,9 @@ function OrganicWorkspace(props: WorkspaceProps) {
             {activeTab === 'desempenho' && <OrganicPerformance />}
           </ErrorBoundary>
         </TabPanel>
+        )}
 
-        {reportOpen && <OrganicReportModal open onClose={() => setReportOpen(false)} />}
+        {reportOpen && canReport && <OrganicReportModal open onClose={() => setReportOpen(false)} />}
         {diagnosticOpen && <OrganicDiagnosticModal open onClose={() => setDiagnosticOpen(false)} />}
       </div>
     </OrganicContext.Provider>

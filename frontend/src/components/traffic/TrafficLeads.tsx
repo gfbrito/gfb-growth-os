@@ -6,7 +6,7 @@ import { InfoTip } from '../organic/ui/InfoTip';
 import { useElementWidth } from '../organic/ui/charts';
 import { DataGate, EmptyState, ErrorState, PartialBadge } from '../organic/ui/StateViews';
 import { DASH, fmtDateTimeBRT, fmtInt } from '../organic/ui/format';
-import type { CampanhasResponse, LeadDTO, LeadStage, LeadsResponse } from './traffic.types';
+import type { LeadsCampanhasResponse, LeadDTO, LeadStage, LeadsResponse } from './traffic.types';
 import { trafficUrl, useTraffic, useTrafficApi } from './ui/api';
 import { LeadDetail } from './leads/LeadDetail';
 import { LeadsFunnel } from './leads/LeadsFunnel';
@@ -192,7 +192,7 @@ export function TrafficLeads() {
   // O filtro de etapa vale só na lista; o funil já separa por etapa.
   const filtros = useMemo(() => (visao === 'lista' && etapa ? { ...filtrosBase, etapa } : filtrosBase), [filtrosBase, etapa, visao]);
   const state = useTrafficApi<LeadsResponse>('leads', filtros);
-  const campanhas = useTrafficApi<CampanhasResponse>('campanhas', { nivel: 'campanha', status: 'todos' });
+  const campanhas = useTrafficApi<LeadsCampanhasResponse>('leads/campanhas');
 
   // Extra pages appended by "Carregar mais" (cursor). Reset whenever the first page is refetched.
   const [extras, setExtras] = useState<LeadDTO[]>([]);

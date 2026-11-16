@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  resolvePeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
+  resolvePeriodo, resolveLeadsPeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
   metricasLinha, emptySums, addInto, sumAll, decompose, resultadoInfo, ritmo, groupGaps, projectMonth, classifyFatigue, mapStatus, metric,
 } from "./traffic.metrics.js";
 import type { FatigueDay } from "./traffic.metrics.js";
@@ -32,6 +32,22 @@ test("períodos: janelas móveis terminam ontem e comparam com a janela anterior
   assert.equal(p90.inicio, "2025-12-01");
   const p14 = resolvePeriodo("14d", now);
   assert.equal(p14.inicio, "2026-02-15");
+});
+
+test("períodos de leads: janelas móveis vão até hoje (BRT); métricas continuam até ontem", () => {
+  const now = at("2026-11-15T13:00:00Z"); // 10h BRT de 15/11
+  for (const [k, ini] of [["7d", "2026-11-08"], ["14d", "2026-11-01"], ["30d", "2026-10-16"], ["90d", "2026-08-17"]] as const) {
+    assert.deepEqual(resolveLeadsPeriodo(k, now), { inicio: ini, fim: "2026-11-15", inclui_hoje: true }, k);
+    const m = resolvePeriodo(k, now);
+    assert.equal(m.inicio, ini, k);
+    assert.equal(m.fim, "2026-11-14", k);
+  }
+  // 02h UTC de 16/11 ainda é 15/11 em BRT
+  assert.equal(resolveLeadsPeriodo("30d", at("2026-11-16T02:00:00Z")).fim, "2026-11-15");
+  assert.deepEqual(resolveLeadsPeriodo("ontem", now), { inicio: "2026-11-14", fim: "2026-11-14", inclui_hoje: false });
+  assert.deepEqual(resolveLeadsPeriodo("este_mes", now), { inicio: "2026-11-01", fim: "2026-11-15", inclui_hoje: true });
+  assert.deepEqual(resolveLeadsPeriodo("hoje", now), { inicio: "2026-11-15", fim: "2026-11-15", inclui_hoje: true });
+  assert.deepEqual(resolveLeadsPeriodo("mes_passado", now), { inicio: "2026-10-01", fim: "2026-10-31", inclui_hoje: false });
 });
 
 test("períodos: hoje, ontem, este mês no dia 1, mês passado e virada de ano/bissexto", () => {
