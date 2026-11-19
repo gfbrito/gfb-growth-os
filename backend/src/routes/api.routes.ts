@@ -1,4 +1,5 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
+import { isScopedUser } from "../middlewares/access.js";
 import { prisma } from "../services/prisma.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 import { getAgencyDashboard, getClientDashboard, exportExecutiveReport } from "../modules/dashboard/dashboard.controller.js";
@@ -24,7 +25,10 @@ import {
   updateTaskRoutine,
   deleteTaskRoutine,
   listClientRoutines,
+  listRoutinesOfClient,
+  listAgencyRoutines,
   setClientRoutine,
+  setAgencyRoutine,
   endSeriesController,
 } from "../modules/tasks/routine.controller.js";
 import {
@@ -135,6 +139,18 @@ import { requireGrowthRoles } from "../middlewares/rbacMiddleware.js";
 import { eventBus } from "../services/eventBus.js";
 
 // Todas as rotas aceitam handlers async: erros rejeitados vão para o error handler global
+/**
+ * Só agência irrestrita (OWNER/ADMIN). GESTOR mapeia para AGENCY_OPERATOR mas é restrito
+ * a clientes: rotinas, configuração e encerramento de série são da organização inteira.
+ */
+function requireUnrestricted(req: Request, res: Response, next: NextFunction): void {
+  if (isScopedUser(req.user as any)) {
+    res.status(403).json({ error: "Apenas a agência (sem restrição de cliente) pode fazer isso", code: "SCOPED_USER_DENIED" });
+    return;
+  }
+  next();
+}
+
 const router = wrapAsyncRouter(Router());
 
 // Real-Time Server-Sent Events (SSE) Bus
@@ -151,7 +167,7 @@ router.get("/api/reports/export/:format?", exportExecutiveReport);
 // Tasks Routes (ClickUp style)
 router.get("/api/tasks", listTasks);
 router.get("/api/tasks/config", getTaskConfig);
-router.patch("/api/tasks/config", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), updateTaskConfig);
+router.patch("/api/tasks/config", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, updateTaskConfig);
 router.get("/api/tasks/:id", getTaskById);
 router.post("/api/tasks", createTask);
 router.patch("/api/tasks/:id", updateTask);
@@ -163,15 +179,19 @@ router.post("/api/tasks/:id/comments", createTaskComment);
 router.get("/api/tasks/:id/history", listTaskHistory);
 router.post("/api/tasks/:id/approve", approveTask);
 router.post("/api/tasks/:id/request-changes", requestTaskChanges);
-router.post("/api/tasks/:id/end-series", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), endSeriesController);
+router.post("/api/tasks/:id/end-series", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, endSeriesController);
 
 // Task Routines Routes (spec 9.2)
-router.get("/api/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), listTaskRoutines);
-router.post("/api/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), createTaskRoutine);
-router.patch("/api/task-routines/:id", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), updateTaskRoutine);
-router.delete("/api/task-routines/:id", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), deleteTaskRoutine);
-router.get("/api/clients/routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), listClientRoutines);
-router.put("/api/clients/:clientId/task-routines/:routineId", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), setClientRoutine);
+router.get("/api/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, listTaskRoutines);
+router.post("/api/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, createTaskRoutine);
+router.patch("/api/task-routines/:id", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, updateTaskRoutine);
+router.delete("/api/task-routines/:id", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, deleteTaskRoutine);
+router.get("/api/clients/routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, listClientRoutines);
+router.get("/api/clients/:clientId/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, listRoutinesOfClient);
+// Rotinas da própria agência (tarefas internas, sem cliente)
+router.get("/api/agency/task-routines", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, listAgencyRoutines);
+router.put("/api/agency/task-routines/:routineId", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, setAgencyRoutine);
+router.put("/api/clients/:clientId/task-routines/:routineId", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), requireUnrestricted, setClientRoutine);
 
 
 // Users (Assignees) Route - Agency roles only

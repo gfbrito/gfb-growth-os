@@ -25,7 +25,7 @@ export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<
   return prisma.$transaction(async (tx) => {
     // Se já existe tarefa aberta com o mesmo sourceRef, retorna ela sem duplicar
     const existingOpen = await tx.task.findFirst({
-      where: { deletedAt: null, sourceRef, status: { not: "DONE" } },
+      where: { deletedAt: null, source: "SYSTEM", sourceRef, status: { not: "DONE" } },
     });
     if (existingOpen) {
       return toTask(existingOpen);
@@ -55,14 +55,25 @@ export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<
       seriesEndedAt: null,
       checklists: [],
       attachments: [],
-      createdByUserId: "usr_system",
+      createdByUserId: null,
       createdAt: now,
       updatedAt: now,
       completedAt: null,
       deletedAt: null,
     };
 
-    await tx.task.create({ data: taskCreateData(newTask) });
+    // Índice único parcial (uma tarefa de sistema aberta por sourceRef) barra corrida
+    // entre dois eventos simultâneos; nesse caso devolve a que o outro criou.
+    const { count } = await tx.task.createMany({ data: [taskCreateData(newTask)], skipDuplicates: true });
+    if (count === 0) {
+      const other = await tx.task.findFirst({
+        where: { deletedAt: null, source: "SYSTEM", sourceRef, status: { not: "DONE" } },
+      });
+      if (other) return toTask(other);
+      // A concorrente já foi concluída no meio: tenta de novo uma vez
+      const retry = await tx.task.createMany({ data: [taskCreateData(newTask)], skipDuplicates: true });
+      if (retry.count === 0) throw new Error(`Não foi possível criar a tarefa de sistema ${sourceRef}`);
+    }
     await tx.taskHistoryEvent.create({
       data: historyData({ taskId: newTask.id, type: "CREATED", authorName: "Sistema", createdAt: now }),
     });
@@ -75,32 +86,32 @@ export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<
  * Move a tarefa do sistema com sourceRef para DONE (spec 10.1).
  * Registra no histórico "Concluída automaticamente".
  */
-export async function resolveSystemTask(sourceRef: string): Promise<MockTask | null> {
+export async function resolveSystemTask(sourceRef: string): Promise<MockTask[]> {
   return prisma.$transaction(async (tx) => {
-    const task = await tx.task.findFirst({
-      where: { deletedAt: null, sourceRef, status: { not: "DONE" } },
+    // Fecha todas as abertas com esse sourceRef (inclusive duplicatas antigas)
+    const open = await tx.task.findMany({
+      where: { deletedAt: null, source: "SYSTEM", sourceRef, status: { not: "DONE" } },
     });
-    if (!task) {
-      return null;
+    const done: MockTask[] = [];
+    for (const task of open) {
+      const now = nowIso();
+      const { count } = await tx.task.updateMany({
+        where: { id: task.id, status: { not: "DONE" }, deletedAt: null },
+        data: { status: "DONE", completedAt: now, updatedAt: now, waitingReason: null },
+      });
+      if (count === 0) continue;
+      await tx.taskHistoryEvent.create({
+        data: historyData({
+          taskId: task.id,
+          type: "STATUS_CHANGED",
+          from: task.status,
+          to: "DONE",
+          authorName: "Concluída automaticamente",
+          createdAt: now,
+        }),
+      });
+      done.push(toTask({ ...task, status: "DONE", completedAt: now, updatedAt: now }));
     }
-
-    const now = nowIso();
-    const updated = await tx.task.update({
-      where: { id: task.id },
-      data: { status: "DONE", completedAt: now, updatedAt: now },
-    });
-
-    await tx.taskHistoryEvent.create({
-      data: historyData({
-        taskId: task.id,
-        type: "STATUS_CHANGED",
-        from: "TODO",
-        to: "DONE",
-        authorName: "Concluída automaticamente",
-        createdAt: now,
-      }),
-    });
-
-    return toTask(updated);
+    return done;
   });
 }

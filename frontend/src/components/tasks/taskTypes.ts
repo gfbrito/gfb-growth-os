@@ -25,6 +25,7 @@ export interface RoutineTemplate {
   id: string;
   title: string;
   descriptionMarkdown?: string;
+  /** Legado: o backend não aceita mais kind nos modelos; é removido antes de salvar. */
   kind?: string;
   area: TaskArea;
   priority: TaskPriority;
@@ -51,8 +52,8 @@ export interface ClientRoutineSubscription {
   clientId: string;
   routineId: string;
   enabled: boolean;
-  assignedUserId?: string;
-  seriesIds: string[];
+  assignedUserId?: string | null;
+  seriesIds?: string[];
 }
 
 export interface TaskChecklistItem {
@@ -102,6 +103,8 @@ export interface Task {
   createdByUserId?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Só no PATCH: versão que a tela tem; o backend responde 409 se a tarefa já mudou. */
+  expectedUpdatedAt?: string;
   completedAt?: string | null;
   isOverdue?: boolean;
   commentCount?: number;
@@ -159,3 +162,18 @@ export const VISIBILITY_CONFIG: Record<TaskVisibility, { label: string; color: s
   INTERNAL: { label: 'Interno (Agência)', color: '#94A3B8' },
   CLIENT: { label: 'Visível ao Cliente', color: '#38BDF8' },
 };
+
+/** Perfis da agência (veem tarefas internas, editam, movem status). */
+export function isAgencyViewer(viewerRole?: string): boolean {
+  return viewerRole === 'MASTER_AGENCY' || viewerRole === 'AGENCY_OPERATOR';
+}
+
+/** "Hoje" no fuso de São Paulo (mesma referência do backend), formato YYYY-MM-DD. */
+export function todaySaoPaulo(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}

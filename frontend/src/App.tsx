@@ -8,6 +8,7 @@ import {
   Users,
   KeyRound,
   Menu,
+  ListChecks,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
 import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
@@ -20,6 +21,8 @@ import { ClientCrm } from './components/ClientCrm';
 import { ClientWhatsApp } from './components/ClientWhatsApp';
 import { ClientMedia } from './components/ClientMedia';
 import { ClientMiniClickUp } from './components/ClientMiniClickUp';
+import { TaskBoard } from './components/tasks/TaskBoard';
+import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import {
   type AuthUser,
@@ -55,7 +58,36 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
-type AgencyView = 'clients' | 'users' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'tasks' | 'new-client' | 'edit-client' | 'client-portal';
+
+const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
+
+const CRM_SUB_TABS: CrmSubTab[] = [
+  'leads', 'products', 'sales', 'recovery', 'automations', 'conversionRules', 'chat',
+  'broadcasts', 'import', 'subscriptions', 'notifications', 'settings',
+];
+const WHATSAPP_SUB_TABS: WhatsAppSubTab[] = ['groups', 'chat', 'heater', 'radar'];
+/** Apelidos antigos de subaba usados em links de tarefas (ex.: "/whatsapp/chips"). */
+const SUB_TAB_ALIASES: Record<string, string> = { chips: 'heater', instancias: 'heater', instances: 'heater' };
+
+/**
+ * Link de tarefa ("Abrir onde resolver") -> aba/subaba do portal.
+ * Aceita "aba:subaba" (ex.: "whatsapp:heater") e caminhos "/aba/subaba/..." (usa as primeiras partes).
+ */
+function parseTaskLink(link: string): { tab: string; subTab?: string } | null {
+  const raw = (link || '').trim();
+  if (!raw) return null;
+  let parts: string[];
+  if (!raw.startsWith('/') && /^[a-z0-9_-]+:[a-z0-9_-]*$/i.test(raw)) {
+    parts = raw.split(':');
+  } else {
+    parts = raw.split(/[?#]/)[0].split('/').filter(Boolean);
+  }
+  const tab = (parts[0] || '').toLowerCase();
+  if (!tab) return null;
+  const sub = parts[1] ? parts[1] : undefined;
+  return { tab, subTab: sub ? SUB_TAB_ALIASES[sub.toLowerCase()] || sub : undefined };
+}
 
 // Abaixo deste breakpoint a sidebar do cliente vira drawer off-canvas (ver "app shell mobile" no index.css)
 const SHELL_DRAWER_QUERY = '(max-width: 900px)';
@@ -134,15 +166,55 @@ export function App({ user }: { user: AuthUser }) {
   }, [activeClient?.id, visibleTabsKey, clientTab]);
 
   // Só navega para abas liberadas (ex.: atalhos do dashboard)
+  const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
+  const [whatsappSubTab, setWhatsappSubTab] = useState<WhatsAppSubTab>('groups');
+  // Só navega para abas liberadas; a subaba (CRM/WhatsApp) é aplicada quando válida
   const goToTab = useCallback(
-    (tab: ClientNavTab) => {
-      if (visibleTabs.includes(tab)) setClientTab(tab);
+    (tab: ClientNavTab, subTab?: string): boolean => {
+      if (!visibleTabs.includes(tab)) return false;
+      setClientTab(tab);
+      if (subTab && tab === 'crm' && (CRM_SUB_TABS as string[]).includes(subTab)) setCrmSubTab(subTab as CrmSubTab);
+      if (subTab && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(subTab)) {
+        setWhatsappSubTab(subTab as WhatsAppSubTab);
+      }
+      return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleTabsKey],
   );
-  const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
-  const [whatsappSubTab, setWhatsappSubTab] = useState<WhatsAppSubTab>('groups');
+
+  // "Abrir onde resolver" das tarefas: o drawer dispara 'growth_navigate' com o link.
+  // preventDefault() avisa ao drawer que a navegação foi tratada.
+  const inPortal = agencyView === 'client-portal' && Boolean(activeClient);
+  // Ref para o listener usar a versão atual sem re-registrar a cada render
+  const openPortalRef = useRef<(client: any, tab: ClientNavTab) => void>(() => {});
+  useEffect(() => {
+    const onNavigate = (e: Event) => {
+      const detail = (e as CustomEvent<{ link?: string; clientId?: string | null }>).detail;
+      const link = detail?.link;
+      if (!link) return;
+      const target = parseTaskLink(link);
+      if (!target) return;
+      if (!(ALL_CLIENT_TABS as string[]).includes(target.tab)) return;
+      if (inPortal) {
+        if (goToTab(target.tab as ClientNavTab, target.subTab)) e.preventDefault();
+        return;
+      }
+      // Tela "Tarefas" da agência: abre o portal do cliente da tarefa já na aba certa
+      if (agencyView === 'tasks' && detail?.clientId) {
+        if (target.subTab && target.tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(target.subTab)) {
+          setWhatsappSubTab(target.subTab as WhatsAppSubTab);
+        }
+        if (target.subTab && target.tab === 'crm' && (CRM_SUB_TABS as string[]).includes(target.subTab)) {
+          setCrmSubTab(target.subTab as CrmSubTab);
+        }
+        openPortalRef.current({ id: detail.clientId, name: '' }, target.tab as ClientNavTab);
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('growth_navigate', onNavigate);
+    return () => window.removeEventListener('growth_navigate', onNavigate);
+  }, [inPortal, goToTab, agencyView]);
 
   // Drawer de navegação (mobile)
   const isDrawerLayout = useMediaQuery(SHELL_DRAWER_QUERY);
@@ -230,6 +302,8 @@ export function App({ user }: { user: AuthUser }) {
       .then((d) => open(d?.client || client))
       .catch(() => open(client));
   };
+
+  openPortalRef.current = handleOpenClientPortal;
 
   // Troca de cliente no topo do portal (usuário restrito com mais de um cliente)
   const showClientSwitcher = restricted && accessClients.length > 1;
@@ -400,13 +474,14 @@ export function App({ user }: { user: AuthUser }) {
                   borderRadius: '4px',
                 }}
               >
-                {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab === 'traffic' ? 'TRÁFEGO PAGO' : clientTab.toUpperCase()}
+                {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab === 'traffic' ? 'TRÁFEGO PAGO' : clientTab === 'tasks' ? 'TAREFAS' : clientTab === 'reports' ? 'RELATÓRIOS' : clientTab === 'media' ? 'MÍDIA' : clientTab.toUpperCase()}
               </span>
             </div>
           ) : !clientUser ? (
             <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
               {[
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
+                { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
               ]
                 .filter((t) => t.show)
@@ -534,7 +609,11 @@ export function App({ user }: { user: AuthUser }) {
                 />
               )}
               {shownTab === 'reports' && (
-                <ClientReports clientId={activeClient.id} />
+                <ClientReports
+                  clientId={activeClient.id}
+                  // Papel da agência e módulo de tarefas liberado no cliente (mesmo critério da aba Tarefas)
+                  canManageTasks={userRole === 'MASTER_AGENCY' && visibleTabs.includes('tasks')}
+                />
               )}
               {shownTab === 'crm' && (
                 <ClientCrm
@@ -608,6 +687,9 @@ export function App({ user }: { user: AuthUser }) {
               />
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
+            {agencyView === 'tasks' && !clientUser && !restricted && (
+              <TaskBoard scope={AGENCY_TASK_SCOPE} viewerRole={userRole} canManageRoutines={!restricted} />
+            )}
             {agencyView === 'new-client' && canManageClients && (
               <ClientRegistration
                 onClientCreated={handleClientSaved}

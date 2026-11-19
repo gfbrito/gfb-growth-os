@@ -17,9 +17,11 @@ import {
 
 interface ClientReportsProps {
   clientId?: string;
+  /** Equipe da agência com o módulo de tarefas: pode concluir a tarefa de relatório ao exportar. */
+  canManageTasks?: boolean;
 }
 
-export function ClientReports({ clientId = '' }: ClientReportsProps = {}) {
+export function ClientReports({ clientId = '', canManageTasks = false }: ClientReportsProps = {}) {
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
 
   const funnelSteps = [
@@ -59,25 +61,33 @@ export function ClientReports({ clientId = '' }: ClientReportsProps = {}) {
     }
     setTimeout(() => setDownloadingFormat(null), 1500);
 
-    // Spec 10.2: Ao exportar um relatório, verificar ocorrência aberta de tarefa "Enviar relatório"
+    // Spec 10.2: Ao exportar um relatório, oferecer concluir a ocorrência aberta da tarefa
+    // de relatório deste cliente (só para quem pode editar tarefas).
+    if (!canManageTasks || !clientId) return;
     try {
-      const qUrl = clientId ? `/api/tasks?clientId=${clientId}` : '/api/tasks';
-      const tasksRes = await fetch(qUrl).then((r) => r.json());
-      const reportTask = tasksRes.tasks?.find(
-        (t: any) =>
-          t.status !== 'DONE' &&
-          (t.title.toLowerCase().includes('relatório') || t.title.toLowerCase().includes('enviar relatório'))
+      const tasksRes = await fetch(`/api/tasks?clientId=${encodeURIComponent(clientId)}`).then((r) =>
+        r.ok ? r.json() : { tasks: [] }
       );
-      if (reportTask) {
-        const confirmComplete = window.confirm(
-          `Marcar a tarefa '${reportTask.title}' como concluída?`
-        );
-        if (confirmComplete) {
-          await fetch(`/api/tasks/${reportTask.id}/status`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'DONE' }),
-          });
+      const isReportTask = (t: any) => {
+        const title = String(t.title || '').toLowerCase();
+        return title.includes('relatório') || title.includes('relatorio');
+      };
+      const open = (tasksRes.tasks || []).filter((t: any) => t.status !== 'DONE' && isReportTask(t));
+      // Prefere a gerada pela rotina; depois a de prazo mais próximo
+      open.sort((a: any, b: any) =>
+        (a.source === 'ROUTINE' ? 0 : 1) - (b.source === 'ROUTINE' ? 0 : 1) ||
+        String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999'))
+      );
+      const reportTask = open[0];
+      if (reportTask && window.confirm(`Marcar a tarefa '${reportTask.title}' como concluída?`)) {
+        const res = await fetch(`/api/tasks/${reportTask.id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'DONE' }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          window.alert(body.error || 'Não foi possível concluir a tarefa.');
         }
       }
     } catch (e) {

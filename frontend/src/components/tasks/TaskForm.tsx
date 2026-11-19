@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Check, Calendar, AlertCircle } from 'lucide-react';
+import { X, Check, AlertCircle } from 'lucide-react';
 import {
   type Task,
   type TaskScope,
@@ -8,9 +8,11 @@ import {
   type TaskVisibility,
   type TaskKind,
   type AssignableUser,
+  type RecurrenceFrequency,
   PRIORITY_CONFIG,
   AREA_CONFIG,
-  VISIBILITY_CONFIG,
+  isAgencyViewer,
+  todaySaoPaulo,
 } from './taskTypes';
 import { fetchAssignableUsers } from './taskApi';
 
@@ -37,36 +39,30 @@ export function TaskForm({
 }: TaskFormProps) {
   const isEditing = Boolean(initialTask);
   const isAgencyScope = scope.kind === 'agency';
-  const todayStr = new Date().toISOString().split('T')[0];
+  const scopeClientId = scope.kind === 'client' ? scope.clientId : null;
+  // Papel (não escopo) decide o que a pessoa pode ver/alterar: agência vê visibilidade e responsável em qualquer escopo
+  const isAgencyRole = isAgencyViewer(viewerRole);
+
+  const defaultVisibility: TaskVisibility = isAgencyScope ? 'INTERNAL' : 'CLIENT';
 
   const [title, setTitle] = useState(initialTask?.title || '');
   const [descriptionMarkdown, setDescriptionMarkdown] = useState(initialTask?.descriptionMarkdown || '');
   const [priority, setPriority] = useState<TaskPriority>(initialTask?.priority || 'NORMAL');
   const [kind, setKind] = useState<TaskKind>(initialTask?.kind || 'PROJECT');
   const [area, setArea] = useState<TaskArea>(initialTask?.area || 'OTHER');
-  const [visibility, setVisibility] = useState<TaskVisibility>(
-    initialTask?.visibility || (isAgencyScope ? 'INTERNAL' : 'CLIENT')
-  );
+  const [visibility, setVisibility] = useState<TaskVisibility>(initialTask?.visibility || defaultVisibility);
   const [clientId, setClientId] = useState<string | null>(
-    initialTask?.clientId !== undefined
-      ? initialTask.clientId
-      : scope.kind === 'client'
-      ? scope.clientId
-      : null
+    initialTask ? initialTask.clientId ?? null : scopeClientId
   );
-  const [assignedUserId, setAssignedUserId] = useState<string | null>(initialTask?.assignedUserId || null);
-  const [dueDate, setDueDate] = useState<string>(initialTask?.dueDate || todayStr);
-  const [timeEstimateMinutes, setTimeEstimateMinutes] = useState<number>(initialTask?.timeEstimateMinutes || 60);
+  const [assignedUserId, setAssignedUserId] = useState<string | null>(initialTask?.assignedUserId ?? null);
+  const [dueDate, setDueDate] = useState<string>(initialTask ? initialTask.dueDate || '' : todaySaoPaulo());
+  const [timeEstimateMinutes, setTimeEstimateMinutes] = useState<number>(initialTask?.timeEstimateMinutes ?? 0);
 
-  const [frequency, setFrequency] = useState<'WEEKLY' | 'BIWEEKLY' | 'MONTHLY'>(
+  const [frequency, setFrequency] = useState<RecurrenceFrequency>(
     initialTask?.recurrence?.frequency || 'WEEKLY'
   );
-  const [weekday, setWeekday] = useState<number>(
-    initialTask?.recurrence?.weekday !== undefined ? initialTask.recurrence.weekday : 1
-  );
-  const [dayOfMonth, setDayOfMonth] = useState<number>(
-    initialTask?.recurrence?.dayOfMonth || 1
-  );
+  const [weekday, setWeekday] = useState<number>(initialTask?.recurrence?.weekday ?? 1);
+  const [dayOfMonth, setDayOfMonth] = useState<number>(initialTask?.recurrence?.dayOfMonth ?? 1);
   const [applyToSeries, setApplyToSeries] = useState<boolean>(false);
 
   const [assignableUsers, setAssignableUsers] = useState<AssignableUser[]>([]);
@@ -74,13 +70,15 @@ export function TaskForm({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAgencyScope && isOpen) {
+    if (isAgencyRole && isOpen) {
       fetchAssignableUsers(viewerRole)
-        .then((res) => setAssignableUsers(res.users))
+        .then((res) => setAssignableUsers(res.users || []))
         .catch(console.error);
     }
-  }, [isAgencyScope, isOpen, viewerRole]);
+  }, [isAgencyRole, isOpen, viewerRole]);
 
+  // Reseta o formulário só ao abrir ou trocar a tarefa (dependências primitivas: um scope
+  // recriado a cada render não pode apagar o que a pessoa está digitando)
   useEffect(() => {
     if (isOpen) {
       setTitle(initialTask?.title || '');
@@ -89,25 +87,24 @@ export function TaskForm({
       setKind(initialTask?.kind || 'PROJECT');
       setArea(initialTask?.area || 'OTHER');
       setVisibility(initialTask?.visibility || (isAgencyScope ? 'INTERNAL' : 'CLIENT'));
-      setClientId(
-        initialTask?.clientId !== undefined
-          ? initialTask.clientId
-          : scope.kind === 'client'
-          ? scope.clientId
-          : null
-      );
-      setAssignedUserId(initialTask?.assignedUserId || null);
-      setDueDate(initialTask?.dueDate || todayStr);
-      setTimeEstimateMinutes(initialTask?.timeEstimateMinutes || 60);
+      setClientId(initialTask ? initialTask.clientId ?? null : scopeClientId);
+      setAssignedUserId(initialTask?.assignedUserId ?? null);
+      setDueDate(initialTask ? initialTask.dueDate || '' : todaySaoPaulo());
+      setTimeEstimateMinutes(initialTask?.timeEstimateMinutes ?? 0);
       setFrequency(initialTask?.recurrence?.frequency || 'WEEKLY');
-      setWeekday(initialTask?.recurrence?.weekday !== undefined ? initialTask.recurrence.weekday : 1);
-      setDayOfMonth(initialTask?.recurrence?.dayOfMonth || 1);
+      setWeekday(initialTask?.recurrence?.weekday ?? 1);
+      setDayOfMonth(initialTask?.recurrence?.dayOfMonth ?? 1);
       setApplyToSeries(false);
       setError(null);
     }
-  }, [isOpen, initialTask, isAgencyScope, scope, todayStr]);
+  }, [isOpen, initialTask, isAgencyScope, scopeClientId]);
 
   if (!isOpen) return null;
+
+  const buildRecurrence = () => ({
+    frequency,
+    ...(frequency === 'MONTHLY' ? { dayOfMonth } : { weekday }),
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,44 +117,86 @@ export function TaskForm({
       return;
     }
 
-    try {
-      setIsSubmitting(true);
-      setError(null);
+    // Cliente: no escopo da agência vem do seletor; no escopo do cliente é o da tarefa/escopo
+    const targetClientId = isAgencyScope ? clientId || null : initialTask ? initialTask.clientId ?? scopeClientId : scopeClientId;
+    // Sem cliente a tarefa é sempre interna; só a agência escolhe a visibilidade
+    const targetVisibility: TaskVisibility = !targetClientId
+      ? 'INTERNAL'
+      : isAgencyRole
+      ? visibility
+      : initialTask?.visibility || 'CLIENT';
+    // Só a agência escolhe o tipo (cliente cria sempre tarefa pontual)
+    const targetKind: TaskKind = isAgencyRole ? kind : initialTask?.kind || 'PROJECT';
 
-      const targetClientId = isAgencyScope ? (clientId || null) : scope.clientId;
-      const targetVisibility = !targetClientId ? 'INTERNAL' : (isAgencyScope ? visibility : 'CLIENT');
+    let payload: Partial<Task> & { recurrence?: any };
 
-      const payload: any = {
+    if (!initialTask) {
+      payload = {
         title: title.trim(),
         descriptionMarkdown,
         priority,
-        kind,
+        kind: targetKind,
         area,
         visibility: targetVisibility,
         clientId: targetClientId,
-        assignedUserId: isAgencyScope ? assignedUserId : null,
         dueDate: dueDate || null,
-        timeEstimateMinutes: Number(timeEstimateMinutes) || 0,
       };
-
-      if (kind === 'RECURRING') {
-        payload.recurrence = {
-          frequency,
-          weekday: frequency === 'MONTHLY' ? undefined : weekday,
-          dayOfMonth: frequency === 'MONTHLY' ? dayOfMonth : undefined,
-          anchorDate: dueDate || todayStr,
-        };
+      if (isAgencyRole) payload.assignedUserId = assignedUserId;
+      if (timeTrackingEnabled) payload.timeEstimateMinutes = Math.max(0, Number(timeEstimateMinutes) || 0);
+      if (targetKind === 'RECURRING') {
+        payload.recurrence = { ...buildRecurrence(), anchorDate: dueDate || todaySaoPaulo() };
+      }
+    } else {
+      // Edição: envia só o que mudou (o backend aceita atualização parcial)
+      payload = {};
+      if (title.trim() !== initialTask.title) payload.title = title.trim();
+      if (descriptionMarkdown !== (initialTask.descriptionMarkdown || '')) payload.descriptionMarkdown = descriptionMarkdown;
+      if (priority !== initialTask.priority) payload.priority = priority;
+      if (area !== (initialTask.area || 'OTHER')) payload.area = area;
+      if (isAgencyScope && targetClientId !== (initialTask.clientId ?? null)) payload.clientId = targetClientId;
+      if (isAgencyRole && targetVisibility !== initialTask.visibility) payload.visibility = targetVisibility;
+      if (isAgencyRole && assignedUserId !== (initialTask.assignedUserId ?? null)) payload.assignedUserId = assignedUserId;
+      if ((dueDate || null) !== (initialTask.dueDate ?? null)) payload.dueDate = dueDate || null;
+      if (timeTrackingEnabled && (Number(timeEstimateMinutes) || 0) !== (initialTask.timeEstimateMinutes ?? 0)) {
+        payload.timeEstimateMinutes = Math.max(0, Number(timeEstimateMinutes) || 0);
       }
 
-      if (initialTask?.seriesId) {
+      if (isAgencyRole) {
+        const initialKind = initialTask.kind || 'PROJECT';
+        if (targetKind === 'RECURRING') {
+          const prev = initialTask.recurrence;
+          const recurrenceChanged =
+            initialKind !== 'RECURRING' ||
+            !prev ||
+            prev.frequency !== frequency ||
+            (frequency === 'MONTHLY' ? prev.dayOfMonth !== dayOfMonth : prev.weekday !== weekday);
+          if (recurrenceChanged) {
+            // Recorrência vai sempre junto com kind RECURRING (cria a série se ainda não houver)
+            payload.kind = 'RECURRING';
+            payload.recurrence = buildRecurrence();
+          }
+        } else if (initialKind !== targetKind) {
+          // Virar PROJECT encerra a série no backend
+          payload.kind = targetKind;
+        }
+      }
+
+      if (Object.keys(payload).length === 0) {
+        onClose();
+        return;
+      }
+      if (initialTask.seriesId) {
         payload.applyToSeries = applyToSeries;
       }
+    }
 
+    try {
+      setIsSubmitting(true);
+      setError(null);
       await onSave(payload);
-
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Erro ao salvar tarefa');
+      setError(err?.message || 'Erro ao salvar tarefa');
     } finally {
       setIsSubmitting(false);
     }
@@ -302,8 +341,8 @@ export function TaskForm({
           )}
 
           {/* Assignee & Priority Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyScope ? '1fr 1fr' : '1fr', gap: '14px' }}>
-            {isAgencyScope && (
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+            {isAgencyRole && (
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                   Responsável
@@ -323,6 +362,9 @@ export function TaskForm({
                   }}
                 >
                   <option value="">Sem responsável</option>
+                  {assignedUserId && !assignableUsers.some((u) => u.id === assignedUserId) && (
+                    <option value={assignedUserId}>{initialTask?.assigneeName || 'Responsável atual'}</option>
+                  )}
                   {assignableUsers.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
@@ -360,7 +402,8 @@ export function TaskForm({
           </div>
 
           {/* Tipo, Área, Visibilidade & Prazo Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyScope ? '1fr 1fr' : '1fr', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+            {isAgencyRole && (
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Tipo da Tarefa
@@ -383,6 +426,7 @@ export function TaskForm({
                 <option value="RECURRING">Recorrente (Rotina)</option>
               </select>
             </div>
+            )}
 
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
@@ -412,7 +456,7 @@ export function TaskForm({
           </div>
 
           {/* Configuração de Recorrência (spec 9.1: Frequência, Dia da semana ou Dia do mês) */}
-          {kind === 'RECURRING' && (
+          {isAgencyRole && kind === 'RECURRING' && (
             <div
               style={{
                 background: 'rgba(56, 189, 248, 0.05)',
@@ -430,7 +474,7 @@ export function TaskForm({
                 </label>
                 <select
                   value={frequency}
-                  onChange={(e) => setFrequency(e.target.value as any)}
+                  onChange={(e) => setFrequency(e.target.value as RecurrenceFrequency)}
                   style={{
                     width: '100%',
                     background: '#040711',
@@ -542,8 +586,8 @@ export function TaskForm({
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyScope ? '1fr 1fr' : '1fr', gap: '14px' }}>
-            {viewerRole === 'MASTER_AGENCY' && isAgencyScope && (
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+            {isAgencyRole && (
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                   Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: '0.7rem' }}>(Travada em Interna)</span>}

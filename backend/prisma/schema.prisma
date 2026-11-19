@@ -52,6 +52,7 @@ model User {
 
   memberships    OrganizationMember[]
   clientAccesses ClientMember[]
+  assignedTasks  Task[]               @relation("TaskAssignee")
 
   @@map("users")
 }
@@ -266,6 +267,13 @@ model Task {
   completedAt         String? @map("completed_at")
   deletedAt           String? @map("deleted_at")
 
+  assignee User?              @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  comments TaskComment[]
+  history  TaskHistoryEvent[]
+
+  @@index([deletedAt, dueDate])
+  @@index([deletedAt, status])
+  @@index([deletedAt, createdAt])
   @@index([clientId, status])
   @@index([seriesId])
   @@index([assignedUserId])
@@ -281,6 +289,8 @@ model TaskComment {
   internal   Boolean @default(false)
   createdAt  String  @map("created_at")
 
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
   @@index([taskId])
   @@map("task_comments")
 }
@@ -293,6 +303,8 @@ model TaskHistoryEvent {
   to         Json?
   authorName String @map("author_name")
   createdAt  String @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@index([taskId])
   @@map("task_history")

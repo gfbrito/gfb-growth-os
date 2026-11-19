@@ -1,9 +1,29 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
-import { MockTask, TaskStatus, TaskPriority, TaskKind, TaskArea, TaskVisibility, TaskRecurrence } from "../../services/domainTypes.js";
+import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
-import { handleTaskCompletionRecurrence, validateCanReopen } from "./recurrence.service.js";
-import { toTask, taskCreateData, historyData, toHistoryEvent, toInt, findActiveTask } from "./task.mapper.js";
+import { handleTaskCompletionRecurrence, validateCanReopen, lockSeries } from "./recurrence.service.js";
+import { toTask, taskCreateData, historyData, toHistoryEvent, findActiveTask } from "./task.mapper.js";
+import {
+  TASK_STATUSES,
+  TASK_PRIORITIES,
+  TASK_KINDS,
+  TASK_AREAS,
+  TASK_VISIBILITIES,
+  TaskValidationError,
+  TaskConflictError,
+  mapUniqueViolation,
+  parseEnum,
+  parseTitle,
+  parseDueDate,
+  parseOptionalText,
+  parseMinutes,
+  parseChecklists,
+  parseAttachments,
+  parseRecurrence,
+  assertAssignableUser,
+  assertClientExists,
+} from "./task.validation.js";
 import { isScopedUser, canAccessClient, hasModule } from "../../middlewares/access.js";
 
 /**
@@ -181,7 +201,8 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const enriched = await enrichTask(task, today);
+  const isClientViewer = user?.growthRole === "CLIENT_OWNER";
+  const enriched = await enrichTask(task, today, isClientViewer);
   let seriesOccurrences: any[] = [];
   if (task.seriesId) {
     const others = await prisma.task.findMany({
@@ -190,6 +211,8 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
         seriesId: task.seriesId,
         id: { not: task.id },
         ...(isScopedUser(user) ? { clientId: task.clientId } : {}),
+        // Cliente não vê ocorrências internas da mesma série
+        ...(isClientViewer ? { visibility: "CLIENT" } : {}),
       },
       select: { id: true, title: true, status: true, dueDate: true, completedAt: true },
     });
@@ -201,6 +224,27 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
   res.json({ task: { ...enriched, seriesOccurrences } });
 }
 
+/** Visão do cliente: contagem de comentários sem os internos. */
+function isClientViewer(user: any): boolean {
+  return user?.growthRole === "CLIENT_OWNER";
+}
+
+/** O body trouxe a chave (undefined conta como "não veio"). */
+function has(body: any, key: string): boolean {
+  return body != null && Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined;
+}
+
+/** Tarefa em aprovação precisa estar visível ao cliente (estado final, não só o campo do body). */
+function assertApprovalVisibility(task: MockTask): void {
+  // Sem cliente não há quem veja: tarefa interna da agência é sempre INTERNAL
+  if (!task.clientId && task.visibility === "CLIENT") {
+    throw new TaskValidationError("Tarefa sem cliente (interna da agência) não pode ser visível ao cliente");
+  }
+  if (task.status === "AWAITING_APPROVAL" && task.visibility !== "CLIENT") {
+    throw new TaskValidationError("Tarefas em aprovação precisam ter visibilidade visível ao cliente");
+  }
+}
+
 /**
  * POST /api/tasks
  * Valida campos de 5.1 e grava createdByUserId
@@ -208,109 +252,101 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
 export async function createTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const today = todayDate();
+  const body = req.body ?? {};
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não podem criar tarefas" });
     return;
   }
 
-  const {
-    title,
-    descriptionMarkdown,
-    status,
-    priority,
-    dueDate,
-    timeEstimateMinutes,
-    kind,
-    area,
-    visibility,
-    clientId,
-    assignedUserId,
-    recurrence,
-    checklists,
-    attachments,
-  } = req.body;
+  const isClientOwner = isClientViewer(user);
+  const orgId = user?.organizationId ?? null;
 
-  if (!title || typeof title !== "string" || !title.trim() || title.trim().length > 140) {
-    res.status(400).json({ error: "Título é obrigatório e deve ter até 140 caracteres" });
-    return;
-  }
+  const title = parseTitle(body.title);
+  const kind = isClientOwner ? "PROJECT" : has(body, "kind") ? parseEnum(body.kind, TASK_KINDS, "tipo") : "PROJECT";
+  const status = isClientOwner ? "TODO" : has(body, "status") ? parseEnum(body.status, TASK_STATUSES, "status") : "TODO";
+  const priority = has(body, "priority") ? parseEnum(body.priority, TASK_PRIORITIES, "prioridade") : "NORMAL";
+  const area = has(body, "area") ? parseEnum(body.area, TASK_AREAS, "área") : "OTHER";
+  // Cliente sempre cria com visibility = 'CLIENT'
+  const visibility = isClientOwner
+    ? "CLIENT"
+    : has(body, "visibility")
+      ? parseEnum(body.visibility, TASK_VISIBILITIES, "visibilidade")
+      : "INTERNAL";
+  const dueDate = has(body, "dueDate") ? parseDueDate(body.dueDate) : today;
 
-  const isClientOwner = user?.growthRole === "CLIENT_OWNER";
-  const effectiveKind = isClientOwner ? "PROJECT" : ((kind as TaskKind) || "PROJECT");
+  // Usuário restrito (e cliente) sempre grava no cliente-alvo
+  const clientId: string | null =
+    isClientOwner || isScopedUser(user) ? user.clientId : has(body, "clientId") && body.clientId ? String(body.clientId) : null;
+  if (clientId && !isClientOwner && !isScopedUser(user)) await assertClientExists(clientId, orgId);
+
+  // Cliente não escolhe responsável
+  const assignedUserId = isClientOwner ? null : has(body, "assignedUserId") && body.assignedUserId ? String(body.assignedUserId) : null;
+  if (assignedUserId) await assertAssignableUser(assignedUserId, orgId);
 
   let seriesId: string | null = null;
-  let taskRecurrence: TaskRecurrence | null = null;
-
-  if (effectiveKind === "RECURRING" && recurrence) {
+  let recurrence: TaskRecurrence | null = null;
+  if (kind === "RECURRING") {
+    recurrence = parseRecurrence(body.recurrence, dueDate || today);
     seriesId = genId("ser");
-    taskRecurrence = {
-      frequency: recurrence.frequency || "WEEKLY",
-      weekday: recurrence.weekday !== undefined ? Number(recurrence.weekday) : undefined,
-      dayOfMonth: recurrence.dayOfMonth !== undefined ? Number(recurrence.dayOfMonth) : undefined,
-      anchorDate: recurrence.anchorDate || (dueDate !== undefined ? dueDate : today),
-    };
   }
 
   const now = nowIso();
   const newTask: MockTask = {
     id: genId("tsk"),
-    title: title.trim(),
-    descriptionMarkdown: descriptionMarkdown || "",
-    status: isClientOwner ? "TODO" : ((status as TaskStatus) || "TODO"),
-    priority: (priority as TaskPriority) || "NORMAL",
-    kind: effectiveKind,
-    area: (area as TaskArea) || "OTHER",
-    // Cliente sempre cria com visibility = 'CLIENT' e seu próprio clientId
-    visibility: isClientOwner ? "CLIENT" : ((visibility as TaskVisibility) || "INTERNAL"),
-    // Usuário restrito sempre grava no cliente-alvo (não cria tarefa interna nem de outro cliente)
-    clientId: isClientOwner || isScopedUser(user) ? user.clientId : (clientId !== undefined ? clientId : null),
-    // Cliente não escolhe responsável
-    assignedUserId: isClientOwner ? null : (assignedUserId || null),
+    title,
+    descriptionMarkdown: parseOptionalText(body.descriptionMarkdown, "Descrição") ?? "",
+    status,
+    priority,
+    kind,
+    area,
+    visibility,
+    clientId,
+    assignedUserId,
     source: "MANUAL",
     sourceRef: null,
-    dueDate: dueDate !== undefined ? dueDate : today,
-    waitingReason: null,
-    timeEstimateMinutes: toInt(timeEstimateMinutes),
+    dueDate,
+    waitingReason: status === "WAITING" ? parseOptionalText(body.waitingReason, "Motivo", 500) : null,
+    timeEstimateMinutes: has(body, "timeEstimateMinutes") ? parseMinutes(body.timeEstimateMinutes, "Tempo estimado") : null,
     timeSpentMinutes: 0,
     seriesId,
-    recurrence: taskRecurrence,
+    recurrence,
     seriesEndedAt: null,
-    checklists: Array.isArray(checklists)
-      ? checklists.map((c: any, idx: number) => ({
-          id: c.id || genId(`chk_${idx}`),
-          title: c.title,
-          done: Boolean(c.done),
-          position: c.position !== undefined ? c.position : idx,
-        }))
-      : [],
-    attachments: Array.isArray(attachments) ? attachments : [],
+    checklists: has(body, "checklists") ? parseChecklists(body.checklists) : [],
+    attachments: has(body, "attachments") ? parseAttachments(body.attachments) : [],
     createdByUserId: user?.id ?? null,
     createdAt: now,
     updatedAt: now,
-    completedAt: null,
+    completedAt: status === "DONE" ? now : null,
     deletedAt: null,
   };
+  assertApprovalVisibility(newTask);
 
-  await prisma.$transaction([
-    prisma.task.create({ data: taskCreateData(newTask) }),
-    prisma.taskHistoryEvent.create({
-      data: historyData({ taskId: newTask.id, type: "CREATED", authorName: user?.name || "Usuário", createdAt: now }),
-    }),
-  ]);
+  await prisma
+    .$transaction(async (tx) => {
+      await tx.task.create({ data: taskCreateData(newTask) });
+      await tx.taskHistoryEvent.create({
+        data: historyData({ taskId: newTask.id, type: "CREATED", authorName: user?.name || "Usuário", createdAt: now }),
+      });
+      // Recorrente criada já concluída: gera a próxima ocorrência
+      if (status === "DONE") await handleTaskCompletionRecurrence(newTask, user, tx);
+    })
+    .catch(mapUniqueViolation);
 
-  res.status(201).json({ task: await enrichTask(newTask, today) });
+  res.status(201).json({ task: await enrichTask(newTask, today, isClientOwner) });
 }
 
 /**
  * PATCH /api/tasks/:id
- * As alterações são calculadas numa cópia da tarefa e gravadas numa única transação
- * (tarefa + histórico + próxima ocorrência da série + applyToSeries).
+ * Atualização PARCIAL: só os campos enviados mudam. A gravação só acontece se a tarefa
+ * não mudou desde a leitura (updatedAt igual) — senão 409, sem sobrescrever o trabalho
+ * de outra pessoa, ressuscitar tarefa excluída ou concluir duas vezes.
  */
 export async function updateTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const id = String(req.params.id);
   const today = todayDate();
+  const body = req.body ?? {};
 
   if (user?.growthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Acesso negado" });
@@ -324,7 +360,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   }
 
   // RBAC 5.2: Cliente não pode editar campos de tarefa diretamente (apenas ações de aprovação)
-  if (user?.growthRole === "CLIENT_OWNER") {
+  if (isClientViewer(user)) {
     res.status(403).json({ error: "Clientes não têm permissão para editar campos da tarefa" });
     return;
   }
@@ -337,185 +373,206 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   // Restrito só move a tarefa para outro cliente seu com o módulo de tarefas (nunca para "interna")
   if (
     isScopedUser(user) &&
-    req.body.clientId !== undefined &&
-    req.body.clientId !== original.clientId &&
-    (!req.body.clientId || !canAccessClient(user, req.body.clientId) || !hasModule(user, req.body.clientId, ["tasks"]))
+    has(body, "clientId") &&
+    body.clientId !== original.clientId &&
+    (!body.clientId || !canAccessClient(user, body.clientId) || !hasModule(user, body.clientId, ["tasks"]))
   ) {
     res.status(403).json({ error: "Acesso negado a este cliente", code: "CLIENT_ACCESS_DENIED" });
     return;
   }
 
-  const {
-    title,
-    descriptionMarkdown,
-    status,
-    priority,
-    kind,
-    area,
-    visibility,
-    clientId,
-    assignedUserId,
-    dueDate,
-    waitingReason,
-    timeEstimateMinutes,
-    timeSpentMinutes,
-    checklists,
-    attachments,
-  } = req.body;
+  // Tela desatualizada: o cliente manda a versão que tem (updatedAt); se o servidor já
+  // tem outra, 409 em vez de gravar por cima (ex.: checklist/anexos enviados inteiros).
+  if (typeof body.expectedUpdatedAt === "string" && body.expectedUpdatedAt !== (original.updatedAt ?? "")) {
+    throw new TaskConflictError();
+  }
 
-  const currentTask: MockTask = { ...original };
+  const orgId = user?.organizationId ?? null;
   const authorName = user?.name || "Usuário";
+  const next: MockTask = { ...original };
   const history: Prisma.TaskHistoryEventCreateManyInput[] = [];
+  const track = (type: string, from: unknown, to: unknown) =>
+    history.push(historyData({ taskId: id, type, from: from ?? null, to: to ?? null, authorName }));
 
-  if (title !== undefined) {
-    const trimmed = String(title ?? "").trim();
-    if (!trimmed || trimmed.length > 140) {
-      res.status(400).json({ error: "Título deve ter entre 1 e 140 caracteres" });
-      return;
+  if (has(body, "title")) {
+    const t = parseTitle(body.title);
+    if (t !== original.title) track("TITLE_CHANGED", original.title, t);
+    next.title = t;
+  }
+  if (has(body, "descriptionMarkdown")) next.descriptionMarkdown = parseOptionalText(body.descriptionMarkdown, "Descrição") ?? "";
+  if (has(body, "priority")) {
+    next.priority = parseEnum(body.priority, TASK_PRIORITIES, "prioridade");
+    if (next.priority !== original.priority) track("PRIORITY_CHANGED", original.priority, next.priority);
+  }
+  if (has(body, "area")) next.area = parseEnum(body.area, TASK_AREAS, "área");
+  if (has(body, "visibility")) {
+    next.visibility = parseEnum(body.visibility, TASK_VISIBILITIES, "visibilidade");
+    if (next.visibility !== original.visibility) track("VISIBILITY_CHANGED", original.visibility, next.visibility);
+  }
+  if (has(body, "clientId")) {
+    const c = body.clientId ? String(body.clientId) : null;
+    if (c !== (original.clientId ?? null)) {
+      if (c) await assertClientExists(c, orgId);
+      const names = c || original.clientId
+        ? await prisma.client.findMany({
+            where: { id: { in: [c, original.clientId].filter((v): v is string => Boolean(v)) } },
+            select: { id: true, name: true },
+          })
+        : [];
+      const nameOf = (cid: string | null | undefined) => (cid ? names.find((n) => n.id === cid)?.name ?? cid : "Interna");
+      track("CLIENT_CHANGED", nameOf(original.clientId), nameOf(c));
     }
-    currentTask.title = trimmed;
+    next.clientId = c;
   }
-
-  if (descriptionMarkdown !== undefined) currentTask.descriptionMarkdown = descriptionMarkdown;
-  if (priority !== undefined) currentTask.priority = priority;
-  if (kind !== undefined) currentTask.kind = kind;
-  if (area !== undefined) currentTask.area = area;
-  if (visibility !== undefined) currentTask.visibility = visibility;
-  if (clientId !== undefined) currentTask.clientId = clientId;
-
-  if (assignedUserId !== undefined && assignedUserId !== currentTask.assignedUserId) {
-    const ids = [currentTask.assignedUserId, assignedUserId].filter((v): v is string => Boolean(v));
-    const users = ids.length
-      ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
-      : [];
-    const nameOf = (uid: string | null | undefined) =>
-      uid ? users.find((u) => u.id === uid)?.name : "Sem responsável";
-    history.push(
-      historyData({
-        taskId: currentTask.id,
-        type: "ASSIGNEE_CHANGED",
-        from: nameOf(currentTask.assignedUserId),
-        to: nameOf(assignedUserId),
-        authorName,
-      })
-    );
-    currentTask.assignedUserId = assignedUserId;
+  if (has(body, "assignedUserId")) {
+    const a = body.assignedUserId ? String(body.assignedUserId) : null;
+    if (a !== (original.assignedUserId ?? null)) {
+      if (a) await assertAssignableUser(a, orgId);
+      const ids = [original.assignedUserId, a].filter((v): v is string => Boolean(v));
+      const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+      const nameOf = (uid: string | null | undefined) => (uid ? users.find((u) => u.id === uid)?.name ?? "Usuário removido" : "Sem responsável");
+      track("ASSIGNEE_CHANGED", nameOf(original.assignedUserId), nameOf(a));
+    }
+    next.assignedUserId = a;
   }
-
-  if (dueDate !== undefined && dueDate !== currentTask.dueDate) {
-    history.push(
-      historyData({
-        taskId: currentTask.id,
-        type: "DUE_DATE_CHANGED",
-        from: currentTask.dueDate,
-        to: dueDate,
-        authorName,
-      })
-    );
-    currentTask.dueDate = dueDate;
+  if (has(body, "dueDate")) {
+    next.dueDate = parseDueDate(body.dueDate);
+    if (next.dueDate !== (original.dueDate ?? null)) track("DUE_DATE_CHANGED", original.dueDate, next.dueDate);
   }
+  if (has(body, "waitingReason")) next.waitingReason = parseOptionalText(body.waitingReason, "Motivo", 500);
+  if (has(body, "timeEstimateMinutes")) next.timeEstimateMinutes = parseMinutes(body.timeEstimateMinutes, "Tempo estimado");
+  if (has(body, "timeSpentMinutes")) next.timeSpentMinutes = parseMinutes(body.timeSpentMinutes, "Tempo gasto");
+  if (has(body, "attachments")) next.attachments = parseAttachments(body.attachments);
+  if (has(body, "checklists")) next.checklists = parseChecklists(body.checklists);
 
-  if (waitingReason !== undefined) currentTask.waitingReason = waitingReason;
-  if (timeEstimateMinutes !== undefined) currentTask.timeEstimateMinutes = toInt(timeEstimateMinutes);
-  if (timeSpentMinutes !== undefined) currentTask.timeSpentMinutes = toInt(timeSpentMinutes);
-  if (attachments !== undefined) currentTask.attachments = attachments;
-
-  if (checklists !== undefined && Array.isArray(checklists)) {
-    currentTask.checklists = checklists.map((c: any, idx: number) => ({
-      id: c.id || genId(`chk_${idx}`),
-      title: c.title,
-      done: Boolean(c.done),
-      position: c.position !== undefined ? c.position : idx,
-    }));
+  // Tipo e recorrência
+  let endWholeSeries = false;
+  if (has(body, "kind") || has(body, "recurrence")) {
+    const kind = has(body, "kind") ? parseEnum(body.kind, TASK_KINDS, "tipo") : original.kind ?? "PROJECT";
+    if (kind === "RECURRING") {
+      if (has(body, "recurrence") && body.recurrence !== null) {
+        const rec = parseRecurrence(body.recurrence, next.dueDate || today);
+        if (JSON.stringify(rec) !== JSON.stringify(original.recurrence ?? null)) {
+          track("RECURRENCE_CHANGED", original.recurrence ?? null, rec);
+        }
+        next.recurrence = rec;
+      } else if (!original.recurrence) {
+        throw new TaskValidationError("Recorrência é obrigatória para tarefa recorrente");
+      }
+      if (original.status === "DONE" && (original.kind !== "RECURRING" || !original.seriesId || original.seriesEndedAt)) {
+        throw new TaskValidationError("Reabra a tarefa antes de torná-la recorrente (a série começa na próxima conclusão)");
+      }
+      // Projeto virando recorrente (ou série encerrada sendo retomada ao editar a recorrência): nova série
+      if (!original.seriesId || original.kind !== "RECURRING" || original.seriesEndedAt) {
+        next.seriesId = genId("ser");
+        next.seriesEndedAt = null;
+      }
+    } else if (original.kind === "RECURRING") {
+      // Recorrente virando projeto: a série acaba aqui
+      next.recurrence = null;
+      if (original.seriesId && !original.seriesEndedAt) endWholeSeries = true;
+    }
+    if (kind !== (original.kind ?? "PROJECT")) track("KIND_CHANGED", original.kind ?? "PROJECT", kind);
+    next.kind = kind;
   }
 
   let completedNow = false;
+  if (has(body, "status")) {
+    const status = parseEnum(body.status, TASK_STATUSES, "status");
+    if (status !== "WAITING") next.waitingReason = null;
 
-  if (status !== undefined) {
-    if (status === "AWAITING_APPROVAL") {
-      const effectiveVis = visibility !== undefined ? visibility : currentTask.visibility;
-      if (effectiveVis !== "CLIENT") {
-        res.status(400).json({ error: "Tarefas em aprovação precisam ter visibilidade visível ao cliente" });
-        return;
-      }
-    }
-
-    if (status === "WAITING") {
-      if (waitingReason !== undefined) currentTask.waitingReason = waitingReason;
-    } else {
-      currentTask.waitingReason = null;
-    }
-
-    if (status !== currentTask.status) {
+    if (status !== original.status) {
       // Regra 4: Bloquear reabertura de ocorrência antiga quando a seguinte já existe
-      if (currentTask.status === "DONE" && status !== "DONE") {
-        const reopenCheck = await validateCanReopen(currentTask);
+      if (original.status === "DONE") {
+        const reopenCheck = await validateCanReopen(original);
         if (!reopenCheck.canReopen) {
           res.status(400).json({ error: reopenCheck.error });
           return;
         }
+        // Reaberta deixa de estar aprovada
+        next.approvedAt = null;
+        next.approvedByUserId = null;
       }
-
-      history.push(
-        historyData({
-          taskId: currentTask.id,
-          type: "STATUS_CHANGED",
-          from: currentTask.status,
-          to: status,
-          authorName,
-        })
-      );
-      currentTask.status = status;
+      track("STATUS_CHANGED", original.status, status);
+      next.status = status;
       if (status === "DONE") {
-        currentTask.completedAt = nowIso();
+        next.completedAt = nowIso();
         completedNow = true;
       } else {
-        currentTask.completedAt = null;
+        next.completedAt = null;
       }
     }
-  } else if (waitingReason !== undefined) {
-    currentTask.waitingReason = waitingReason;
   }
 
-  currentTask.updatedAt = nowIso();
+  assertApprovalVisibility(next);
+  next.updatedAt = nowIso();
 
-  await prisma.$transaction(async (tx) => {
-    const { id: _id, ...data } = taskCreateData(currentTask);
-    await tx.task.update({ where: { id: currentTask.id }, data });
-
-    if (history.length > 0) {
-      await tx.taskHistoryEvent.createMany({ data: history });
+  // Só as colunas que mudaram
+  const before = taskCreateData(original) as Record<string, unknown>;
+  const after = taskCreateData(next) as Record<string, unknown>;
+  const data: Record<string, unknown> = {};
+  for (const key of Object.keys(after)) {
+    if (key === "id" || key === "createdAt") continue;
+    if (JSON.stringify(after[key]) !== JSON.stringify(before[key]) || after[key] !== before[key]) {
+      if (typeof after[key] === "object" && after[key] !== null && JSON.stringify(after[key]) === JSON.stringify(before[key])) continue;
+      data[key] = after[key];
     }
+  }
+  data.updatedAt = next.updatedAt;
 
-    // Regra 1 e 2: Criar próxima ocorrência da série recorrente
-    if (completedNow) {
-      await handleTaskCompletionRecurrence(currentTask, user, tx);
-    }
-
-    // Regra 5: Atualizar toda a série caso applyToSeries seja verdadeiro
-    if (req.body.applyToSeries === true && currentTask.seriesId) {
-      await tx.task.updateMany({
-        where: {
-          seriesId: currentTask.seriesId,
-          // Restrito: nunca altera ocorrências de outro cliente
-          ...(isScopedUser(user) ? { clientId: original.clientId } : {}),
-          status: { not: "DONE" },
-          id: { not: currentTask.id },
-          deletedAt: null,
-        },
-        data: {
-          ...(title !== undefined ? { title: currentTask.title } : {}),
-          ...(descriptionMarkdown !== undefined ? { descriptionMarkdown: currentTask.descriptionMarkdown ?? null } : {}),
-          ...(priority !== undefined ? { priority: currentTask.priority } : {}),
-          ...(area !== undefined ? { area: currentTask.area ?? null } : {}),
-          ...(visibility !== undefined ? { visibility: currentTask.visibility ?? null } : {}),
-          updatedAt: nowIso(),
-        },
+  await prisma
+    .$transaction(async (tx) => {
+      if (endWholeSeries && original.seriesId) await lockSeries(tx, original.seriesId);
+      const { count } = await tx.task.updateMany({
+        where: { id, deletedAt: null, updatedAt: original.updatedAt ?? null },
+        data: data as Prisma.TaskUpdateManyMutationInput,
       });
-    }
-  });
+      if (count === 0) throw new TaskConflictError();
 
-  res.json({ task: await enrichTask(currentTask, today) });
+      if (history.length > 0) await tx.taskHistoryEvent.createMany({ data: history });
+
+      if (endWholeSeries) {
+        const endedAt = nowIso();
+        await tx.task.updateMany({
+          where: { seriesId: original.seriesId!, deletedAt: null },
+          data: { seriesEndedAt: endedAt },
+        });
+        next.seriesEndedAt = endedAt;
+      }
+
+      // Regra 1 e 2: Criar próxima ocorrência da série recorrente
+      if (completedNow) await handleTaskCompletionRecurrence(next, user, tx);
+
+      // Regra 5: Atualizar toda a série caso applyToSeries seja verdadeiro
+      if (body.applyToSeries === true && next.seriesId) {
+        const seriesData = {
+          ...(has(body, "title") ? { title: next.title } : {}),
+          ...(has(body, "descriptionMarkdown") ? { descriptionMarkdown: next.descriptionMarkdown ?? null } : {}),
+          ...(has(body, "priority") ? { priority: next.priority } : {}),
+          ...(has(body, "area") ? { area: next.area ?? null } : {}),
+          ...(has(body, "visibility") ? { visibility: next.visibility ?? null } : {}),
+          ...(has(body, "assignedUserId") ? { assignedUserId: next.assignedUserId ?? null } : {}),
+        };
+        if (Object.keys(seriesData).length > 0) {
+          await tx.task.updateMany({
+            where: {
+              seriesId: next.seriesId,
+              // Restrito: nunca altera ocorrências de outro cliente
+              ...(isScopedUser(user) ? { clientId: original.clientId } : {}),
+              ...(seriesData.visibility === "INTERNAL"
+                ? { status: { notIn: ["DONE", "AWAITING_APPROVAL"] } }
+                : { status: { not: "DONE" } }),
+              id: { not: id },
+              deletedAt: null,
+            },
+            data: { ...seriesData, updatedAt: nowIso() },
+          });
+        }
+      }
+    })
+    .catch(mapUniqueViolation);
+
+  res.json({ task: await enrichTask(next, today) });
 }
 
 /**
@@ -526,30 +583,30 @@ export async function updateTaskStatus(req: Request, res: Response): Promise<voi
   return updateTask(req, res);
 }
 
+/** Carrega a tarefa para as ações de aprovação do cliente (approve/request-changes). */
+async function loadForApproval(req: Request, res: Response): Promise<MockTask | null> {
+  const user = req.user as any;
+  if (user?.growthRole === "CLIENT_ATTENDANT") {
+    res.status(403).json({ error: "Acesso negado" });
+    return null;
+  }
+  const task = await findActiveTask(String(req.params.id));
+  if (!task || isHiddenFromClient(user, task)) {
+    res.status(404).json({ error: "Tarefa não encontrada" });
+    return null;
+  }
+  return task;
+}
+
 /**
  * POST /api/tasks/:id/approve
  * Aprovação do cliente: move para DONE, grava approvedByUserId e approvedAt (spec 8.3)
  */
 export async function approveTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  const id = String(req.params.id);
   const today = todayDate();
-
-  if (user?.growthRole === "CLIENT_ATTENDANT") {
-    res.status(403).json({ error: "Acesso negado" });
-    return;
-  }
-
-  const task = await findActiveTask(id);
-  if (!task) {
-    res.status(404).json({ error: "Tarefa não encontrada" });
-    return;
-  }
-
-  if (isHiddenFromClient(user, task)) {
-    res.status(404).json({ error: "Tarefa não encontrada" });
-    return;
-  }
+  const task = await loadForApproval(req, res);
+  if (!task) return;
 
   if (task.status !== "AWAITING_APPROVAL") {
     res.status(409).json({ error: "Apenas tarefas em Aguardando Aprovação podem ser aprovadas" });
@@ -559,37 +616,41 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
   const now = nowIso();
   task.status = "DONE";
   task.completedAt = now;
-  task.approvedByUserId = user?.id || "usr_client";
+  task.approvedByUserId = user?.id || null;
   task.approvedAt = now;
   task.updatedAt = now;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.task.update({
-      where: { id: task.id },
-      data: {
-        status: task.status,
-        completedAt: task.completedAt,
-        approvedByUserId: task.approvedByUserId,
-        approvedAt: task.approvedAt,
-        updatedAt: task.updatedAt,
-      },
-    });
+  await prisma
+    .$transaction(async (tx) => {
+      // Condicional: duas aprovações simultâneas não geram duas próximas ocorrências
+      const { count } = await tx.task.updateMany({
+        where: { id: task.id, deletedAt: null, status: "AWAITING_APPROVAL" },
+        data: {
+          status: task.status,
+          completedAt: task.completedAt,
+          approvedByUserId: task.approvedByUserId,
+          approvedAt: task.approvedAt,
+          updatedAt: task.updatedAt,
+        },
+      });
+      if (count === 0) throw new TaskConflictError("Esta tarefa já não está aguardando aprovação. Recarregue.");
 
-    // Regra 1 e 2: Criar próxima ocorrência da série recorrente
-    await handleTaskCompletionRecurrence(task, user, tx);
+      await tx.taskHistoryEvent.create({
+        data: historyData({
+          taskId: task.id,
+          type: "APPROVED",
+          from: "AWAITING_APPROVAL",
+          to: "DONE",
+          authorName: user?.name || "Cliente",
+        }),
+      });
 
-    await tx.taskHistoryEvent.create({
-      data: historyData({
-        taskId: task.id,
-        type: "APPROVED",
-        from: "AWAITING_APPROVAL",
-        to: "DONE",
-        authorName: user?.name || "Cliente",
-      }),
-    });
-  });
+      // Regra 1 e 2: Criar próxima ocorrência da série recorrente
+      await handleTaskCompletionRecurrence(task, user, tx);
+    })
+    .catch(mapUniqueViolation);
 
-  res.json({ success: true, task: await enrichTask(task, today) });
+  res.json({ success: true, task: await enrichTask(task, today, isClientViewer(user)) });
 }
 
 /**
@@ -598,28 +659,17 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
  */
 export async function requestTaskChanges(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
-  const id = String(req.params.id);
   const today = todayDate();
+  const task = await loadForApproval(req, res);
+  if (!task) return;
 
-  if (user?.growthRole === "CLIENT_ATTENDANT") {
-    res.status(403).json({ error: "Acesso negado" });
-    return;
-  }
-
-  const task = await findActiveTask(id);
-  if (!task) {
-    res.status(404).json({ error: "Tarefa não encontrada" });
-    return;
-  }
-
-  if (isHiddenFromClient(user, task)) {
-    res.status(404).json({ error: "Tarefa não encontrada" });
-    return;
-  }
-
-  const { comment } = req.body;
-  if (!comment || !String(comment).trim()) {
+  const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
+  if (!comment) {
     res.status(400).json({ error: "Comentário é obrigatório para pedir ajuste" });
+    return;
+  }
+  if (comment.length > 5000) {
+    res.status(400).json({ error: "Comentário muito longo (máx. 5000 caracteres)" });
     return;
   }
 
@@ -632,22 +682,25 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
   task.status = "IN_PROGRESS";
   task.updatedAt = now;
 
-  await prisma.$transaction([
-    prisma.task.update({ where: { id: task.id }, data: { status: task.status, updatedAt: now } }),
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.task.updateMany({
+      where: { id: task.id, deletedAt: null, status: "AWAITING_APPROVAL" },
+      data: { status: task.status, updatedAt: now },
+    });
+    if (count === 0) throw new TaskConflictError("Esta tarefa já não está aguardando aprovação. Recarregue.");
     // Registrar comentário público (cliente vê)
-    prisma.taskComment.create({
+    await tx.taskComment.create({
       data: {
         id: genId("cmt"),
         taskId: task.id,
-        authorId: user?.id || "usr_client",
+        authorId: user?.id || "",
         authorName: user?.name || "Cliente",
-        body: String(comment).trim(),
+        body: comment,
         internal: false,
         createdAt: now,
       },
-    }),
-    // Registrar no histórico
-    prisma.taskHistoryEvent.create({
+    });
+    await tx.taskHistoryEvent.create({
       data: historyData({
         taskId: task.id,
         type: "CHANGES_REQUESTED",
@@ -656,15 +709,17 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
         authorName: user?.name || "Cliente",
         createdAt: now,
       }),
-    }),
-  ]);
+    });
+  });
 
-  res.json({ success: true, task: await enrichTask(task, today) });
+  res.json({ success: true, task: await enrichTask(task, today, isClientViewer(user)) });
 }
 
 
 /**
  * PATCH /api/tasks/:id/checklist/:checklistId
+ * Alterna um item lendo e gravando com guarda de versão (cliques rápidos em itens
+ * diferentes não se apagam: em caso de corrida, relê e tenta de novo).
  */
 export async function toggleChecklistItem(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
@@ -678,32 +733,41 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
     return;
   }
 
-  const task = await findActiveTask(id);
-  if (!task || !task.checklists || isHiddenFromClient(user, task)) {
-    res.status(404).json({ error: "Tarefa ou checklist não encontrado" });
-    return;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const task = await findActiveTask(id);
+    if (!task || !task.checklists || isHiddenFromClient(user, task)) {
+      res.status(404).json({ error: "Tarefa ou checklist não encontrado" });
+      return;
+    }
+
+    const item = task.checklists.find((c) => c.id === checklistId);
+    if (!item) {
+      res.status(404).json({ error: "Item do checklist não encontrado" });
+      return;
+    }
+
+    const previousUpdatedAt = task.updatedAt ?? null;
+    item.done = !item.done;
+    task.updatedAt = nowIso();
+
+    const { count } = await prisma.task.updateMany({
+      where: { id: task.id, deletedAt: null, updatedAt: previousUpdatedAt },
+      data: { checklists: toJson(task.checklists), updatedAt: task.updatedAt },
+    });
+    if (count === 1) {
+      res.json({ success: true, task: await enrichTask(task, today) });
+      return;
+    }
   }
 
-  const item = task.checklists.find((c) => c.id === checklistId);
-  if (!item) {
-    res.status(404).json({ error: "Item do checklist não encontrado" });
-    return;
-  }
-
-  item.done = !item.done;
-  task.updatedAt = nowIso();
-
-  await prisma.task.update({
-    where: { id: task.id },
-    data: { checklists: toJson(task.checklists), updatedAt: task.updatedAt },
-  });
-
-  res.json({ success: true, task: await enrichTask(task, today) });
+  throw new TaskConflictError();
 }
 
 /**
  * DELETE /api/tasks/:id
  * Exclusão lógica (deletedAt) restrita a papéis de agência. Retorna 204.
+ * Excluir a ocorrência aberta de uma série ativa encerra a série (senão ela pararia
+ * em silêncio, já que a próxima só nasce na conclusão).
  */
 export async function deleteTask(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
@@ -714,15 +778,28 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const { count } = await prisma.task.updateMany({
-    // Restrito só exclui tarefas do cliente-alvo
-    where: { id, deletedAt: null, ...(isScopedUser(user) ? { clientId: user.clientId || "" } : {}) },
-    data: { deletedAt: nowIso() },
-  });
-  if (count === 0) {
+  const scope = { id, deletedAt: null, ...(isScopedUser(user) ? { clientId: user.clientId || "" } : {}) };
+  const task = await prisma.task.findFirst({ where: scope, select: { seriesId: true, seriesEndedAt: true, status: true } });
+  if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
   }
+
+  const now = nowIso();
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.task.updateMany({ where: scope, data: { deletedAt: now, updatedAt: now } });
+    if (count === 0) throw new TaskConflictError("A tarefa já foi excluída.");
+    await tx.taskHistoryEvent.create({
+      data: historyData({ taskId: id, type: "DELETED", authorName: user?.name || "Usuário", createdAt: now }),
+    });
+    if (task.seriesId && !task.seriesEndedAt && task.status !== "DONE") {
+      await lockSeries(tx, task.seriesId);
+      await tx.task.updateMany({
+        where: { seriesId: task.seriesId, deletedAt: null },
+        data: { seriesEndedAt: now },
+      });
+    }
+  });
 
   res.status(204).send();
 }
@@ -782,9 +859,13 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
     return;
   }
 
-  const { body, internal } = req.body;
-  if (!body || !String(body).trim()) {
+  const { body, internal } = req.body ?? {};
+  if (typeof body !== "string" || !body.trim()) {
     res.status(400).json({ error: "Comentário não pode estar vazio" });
+    return;
+  }
+  if (body.length > 5000) {
+    res.status(400).json({ error: "Comentário muito longo (máx. 5000 caracteres)" });
     return;
   }
 
@@ -795,7 +876,7 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
     id: genId("cmt"),
     taskId: id,
     authorId: user?.id ?? "",
-    authorName: user?.name || "Gisley Fernandes",
+    authorName: user?.name || "Usuário",
     body: String(body).trim(),
     internal: isInternal,
     createdAt: nowIso(),

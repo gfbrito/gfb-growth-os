@@ -100,7 +100,6 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
 
   // Prevenção automática e tarefas de sistema (spec 10.1 & A5.1)
   if (inst.status === "DISCONNECTED") {
-    // await defensivo: o serviço de tarefas pode ter virado assíncrono na migração
     await ensureSystemTask({
       // Chip compartilhado (sem cliente) gera tarefa interna da agência
       clientId: inst.clientId ?? null,
@@ -108,7 +107,8 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
       title: `Reconectar chip ${inst.name || instanceKey}`,
       area: "WHATSAPP",
       priority: "URGENT",
-      link: "/whatsapp/chips",
+      // "aba:subaba" — o frontend navega até a tela de aquecimento/chips
+      link: "whatsapp:heater",
     });
   } else if (inst.status === "CONNECTED") {
     await resolveSystemTask(`instance-down:${instanceKey}`);

@@ -11,9 +11,18 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-/** Data pura "YYYY-MM-DD" (UTC). */
-export function todayDate(): string {
-  return new Date().toISOString().split("T")[0];
+/** Fuso de negócio da agência: o "hoje" das tarefas vira à meia-noite de Brasília, não às 21h (UTC). */
+export const BUSINESS_TIME_ZONE = "America/Sao_Paulo";
+const businessDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BUSINESS_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Data pura "YYYY-MM-DD" no fuso de negócio (America/Sao_Paulo). */
+export function todayDate(now: Date = new Date()): string {
+  return businessDateFormat.format(now);
 }
 
 /** Gera um id com prefixo legível, no mesmo estilo dos ids do mock (ex: "task_..."). */

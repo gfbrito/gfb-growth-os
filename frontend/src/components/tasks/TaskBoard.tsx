@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Kanban,
   List as ListIcon,
@@ -29,13 +29,15 @@ import {
   STATUS_CONFIG,
   PRIORITY_CONFIG,
   AREA_CONFIG,
+  isAgencyViewer,
 } from './taskTypes';
 import {
   fetchTasks,
   fetchAssignableUsers,
   createTask,
   updateTask,
-  updateTaskStatus,
+  fetchTaskById,
+  isTaskConflict,
   toggleChecklistItem,
   deleteTask,
   fetchTaskConfig,
@@ -57,18 +59,32 @@ const KANBAN_COLUMNS: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'AWAITIN
 
 export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutines = true }: TaskBoardProps) {
   const isAgencyScope = scope.kind === 'agency';
+  const scopeClientId = scope.kind === 'client' ? scope.clientId : null;
   const isAgencyMaster = viewerRole === 'MASTER_AGENCY';
+  const isAgencyRole = isAgencyViewer(viewerRole);
   const isAttendant = viewerRole === 'CLIENT_ATTENDANT';
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [counts, setCounts] = useState<TaskCounts>({ open: 0, overdue: 0, awaitingApproval: 0, dueToday: 0 });
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [timeTrackingEnabled, setTimeTrackingEnabled] = useState(false);
-  const [dropError, setDropError] = useState<string | null>(null);
+  // Aviso flutuante (acima de qualquer overlay): erros de arrastar/soltar e conflitos
+  const [toast, setToast] = useState<{ message: string; tone: 'error' | 'info' } | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+
+  const showToast = useCallback((message: string, tone: 'error' | 'info' = 'error') => {
+    setToast({ message, tone });
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
 
   // View & Filter States
   const [viewMode, setViewMode] = useState<'KANBAN' | 'LIST'>('KANBAN');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState<string>('ALL');
   const [filterArea, setFilterArea] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -77,6 +93,12 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
   const [filterAssignee, setFilterAssignee] = useState<string>('ALL');
   const [filterOverdue, setFilterOverdue] = useState<boolean>(false);
   const [filterDueToday, setFilterDueToday] = useState<boolean>(false);
+
+  // Busca com debounce de 300ms
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [searchQuery]);
 
   // Grouping state for List View (spec 8.4)
   const [groupBy, setGroupBy] = useState<'CLIENT' | 'ASSIGNEE' | 'NONE'>('CLIENT');
@@ -105,24 +127,26 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
   // Fetch assignable users
   useEffect(() => {
+    if (!isAgencyRole) return;
     fetchAssignableUsers(viewerRole)
       .then((res) => setAssignableUsers(res.users || []))
       .catch(console.error);
-  }, [viewerRole]);
+  }, [viewerRole, isAgencyRole]);
 
   // Fetch agency clients for the agency selector
   useEffect(() => {
     if (isAgencyScope) {
-      fetch('/api/dashboard/agency', { headers: { 'X-User-Role': viewerRole } })
+      fetch('/api/clients')
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
-          if (data?.clients) {
-            setAgencyClients(data.clients.map((c: any) => ({ id: c.id, name: c.name })));
+          const list = Array.isArray(data) ? data : data?.clients;
+          if (Array.isArray(list)) {
+            setAgencyClients(list.map((c: any) => ({ id: c.id, name: c.tradeName || c.name })));
           }
         })
         .catch(console.error);
     }
-  }, [isAgencyScope, viewerRole]);
+  }, [isAgencyScope]);
 
   // Toggle time tracking
   const handleToggleTimeTracking = async () => {
@@ -131,11 +155,14 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       const res = await updateTaskConfig(nextVal, viewerRole);
       setTimeTrackingEnabled(res.timeTrackingEnabled);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar apontamento de tempo');
+      showToast(err?.message || 'Erro ao alterar apontamento de tempo');
     }
   };
 
-  // Load tasks function
+  // Carregamento com descarte de respostas antigas (busca/filtros trocados no meio)
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+
   const loadData = useCallback(async () => {
     if (isAttendant) {
       setTasks([]);
@@ -144,10 +171,15 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       return;
     }
 
+    const seq = ++loadSeqRef.current;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     try {
       setLoading(true);
       const params: any = {
-        q: searchQuery || undefined,
+        q: debouncedSearch || undefined,
         priority: filterPriority !== 'ALL' ? filterPriority : undefined,
         area: filterArea !== 'ALL' ? filterArea : undefined,
         status: filterStatus !== 'ALL' ? filterStatus : undefined,
@@ -157,23 +189,35 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         dueToday: filterDueToday || undefined,
       };
 
-      if (scope.kind === 'client') {
-        params.clientId = scope.clientId;
+      if (scopeClientId) {
+        params.clientId = scopeClientId;
       } else if (filterClient !== 'ALL') {
         params.clientId = filterClient;
       }
 
-      const res = await fetchTasks(params, viewerRole);
-      setTasks(res.tasks || []);
+      const res = await fetchTasks(params, viewerRole, controller.signal);
+      if (seq !== loadSeqRef.current) return;
+      const nextTasks = res.tasks || [];
+      setTasks(nextTasks);
       setCounts(res.counts || { open: 0, overdue: 0, awaitingApproval: 0, dueToday: 0 });
-    } catch (err) {
+      setLoadError(null);
+      setHasLoaded(true);
+      // Mantém o drawer em sincronia com a versão recarregada da tarefa
+      setSelectedTask((prev) => (prev ? nextTasks.find((t) => t.id === prev.id) || prev : prev));
+    } catch (err: any) {
+      if (seq !== loadSeqRef.current || err?.name === 'AbortError') return;
       console.error('Error fetching tasks:', err);
+      setLoadError(
+        err instanceof TypeError || /failed to fetch|network/i.test(String(err?.message))
+          ? 'Sem conexão com o servidor. Verifique a internet e tente novamente.'
+          : err?.message || 'Falha ao carregar tarefas',
+      );
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [
     isAttendant,
-    searchQuery,
+    debouncedSearch,
     filterPriority,
     filterArea,
     filterStatus,
@@ -182,7 +226,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
     filterOverdue,
     filterDueToday,
     filterClient,
-    scope,
+    scopeClientId,
     viewerRole,
   ]);
 
@@ -190,79 +234,141 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
     loadData();
   }, [loadData]);
 
+  useEffect(() => () => loadAbortRef.current?.abort(), []);
+
+  // Aplica a versão do servidor de uma tarefa na lista e no drawer
+  const applyTask = useCallback((updated: Task) => {
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)));
+    setSelectedTask((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
+  }, []);
+
+  /**
+   * Trata erro de mutação: no 409 (tarefa alterada por outra pessoa) recarrega lista e tarefa
+   * e devolve um erro com mensagem amigável. Sempre relança para quem chamou mostrar o erro.
+   */
+  const handleMutationError = useCallback(
+    async (taskId: string, err: unknown): Promise<never> => {
+      if (isTaskConflict(err)) {
+        const msg = 'A tarefa foi alterada por outra pessoa, recarregando…';
+        loadData();
+        try {
+          const fresh = await fetchTaskById(taskId, viewerRole);
+          if (fresh?.task) applyTask(fresh.task);
+        } catch {
+          /* a lista recarregada já resolve */
+        }
+        throw new Error(msg);
+      }
+      throw err instanceof Error ? err : new Error('Erro ao atualizar tarefa');
+    },
+    [loadData, viewerRole, applyTask],
+  );
+
   // Task Actions
   const handleSaveTask = async (taskData: Partial<Task>) => {
-    if (taskToEdit) {
-      await updateTask(taskToEdit.id, taskData, viewerRole);
-    } else {
-      await createTask(taskData, viewerRole);
+    try {
+      if (taskToEdit) {
+        const res = await updateTask(taskToEdit.id, taskData, viewerRole);
+        if (res?.task) applyTask(res.task);
+      } else {
+        await createTask(taskData, viewerRole);
+      }
+    } catch (err) {
+      if (taskToEdit) await handleMutationError(taskToEdit.id, err);
+      throw err;
     }
-    await loadData();
+    loadData();
     setIsFormOpen(false);
     setTaskToEdit(null);
   };
 
+  /** Atualização parcial vinda do drawer. Lança erro para o drawer exibir. */
   const handleUpdateTask = async (taskId: string, partial: Partial<Task>) => {
-    const res = await updateTask(taskId, partial, viewerRole);
-    if (res?.task) {
-      setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
-      if (selectedTask && selectedTask.id === taskId) {
-        setSelectedTask(res.task);
-      }
+    try {
+      const res = await updateTask(taskId, partial, viewerRole);
+      if (res?.task) applyTask(res.task);
+    } catch (err) {
+      await handleMutationError(taskId, err);
     }
+    // contadores e lista podem mudar (status, prazo, etc.)
+    loadData();
   };
 
-  // Drag and Drop with Rollback (A2.3)
-  const handleStatusChange = async (taskId: string, newStatus: TaskStatus) => {
-    const prevTasks = [...tasks];
-    const prevSelected = selectedTask ? { ...selectedTask } : null;
+  /**
+   * Mudança de status com as mesmas regras no drawer e no arrastar do quadro:
+   * WAITING pede o motivo; AWAITING_APPROVAL de tarefa interna pede confirmação para torná-la visível.
+   * Retorna false se a pessoa cancelou.
+   */
+  const requestStatusChange = async (task: Task, targetStatus: TaskStatus): Promise<boolean> => {
+    if (task.status === targetStatus) return false;
 
-    // Optimistic UI update
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, status: newStatus } : t))
-    );
-    if (selectedTask && selectedTask.id === taskId) {
-      setSelectedTask((prev) => (prev ? { ...prev, status: newStatus } : null));
+    let partial: Partial<Task> = { status: targetStatus };
+    if (targetStatus === 'WAITING') {
+      const reason = window.prompt('O que estamos esperando? (Obrigatório)');
+      if (reason === null) return false;
+      if (!reason.trim()) {
+        throw new Error('É obrigatório informar o que estamos esperando.');
+      }
+      partial = { status: 'WAITING', waitingReason: reason.trim() };
+    } else if (targetStatus === 'AWAITING_APPROVAL' && task.visibility === 'INTERNAL') {
+      if (!task.clientId) {
+        throw new Error('Tarefa interna sem cliente não pode ir para aprovação do cliente.');
+      }
+      const ok = window.confirm('Esta tarefa é interna. Torná-la visível ao cliente para pedir aprovação?');
+      if (!ok) return false;
+      partial = { status: 'AWAITING_APPROVAL', visibility: 'CLIENT' };
     }
 
+    // Atualização otimista com desfazer em caso de erro
+    const prevTask = task;
+    applyTask({ ...task, ...partial } as Task);
     try {
-      setDropError(null);
-      await updateTaskStatus(taskId, newStatus, viewerRole);
-      await loadData();
+      await handleUpdateTask(task.id, partial);
+    } catch (err) {
+      // No 409 a versão do servidor já foi aplicada; desfazer traria de volta a cópia velha
+      if (!isTaskConflict(err)) applyTask(prevTask);
+      throw err;
+    }
+    return true;
+  };
+
+  // Drop do kanban: mesma lógica do drawer; ignora soltar na mesma coluna
+  const handleDropStatus = async (taskId: string, newStatus: TaskStatus) => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || task.status === newStatus) return;
+    try {
+      await requestStatusChange(task, newStatus);
     } catch (err: any) {
-      console.error('Status change failed, rolling back:', err);
-      // Rollback to original state
-      setTasks(prevTasks);
-      if (prevSelected) setSelectedTask(prevSelected);
-      setDropError(err.message || 'Erro ao mover tarefa. A alteração foi desfeita.');
-      setTimeout(() => setDropError(null), 4000);
+      showToast(err?.message || 'Erro ao mover tarefa. A alteração foi desfeita.');
     }
   };
 
   const handleToggleChecklist = async (taskId: string, checklistId: string) => {
     try {
       const res = await toggleChecklistItem(taskId, checklistId, viewerRole);
-      if (res?.task) {
-        setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
-        if (selectedTask && selectedTask.id === taskId) {
-          setSelectedTask(res.task);
-        }
-      }
+      if (res?.task) applyTask(res.task);
     } catch (err) {
-      console.error(err);
+      await handleMutationError(taskId, err);
     }
+    loadData();
   };
 
+  /** Exclui; lança erro (o drawer continua aberto mostrando a falha). */
   const handleDelete = async (taskId: string) => {
     try {
       await deleteTask(taskId, viewerRole);
-      await loadData();
-      if (selectedTask && selectedTask.id === taskId) {
-        setSelectedTask(null);
-      }
     } catch (err) {
-      console.error(err);
+      await handleMutationError(taskId, err);
     }
+    setSelectedTask((prev) => (prev && prev.id === taskId ? null : prev));
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    loadData();
+  };
+
+  /** Tarefa já atualizada pelo servidor (aprovar, pedir ajuste, comentar): aplica e recarrega. */
+  const handleTaskChanged = (updated: Task) => {
+    applyTask(updated);
+    loadData();
   };
 
   // Sorted tasks for List View (due date ascending, overdue first)
@@ -302,12 +408,19 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Error alert banner (e.g. rollback notice) */}
-      {dropError && (
+      {/* Aviso flutuante: fica acima do overlay do drawer e dos modais */}
+      {toast && (
         <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
           style={{
-            background: 'rgba(244, 63, 94, 0.15)',
-            border: '1px solid #F43F5E',
+            position: 'fixed',
+            top: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 10050,
+            maxWidth: 'calc(100vw - 32px)',
+            background: toast.tone === 'error' ? '#3B0D18' : '#0C2A3A',
+            border: `1px solid ${toast.tone === 'error' ? '#F43F5E' : '#38BDF8'}`,
             borderRadius: '10px',
             padding: '12px 16px',
             color: '#fff',
@@ -315,10 +428,19 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
           }}
         >
-          <AlertCircle size={16} color="#F43F5E" />
-          <span>{dropError}</span>
+          <AlertCircle size={16} color={toast.tone === 'error' ? '#F43F5E' : '#38BDF8'} />
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Fechar aviso"
+            style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', marginLeft: '6px' }}
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -340,8 +462,8 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               <CheckCircle2 size={11} />
               GESTÃO DE SPRINT
             </span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-              Sincronizado em tempo real com o backend
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }} aria-live="polite">
+              {loading ? 'Carregando tarefas…' : loadError ? 'Falha ao atualizar' : 'Sincronizado com o servidor'}
             </span>
           </div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>
@@ -642,7 +764,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           </select>
 
           {/* Assignee Filter (spec 8.4) */}
-          {isAgencyScope && (
+          {isAgencyRole && (
             <select
               value={filterAssignee}
               onChange={(e) => setFilterAssignee(e.target.value)}
@@ -763,7 +885,24 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       </div>
 
       {/* Main Board View */}
-      {viewMode === 'KANBAN' ? (
+      {loadError ? (
+        <div
+          className="glass-panel"
+          role="alert"
+          style={{ padding: '32px', textAlign: 'center', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}
+        >
+          <AlertCircle size={22} color="#F43F5E" />
+          <div style={{ color: '#fff', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
+          <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>{loadError}</div>
+          <button className="btn btn-secondary" onClick={() => loadData()} disabled={loading} style={{ fontSize: '0.8rem' }}>
+            {loading ? 'Tentando…' : 'Tentar novamente'}
+          </button>
+        </div>
+      ) : !hasLoaded ? (
+        <div className="glass-panel" role="status" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: '12px' }}>
+          Carregando tarefas…
+        </div>
+      ) : viewMode === 'KANBAN' ? (
         /* KANBAN BOARD WITH HTML5 DRAG AND DROP */
         <div
           style={{
@@ -780,17 +919,25 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             return (
               <div
                 key={columnStatus}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const taskId = e.dataTransfer.getData('text/plain');
-                  if (taskId) {
-                    handleStatusChange(taskId, columnStatus);
-                  }
-                }}
+                onDragOver={
+                  isAgencyRole
+                    ? (e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                      }
+                    : undefined
+                }
+                onDrop={
+                  isAgencyRole
+                    ? (e) => {
+                        e.preventDefault();
+                        const taskId = e.dataTransfer.getData('text/plain');
+                        if (taskId) {
+                          handleDropStatus(taskId, columnStatus);
+                        }
+                      }
+                    : undefined
+                }
                 style={{
                   background: 'rgba(11, 17, 32, 0.65)',
                   border: '1px solid var(--border-subtle)',
@@ -863,7 +1010,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         borderRadius: '10px',
                       }}
                     >
-                      Arraste uma tarefa aqui
+                      {isAgencyRole ? 'Arraste uma tarefa aqui' : 'Nenhuma tarefa'}
                     </div>
                   )}
                 </div>
@@ -1186,10 +1333,13 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       <TaskDetailDrawer
         task={selectedTask}
         onClose={() => setSelectedTask(null)}
-        onUpdateStatus={handleStatusChange}
+        onRequestStatusChange={requestStatusChange}
         onToggleChecklist={handleToggleChecklist}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDelete}
+        onTaskChanged={handleTaskChanged}
+        onReload={loadData}
+        canManageRoutines={canManageRoutines}
         onEditTask={(t) => {
           setSelectedTask(null);
           setTaskToEdit(t);
@@ -1220,8 +1370,15 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       <TaskRoutinesModal
         isOpen={isRoutinesModalOpen}
         onClose={() => setIsRoutinesModalOpen(false)}
-        clients={agencyClients}
-        currentClientId={scope.kind === 'client' ? scope.clientId : filterClient !== 'ALL' ? filterClient : undefined}
+        clients={scope.kind === 'client' ? [{ id: scope.clientId, name: scope.clientName }] : agencyClients}
+        currentClientId={
+          scope.kind === 'client'
+            ? scope.clientId
+            : filterClient !== 'ALL' && filterClient !== 'internal'
+            ? filterClient
+            : undefined
+        }
+        allowAgencyTarget={isAgencyScope}
         viewerRole={viewerRole}
         onRoutinesChanged={loadData}
       />

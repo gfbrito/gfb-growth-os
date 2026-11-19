@@ -31,14 +31,37 @@ import {
   deleteTaskRoutine,
   fetchClientRoutines,
   setClientRoutine,
+  fetchAgencyRoutines,
+  setAgencyRoutine,
   fetchAssignableUsers,
 } from './taskApi';
+
+/** Valor do seletor de destino que representa a própria agência (rotinas internas). */
+const AGENCY_TARGET = '__agency__';
+
+/** O backend não aceita kind nos modelos: remove antes de enviar (inclusive de modelos antigos). */
+function sanitizeTemplates(templates: TaskRoutineTemplate[], checklistDrafts: Record<string, string>): TaskRoutineTemplate[] {
+  return templates.map((tpl) => {
+    const { kind: _kind, ...rest } = tpl;
+    const raw = checklistDrafts[tpl.id];
+    const defaultChecklists =
+      raw !== undefined
+        ? raw
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+        : tpl.defaultChecklists || [];
+    return { ...rest, descriptionMarkdown: tpl.descriptionMarkdown || '', defaultChecklists };
+  });
+}
 
 interface TaskRoutinesModalProps {
   isOpen: boolean;
   onClose: () => void;
   clients: Array<{ id: string; name: string }>;
   currentClientId?: string | null;
+  /** Escopo da agência: permite ativar rotinas para a própria agência (tarefas internas). */
+  allowAgencyTarget?: boolean;
   viewerRole?: string;
   onRoutinesChanged?: () => void;
 }
@@ -48,6 +71,7 @@ export function TaskRoutinesModal({
   onClose,
   clients,
   currentClientId,
+  allowAgencyTarget = false,
   viewerRole = 'MASTER_AGENCY',
   onRoutinesChanged,
 }: TaskRoutinesModalProps) {
@@ -58,9 +82,16 @@ export function TaskRoutinesModal({
 
   // Selected client for activation tab
   const [selectedClientId, setSelectedClientId] = useState<string>(
-    currentClientId || (clients[0]?.id || '')
+    currentClientId || (allowAgencyTarget ? AGENCY_TARGET : clients[0]?.id || '')
   );
   const [clientSubscriptions, setClientSubscriptions] = useState<any[]>([]);
+  const [subscriptionsLoading, setSubscriptionsLoading] = useState(false);
+  const [subscriptionsError, setSubscriptionsError] = useState<string | null>(null);
+  // Responsável escolhido para ativar cada rotina (routineId -> userId; '' = sem responsável)
+  const [activationAssignee, setActivationAssignee] = useState<Record<string, string>>({});
+  const [togglingRoutineId, setTogglingRoutineId] = useState<string | null>(null);
+  // Texto bruto do checklist de cada modelo (um item por linha), convertido só ao salvar
+  const [checklistDrafts, setChecklistDrafts] = useState<Record<string, string>>({});
 
   // Routine editor modal
   const [isEditingRoutine, setIsEditingRoutine] = useState(false);
@@ -81,10 +112,23 @@ export function TaskRoutinesModal({
     }
   }, [isOpen, viewerRole]);
 
+  // Ao abrir, sincroniza o destino com o cliente atual (ou o primeiro disponível)
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedClientId((prev) => {
+      if (currentClientId) return currentClientId;
+      if (prev === AGENCY_TARGET && allowAgencyTarget) return prev;
+      if (prev && clients.some((c) => c.id === prev)) return prev;
+      return allowAgencyTarget ? AGENCY_TARGET : clients[0]?.id || '';
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, currentClientId, allowAgencyTarget, clients.length]);
+
   useEffect(() => {
     if (isOpen && activeTab === 'client_activation' && selectedClientId) {
       loadClientSubscriptions(selectedClientId);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, activeTab, selectedClientId]);
 
   const loadRoutines = async () => {
@@ -99,12 +143,21 @@ export function TaskRoutinesModal({
     }
   };
 
-  const loadClientSubscriptions = async (clientId: string) => {
+  const loadClientSubscriptions = async (targetId: string) => {
+    setSubscriptionsLoading(true);
+    setSubscriptionsError(null);
     try {
-      const res = await fetchClientRoutines(clientId, viewerRole);
+      const res =
+        targetId === AGENCY_TARGET
+          ? await fetchAgencyRoutines(viewerRole)
+          : await fetchClientRoutines(targetId, viewerRole);
       setClientSubscriptions(res.subscriptions || []);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setClientSubscriptions([]);
+      setSubscriptionsError(err?.message || 'Erro ao carregar as rotinas ativas.');
+    } finally {
+      setSubscriptionsLoading(false);
     }
   };
 
@@ -120,7 +173,6 @@ export function TaskRoutinesModal({
         id: `tpl_${Date.now()}`,
         title: '',
         descriptionMarkdown: '',
-        kind: 'ROUTINE',
         area: 'META_ADS',
         priority: 'NORMAL',
         visibility: 'INTERNAL',
@@ -129,6 +181,7 @@ export function TaskRoutinesModal({
         defaultChecklists: ['Verificar métricas do dia anterior'],
       },
     ]);
+    setChecklistDrafts({});
     setIsEditingRoutine(true);
   };
 
@@ -136,7 +189,9 @@ export function TaskRoutinesModal({
     setRoutineFormId(rtn.id);
     setRoutineFormName(rtn.name);
     setRoutineFormDesc(rtn.description || '');
-    setRoutineTemplates(rtn.templates || []);
+    // Garante id em cada modelo (o rascunho do checklist é indexado por id)
+    setRoutineTemplates((rtn.templates || []).map((t, i) => (t.id ? t : { ...t, id: `tpl_${Date.now()}_${i}` })));
+    setChecklistDrafts({});
     setIsEditingRoutine(true);
   };
 
@@ -168,6 +223,7 @@ export function TaskRoutinesModal({
       }
     }
 
+    const templates = sanitizeTemplates(routineTemplates, checklistDrafts);
     try {
       if (routineFormId) {
         await updateTaskRoutine(
@@ -175,7 +231,7 @@ export function TaskRoutinesModal({
           {
             name: routineFormName.trim(),
             description: routineFormDesc.trim(),
-            templates: routineTemplates,
+            templates,
           },
           viewerRole
         );
@@ -184,7 +240,7 @@ export function TaskRoutinesModal({
           {
             name: routineFormName.trim(),
             description: routineFormDesc.trim(),
-            templates: routineTemplates,
+            templates,
           },
           viewerRole
         );
@@ -205,7 +261,6 @@ export function TaskRoutinesModal({
         id: `tpl_${Date.now()}`,
         title: '',
         descriptionMarkdown: '',
-        kind: 'ROUTINE',
         area: 'META_ADS',
         priority: 'NORMAL',
         visibility: 'INTERNAL',
@@ -228,33 +283,41 @@ export function TaskRoutinesModal({
     setRoutineTemplates((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Toggle routine for client
-  const handleToggleClientRoutine = async (routineId: string, currentEnabled: boolean, defaultAssignee?: string | null) => {
+  // Liga/desliga rotina para o cliente selecionado (ou para a agência)
+  const handleToggleClientRoutine = async (routineId: string, currentEnabled: boolean) => {
     if (!selectedClientId) return;
     const newEnabled = !currentEnabled;
-
-    let assigneeToUse = defaultAssignee;
-    if (newEnabled && !assigneeToUse) {
-      assigneeToUse = assignableUsers[0]?.id || null;
+    if (!newEnabled) {
+      const ok = window.confirm(
+        'Desligar esta rotina? As séries serão encerradas e as ocorrências ainda não iniciadas (A Fazer) serão removidas.'
+      );
+      if (!ok) return;
     }
+    const assigneeToUse = newEnabled ? activationAssignee[routineId] || '' : '';
 
     try {
-      const res = await setClientRoutine(
-        selectedClientId,
-        routineId,
-        {
-          enabled: newEnabled,
-          assignedUserId: assigneeToUse || undefined,
-        },
-        viewerRole
-      );
+      setTogglingRoutineId(routineId);
+      const payload = { enabled: newEnabled, assignedUserId: assigneeToUse || undefined };
+      const res =
+        selectedClientId === AGENCY_TARGET
+          ? await setAgencyRoutine(routineId, payload, viewerRole)
+          : await setClientRoutine(selectedClientId, routineId, payload, viewerRole);
 
-      setBannerMessage(res.enabled ? 'Rotina ativada com sucesso!' : 'Rotina desativada.');
+      let msg = res.enabled ? 'Rotina ativada com sucesso!' : 'Rotina desativada.';
+      if (res.enabled && typeof res.createdCount === 'number') {
+        msg =
+          res.createdCount > 0
+            ? `Rotina ativada: ${res.createdCount} tarefa(s) criada(s).`
+            : 'Rotina já estava ativa — nenhuma tarefa nova criada.';
+      }
+      setBannerMessage(msg);
       setTimeout(() => setBannerMessage(null), 4000);
       await loadClientSubscriptions(selectedClientId);
       if (onRoutinesChanged) onRoutinesChanged();
     } catch (err: any) {
-      alert(err.message || 'Erro ao atualizar rotina para o cliente');
+      alert(err.message || 'Erro ao atualizar rotina');
+    } finally {
+      setTogglingRoutineId(null);
     }
   };
 
@@ -882,23 +945,16 @@ export function TaskRoutinesModal({
                             </div>
                           </div>
 
-                          {/* Default checklists */}
+                          {/* Descrição (vai para a tarefa gerada) */}
                           <div>
                             <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                              Itens de Checklist Padrão (separados por vírgula ou linha)
+                              Descrição da Tarefa (Markdown)
                             </label>
-                            <input
-                              type="text"
-                              value={tpl.defaultChecklists ? tpl.defaultChecklists.join('; ') : ''}
-                              onChange={(e) =>
-                                handleUpdateTemplate(idx, {
-                                  defaultChecklists: e.target.value
-                                    .split(';')
-                                    .map((s) => s.trim())
-                                    .filter(Boolean),
-                                })
-                              }
-                              placeholder="Ex: Verificar saldo; Ajustar lances; Checar criativos"
+                            <textarea
+                              rows={2}
+                              value={tpl.descriptionMarkdown || ''}
+                              onChange={(e) => handleUpdateTemplate(idx, { descriptionMarkdown: e.target.value })}
+                              placeholder="Instruções que aparecerão na tarefa gerada"
                               style={{
                                 width: '100%',
                                 background: '#040711',
@@ -907,6 +963,41 @@ export function TaskRoutinesModal({
                                 padding: '6px 10px',
                                 color: '#fff',
                                 fontSize: '0.78rem',
+                                resize: 'vertical',
+                              }}
+                            />
+                          </div>
+
+                          {/* Default checklists: um item por linha */}
+                          <div>
+                            <label
+                              htmlFor={`tpl-checklist-${tpl.id || idx}`}
+                              style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}
+                            >
+                              Itens de Checklist Padrão (um por linha)
+                            </label>
+                            <textarea
+                              id={`tpl-checklist-${tpl.id || idx}`}
+                              rows={3}
+                              value={
+                                checklistDrafts[tpl.id] !== undefined
+                                  ? checklistDrafts[tpl.id]
+                                  : (tpl.defaultChecklists || []).join('\n')
+                              }
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setChecklistDrafts((prev) => ({ ...prev, [tpl.id]: value }));
+                              }}
+                              placeholder={'Ex:\nVerificar saldo\nAjustar lances\nChecar criativos'}
+                              style={{
+                                width: '100%',
+                                background: '#040711',
+                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                                borderRadius: '6px',
+                                padding: '6px 10px',
+                                color: '#fff',
+                                fontSize: '0.78rem',
+                                resize: 'vertical',
                               }}
                             />
                           </div>
@@ -949,10 +1040,14 @@ export function TaskRoutinesModal({
                 }}
               >
                 <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
-                    Selecione o Cliente para Gerenciar Rotinas:
+                  <label
+                    htmlFor="routine-target-select"
+                    style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}
+                  >
+                    {allowAgencyTarget ? 'Selecione a Agência ou um Cliente:' : 'Selecione o Cliente para Gerenciar Rotinas:'}
                   </label>
                   <select
+                    id="routine-target-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(e.target.value)}
                     style={{
@@ -967,6 +1062,8 @@ export function TaskRoutinesModal({
                       fontWeight: 600,
                     }}
                   >
+                    {allowAgencyTarget && <option value={AGENCY_TARGET}>Agência (interna)</option>}
+                    {!allowAgencyTarget && clients.length === 0 && <option value="">Nenhum cliente disponível</option>}
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -979,6 +1076,30 @@ export function TaskRoutinesModal({
                   Ao ligar uma rotina, a 1ª ocorrência das tarefas é gerada automaticamente com a data correta.
                 </div>
               </div>
+
+              {selectedClientId === AGENCY_TARGET && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                  Rotinas da agência geram tarefas internas (sem cliente, visíveis só para a equipe).
+                </div>
+              )}
+              {subscriptionsError && (
+                <div role="alert" style={{ fontSize: '0.8rem', color: '#F87171', marginBottom: '12px' }}>
+                  {subscriptionsError}{' '}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                    onClick={() => loadClientSubscriptions(selectedClientId)}
+                  >
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              {subscriptionsLoading && (
+                <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '12px' }}>
+                  Carregando rotinas ativas…
+                </div>
+              )}
 
               {/* Routines Grid for this client */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1036,10 +1157,11 @@ export function TaskRoutinesModal({
                         {isEnabled ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                              Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Bruna Santos'}</strong>
+                              Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Sem responsável'}</strong>
                             </span>
                             <button
                               onClick={() => handleToggleClientRoutine(rtn.id, true)}
+                              disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
                               className="btn btn-secondary"
                               style={{
                                 color: '#F43F5E',
@@ -1056,8 +1178,35 @@ export function TaskRoutinesModal({
                             </button>
                           </div>
                         ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                          <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span>Responsável:</span>
+                            <select
+                              value={activationAssignee[rtn.id] || ''}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setActivationAssignee((prev) => ({ ...prev, [rtn.id]: value }));
+                              }}
+                              style={{
+                                background: '#040711',
+                                border: '1px solid rgba(255, 255, 255, 0.12)',
+                                borderRadius: '6px',
+                                padding: '5px 8px',
+                                color: '#fff',
+                                fontSize: '0.76rem',
+                              }}
+                            >
+                              <option value="">Sem responsável</option>
+                              {assignableUsers.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <button
                             onClick={() => handleToggleClientRoutine(rtn.id, false)}
+                            disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
                             className="btn btn-primary"
                             style={{
                               fontSize: '0.78rem',
@@ -1068,8 +1217,9 @@ export function TaskRoutinesModal({
                             }}
                           >
                             <ToggleLeft size={16} />
-                            <span>Ativar Rotina</span>
+                            <span>{togglingRoutineId === rtn.id ? 'Ativando…' : 'Ativar Rotina'}</span>
                           </button>
+                          </div>
                         )}
                       </div>
                     </div>

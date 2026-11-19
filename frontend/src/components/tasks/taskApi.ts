@@ -1,12 +1,36 @@
-import type { Task, TaskCounts, AssignableUser, TaskStatus } from './taskTypes';
+import type { Task, TaskCounts, AssignableUser, TaskStatus, ClientRoutineSubscription } from './taskTypes';
 
-function getHeaders(viewerRole?: string, clientId?: string): Record<string, string> {
+/**
+ * O perfil vem do usuário autenticado no backend; o antigo header X-User-Role foi removido.
+ * O parâmetro viewerRole das funções abaixo é mantido só para não quebrar as chamadas.
+ */
+function getHeaders(_viewerRole?: string, clientId?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (viewerRole) headers['X-User-Role'] = viewerRole;
   if (clientId) headers['X-Client-Id'] = clientId;
   return headers;
+}
+
+/** Erro da API de tarefas com status HTTP e código (ex.: TASK_CONFLICT no 409). */
+export class TaskApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'TaskApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function isTaskConflict(err: unknown): boolean {
+  return err instanceof TaskApiError && (err.code === 'TASK_CONFLICT' || err.status === 409);
+}
+
+async function toApiError(res: Response, fallback: string): Promise<TaskApiError> {
+  const data = await res.json().catch(() => ({} as any));
+  return new TaskApiError(data?.error || fallback, res.status, data?.code);
 }
 
 export interface FetchTasksParams {
@@ -23,7 +47,8 @@ export interface FetchTasksParams {
 
 export async function fetchTasks(
   params: FetchTasksParams = {},
-  viewerRole?: string
+  viewerRole?: string,
+  signal?: AbortSignal
 ): Promise<{ tasks: Task[]; counts: TaskCounts }> {
   const query = new URLSearchParams();
   if (params.clientId) query.set('clientId', params.clientId);
@@ -37,9 +62,11 @@ export async function fetchTasks(
   if (params.q) query.set('q', params.q);
 
   const url = `/api/tasks${query.toString() ? `?${query.toString()}` : ''}`;
-  const res = await fetch(url, { headers: getHeaders(viewerRole, params.clientId || undefined) });
+  // "internal" é filtro (tarefas sem cliente), não um cliente para o header
+  const headerClientId = params.clientId && params.clientId !== 'internal' ? params.clientId : undefined;
+  const res = await fetch(url, { headers: getHeaders(viewerRole, headerClientId), signal });
   if (!res.ok) {
-    throw new Error('Falha ao carregar tarefas');
+    throw await toApiError(res, 'Falha ao carregar tarefas');
   }
   return res.json();
 }
@@ -47,7 +74,7 @@ export async function fetchTasks(
 export async function fetchTaskById(id: string, viewerRole?: string): Promise<{ task: Task }> {
   const res = await fetch(`/api/tasks/${id}`, { headers: getHeaders(viewerRole) });
   if (!res.ok) {
-    throw new Error('Falha ao carregar detalhes da tarefa');
+    throw await toApiError(res, 'Falha ao carregar detalhes da tarefa');
   }
   return res.json();
 }
@@ -62,8 +89,7 @@ export async function createTask(
     body: JSON.stringify(taskData),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao criar tarefa');
+    throw await toApiError(res, 'Erro ao criar tarefa');
   }
   return res.json();
 }
@@ -79,8 +105,7 @@ export async function updateTask(
     body: JSON.stringify(taskData),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao atualizar tarefa');
+    throw await toApiError(res, 'Erro ao atualizar tarefa');
   }
   return res.json();
 }
@@ -103,8 +128,7 @@ export async function toggleChecklistItem(
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao atualizar checklist');
+    throw await toApiError(res, 'Erro ao atualizar checklist');
   }
   return res.json();
 }
@@ -118,8 +142,7 @@ export async function deleteTask(
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao excluir tarefa');
+    throw await toApiError(res, 'Erro ao excluir tarefa');
   }
   return { success: true };
 }
@@ -154,7 +177,7 @@ export interface TaskHistoryEvent {
 
 export async function fetchTaskComments(taskId: string, viewerRole?: string): Promise<{ comments: TaskComment[] }> {
   const res = await fetch(`/api/tasks/${taskId}/comments`, { headers: getHeaders(viewerRole) });
-  if (!res.ok) return { comments: [] };
+  if (!res.ok) throw await toApiError(res, 'Não foi possível carregar os comentários');
   return res.json();
 }
 
@@ -169,15 +192,14 @@ export async function createTaskComment(
     body: JSON.stringify(data),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao criar comentário');
+    throw await toApiError(res, 'Erro ao criar comentário');
   }
   return res.json();
 }
 
 export async function fetchTaskHistory(taskId: string, viewerRole?: string): Promise<{ events: TaskHistoryEvent[] }> {
   const res = await fetch(`/api/tasks/${taskId}/history`, { headers: getHeaders(viewerRole) });
-  if (!res.ok) return { events: [] };
+  if (!res.ok) throw await toApiError(res, 'Não foi possível carregar o histórico');
   return res.json();
 }
 
@@ -197,8 +219,7 @@ export async function updateTaskConfig(
     body: JSON.stringify({ timeTrackingEnabled: enabled }),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao atualizar configuração');
+    throw await toApiError(res, 'Erro ao atualizar configuração');
   }
   return res.json();
 }
@@ -209,8 +230,7 @@ export async function approveTask(taskId: string, viewerRole?: string): Promise<
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao aprovar tarefa');
+    throw await toApiError(res, 'Erro ao aprovar tarefa');
   }
   return res.json();
 }
@@ -226,8 +246,7 @@ export async function requestTaskChanges(
     body: JSON.stringify({ comment }),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao solicitar ajustes');
+    throw await toApiError(res, 'Erro ao solicitar ajustes');
   }
   return res.json();
 }
@@ -241,8 +260,7 @@ export async function endTaskSeries(
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Erro ao encerrar série');
+    throw await toApiError(res, 'Erro ao encerrar série');
   }
   return res.json();
 }
@@ -254,7 +272,7 @@ export async function fetchTaskRoutines(
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    throw new Error('Erro ao carregar rotinas operacionais');
+    throw await toApiError(res, 'Erro ao carregar rotinas operacionais');
   }
   return res.json();
 }
@@ -269,8 +287,7 @@ export async function createTaskRoutine(
     body: JSON.stringify(routineData),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Erro ao criar rotina');
+    throw await toApiError(res, 'Erro ao criar rotina');
   }
   return res.json();
 }
@@ -286,8 +303,7 @@ export async function updateTaskRoutine(
     body: JSON.stringify(routineData),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Erro ao atualizar rotina');
+    throw await toApiError(res, 'Erro ao atualizar rotina');
   }
   return res.json();
 }
@@ -301,20 +317,20 @@ export async function deleteTaskRoutine(
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    throw new Error('Erro ao excluir rotina');
+    throw await toApiError(res, 'Erro ao excluir rotina');
   }
 }
 
 export async function fetchClientRoutines(
-  clientId?: string,
+  clientId: string,
   viewerRole?: string
-): Promise<{ subscriptions: any[] }> {
-  const url = clientId ? `/api/clients/${clientId}/task-routines` : '/api/clients/routines';
+): Promise<{ subscriptions: ClientRoutineSubscription[] }> {
+  const url = `/api/clients/${encodeURIComponent(clientId)}/task-routines`;
   const res = await fetch(url, {
     headers: getHeaders(viewerRole),
   });
   if (!res.ok) {
-    throw new Error('Erro ao carregar rotinas dos clientes');
+    throw await toApiError(res, 'Erro ao carregar rotinas do cliente');
   }
   return res.json();
 }
@@ -324,16 +340,42 @@ export async function setClientRoutine(
   routineId: string,
   data: { enabled: boolean; assignedUserId?: string },
   viewerRole?: string
-): Promise<{ success: boolean; enabled: boolean; subscription?: any }> {
-  const res = await fetch(`/api/clients/${clientId}/task-routines/${routineId}`, {
+): Promise<{ success: boolean; enabled: boolean; createdCount?: number; subscription?: any }> {
+  const res = await fetch(`/api/clients/${encodeURIComponent(clientId)}/task-routines/${encodeURIComponent(routineId)}`, {
     method: 'PUT',
     headers: getHeaders(viewerRole),
     body: JSON.stringify(data),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Erro ao alterar rotina do cliente');
+    throw await toApiError(res, 'Erro ao alterar rotina do cliente');
   }
   return res.json();
 }
 
+
+/** Inscrições de rotinas da própria agência (tarefas internas, clientId "__agency__"). */
+export async function fetchAgencyRoutines(
+  viewerRole?: string
+): Promise<{ subscriptions: ClientRoutineSubscription[] }> {
+  const res = await fetch('/api/agency/task-routines', { headers: getHeaders(viewerRole) });
+  if (!res.ok) {
+    throw await toApiError(res, 'Erro ao carregar rotinas da agência');
+  }
+  return res.json();
+}
+
+export async function setAgencyRoutine(
+  routineId: string,
+  data: { enabled: boolean; assignedUserId?: string },
+  viewerRole?: string
+): Promise<{ success: boolean; enabled: boolean; createdCount?: number; subscription?: any }> {
+  const res = await fetch(`/api/agency/task-routines/${encodeURIComponent(routineId)}`, {
+    method: 'PUT',
+    headers: getHeaders(viewerRole),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    throw await toApiError(res, 'Erro ao alterar rotina da agência');
+  }
+  return res.json();
+}

@@ -6,8 +6,17 @@ import {
   STATUS_CONFIG,
   PRIORITY_CONFIG,
   AREA_CONFIG,
-  VISIBILITY_CONFIG,
+  isAgencyViewer,
 } from './taskTypes';
+
+function initialsOf(name?: string): string {
+  if (!name) return '';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  const first = parts[0][0] || '';
+  const last = parts.length > 1 ? parts[parts.length - 1][0] || '' : '';
+  return (first + last).toUpperCase();
+}
 
 interface TaskCardProps {
   task: Task;
@@ -27,6 +36,9 @@ export function TaskCard({
   const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.NORMAL;
   const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
   const isAgencyScope = scope.kind === 'agency';
+  // Arrastar (mudar status) e selo de interna dependem do papel, não do escopo
+  const isAgencyRole = isAgencyViewer(viewerRole);
+  const assigneeInitials = task.assignedUserId ? initialsOf(task.assigneeName) : '';
 
   const checklists = task.checklists || [];
   const doneChecklists = checklists.filter((c) => c.done).length;
@@ -34,17 +46,22 @@ export function TaskCard({
 
   return (
     <div
-      draggable={true}
-      onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', task.id);
-      }}
+      draggable={isAgencyRole}
+      onDragStart={
+        isAgencyRole
+          ? (e) => {
+              e.dataTransfer.setData('text/plain', task.id);
+              e.dataTransfer.effectAllowed = 'move';
+            }
+          : undefined
+      }
       onClick={() => onSelect(task)}
       style={{
         background: 'rgba(15, 23, 42, 0.75)',
         border: task.isOverdue ? '1px solid #F43F5E' : '1px solid var(--border-subtle)',
         borderRadius: '12px',
         padding: '14px 16px',
-        cursor: 'grab',
+        cursor: isAgencyRole ? 'grab' : 'pointer',
         transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         display: 'flex',
         flexDirection: 'column',
@@ -99,7 +116,7 @@ export function TaskCard({
             </span>
           )}
 
-          {isAgencyScope && task.visibility === 'INTERNAL' && (
+          {isAgencyRole && task.visibility === 'INTERNAL' && (
             <span
               style={{
                 fontSize: '0.65rem',
@@ -151,7 +168,7 @@ export function TaskCard({
       </div>
 
       {/* Task Title */}
-      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff', lineHeight: 1.35 }}>
+      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
         {task.title}
       </div>
 
@@ -244,9 +261,30 @@ export function TaskCard({
               title={task.assigneeName || 'Responsável'}
               style={{ width: '22px', height: '22px', borderRadius: '50%', border: '1px solid var(--accent-cyan)' }}
             />
+          ) : assigneeInitials ? (
+            <span
+              title={task.assigneeName}
+              aria-label={`Responsável: ${task.assigneeName}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '22px',
+                height: '22px',
+                borderRadius: '50%',
+                background: 'rgba(56, 189, 248, 0.15)',
+                border: '1px solid rgba(56, 189, 248, 0.4)',
+                color: '#38BDF8',
+                fontSize: '0.6rem',
+                fontWeight: 800,
+              }}
+            >
+              {assigneeInitials}
+            </span>
           ) : (
             <span
               title="Sem responsável"
+              aria-label="Sem responsável"
               style={{
                 display: 'flex',
                 alignItems: 'center',

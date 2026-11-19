@@ -1,6 +1,7 @@
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
 import { Db, taskCreateData, historyData } from "./task.mapper.js";
+import { alignToWeekday, isValidDateOnly } from "./task.validation.js";
 
 /**
  * Calcula a próxima data da agenda conforme regras da Parte 4 (spec 9.1):
@@ -19,23 +20,25 @@ export function getNextOccurrenceDate(
   const [bY, bM, bD] = baseDateStr.split("-").map(Number);
 
   if (recurrence.frequency === "WEEKLY") {
-    const targetWeekday = recurrence.weekday !== undefined ? recurrence.weekday : 1;
-    let d = new Date(Date.UTC(bY, bM - 1, bD));
-    while (true) {
+    const targetWeekday = safeWeekday(recurrence.weekday);
+    const d = new Date(Date.UTC(bY, bM - 1, bD));
+    // No máximo 7 passos: sempre acha o dia (weekday já normalizado para 0-6)
+    for (let i = 0; i < 7; i++) {
       d.setUTCDate(d.getUTCDate() + 1);
-      if (d.getUTCDay() === targetWeekday) {
-        return d.toISOString().split("T")[0];
-      }
+      if (d.getUTCDay() === targetWeekday) break;
     }
+    return d.toISOString().split("T")[0];
   }
 
   if (recurrence.frequency === "BIWEEKLY") {
-    const anchor = recurrence.anchorDate || baseDateStr;
+    const anchor = isValidDateOnly(recurrence.anchorDate) ? recurrence.anchorDate : baseDateStr;
     const [aY, aM, aD] = anchor.split("-").map(Number);
-    let d = new Date(Date.UTC(aY, aM - 1, aD));
+    const d = new Date(Date.UTC(aY, aM - 1, aD));
     const target = new Date(Date.UTC(bY, bM - 1, bD));
-    while (d <= target) {
-      d.setUTCDate(d.getUTCDate() + 14);
+    if (d <= target) {
+      // Salto direto para o primeiro múltiplo de 14 dias depois do alvo (sem loop longo)
+      const days = Math.floor((target.getTime() - d.getTime()) / 86400000);
+      d.setUTCDate(d.getUTCDate() + (Math.floor(days / 14) + 1) * 14);
     }
     return d.toISOString().split("T")[0];
   }
@@ -43,8 +46,8 @@ export function getNextOccurrenceDate(
   if (recurrence.frequency === "MONTHLY") {
     let year = bY;
     let month = bM; // 1-12
-    const targetDay = recurrence.dayOfMonth || 1;
-    while (true) {
+    const targetDay = safeDayOfMonth(recurrence.dayOfMonth);
+    for (let guard = 0; guard < 24; guard++) {
       const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
       const actualDay = Math.min(targetDay, lastDay);
       const cand = `${year}-${String(month).padStart(2, "0")}-${String(actualDay).padStart(2, "0")}`;
@@ -74,30 +77,16 @@ export function getFirstScheduleDate(
 ): string {
   const [tY, tM, tD] = todayStr.split("-").map(Number);
 
-  if (template.frequency === "WEEKLY") {
-    const targetWeekday = template.weekday !== undefined ? template.weekday : 1;
-    let d = new Date(Date.UTC(tY, tM - 1, tD));
-    // Se hoje já for o dia da semana, começa hoje; senão busca o próximo
-    while (d.getUTCDay() !== targetWeekday) {
-      d.setUTCDate(d.getUTCDate() + 1);
-    }
-    return d.toISOString().split("T")[0];
-  }
-
-  if (template.frequency === "BIWEEKLY") {
-    const targetWeekday = template.weekday !== undefined ? template.weekday : 1;
-    let d = new Date(Date.UTC(tY, tM - 1, tD));
-    while (d.getUTCDay() !== targetWeekday) {
-      d.setUTCDate(d.getUTCDate() + 1);
-    }
-    return d.toISOString().split("T")[0];
+  if (template.frequency === "WEEKLY" || template.frequency === "BIWEEKLY") {
+    // Se hoje já for o dia da semana, começa hoje; senão o próximo (no máximo 6 passos)
+    return alignToWeekday(todayStr, safeWeekday(template.weekday));
   }
 
   if (template.frequency === "MONTHLY") {
     let year = tY;
     let month = tM;
-    const targetDay = template.dayOfMonth || 1;
-    while (true) {
+    const targetDay = safeDayOfMonth(template.dayOfMonth);
+    for (let guard = 0; guard < 24; guard++) {
       const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
       const actualDay = Math.min(targetDay, lastDay);
       const cand = `${year}-${String(month).padStart(2, "0")}-${String(actualDay).padStart(2, "0")}`;
@@ -115,6 +104,17 @@ export function getFirstScheduleDate(
   return todayStr;
 }
 
+/** weekday de dado antigo/ruim nunca pode travar o cálculo: fora de 0-6 vira segunda (1). */
+function safeWeekday(w: unknown): number {
+  const n = Number(w);
+  return w !== null && w !== undefined && Number.isInteger(n) && n >= 0 && n <= 6 ? n : 1;
+}
+
+function safeDayOfMonth(dm: unknown): number {
+  const n = Number(dm);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : 1;
+}
+
 /**
  * Executa a lógica de recorrência na conclusão da tarefa (Regras 1, 2, 3 e 6).
  * Aceita um cliente de transação (`db`) para gravar junto com a conclusão da tarefa.
@@ -124,9 +124,16 @@ export async function handleTaskCompletionRecurrence(
   user: any,
   db: Db = prisma
 ): Promise<MockTask | null> {
-  if (!task.seriesId || !task.recurrence || task.seriesEndedAt) {
+  if (!task.seriesId || !task.recurrence || task.seriesEndedAt || task.kind !== "RECURRING") {
     return null;
   }
+
+  // Serializa conclusão/encerramento da mesma série (só tem efeito dentro de transação)
+  await lockSeries(db, task.seriesId);
+
+  // A série pode ter sido encerrada depois que a tarefa foi lida
+  const fresh = await db.task.findFirst({ where: { id: task.id }, select: { seriesEndedAt: true } });
+  if (fresh?.seriesEndedAt) return null;
 
   // Regra 3: Nunca existem duas ocorrências abertas com o mesmo seriesId.
   const openOccurrence = await db.task.findFirst({
@@ -140,6 +147,8 @@ export async function handleTaskCompletionRecurrence(
   const today = todayDate();
   const nextDueDate = getNextOccurrenceDate(task.recurrence, today, task.dueDate);
   const createdAt = new Date(Date.now() + 1000).toISOString();
+  const nextChecklists = Array.isArray(task.checklists) ? task.checklists : [];
+  const nextAttachments = Array.isArray(task.attachments) ? task.attachments : [];
 
   const nextTask: MockTask = {
     id: genId("tsk"),
@@ -153,6 +162,7 @@ export async function handleTaskCompletionRecurrence(
     source: task.source || "MANUAL",
     sourceRef: task.sourceRef,
     descriptionMarkdown: task.descriptionMarkdown || "",
+    link: task.link ?? null,
     status: "TODO",
     dueDate: nextDueDate,
     waitingReason: null,
@@ -161,21 +171,24 @@ export async function handleTaskCompletionRecurrence(
     seriesId: task.seriesId,
     recurrence: task.recurrence,
     seriesEndedAt: null,
-    checklists: (task.checklists || []).map((c, idx) => ({
+    checklists: nextChecklists.map((c, idx) => ({
       id: genId(`chk_${idx}`),
       title: c.title,
       done: false,
       position: idx,
     })),
-    attachments: [...(task.attachments || [])],
-    createdByUserId: user?.id || "usr_system",
+    attachments: [...nextAttachments],
+    createdByUserId: user?.id ?? null,
     createdAt,
     updatedAt: createdAt,
     completedAt: null,
     deletedAt: null,
   };
 
-  await db.task.create({ data: taskCreateData(nextTask) });
+  // skipDuplicates = ON CONFLICT DO NOTHING: o índice único parcial (uma aberta por série)
+  // barra a duplicata sem abortar a transação
+  const { count } = await db.task.createMany({ data: [taskCreateData(nextTask)], skipDuplicates: true });
+  if (count === 0) return null;
   await db.taskHistoryEvent.create({
     data: historyData({
       taskId: nextTask.id,
@@ -185,6 +198,12 @@ export async function handleTaskCompletionRecurrence(
   });
 
   return nextTask;
+}
+
+/** Lock transacional por série (pg_advisory_xact_lock), liberado no commit/rollback. */
+export async function lockSeries(db: Db, seriesId: string): Promise<void> {
+  if (db === prisma) return;
+  await (db as any).$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${seriesId}))`;
 }
 
 /**
@@ -198,18 +217,20 @@ export async function validateCanReopen(
     return { canReopen: true };
   }
 
-  const others = await db.task.findMany({
-    where: { deletedAt: null, seriesId: task.seriesId, id: { not: task.id } },
-    select: { status: true, createdAt: true, dueDate: true },
+  const newer = await db.task.findFirst({
+    where: {
+      deletedAt: null,
+      seriesId: task.seriesId,
+      id: { not: task.id },
+      OR: [
+        { status: { not: "DONE" } },
+        ...(task.createdAt ? [{ createdAt: { gt: task.createdAt } }] : []),
+        ...(task.dueDate ? [{ dueDate: { gt: task.dueDate } }] : []),
+      ],
+    },
+    select: { id: true },
   });
-
-  const taskCreatedAt = new Date(task.createdAt || 0).getTime();
-  const hasNewer = others.some(
-    (t) =>
-      t.status !== "DONE" ||
-      new Date(t.createdAt || 0).getTime() > taskCreatedAt ||
-      (t.dueDate && task.dueDate && t.dueDate > task.dueDate)
-  );
+  const hasNewer = Boolean(newer);
 
   if (hasNewer) {
     return {
@@ -222,23 +243,31 @@ export async function validateCanReopen(
 }
 
 /**
- * Regra 6: Encerrar série.
+ * Regra 6: Encerrar série. Marca seriesEndedAt nas ocorrências não excluídas e grava
+ * histórico na ocorrência pedida.
  */
-export async function endTaskSeries(taskId: string): Promise<{ success: boolean; error?: string }> {
-  const task = await prisma.task.findFirst({
+export async function endTaskSeries(
+  taskId: string,
+  authorName = "Usuário",
+  db: Db = prisma
+): Promise<{ success: boolean; error?: string }> {
+  const task = await db.task.findFirst({
     where: { id: taskId, deletedAt: null },
-    select: { seriesId: true },
+    select: { seriesId: true, seriesEndedAt: true },
   });
   if (!task || !task.seriesId) {
     return { success: false, error: "Tarefa ou série recorrente não encontrada" };
   }
+  if (task.seriesEndedAt) return { success: true };
 
+  await lockSeries(db, task.seriesId);
   const endedAt = nowIso();
-
-  // Atualiza todas as tarefas pertencentes à mesma série (inclui a própria tarefa)
-  await prisma.task.updateMany({
-    where: { seriesId: task.seriesId },
+  await db.task.updateMany({
+    where: { seriesId: task.seriesId, deletedAt: null },
     data: { seriesEndedAt: endedAt, updatedAt: endedAt },
+  });
+  await db.taskHistoryEvent.create({
+    data: historyData({ taskId, type: "SERIES_ENDED", authorName, createdAt: endedAt }),
   });
 
   return { success: true };

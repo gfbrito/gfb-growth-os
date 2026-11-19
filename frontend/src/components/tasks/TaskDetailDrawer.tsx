@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   Clock,
@@ -35,6 +35,8 @@ import {
   PRIORITY_CONFIG,
   AREA_CONFIG,
   VISIBILITY_CONFIG,
+  KIND_CONFIG,
+  isAgencyViewer,
 } from './taskTypes';
 import {
   fetchTaskComments,
@@ -44,6 +46,7 @@ import {
   requestTaskChanges,
   endTaskSeries,
   fetchTaskById,
+  isTaskConflict,
   type TaskComment,
   type TaskHistoryEvent,
 } from './taskApi';
@@ -51,15 +54,21 @@ import {
 interface TaskDetailDrawerProps {
   task: Task | null;
   onClose: () => void;
-  onUpdateStatus: (taskId: string, newStatus: TaskStatus) => Promise<void>;
+  /** Aplica as regras de status (motivo do WAITING, confirmação de visibilidade). false = cancelado. */
+  onRequestStatusChange: (task: Task, newStatus: TaskStatus) => Promise<boolean>;
   onToggleChecklist: (taskId: string, checklistId: string) => Promise<void>;
   onUpdateTask?: (taskId: string, partial: Partial<Task>) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
+  /** Tarefa já atualizada pelo servidor (aprovar, pedir ajuste, comentário): aplica e recarrega a lista. */
+  onTaskChanged?: (task: Task) => void;
+  onReload?: () => void;
   onEditTask?: (task: Task) => void;
   onSelectTask?: (task: Task) => void;
   scope: TaskScope;
   viewerRole?: string;
   timeTrackingEnabled?: boolean;
+  /** Mesmo critério do botão de rotinas: equipe restrita não encerra séries. */
+  canManageRoutines?: boolean;
 }
 
 function formatDatePtBr(isoString?: string): string {
@@ -96,26 +105,82 @@ function getRecurrenceLabel(recurrence?: any): string {
   return 'Recorrente';
 }
 
+const HISTORY_TYPE_LABELS: Record<string, string> = {
+  CREATED: 'Criada',
+  STATUS_CHANGED: 'Status alterado',
+  ASSIGNEE_CHANGED: 'Responsável alterado',
+  DUE_DATE_CHANGED: 'Prazo alterado',
+  APPROVED: 'Aprovada pelo cliente',
+  CHANGES_REQUESTED: 'Ajuste solicitado',
+  TITLE_CHANGED: 'Título alterado',
+  PRIORITY_CHANGED: 'Prioridade alterada',
+  VISIBILITY_CHANGED: 'Visibilidade alterada',
+  CLIENT_CHANGED: 'Cliente alterado',
+  KIND_CHANGED: 'Tipo alterado',
+  RECURRENCE_CHANGED: 'Recorrência alterada',
+  SERIES_ENDED: 'Série encerrada',
+  DELETED: 'Excluída',
+};
+
+function formatHistoryValue(type: string, value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'string') {
+    if (type === 'STATUS_CHANGED' || value in STATUS_CONFIG) {
+      const st = STATUS_CONFIG[value as TaskStatus];
+      if (st) return st.label;
+    }
+    if (type === 'PRIORITY_CHANGED' || value in PRIORITY_CONFIG) {
+      const pr = PRIORITY_CONFIG[value as keyof typeof PRIORITY_CONFIG];
+      if (pr) return pr.label;
+    }
+    if (type === 'VISIBILITY_CHANGED' && value in VISIBILITY_CONFIG) {
+      return VISIBILITY_CONFIG[value as keyof typeof VISIBILITY_CONFIG].label;
+    }
+    if (type === 'KIND_CHANGED' && value in KIND_CONFIG) {
+      return KIND_CONFIG[value as keyof typeof KIND_CONFIG].label;
+    }
+    if (type === 'DUE_DATE_CHANGED' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return value.split('-').reverse().join('/');
+    }
+    return value;
+  }
+  if (typeof value === 'object') {
+    const rec = value as any;
+    if (rec.frequency) return getRecurrenceLabel(rec);
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
 export function TaskDetailDrawer({
   task,
   onClose,
-  onUpdateStatus,
+  onRequestStatusChange,
   onToggleChecklist,
   onUpdateTask,
   onDeleteTask,
+  onTaskChanged,
+  onReload,
   onEditTask,
   onSelectTask,
-  scope,
+  scope: _scope,
   viewerRole,
   timeTrackingEnabled = false,
+  canManageRoutines = true,
 }: TaskDetailDrawerProps) {
-  const isAgencyRole = viewerRole === 'MASTER_AGENCY' || viewerRole === 'AGENCY_OPERATOR';
+  const isAgencyRole = isAgencyViewer(viewerRole);
   const isClientOwner = viewerRole === 'CLIENT_OWNER';
 
   // Checklist states
   const [newChecklistTitle, setNewChecklistTitle] = useState('');
   const [editingChecklistId, setEditingChecklistId] = useState<string | null>(null);
   const [editingChecklistText, setEditingChecklistText] = useState('');
+  // Evita salvar no blur que ocorre depois de Esc/Enter
+  const renameHandledRef = useRef(false);
 
   // Attachment states
   const [showAddAttachment, setShowAddAttachment] = useState(false);
@@ -125,12 +190,15 @@ export function TaskDetailDrawer({
 
   // Comments states
   const [comments, setComments] = useState<TaskComment[]>([]);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
   const [newCommentBody, setNewCommentBody] = useState('');
-  const [isInternalComment, setIsInternalComment] = useState(Boolean(task?.visibility === 'INTERNAL' && isAgencyRole));
+  const defaultInternalComment = Boolean(task?.visibility === 'INTERNAL' && isAgencyRole);
+  const [isInternalComment, setIsInternalComment] = useState(defaultInternalComment);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
 
   // History states
   const [historyEvents, setHistoryEvents] = useState<TaskHistoryEvent[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 
   // Approval states
@@ -141,41 +209,91 @@ export function TaskDetailDrawer({
   const [seriesOccurrences, setSeriesOccurrences] = useState<any[]>(task?.seriesOccurrences || []);
   const [isEndingSeries, setIsEndingSeries] = useState(false);
 
-  // Load comments & history
+  // Erro das ações, exibido dentro do drawer (o aviso do quadro fica atrás do overlay)
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const loadActivity = useCallback(
+    (taskId: string) => {
+      fetchTaskComments(taskId, viewerRole)
+        .then((res) => {
+          setComments(res.comments || []);
+          setCommentsError(null);
+        })
+        .catch((err) => {
+          console.error(err);
+          setCommentsError('Não foi possível carregar os comentários.');
+        });
+
+      fetchTaskHistory(taskId, viewerRole)
+        .then((res) => {
+          setHistoryEvents(res.events || []);
+          setHistoryError(null);
+        })
+        .catch((err) => {
+          console.error(err);
+          setHistoryError('Não foi possível carregar o histórico.');
+        });
+    },
+    [viewerRole],
+  );
+
+  // Troca de tarefa: limpa estados locais
   useEffect(() => {
-    if (task?.id) {
-      setIsInternalComment(Boolean(task.visibility === 'INTERNAL' && isAgencyRole));
-      fetchTaskComments(task.id, viewerRole)
-        .then((res) => setComments(res.comments))
-        .catch(console.error);
+    setActionError(null);
+    setEditingChecklistId(null);
+    setShowRequestChangesModal(false);
+    setChangeRequestComment('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
 
-      fetchTaskHistory(task.id, viewerRole)
-        .then((res) => setHistoryEvents(res.events))
-        .catch(console.error);
+  // Padrão do comentário interno acompanha a visibilidade atual da tarefa
+  useEffect(() => {
+    setIsInternalComment(Boolean(task?.visibility === 'INTERNAL' && isAgencyRole));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, task?.visibility]);
 
-      if (task.seriesId) {
-        fetchTaskById(task.id, viewerRole)
-          .then((res) => {
-            if (res.task?.seriesOccurrences) {
-              setSeriesOccurrences(res.task.seriesOccurrences);
-            }
-          })
-          .catch(console.error);
-      } else {
-        setSeriesOccurrences([]);
-      }
+  // Comentários e histórico: recarrega ao abrir e sempre que a tarefa muda no servidor
+  useEffect(() => {
+    if (task?.id) loadActivity(task.id);
+  }, [task?.id, task?.updatedAt, loadActivity]);
+
+  useEffect(() => {
+    if (!task?.id) return;
+    if (task.seriesId) {
+      fetchTaskById(task.id, viewerRole)
+        .then((res) => {
+          setSeriesOccurrences(res.task?.seriesOccurrences || []);
+        })
+        .catch(console.error);
+    } else {
+      setSeriesOccurrences([]);
     }
-  }, [task?.id, task?.seriesId, task?.visibility, viewerRole, isAgencyRole]);
+  }, [task?.id, task?.seriesId, task?.updatedAt, viewerRole]);
 
   if (!task) return null;
 
   const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.NORMAL;
-  const statusInfo = STATUS_CONFIG[task.status] || STATUS_CONFIG.TODO;
   const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
   const visibilityInfo = task.visibility ? VISIBILITY_CONFIG[task.visibility] : null;
 
   const checklists = task.checklists || [];
   const doneChecklists = checklists.filter((c) => c.done).length;
+
+  /** Executa uma ação mostrando o erro dentro do drawer. Retorna true se deu certo. */
+  const runAction = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    setActionError(null);
+    setIsBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch (err: any) {
+      setActionError(err?.message || 'Não foi possível concluir a ação.');
+      return false;
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   // Checklist handlers
   const handleAddChecklist = async (e: React.FormEvent) => {
@@ -187,26 +305,26 @@ export function TaskDetailDrawer({
       done: false,
       position: checklists.length,
     };
-    await onUpdateTask(task.id, { checklists: [...checklists, newItem] });
-    setNewChecklistTitle('');
+    const ok = await runAction(() => onUpdateTask(task.id, { checklists: [...checklists, newItem], expectedUpdatedAt: task.updatedAt }));
+    if (ok) setNewChecklistTitle('');
   };
 
   const handleSaveRenameChecklist = async (id: string) => {
-    if (!onUpdateTask || !editingChecklistText.trim()) {
-      setEditingChecklistId(null);
-      return;
-    }
-    const updated = checklists.map((item) =>
-      item.id === id ? { ...item, title: editingChecklistText.trim() } : item
-    );
-    await onUpdateTask(task.id, { checklists: updated });
+    if (editingChecklistId !== id || renameHandledRef.current) return;
+    renameHandledRef.current = true;
+    const current = checklists.find((c) => c.id === id);
+    const nextTitle = editingChecklistText.trim();
+    // Sai do modo de edição antes da chamada: erro não deixa o input preso
     setEditingChecklistId(null);
+    if (!onUpdateTask || !nextTitle || nextTitle === current?.title) return;
+    const updated = checklists.map((item) => (item.id === id ? { ...item, title: nextTitle } : item));
+    await runAction(() => onUpdateTask(task.id, { checklists: updated, expectedUpdatedAt: task.updatedAt }));
   };
 
   const handleRemoveChecklist = async (id: string) => {
     if (!onUpdateTask) return;
     const updated = checklists.filter((c) => c.id !== id);
-    await onUpdateTask(task.id, { checklists: updated });
+    await runAction(() => onUpdateTask(task.id, { checklists: updated, expectedUpdatedAt: task.updatedAt }));
   };
 
   const handleReorderChecklist = async (index: number, direction: 'up' | 'down') => {
@@ -220,7 +338,11 @@ export function TaskDetailDrawer({
 
     // update positions
     const reindexed = newArr.map((item, idx) => ({ ...item, position: idx }));
-    await onUpdateTask(task.id, { checklists: reindexed });
+    await runAction(() => onUpdateTask(task.id, { checklists: reindexed, expectedUpdatedAt: task.updatedAt }));
+  };
+
+  const handleToggleChecklistItem = async (checklistId: string) => {
+    await runAction(() => onToggleChecklist(task.id, checklistId));
   };
 
   // Attachment handlers
@@ -245,16 +367,18 @@ export function TaskDetailDrawer({
       createdAt: new Date().toISOString(),
     };
     const updated = [...(task.attachments || []), newAtt];
-    await onUpdateTask(task.id, { attachments: updated });
-    setAttachmentTitle('');
-    setAttachmentUrl('');
-    setShowAddAttachment(false);
+    const ok = await runAction(() => onUpdateTask(task.id, { attachments: updated, expectedUpdatedAt: task.updatedAt }));
+    if (ok) {
+      setAttachmentTitle('');
+      setAttachmentUrl('');
+      setShowAddAttachment(false);
+    }
   };
 
   const handleRemoveAttachment = async (attId: string) => {
     if (!onUpdateTask) return;
     const updated = (task.attachments || []).filter((a) => a.id !== attId);
-    await onUpdateTask(task.id, { attachments: updated });
+    await runAction(() => onUpdateTask(task.id, { attachments: updated, expectedUpdatedAt: task.updatedAt }));
   };
 
   // Comments handler
@@ -263,16 +387,20 @@ export function TaskDetailDrawer({
     if (!newCommentBody.trim()) return;
     try {
       setIsSubmittingComment(true);
+      setActionError(null);
       const res = await createTaskComment(
         task.id,
-        { body: newCommentBody.trim(), internal: isInternalComment },
+        { body: newCommentBody.trim(), internal: isAgencyRole ? isInternalComment : false },
         viewerRole
       );
-      setComments((prev) => [...prev, res.comment]);
+      if (res?.comment) setComments((prev) => [...prev, res.comment]);
       setNewCommentBody('');
-      setIsInternalComment(false);
+      // volta ao padrão da tarefa (interna → comentário interno)
+      setIsInternalComment(defaultInternalComment);
+      onTaskChanged?.({ ...task, commentCount: (task.commentCount || 0) + 1 });
+      loadActivity(task.id);
     } catch (err: any) {
-      alert(err.message || 'Erro ao enviar comentário');
+      setActionError(err?.message || 'Erro ao enviar comentário');
     } finally {
       setIsSubmittingComment(false);
     }
@@ -282,31 +410,37 @@ export function TaskDetailDrawer({
   const handleAddTimeSpent = async (minutes: number) => {
     if (!onUpdateTask) return;
     const current = task.timeSpentMinutes || 0;
-    await onUpdateTask(task.id, { timeSpentMinutes: current + minutes });
+    await runAction(() => onUpdateTask(task.id, { timeSpentMinutes: current + minutes }));
   };
 
   // Delete handler with required confirmation text
   const handleDeleteTask = async () => {
-    const msg = `Excluir a tarefa "${task.title}"? Esta ação não pode ser desfeita pela tela.`;
-    if (window.confirm(msg)) {
-      if (onDeleteTask) {
-        await onDeleteTask(task.id);
-        onClose();
-      }
-    }
+    if (!onDeleteTask) return;
+    const isOpenOccurrenceOfActiveSeries =
+      Boolean(task.seriesId) && !task.seriesEndedAt && task.status !== 'DONE';
+    const msg = isOpenOccurrenceOfActiveSeries
+      ? `Excluir a tarefa "${task.title}"?\n\nAtenção: ela é a ocorrência aberta de uma série recorrente ativa — excluir também ENCERRA a série (nenhuma nova ocorrência será criada).\n\nEsta ação não pode ser desfeita pela tela.`
+      : `Excluir a tarefa "${task.title}"? Esta ação não pode ser desfeita pela tela.`;
+    if (!window.confirm(msg)) return;
+    // Só fecha se a exclusão deu certo (o board tira a tarefa da lista e fecha o drawer)
+    await runAction(() => onDeleteTask(task.id));
   };
 
-  // Approval Handlers (spec 8.3)
+  // Approval Handlers (spec 8.3): usa a tarefa devolvida pela API (cliente não pode fazer PATCH)
   const handleApproveTask = async () => {
     try {
       setIsApproving(true);
+      setActionError(null);
       const res = await approveTask(task.id, viewerRole);
-      if (onUpdateTask) {
-        await onUpdateTask(task.id, res.task);
-      }
-      onClose();
+      if (res?.task) onTaskChanged?.(res.task);
+      else onReload?.();
     } catch (err: any) {
-      alert(err.message || 'Erro ao aprovar tarefa');
+      if (isTaskConflict(err)) {
+        setActionError('A tarefa foi alterada por outra pessoa, recarregando…');
+        onReload?.();
+      } else {
+        setActionError(err?.message || 'Erro ao aprovar tarefa');
+      }
     } finally {
       setIsApproving(false);
     }
@@ -315,38 +449,46 @@ export function TaskDetailDrawer({
   const handleRequestChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!changeRequestComment.trim()) {
-      alert('O comentário é obrigatório para pedir ajuste');
+      setActionError('O comentário é obrigatório para pedir ajuste.');
       return;
     }
     try {
       setIsRequestingChanges(true);
+      setActionError(null);
       const res = await requestTaskChanges(task.id, changeRequestComment.trim(), viewerRole);
-      if (onUpdateTask) {
-        await onUpdateTask(task.id, res.task);
-      }
       setShowRequestChangesModal(false);
       setChangeRequestComment('');
-      onClose();
+      if (res?.task) onTaskChanged?.(res.task);
+      else onReload?.();
     } catch (err: any) {
-      alert(err.message || 'Erro ao solicitar ajustes');
+      if (isTaskConflict(err)) {
+        setActionError('A tarefa foi alterada por outra pessoa, recarregando…');
+        onReload?.();
+      } else {
+        setActionError(err?.message || 'Erro ao solicitar ajustes');
+      }
     } finally {
       setIsRequestingChanges(false);
     }
   };
 
-
   const handleEndSeries = async () => {
-    if (!task) return;
     const ok = window.confirm('Deseja realmente encerrar esta série recorrente? Nenhuma nova ocorrência automática será criada após esta.');
     if (!ok) return;
     try {
       setIsEndingSeries(true);
+      setActionError(null);
       await endTaskSeries(task.id, viewerRole);
-      if (onUpdateTask) {
-        await onUpdateTask(task.id, { seriesEndedAt: new Date().toISOString() });
+      // Busca a versão do servidor (seriesEndedAt) em vez de gravar a data pelo navegador
+      try {
+        const fresh = await fetchTaskById(task.id, viewerRole);
+        if (fresh?.task) onTaskChanged?.(fresh.task);
+        else onReload?.();
+      } catch {
+        onReload?.();
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao encerrar série');
+      setActionError(err?.message || 'Erro ao encerrar série');
     } finally {
       setIsEndingSeries(false);
     }
@@ -354,45 +496,38 @@ export function TaskDetailDrawer({
 
   const handleOpenOccurrence = async (occId: string) => {
     try {
+      setActionError(null);
       const res = await fetchTaskById(occId, viewerRole);
       if (res.task && onSelectTask) {
         onSelectTask(res.task);
       }
     } catch (err: any) {
-      alert(err.message || 'Erro ao carregar ocorrência');
+      setActionError(err?.message || 'Erro ao carregar ocorrência');
     }
   };
 
-  // Status Click Interceptor (WAITING, AWAITING_APPROVAL)
+  // Status: mesmas regras do arrastar no quadro (motivo do WAITING, confirmação de visibilidade)
   const handleStatusClick = async (targetStatus: TaskStatus) => {
-    if (targetStatus === 'WAITING') {
-      const reason = window.prompt('O que estamos esperando? (Obrigatório)');
-      if (!reason || !reason.trim()) {
-        alert('É obrigatório informar o que estamos esperando.');
-        return;
-      }
-      if (onUpdateTask) {
-        await onUpdateTask(task.id, { status: 'WAITING', waitingReason: reason.trim() });
-      } else {
-        await onUpdateStatus(task.id, 'WAITING');
-      }
+    if (task.status === targetStatus) return;
+    await runAction(() => onRequestStatusChange(task, targetStatus));
+  };
+
+  // "Abrir onde resolver": URL absoluta abre em nova aba; caminho/aba do app vai para o listener do App
+  const handleOpenLink = () => {
+    const link = (task.link || '').trim();
+    if (!link) return;
+    setActionError(null);
+    if (/^https?:\/\//i.test(link)) {
+      window.open(link, '_blank', 'noopener,noreferrer');
       return;
     }
-
-    if (targetStatus === 'AWAITING_APPROVAL') {
-      if (task.visibility === 'INTERNAL') {
-        const ok = window.confirm('Esta tarefa é interna. Torná-la visível ao cliente para pedir aprovação?');
-        if (!ok) return;
-        if (onUpdateTask) {
-          await onUpdateTask(task.id, { status: 'AWAITING_APPROVAL', visibility: 'CLIENT' });
-        } else {
-          await onUpdateStatus(task.id, 'AWAITING_APPROVAL');
-        }
-        return;
-      }
+    const evt = new CustomEvent('growth_navigate', { detail: { link, clientId: task.clientId ?? null }, cancelable: true });
+    const notHandled = window.dispatchEvent(evt);
+    if (notHandled) {
+      setActionError('Não foi possível abrir este atalho nesta tela. Abra a área correspondente pelo menu.');
+      return;
     }
-
-    await onUpdateStatus(task.id, targetStatus);
+    onClose();
   };
 
   const allStatuses: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'AWAITING_APPROVAL', 'DONE'];
@@ -521,19 +656,61 @@ export function TaskDetailDrawer({
 
         {/* Drawer Scrollable Body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
+          {actionError && (
+            <div
+              role="alert"
+              style={{
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                borderRadius: '10px',
+                padding: '10px 14px',
+                color: '#FCA5A5',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <AlertCircle size={16} color="#EF4444" />
+              <span style={{ flex: 1 }}>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Fechar erro"
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
           {/* Title */}
           <div>
-            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', lineHeight: 1.35 }}>
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
               {task.title}
             </h2>
+            {!isAgencyRole && (
+              <div style={{ marginTop: '6px' }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    color: STATUS_CONFIG[task.status]?.color,
+                    background: STATUS_CONFIG[task.status]?.bg,
+                    border: `1px solid ${STATUS_CONFIG[task.status]?.border}`,
+                  }}
+                >
+                  {STATUS_CONFIG[task.status]?.label ?? task.status}
+                </span>
+              </div>
+            )}
 
-            {task.link && (
+            {task.link && (/^https?:\/\//i.test(task.link) || task.clientId) && (
               <div style={{ marginTop: '8px' }}>
                 <button
-                  onClick={() => {
-                    onClose();
-                    window.dispatchEvent(new CustomEvent('growth_navigate', { detail: { link: task.link } }));
-                  }}
+                  onClick={handleOpenLink}
                   className="btn btn-primary"
                   style={{
                     display: 'inline-flex',
@@ -775,6 +952,8 @@ export function TaskDetailDrawer({
                     <button
                       key={st}
                       onClick={() => handleStatusClick(st)}
+                      disabled={isBusy}
+                      aria-pressed={isCurrent}
                       style={{
                         background: isCurrent ? conf.color : 'rgba(255, 255, 255, 0.04)',
                         color: isCurrent ? '#fff' : conf.color,
@@ -864,7 +1043,7 @@ export function TaskDetailDrawer({
                   </div>
                 </div>
 
-                {isAgencyRole && !task.seriesEndedAt && (
+                {isAgencyRole && canManageRoutines && !task.seriesEndedAt && (
                   <button
                     onClick={handleEndSeries}
                     disabled={isEndingSeries}
@@ -982,7 +1161,7 @@ export function TaskDetailDrawer({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
                       <span
                         onClick={() => {
-                          if (isAgencyRole) onToggleChecklist(task.id, chk.id);
+                          if (isAgencyRole && !isBusy) handleToggleChecklistItem(chk.id);
                         }}
                         style={{ cursor: isAgencyRole ? 'pointer' : 'default', display: 'flex', alignItems: 'center' }}
                       >
@@ -1001,7 +1180,10 @@ export function TaskDetailDrawer({
                           onBlur={() => handleSaveRenameChecklist(chk.id)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') handleSaveRenameChecklist(chk.id);
-                            if (e.key === 'Escape') setEditingChecklistId(null);
+                            if (e.key === 'Escape') {
+                              renameHandledRef.current = true;
+                              setEditingChecklistId(null);
+                            }
                           }}
                           autoFocus
                           style={{
@@ -1019,6 +1201,7 @@ export function TaskDetailDrawer({
                         <span
                           onClick={() => {
                             if (isAgencyRole) {
+                              renameHandledRef.current = false;
                               setEditingChecklistId(chk.id);
                               setEditingChecklistText(chk.title);
                             }
@@ -1320,7 +1503,10 @@ export function TaskDetailDrawer({
                 </div>
               ))}
 
-              {comments.length === 0 && (
+              {commentsError && (
+                <div style={{ fontSize: '0.75rem', color: '#F59E0B' }}>{commentsError}</div>
+              )}
+              {!commentsError && comments.length === 0 && (
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
                   Nenhum comentário registrado.
                 </div>
@@ -1413,11 +1599,15 @@ export function TaskDetailDrawer({
                     }}
                   >
                     <div>
-                      <strong style={{ color: '#fff' }}>{evt.type}:</strong>{' '}
-                      {evt.from !== undefined && evt.to !== undefined && (
-                        <span style={{ color: 'var(--text-dim)' }}>
-                          {String(evt.from)} → <span style={{ color: 'var(--accent-cyan)' }}>{String(evt.to)}</span>
-                        </span>
+                      <strong style={{ color: '#fff' }}>{HISTORY_TYPE_LABELS[evt.type] || evt.type}</strong>
+                      {(evt.from !== undefined || evt.to !== undefined) && (
+                        <>
+                          {': '}
+                          <span style={{ color: 'var(--text-dim)' }}>
+                            {formatHistoryValue(evt.type, evt.from)} →{' '}
+                            <span style={{ color: 'var(--accent-cyan)' }}>{formatHistoryValue(evt.type, evt.to)}</span>
+                          </span>
+                        </>
                       )}
                       <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Por: {evt.authorName}</div>
                     </div>
@@ -1425,7 +1615,10 @@ export function TaskDetailDrawer({
                   </div>
                 ))}
 
-                {historyEvents.length === 0 && (
+                {historyError && (
+                  <div style={{ fontSize: '0.75rem', color: '#F59E0B' }}>{historyError}</div>
+                )}
+                {!historyError && historyEvents.length === 0 && (
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontStyle: 'italic' }}>
                     Nenhum registro de histórico encontrado.
                   </div>

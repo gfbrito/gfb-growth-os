@@ -1,6 +1,6 @@
 /**
  * Conversões entre as linhas do Prisma (Task, TaskHistoryEvent, TaskRoutine, ...)
- * e os formatos que a API sempre devolveu (interfaces Mock* de services/mockDb.ts).
+ * e os formatos que a API sempre devolveu (interfaces Mock* de services/domainTypes.ts).
  * Mantém o JSON de resposta compatível com o frontend.
  */
 import { Prisma, PrismaClient } from "@prisma/client";
@@ -21,6 +21,14 @@ import {
   MockClientRoutineSubscription,
 } from "../../services/domainTypes.js";
 import { prisma, nowIso, genId, toJson, fromJson } from "../../services/db.js";
+import {
+  TaskValidationError,
+  parseEnum,
+  RECURRENCE_FREQUENCIES,
+  TASK_AREAS,
+  TASK_PRIORITIES,
+  TASK_VISIBILITIES,
+} from "./task.validation.js";
 
 /** Cliente Prisma "normal" ou o de uma transação interativa. */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -108,19 +116,33 @@ export function toHistoryEvent(row: TaskHistoryRow): MockTaskHistoryEvent {
   return { ...rest, from, to };
 }
 
-/** Normaliza um modelo de rotina vindo do body (mesmas regras do mock). */
+/** Normaliza e valida um modelo de rotina vindo do body (400 em valor inválido). */
 export function normalizeTemplate(tpl: any, idx: number): MockRoutineTemplate {
-  return {
-    id: tpl.id || genId(`tpl_${idx}`),
-    title: tpl.title || "Tarefa de Rotina",
-    area: tpl.area || "OTHER",
-    priority: tpl.priority || "NORMAL",
-    visibility: tpl.visibility || "INTERNAL",
-    frequency: tpl.frequency || "WEEKLY",
-    weekday: tpl.weekday !== undefined ? Number(tpl.weekday) : 1,
-    dayOfMonth: tpl.dayOfMonth !== undefined ? Number(tpl.dayOfMonth) : undefined,
-    defaultChecklists: Array.isArray(tpl.defaultChecklists) ? tpl.defaultChecklists : [],
+  const title = typeof tpl?.title === "string" && tpl.title.trim() ? tpl.title.trim() : "Tarefa de Rotina";
+  if (title.length > 140) throw new TaskValidationError("Título do modelo deve ter até 140 caracteres");
+  const frequency = parseEnum(tpl?.frequency ?? "WEEKLY", RECURRENCE_FREQUENCIES, "frequência do modelo");
+  const out: MockRoutineTemplate = {
+    id: typeof tpl?.id === "string" && tpl.id ? tpl.id : genId(`tpl_${idx}`),
+    title,
+    area: parseEnum(tpl?.area ?? "OTHER", TASK_AREAS, "área do modelo"),
+    priority: parseEnum(tpl?.priority ?? "NORMAL", TASK_PRIORITIES, "prioridade do modelo"),
+    visibility: parseEnum(tpl?.visibility ?? "INTERNAL", TASK_VISIBILITIES, "visibilidade do modelo"),
+    frequency,
+    defaultChecklists: Array.isArray(tpl?.defaultChecklists)
+      ? tpl.defaultChecklists.map((c: unknown) => String(c ?? "").trim()).filter(Boolean).slice(0, 100)
+      : [],
+    descriptionMarkdown: typeof tpl?.descriptionMarkdown === "string" ? tpl.descriptionMarkdown.slice(0, 20000) : "",
   };
+  if (frequency === "MONTHLY") {
+    const dm = tpl?.dayOfMonth === undefined || tpl?.dayOfMonth === null || tpl?.dayOfMonth === "" ? 1 : Number(tpl.dayOfMonth);
+    if (!(Number.isInteger(dm) && dm >= 1 && dm <= 31)) throw new TaskValidationError("Dia do mês do modelo inválido (1 a 31)");
+    out.dayOfMonth = dm;
+  } else {
+    const w = tpl?.weekday === undefined || tpl?.weekday === null || tpl?.weekday === "" ? 1 : Number(tpl.weekday);
+    if (!(Number.isInteger(w) && w >= 0 && w <= 6)) throw new TaskValidationError("Dia da semana do modelo inválido (0 a 6)");
+    out.weekday = w;
+  }
+  return out;
 }
 
 export function toRoutine(row: TaskRoutineRow): MockTaskRoutine {

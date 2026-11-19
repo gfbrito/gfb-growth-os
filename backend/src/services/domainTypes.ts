@@ -65,6 +65,7 @@ export interface MockRoutineTemplate {
   weekday?: number;
   dayOfMonth?: number;
   defaultChecklists?: string[];
+  descriptionMarkdown?: string;
 }
 
 export interface MockTaskRoutine {
@@ -115,14 +116,14 @@ export interface MockTask {
   link?: string | null;
   checklists?: MockTaskChecklistItem[];
   attachments?: MockTaskAttachment[];
-  timeEstimateMinutes?: number;
-  timeSpentMinutes?: number;
+  timeEstimateMinutes?: number | null;
+  timeSpentMinutes?: number | null;
   seriesId?: string | null;
   recurrence?: TaskRecurrence | null;
   seriesEndedAt?: string | null;
   approvedByUserId?: string | null;
   approvedAt?: string | null;
-  createdByUserId?: string;
+  createdByUserId?: string | null;
   createdAt?: string;
   updatedAt?: string;
   completedAt?: string | null;

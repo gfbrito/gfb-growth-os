@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import type { TaskScope } from './tasks/taskTypes';
 import { TaskBoard } from './tasks/TaskBoard';
 
 interface ClientMiniClickUpProps {
@@ -14,9 +15,11 @@ export function ClientMiniClickUp({
   userRole = 'CLIENT_OWNER',
   canManageRoutines = true,
 }: ClientMiniClickUpProps) {
+  // Escopo estável: um objeto novo a cada render recarregava o quadro e resetava o formulário aberto
+  const scope = useMemo<TaskScope>(() => ({ kind: 'client', clientId, clientName }), [clientId, clientName]);
   return (
     <TaskBoard
-      scope={{ kind: 'client', clientId, clientName }}
+      scope={scope}
       viewerRole={userRole}
       canManageRoutines={canManageRoutines}
     />
