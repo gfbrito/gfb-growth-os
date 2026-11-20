@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from '../ui/Toast';
 import { getJson } from './api';
 import type { CrmDataScope } from './types';
 
@@ -27,9 +28,13 @@ export function useCrmSettings({ clientId, currentTab, reloadKey, setLoadError, 
       if (res.ok) {
         setSettingsFeedback('Configurações do CRM salvas com sucesso!');
         setTimeout(() => setSettingsFeedback(null), 3000);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Não foi possível salvar as configurações.');
       }
     } catch (err) {
       console.error(err);
+      toast.error('Não foi possível salvar as configurações.');
     }
   };
 

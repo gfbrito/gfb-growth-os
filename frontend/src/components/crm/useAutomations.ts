@@ -49,17 +49,23 @@ export function useAutomations({ clientId, currentTab, reloadKey, setLoadError, 
       );
     } catch (err) {
       console.error(err);
+      toast.error('Não foi possível alterar a automação.');
     }
   };
 
   const handleCheckBirthdays = async () => {
     setIsCheckingBirthday(true);
     try {
-      const res = await fetch(`/api/crm/automations/birthday-check?clientId=${clientId}`);
-      const data = await res.json();
+      const res = await fetch(`/api/crm/automations/birthday-check?clientId=${encodeURIComponent(clientId)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Não foi possível verificar os aniversariantes.');
+        return;
+      }
       setBirthdayResult(data);
     } catch (err) {
       console.error(err);
+      toast.error('Não foi possível verificar os aniversariantes.');
     } finally {
       setIsCheckingBirthday(false);
     }
@@ -99,9 +105,13 @@ export function useAutomations({ clientId, currentTab, reloadKey, setLoadError, 
         );
         setAutomationSaveFeedback('Alterações salvas com sucesso no motor de disparos!');
         setTimeout(() => setAutomationSaveFeedback(null), 3500);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Não foi possível salvar a automação.');
       }
     } catch (err) {
       console.error(err);
+      toast.error('Não foi possível salvar a automação.');
     } finally {
       setIsSavingAutomation(false);
     }
