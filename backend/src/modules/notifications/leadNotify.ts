@@ -17,6 +17,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { prisma, nowIso } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { trackTimer } from "../../utils/shutdown.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
@@ -499,10 +500,10 @@ export function startLeadNotifier(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.LEAD_NOTIFY_DISABLED === "1") return;
   started = true;
-  const first = setTimeout(() => {
+  const first = trackTimer(setTimeout(() => {
     void tick();
-    const iv = setInterval(() => void tick(), TICK_MS);
+    const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
     iv.unref?.();
-  }, FIRST_TICK_MS);
+  }, FIRST_TICK_MS));
   first.unref?.();
 }

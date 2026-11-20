@@ -18,6 +18,7 @@ import { logger } from "../../utils/logger.js";
 import { ADS_GRAPH_VERSION, adsGetAll, AdsGraphError, isRateLimitCode, redactToken } from "./traffic.graph.js";
 import { STAGE_META_EVENT } from "./traffic.stages.js";
 import type { LeadStage, MetaEventName, MetaEnvioStatus, LeadsDatasetTesteResponse, LeadsMetaStatusResponse } from "./traffic.types.js";
+import { trackTimer } from "../../utils/shutdown.js";
 
 const GRAPH_ORIGIN = "https://graph.facebook.com";
 const CALL_TIMEOUT_MS = 30_000;
@@ -528,11 +529,11 @@ export function startLeadsMetaSender(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.LEADS_META_SENDER_DISABLED === "1") return;
   started = true;
-  const first = setTimeout(() => {
+  const first = trackTimer(setTimeout(() => {
     void tick();
-    const iv = setInterval(() => void tick(), TICK_MS);
+    const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
     iv.unref?.();
-  }, FIRST_TICK_MS);
+  }, FIRST_TICK_MS));
   first.unref?.();
 }
 

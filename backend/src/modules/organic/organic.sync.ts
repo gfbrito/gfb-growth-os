@@ -43,6 +43,7 @@ import type {
   PeriodUniqueTotals,
   SyncCheck,
 } from "./organic.domain.js";
+import { trackTimer } from "../../utils/shutdown.js";
 
 export type { SyncCheck } from "./organic.domain.js";
 
@@ -1562,10 +1563,10 @@ export function startOrganicSyncScheduler(): void {
     } catch (err) {
       logger.error({ err: errMsg(err) }, "Orgânico: falha no backfill (o JSON original continua intacto)");
     }
-    setTimeout(() => {
+    trackTimer(setTimeout(() => {
       void tick();
-      setInterval(() => void tick(), TICK_MS);
-    }, FIRST_TICK_MS);
+      trackTimer(setInterval(() => void tick(), TICK_MS));
+    }, FIRST_TICK_MS));
   })();
 }
 

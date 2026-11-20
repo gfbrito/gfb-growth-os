@@ -26,6 +26,7 @@ import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, publicIngestStatus } from "./middlewares/auth.js";
 import { enforceAccess, canAccessClient } from "./middlewares/access.js";
+import { stopTrackedTimers } from "./utils/shutdown.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -258,12 +259,45 @@ server.listen(PORT, () => {
   startLeadNotifier();
 });
 
-// Graceful shutdown
-process.on("SIGTERM", async () => {
-  logger.info("SIGTERM received. Shutting down gracefully...");
-  await prisma.$disconnect();
-  server.close(() => {
-    logger.info("Server closed.");
-    process.exit(0);
+// Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):
+// 1) para os agendadores (nenhum tick novo), 2) para de aceitar conexões e espera
+// as requisições em voo, 3) só então fecha o banco. Se passar do limite, sai com 1
+// antes do SIGKILL (o Docker espera 10 s por padrão).
+const SHUTDOWN_DRAIN_MS = 7_000;
+const SHUTDOWN_TIMEOUT_MS = 9_000;
+let shuttingDown = false;
+
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, "Sinal recebido; encerrando com segurança...");
+  setTimeout(() => {
+    logger.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, "Encerramento passou do limite; saindo à força");
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS).unref();
+
+  const timers = stopTrackedTimers();
+  logger.info({ timers }, "Agendadores parados");
+  io.disconnectSockets(true);
+
+  await new Promise<void>((resolve) => {
+    server.close((err) => {
+      if (err) logger.warn({ err: err.message }, "server.close");
+      resolve();
+    });
+    server.closeIdleConnections();
+    // Conexões longas (keep-alive ocupado, streams) são cortadas depois do prazo de drenagem
+    setTimeout(() => server.closeAllConnections(), SHUTDOWN_DRAIN_MS).unref();
   });
-});
+  logger.info("Server closed.");
+
+  try {
+    await prisma.$disconnect();
+  } catch (err: any) {
+    logger.warn({ err: err?.message }, "Falha ao desconectar do banco");
+  }
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
