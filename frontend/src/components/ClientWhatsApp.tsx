@@ -122,6 +122,8 @@ export function ClientWhatsApp({
   const [showAddInstanceModal, setShowAddInstanceModal] = useState(false);
   const [newInstanceName, setNewInstanceName] = useState('');
   const [newInstancePhone, setNewInstancePhone] = useState('');
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
 
   // LeadRadar state
@@ -302,7 +304,28 @@ export function ClientWhatsApp({
       });
   };
 
-  // Toggle Instance status (Connected <-> Disconnected)
+  // Atualizar status: consulta o gateway agora (o mesmo trabalho do job de 5 min)
+  const handleRefreshStatus = () => {
+    setRefreshingStatus(true);
+    setStatusMsg(null);
+    fetch('/api/whatsapp/instances/refresh-status', { method: 'POST' })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não foi possível atualizar o status agora.');
+        setStatusMsg(
+          data.failed > 0
+            ? `O gateway não respondeu para ${data.failed} chip(s); o status anterior foi mantido.`
+            : data.gatewayReported
+              ? 'Status atualizado pelo gateway.'
+              : 'O gateway não informa o status destes chips: use os botões manuais.',
+        );
+        loadData();
+      })
+      .catch((err) => setStatusMsg(err?.message || 'Não foi possível atualizar o status agora.'))
+      .finally(() => setRefreshingStatus(false));
+  };
+
+  // Fallback manual (só quando o gateway não informa o status do chip): Connected <-> Disconnected
   const handleToggleInstanceStatus = (instanceKey: string) => {
     fetch(`/api/whatsapp/instances/${instanceKey}`, {
       method: 'PATCH',
@@ -798,6 +821,16 @@ export function ClientWhatsApp({
                 Controle o ciclo de vida dos seus números, conexão por QR Code e pausas preventivas automáticas.
               </p>
             </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              onClick={handleRefreshStatus}
+              disabled={!canManage || refreshingStatus}
+              title={canManage ? 'Consulta o gateway agora (também roda sozinho a cada 5 minutos)' : `Atualizar status: ${ATTENDANT_HINT}`}
+              className="btn btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+            >
+              <RefreshCw size={16} /> {refreshingStatus ? 'Atualizando…' : 'Atualizar status'}
+            </button>
             <button
               onClick={() => setShowAddInstanceModal(true)}
               disabled={!canManage}
@@ -807,7 +840,11 @@ export function ClientWhatsApp({
             >
               <Plus size={16} /> Adicionar Nova Instância
             </button>
+            </div>
           </div>
+          {statusMsg && (
+            <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{statusMsg}</div>
+          )}
 
           {/* Active Chips Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
@@ -858,10 +895,21 @@ export function ClientWhatsApp({
                         <QrCode size={14} /> Ler QR Code
                       </button>
                     )}
+                    {inst.statusSource === 'gateway' ? (
+                      <button
+                        onClick={handleRefreshStatus}
+                        disabled={!canManage || refreshingStatus}
+                        title={canManage ? 'O status deste chip vem do gateway' : `Atualizar status: ${ATTENDANT_HINT}`}
+                        className="btn btn-secondary"
+                        style={{ flex: 1, fontSize: '0.78rem' }}
+                      >
+                        <RefreshCw size={14} /> Atualizar status
+                      </button>
+                    ) : (
                     <button
                       onClick={() => handleToggleInstanceStatus(inst.instanceKey)}
                       disabled={!canManage}
-                      title={canManage ? undefined : `Alterar chips: ${ATTENDANT_HINT}`}
+                      title={canManage ? 'O gateway não informa o status deste chip: marcação manual' : `Alterar chips: ${ATTENDANT_HINT}`}
                       className="btn btn-secondary"
                       style={{
                         flex: 1,
@@ -871,6 +919,7 @@ export function ClientWhatsApp({
                     >
                       <Power size={14} /> {isConnected ? 'Marcar como desconectado' : 'Marcar como conectado'}
                     </button>
+                    )}
                   </div>
                 </div>
               );

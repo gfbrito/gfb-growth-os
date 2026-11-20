@@ -109,12 +109,21 @@ Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo
   instância real: conferir no primeiro uso.
 - **ROAS do CRM e moeda**: só entram pedidos na moeda da conta de anúncios (não há tabela de câmbio);
   os outros viram o aviso `aviso_moeda_crm` ("N pedidos em outra moeda fora do cálculo").
-- **Status do chip pela EvoGo (pendente, só documentado)**: a EvoGo tem `GET {url}/instance/status`
-  (já usado no teste do aviso de lead), mas o token da EvoGo define UM chip e o formato da resposta não foi
-  confirmado sem rede; não há como ligar a resposta a um `whatsapp_instances.instance_key` com segurança.
-  Hoje o status do chip muda pelas falhas de envio (quarentena) e pela tela. Para automatizar: confirmar o
-  JSON de `/instance/status` e definir qual chip a configuração da EvoGo representa; com a Evolution API o
-  equivalente é `GET /instance/connectionState/<instância>` (`state`: open/close/connecting).
+- **Status do chip pelo gateway**: `whatsapp_instances.status` vem da EvoGo/Evolution, não mais do clique manual.
+  Formato confirmado no ambiente (GET somente leitura): EvoGo `GET {url}/instance/status` devolve
+  `{"data":{"Connected":true,"LoggedIn":true,"Name":"..."},"message":"success"}` (Connected+LoggedIn = CONNECTED;
+  Connected sem LoggedIn = QR_READY; senão DISCONNECTED). Evolution: `GET /instance/connectionState/<instância>`
+  (`instance.state`: open/connecting/close). `getStatus()` está na interface do gateway (`gateway.ts`).
+  O token da EvoGo define UM chip, então a configuração `whatsapp.gateway` ganhou `instanceKey` (o chip que o
+  token representa; PUT `/api/admin/whatsapp/gateway`). Sem ele, os chips da EvoGo ficam com status manual;
+  com a Evolution todos os chips são consultados.
+  Job `whatsapp-chip-status` (`modules/whatsapp/chipStatus.job.ts`, a cada 5 min, trackTimer + heartbeat do ops;
+  `CHIP_STATUS_JOB_DISABLED=1` desliga) e `POST /api/whatsapp/instances/refresh-status` (botão "Atualizar status")
+  rodam a mesma função. QUARANTINED não é sobrescrito; resposta incompreensível ou gateway fora do ar não muda o
+  status (se toda consulta falha, o heartbeat falha e o monitor alerta). Chip que cai gera `alertOps`
+  (`chip-down:<chave>`) e a tarefa "Reconectar chip"; ao voltar a tarefa fecha. O SendGate só envia por chip
+  CONNECTED, então passa a confiar nesse status. `PATCH /instances/:chave` (manual) responde 409 para chip
+  que o gateway informa; o botão manual só aparece para chip sem status do gateway (`statusSource: "manual"`).
 
 ## Scripts de manutenção (`backend/scripts/`)
 

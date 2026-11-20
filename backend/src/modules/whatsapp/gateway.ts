@@ -2,8 +2,10 @@
  * Gateway de WhatsApp: uma interface, dois adaptadores (EvoGo e Evolution API v2), escolhido por configuração.
  *
  * Configuração (por organização, app_settings "whatsapp.gateway", editada só por OWNER):
- *   { provider: "evogo" | "evolution", url, token }
+ *   { provider: "evogo" | "evolution", url, token, instanceKey? }
  *   - evogo:     POST {url}/send/text, cabeçalho apikey = token da instância (o token define o chip).
+ *                GET {url}/instance/status informa se o chip está conectado; `instanceKey` diz a qual chip
+ *                (whatsapp_instances.instance_key) esse token corresponde. Sem ele, o status fica manual.
  *                Só envia texto; mídia e criar/alterar/listar grupos não são suportados por este adaptador.
  *   - evolution: Evolution API v2, cabeçalho apikey = chave global; o chip é o instanceKey do lançamento/conversa.
  *                Mídia: POST /message/sendMedia (imagem, vídeo, documento) e /message/sendWhatsAppAudio (áudio).
@@ -23,6 +25,15 @@ export interface GatewayConfig {
   provider: GatewayProvider;
   url: string;
   token: string;
+  /** EvoGo: chip (whatsapp_instances.instance_key) que o token representa. Opcional. */
+  instanceKey?: string;
+}
+
+/** Estado do chip informado pelo gateway (sem QUARANTINED: esse é decisão do Growth OS). */
+export type ChipState = "CONNECTED" | "DISCONNECTED" | "QR_READY";
+export interface ChipStatus {
+  state: ChipState;
+  detail: string;
 }
 
 export interface GroupInfo {
@@ -51,6 +62,8 @@ export interface WhatsAppGateway {
   createGroup(instanceKey: string, subject: string, description: string): Promise<{ jid: string; inviteUrl: string | null }>;
   listGroups(instanceKey: string): Promise<GroupInfo[]>;
   updateGroup(instanceKey: string, jid: string, change: GroupChange): Promise<void>;
+  /** Estado do chip no gateway (somente leitura). Lança se a resposta não for compreendida. */
+  getStatus(instanceKey: string): Promise<ChipStatus>;
 }
 
 /** O gateway não faz esta operação: não é falha passageira (não adianta tentar de novo). */
@@ -60,11 +73,46 @@ const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0
 
 export function parseGatewayConfig(v: unknown): GatewayConfig {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const instanceKey = str(o.instanceKey, 64);
   return {
     provider: o.provider === "evolution" ? "evolution" : "evogo",
     url: str(o.url).replace(/\/+$/, ""),
     token: str(o.token),
+    ...(instanceKey ? { instanceKey } : {}),
   };
+}
+
+/**
+ * EvoGo GET /instance/status (formato confirmado no ambiente):
+ *   {"data":{"Connected":true,"LoggedIn":true,"Name":"..."},"message":"success"}
+ * Connected+LoggedIn = conectado; Connected sem LoggedIn = aguardando o pareamento (QR); senão desconectado.
+ */
+export function parseEvoGoStatus(body: unknown): ChipStatus {
+  const data = (body as { data?: unknown } | null)?.data as Record<string, unknown> | undefined;
+  if (!data || typeof data !== "object" || typeof data.Connected !== "boolean") {
+    throw new Error("EvoGo: resposta de status não reconhecida");
+  }
+  const loggedIn = data.LoggedIn === true;
+  if (data.Connected && loggedIn) return { state: "CONNECTED", detail: "conectado" };
+  if (data.Connected) return { state: "QR_READY", detail: "aguardando pareamento" };
+  return { state: "DISCONNECTED", detail: "desconectado" };
+}
+
+/** Evolution v2 GET /instance/connectionState/<instância>: { instance: { state: open|connecting|close } }. */
+export function parseEvolutionState(body: unknown): ChipStatus {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const inst = b.instance as Record<string, unknown> | undefined;
+  const state = String(inst?.state ?? b.state ?? "").toLowerCase();
+  if (state === "open") return { state: "CONNECTED", detail: "conectado" };
+  if (state === "connecting") return { state: "QR_READY", detail: "conectando / aguardando pareamento" };
+  if (state === "close" || state === "closed") return { state: "DISCONNECTED", detail: "desconectado" };
+  throw new Error("Evolution: estado da instância não reconhecido");
+}
+
+/** O gateway informa o status deste chip? EvoGo: só o chip do token (instanceKey); Evolution: qualquer um. */
+export function gatewayReportsStatusFor(cfg: GatewayConfig | null | undefined, instanceKey: string): boolean {
+  if (!cfg) return false;
+  return cfg.provider === "evolution" || (!!cfg.instanceKey && cfg.instanceKey === instanceKey);
 }
 
 export const gatewayConfigReady = (c: GatewayConfig | null | undefined): c is GatewayConfig =>
@@ -154,6 +202,9 @@ function evoGoGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGatewa
     createGroup: () => unsupported("cria grupos"),
     listGroups: () => unsupported("lista grupos"),
     updateGroup: () => unsupported("altera grupos"),
+    async getStatus() {
+      return parseEvoGoStatus(await call(fetchFn, "EvoGo", `${cfg.url}/instance/status`, cfg.token, { method: "GET" }));
+    },
   };
 }
 
@@ -222,6 +273,11 @@ function evolutionGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGa
           name: String(g.subject ?? g.id).slice(0, 200),
           memberCount: typeof g.size === "number" ? g.size : null,
         }));
+    },
+    async getStatus(instanceKey) {
+      return parseEvolutionState(
+        await call(fetchFn, "Evolution", `${cfg.url}/instance/connectionState/${inst(instanceKey)}`, cfg.token, { method: "GET" }),
+      );
     },
     async updateGroup(instanceKey, jid, change) {
       const base = `${cfg.url}/group`;

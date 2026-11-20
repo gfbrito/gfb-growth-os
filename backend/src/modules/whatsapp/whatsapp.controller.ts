@@ -2,7 +2,8 @@ import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma, toJson, genId } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
-import { loadGatewayConfig } from "./gateway.js";
+import { gatewayReportsStatusFor, loadGatewayConfig } from "./gateway.js";
+import { refreshChipStatuses } from "./chipStatus.job.js";
 import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from "./sendGate.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
@@ -37,7 +38,13 @@ export function maskProxy(proxy: string | null, scoped: boolean): string | null 
 export async function listInstances(req: Request, res: Response): Promise<void> {
   const scoped = isScopedUser(req.user);
   const rows = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
-  const instances = rows.map((i) => ({ ...i, proxy: maskProxy(i.proxy, scoped) }));
+  const gwCfg = await loadGatewayConfig(req.user?.organizationId ?? "").catch(() => null);
+  // statusSource: "gateway" = o status vem da EvoGo/Evolution (atualiza sozinho); "manual" = só pelo botão
+  const instances = rows.map((i) => ({
+    ...i,
+    proxy: maskProxy(i.proxy, scoped),
+    statusSource: gatewayReportsStatusFor(gwCfg, i.instanceKey) ? "gateway" : "manual",
+  }));
   const disconnectedCount = instances.filter((i) => i.status === "DISCONNECTED").length;
 
   res.json({
@@ -109,6 +116,12 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
     return;
   }
 
+  const gwCfg = await loadGatewayConfig(req.user?.organizationId ?? "").catch(() => null);
+  if (gatewayReportsStatusFor(gwCfg, instanceKey)) {
+    res.status(409).json({ error: "O status deste chip vem do gateway do WhatsApp. Use \"Atualizar status\".", code: "STATUS_FROM_GATEWAY" });
+    return;
+  }
+
   const nextStatus = status ? status : current.status === "CONNECTED" ? "DISCONNECTED" : "CONNECTED";
   const inst = await prisma.whatsAppInstance.update({
     where: { instanceKey },
@@ -132,6 +145,19 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
   }
 
   res.json({ success: true, instance: inst });
+}
+
+/** POST /api/whatsapp/instances/refresh-status — consulta o gateway agora (o mesmo trabalho do job de 5 min). */
+export async function refreshInstancesStatus(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "atualizar o status dos chips")) return;
+  const visible = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), select: { instanceKey: true } });
+  const results = await refreshChipStatuses(req.user?.organizationId ?? "", { only: visible.map((v) => v.instanceKey) });
+  res.json({
+    success: true,
+    results,
+    gatewayReported: results.some((r) => r.source === "gateway"),
+    failed: results.filter((r) => r.source === "erro").length,
+  });
 }
 
 export async function connectInstance(req: Request, res: Response): Promise<void> {
