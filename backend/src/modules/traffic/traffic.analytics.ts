@@ -1057,7 +1057,7 @@ export async function buildPublicos(ctx: TrafficCtx, key: TrafficPeriodKey, reco
 // Status
 // ==========================================
 const JOB_LABEL: Record<string, string> = {
-  conta: "Situação da conta", estrutura: "Campanhas, conjuntos e anúncios", insights: "Métricas diárias (últimos 7 dias)",
+  conta: "Situação da conta", estrutura: "Campanhas, conjuntos e anúncios", insights: "Métricas diárias (últimos 28 dias, que a Meta ainda corrige)",
   criativos: "Criativos e miniaturas", leads: "Leads dos formulários", backfill: "Histórico inicial (90 dias)", publicos: "Públicos",
 };
 

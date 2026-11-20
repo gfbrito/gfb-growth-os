@@ -11,6 +11,16 @@ import { fmtCount, fmtPctPlain, fmtRatioPct, pctChange } from './fmt';
 
 const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 
+/**
+ * Escala da barra de ritmo: 0–100% normalmente; acima do orçamento a escala cresce
+ * (com 5% de folga) para o excesso aparecer, com a marca de 100% visível (P1-15).
+ */
+export function pacingScale(pctGasto: number): { max: number; fill: number; limite: number | null; excesso: number | null } {
+  const v = Math.max(0, pctGasto);
+  const max = v > 100 ? v * 1.05 : 100;
+  return { max, fill: (v / max) * 100, limite: v > 100 ? (100 / max) * 100 : null, excesso: v > 100 ? v - 100 : null };
+}
+
 // ---------------------------------------------------------------------------
 // Ritmo
 // ---------------------------------------------------------------------------
@@ -41,23 +51,28 @@ export function PacingCard(p: { ritmo: RitmoDTO | null; r: ResultadoInfo; aoVivo
             <div><dt>Orçamento diário ativo</dt><dd>{fmtMoney(rt.orcamento_diario_ativo, moeda)}</dd></div>
             <div><dt>Do orçamento</dt><dd>{fmtPctPlain(rt.pct_gasto, 0)}</dd></div>
           </dl>
-          {rt.pct_gasto !== null && (
-            <div>
-              <div
-                className="t-meter"
-                role="img"
-                aria-label={`${fmtPctPlain(rt.pct_gasto, 0)} do orçamento diário gasto, com ${fmtPctPlain(rt.pct_dia_decorrido, 0)} do dia decorrido.`}
-              >
-                <div className="t-meter-fill" style={{ width: `${clamp(rt.pct_gasto)}%`, background: rt.status === 'no_ritmo' ? CHART_COLORS.primary : CHART_COLORS.negative }} />
-                <div className="t-meter-tick" style={{ left: `calc(${clamp(rt.pct_dia_decorrido)}% - 1px)` }} />
+          {rt.pct_gasto !== null && (() => {
+            const sc = pacingScale(rt.pct_gasto);
+            const pos = (v: number) => clamp((Math.max(0, v) / sc.max) * 100);
+            return (
+              <div>
+                <div
+                  className="t-meter"
+                  role="img"
+                  aria-label={`${fmtPctPlain(rt.pct_gasto, 0)} do orçamento diário gasto${sc.excesso !== null ? ` (${fmtPctPlain(sc.excesso, 0)} acima do orçamento)` : ''}, com ${fmtPctPlain(rt.pct_dia_decorrido, 0)} do dia decorrido.`}
+                >
+                  <div className="t-meter-fill" style={{ width: `${sc.fill}%`, background: rt.status === 'no_ritmo' ? CHART_COLORS.primary : CHART_COLORS.negative }} />
+                  {sc.limite !== null && <div className="t-meter-limit" style={{ left: `calc(${sc.limite}% - 1px)` }} title="100% do orçamento diário" />}
+                  <div className="t-meter-tick" style={{ left: `calc(${pos(rt.pct_dia_decorrido)}% - 1px)` }} />
+                </div>
+                <div className="t-meter-scale" aria-hidden="true">
+                  <span>0%</span>
+                  <span>marca branca = {fmtPctPlain(rt.pct_dia_decorrido, 0)} do dia{sc.limite !== null ? ' · tracejado = 100%' : ''}</span>
+                  <span>{sc.excesso !== null ? `${fmtPctPlain(rt.pct_gasto, 0)} (+${fmtPctPlain(sc.excesso, 0)} acima)` : '100%'}</span>
+                </div>
               </div>
-              <div className="t-meter-scale" aria-hidden="true">
-                <span>0%</span>
-                <span>marca branca = {fmtPctPlain(rt.pct_dia_decorrido, 0)} do dia</span>
-                <span>100%</span>
-              </div>
-            </div>
-          )}
+            );
+          })()}
           <p className="o-small" style={{ margin: 0 }}>{rt.texto}</p>
           {p.aoVivoEm === null && <PartialBadge tone="info">Hoje sem leitura ao vivo recente</PartialBadge>}
         </div>
@@ -115,7 +130,9 @@ export function DecompositionCard(p: { dec: DecomposicaoDTO | null; r: Resultado
             <Arrow atual={d.atual.custo} anterior={d.anterior.custo} maiorEhBom={false} />
           </div>
           <div className="t-factors">
-            {factors.map((f) => {
+            {factors.map((f, _i, all) => {
+              // contribuições podem passar de 100% quando um fator compensa outro: escala pelo maior
+              const contribMax = Math.max(100, ...all.map((x) => Math.abs((d.contribuicao ? d.contribuicao[x.key] : null) ?? 0)));
               const c = d.contribuicao ? d.contribuicao[f.key] : null;
               const main = d.principal === f.key;
               return (
@@ -130,7 +147,7 @@ export function DecompositionCard(p: { dec: DecomposicaoDTO | null; r: Resultado
                   {c !== null && (
                     <>
                       <div className="t-contrib" aria-hidden="true">
-                        <span style={{ width: `${clamp(Math.abs(c))}%`, background: c > 0 ? CHART_COLORS.negative : CHART_COLORS.primary }} />
+                        <span style={{ width: `${clamp((Math.abs(c) / contribMax) * 100)}%`, background: c > 0 ? CHART_COLORS.negative : CHART_COLORS.primary }} />
                       </div>
                       <div className="o-xs o-muted">
                         {Math.abs(c) < 0.5 ? 'Quase não mexeu no custo' : `${c > 0 ? 'Encareceu' : 'Barateou'}: ${fmtDec(Math.abs(c), 0)}% da variação`}

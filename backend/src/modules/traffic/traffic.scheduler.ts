@@ -1,7 +1,7 @@
 /**
  * Scheduler of the Meta Ads sync (tick every 5 min, one account at a time).
  * - never synced → first full sync (conta, estrutura, backfill 90 days, criativos, leads);
- * - daily, from 01:30 BRT: insights of the last 7 days (+ any missing day) → estrutura → conta → criativos → leads (full pass).
+ * - daily, from 01:30 BRT: insights of the last RESTATE_DAYS (28) days (+ any missing day) → estrutura → conta → criativos → leads (full pass).
  *   The day is marked done only when the insights were stored; otherwise it is retried (backoff 10/20/30 min);
  * - missing days between daily runs (server down, Meta failure): filled from 00:20 BRT on, retried every 30 min;
  * - leads every 5 min in business hours (default Mon–Sat 07:00–19:59 BRT, env TRAFFIC_LEADS_BUSINESS_DAYS /

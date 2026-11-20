@@ -578,7 +578,12 @@ export const INSIGHT_FIELDS =
   "ad_id,adset_id,campaign_id,date_start,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values,video_play_actions,video_thruplay_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p100_watched_actions";
 const CHUNK_DAYS = 15;
 const BACKFILL_DAYS = 90;
-const RESTATE_DAYS = 7;
+/**
+ * Days re-read by the daily run. Meta keeps updating a day's conversions while they are still being
+ * attributed: up to 28 days for a 28-day click window, and its docs say insights can change for up to
+ * 28 days. With 7 days, "last month" read after day 8 was lower than the Ads Manager (P1-15).
+ */
+export const RESTATE_DAYS = 28;
 
 /** Ad-level daily insights for [since, until] via async report; replaces those days in the DB. */
 async function loadAdDays(clientId: string, adAccountId: string, since: string, until: string): Promise<number> {
