@@ -56,7 +56,7 @@ export function ClientWhatsApp({
   const { reloadGroups } = useLaunchGroups(clientId);
   const chat = useChats(clientId);
   const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances(clientId);
-  const spintax = useSpintaxPreview(activeInstanceKey);
+  const spintax = useSpintaxPreview(instances);
   const radar = useLeadRadar(clientId);
 
   const loadData = () => {
