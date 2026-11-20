@@ -68,48 +68,25 @@ export const simulateWebhook = async (req: Request, res: Response) => {
     } = req.body;
 
     if (type === "PURCHASE") {
-      const result = await identityService.processApprovedPurchase({
-        clientId,
-        customerName,
-        customerEmail,
-        customerPhone,
-        productName,
-        amountCents: BigInt(amountCents),
-        platform: platform as any,
+      const ev: SaleEvent = {
+        platform: ["KIWIFY", "HOTMART", "EDUZZ"].includes(platform) ? platform : "KIWIFY",
+        kind: "ORDER",
         externalOrderId: `sim_ord_${Date.now()}`,
-        utms: {
-          utm_source: "instagram",
-          utm_medium: "stories",
-          utm_campaign: "[CBO] Escala Simulada",
-        },
-      });
-
-      return res.status(200).json({
-        success: true,
-        action: "COMPRA_SIMULADA_COM_SUCESSO",
-        lead: {
-          id: result.lead.id,
-          name: result.lead.name,
-          stage: result.lead.stage,
-          temperature: result.lead.temperature,
-          rfmPoints: result.lead.rfmPoints,
-          totalSpent: Number(result.lead.totalSpentCents) / 100,
-        },
-        order: {
-          id: result.order.id,
-          product: result.order.productName,
-          value: Number(result.order.grossAmountCents) / 100,
-          platform: result.order.platform,
-        },
-        recoveryClosed: result.closedRecoveryItem
-          ? {
-              id: result.closedRecoveryItem.id,
-              type: result.closedRecoveryItem.type,
-              status: result.closedRecoveryItem.status,
-            }
-          : null,
-        capiEvent: result.capiPayload,
-      });
+        status: "CONFIRMED",
+        rawStatus: "simulado",
+        grossCents: BigInt(amountCents),
+        netCents: null,
+        currency: "BRL",
+        customer: { name: customerName, email: customerEmail, phone: customerPhone, cpf: null },
+        productName,
+        paymentMethod: null,
+        approvedAt: null,
+        utms: {},
+        capiIdx: null,
+        checkoutUrl: null,
+      };
+      const result = await ingestSaleEvent(clientId, ev);
+      return res.status(200).json({ success: true, action: "COMPRA_SIMULADA_COM_SUCESSO", result });
     }
 
     if (type === "CART_ABANDONED") {

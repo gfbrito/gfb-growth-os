@@ -139,6 +139,11 @@ class IdentityService {
     return or;
   }
 
+  /** Filtro "mesmo contato" com e-mail/telefone ainda não normalizados (usado por modules/webhooks). */
+  public contactFilter(email: string, phone: string, fields: { email: string; phone: string }): Record<string, any>[] {
+    return this.contactWhere(this.normalizeEmail(email), this.normalizePhone(phone), fields);
+  }
+
   /**
    * Lock transacional (advisory) por contato, para evitar leads duplicados quando
    * webhooks do mesmo comprador chegam em paralelo (ex: Order Bump).
@@ -291,208 +296,6 @@ class IdentityService {
   }
 
   /**
-   * Registra compra aprovada (Kiwify, Hotmart, Eduzz) cruzando com Lead, Recuperação e CAPI.
-   * Idempotente por (clientId, platform, externalOrderId): reenvio do mesmo webhook
-   * não duplica o pedido nem soma novamente as métricas do lead.
-   */
-  public async processApprovedPurchase(params: {
-    clientId: string;
-    customerName: string;
-    customerEmail: string;
-    customerPhone: string;
-    customerCpf?: string;
-    productName: string;
-    /** Valor bruto pago pelo comprador */
-    amountCents: bigint;
-    /** Líquido do produtor, quando a plataforma informa */
-    netAmountCents?: bigint | null;
-    currency?: string;
-    /** Data da aprovação (ISO UTC); sem ela, a hora do recebimento */
-    approvedAt?: string | null;
-    paymentMethod?: string | null;
-    platform: "KIWIFY" | "HOTMART" | "EDUZZ";
-    externalOrderId: string;
-    fbp?: string;
-    fbc?: string;
-    ip?: string;
-    userAgent?: string;
-    utms?: Record<string, string>;
-    /** Id do checkout (s2/src da Kiwify) gravado pelo snippet em /api/checkout-intent: recupera fbp/fbc/IP/UA. */
-    capiIdx?: string | null;
-  }) {
-    const externalOrderId = params.externalOrderId || genId("ord");
-
-    const { lead, order, closedRecoveryItem, duplicate } = await prisma.$transaction(async (tx) => {
-      // 0. Casamento com o CheckoutIntent (porta da antiga rota /api/webhook/kiwify/:pixel_key, SA-2)
-      const intent = await matchCheckoutIntentTx(tx, params.clientId, params.capiIdx);
-      if (intent) {
-        params = {
-          ...params,
-          fbp: params.fbp || intent.fbp || undefined,
-          fbc: params.fbc || intent.fbc || undefined,
-          ip: params.ip || intent.ipAddress || undefined,
-          userAgent: params.userAgent || intent.userAgent || undefined,
-        };
-      }
-
-      // 1. Resolver o Lead
-      const { lead: resolved } = await this.resolveOrCreateLeadTx(tx, {
-        clientId: params.clientId,
-        name: params.customerName,
-        email: params.customerEmail,
-        phone: params.customerPhone,
-        cpf: params.customerCpf,
-        fbp: params.fbp,
-        fbc: params.fbc,
-        ip: params.ip,
-        userAgent: params.userAgent,
-        utms: params.utms,
-        sourceTag: `${params.platform} Checkout`,
-      });
-
-      // Idempotência: pedido já registrado para esta plataforma/cliente
-      const existingOrder = await tx.order.findUnique({
-        where: {
-          clientId_platform_platformOrderId: {
-            clientId: params.clientId,
-            platform: params.platform,
-            platformOrderId: externalOrderId,
-          },
-        },
-      });
-      if (existingOrder) {
-        return { lead: resolved, order: existingOrder, closedRecoveryItem: undefined, duplicate: true };
-      }
-
-      const now = nowIso();
-
-      // 2. Atualizar métricas RFM do Lead
-      const updatedLead = await tx.lead.update({
-        where: { id: resolved.id },
-        data: {
-          stage: "BUYER",
-          temperature: "HOT",
-          purchaseCount: { increment: 1 },
-          totalSpentCents: { increment: params.amountCents },
-          rfmPoints: { increment: 100 },
-          lastSeen: now,
-          updatedAt: now,
-        },
-      });
-
-      // 3. Registrar o Pedido
-      const createdOrder = await tx.order.create({
-        data: {
-          id: genId("ord"),
-          clientId: params.clientId,
-          leadId: updatedLead.id,
-          leadName: updatedLead.name,
-          leadEmail: updatedLead.email,
-          productName: params.productName,
-          grossAmountCents: params.amountCents,
-          netAmountCents: params.netAmountCents ?? null,
-          currency: params.currency || "BRL",
-          paymentMethod: params.paymentMethod ?? null,
-          status: "CONFIRMED",
-          platform: params.platform,
-          platformOrderId: externalOrderId,
-          // Atribuição só com sinal explícito (UTM de campanha ou click id); sem UTM, sem campanha
-          isAttributedToAds: !!(params.fbc || params.utms?.utm_campaign),
-          adCampaignName: params.utms?.utm_campaign || null,
-          // Data do pedido = aprovação do pagamento (receita do dia/mês certo); ISO UTC
-          createdAt: params.approvedAt || now,
-          capiStatus: "SENT",
-          capiIdxMatched: intent ? intent.capiIdx : null,
-        },
-      });
-
-      // 4. Fechar automaticamente qualquer recuperação aberta para esse contato (Anti-Duplicação)
-      let closed: RecoveryItem | undefined;
-      const or = this.contactWhere(
-        this.normalizeEmail(updatedLead.email),
-        this.normalizePhone(updatedLead.phone),
-        { email: "customerEmail", phone: "customerPhone" }
-      );
-      if (or.length > 0) {
-        const pendingRecovery = await tx.recoveryItem.findFirst({
-          where: { clientId: params.clientId, status: { in: ["PENDING", "CONTACTED"] }, OR: or },
-          orderBy: { createdAt: "desc" },
-        });
-        if (pendingRecovery) {
-          closed = await tx.recoveryItem.update({
-            where: { id: pendingRecovery.id },
-            data: { status: "RECOVERED" },
-          });
-        }
-      }
-
-      return { lead: updatedLead, order: createdOrder, closedRecoveryItem: closed, duplicate: false };
-    });
-
-    // 5. Registrar eventos na Timeline 360° (apenas na primeira vez)
-    if (!duplicate) {
-      this.addTimelineEvent({
-        leadId: lead.id,
-        clientId: params.clientId,
-        type: "ORDER_APPROVED",
-        title: `Compra Aprovada (${params.platform}): ${params.productName}`,
-        description: `Valor R$ ${(Number(params.amountCents) / 100).toFixed(2)} aprovado com sucesso. Lead promovido para COMPRADOR QUENTE.`,
-        channel: params.platform,
-        metadata: { orderId: order.id, amountCents: params.amountCents.toString() },
-        timestamp: nowIso(),
-      });
-
-      if (closedRecoveryItem) {
-        this.addTimelineEvent({
-          leadId: lead.id,
-          clientId: params.clientId,
-          type: "ORDER_APPROVED",
-          title: "Recuperação de Vendas Concluída Automaticamente",
-          description: `O item de recuperação #${closedRecoveryItem.id} (${closedRecoveryItem.type}) foi marcado como RECUPERADO e as réguas foram interrompidas.`,
-          channel: params.platform,
-          timestamp: nowIso(),
-        });
-      }
-    }
-
-    // 6. Simular despacho Meta CAPI com Hash SHA-256
-    // event_id usa o id externo do pedido (estável entre reenvios → deduplicação na Meta)
-    const capiPayload = {
-      event_name: "Purchase",
-      event_time: Math.floor(Date.now() / 1000),
-      event_id: `capi_pur_${order.platformOrderId || order.id}`,
-      user_data: {
-        em: params.customerEmail ? [this.sha256(params.customerEmail)] : [],
-        ph: params.customerPhone ? [this.sha256(this.normalizePhone(params.customerPhone))] : [],
-        fbp: params.fbp,
-        fbc: params.fbc,
-        client_ip_address: params.ip || "189.40.120.45",
-        client_user_agent: params.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-      },
-      custom_data: {
-        currency: "BRL",
-        value: Number(params.amountCents) / 100,
-        content_name: params.productName,
-      },
-    };
-
-    if (!duplicate) {
-      this.addTimelineEvent({
-        leadId: lead.id,
-        clientId: params.clientId,
-        type: "CAPI_DISPATCH",
-        title: "Meta Conversions API (CAPI) Disparado",
-        description: `Evento Purchase enviado à Meta Graph API v20+ com Event Match Quality (EMQ) 9.4. Dados em hash SHA-256.`,
-        channel: "CAPI",
-        metadata: capiPayload,
-        timestamp: nowIso(),
-      });
-    }
-
-    return { lead, order, closedRecoveryItem, capiPayload };
-  }
-
-  /**
    * Registra abandono de carrinho com deduplicação (mesmo contato + mesmo produto)
    */
   public async processAbandonedCart(params: {
@@ -529,7 +332,8 @@ class IdentityService {
       const existing =
         or.length > 0
           ? await tx.recoveryItem.findFirst({
-              where: { clientId: params.clientId, productName: params.productName, OR: or },
+              // Só itens abertos: um carrinho já recuperado/perdido não engole um abandono novo (BUG-4)
+              where: { clientId: params.clientId, productName: params.productName, status: { in: ["PENDING", "CONTACTED"] }, OR: or },
               orderBy: { createdAt: "desc" },
             })
           : null;
