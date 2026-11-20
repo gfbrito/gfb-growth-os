@@ -1,5 +1,6 @@
 import { Modal } from '../organic/ui/Modal';
 import type { ChipActions } from './useChipActions';
+import { Button } from '../ui/Button';
 
 interface ChipModalsProps {
   chips: ChipActions;
@@ -34,9 +35,9 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
               </div>
             )}
 
-            <button className="btn btn-secondary" onClick={() => chips.setShowQrModal(false)} style={{ width: '100%' }}>
+            <Button onClick={() => chips.setShowQrModal(false)} style={{ width: '100%' }}>
               Fechar
-            </button>
+            </Button>
           </div>
       </Modal>
 
@@ -92,12 +93,12 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
               </div>
 
               <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>
+                <Button type="button" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>
                   Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                </Button>
+                <Button type="submit" variant="primary" style={{ flex: 1 }}>
                   Criar Instância
-                </button>
+                </Button>
               </div>
             </form>
       </Modal>

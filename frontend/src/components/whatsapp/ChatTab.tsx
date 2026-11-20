@@ -4,6 +4,7 @@ import { activateOnKey } from '../ui/clickable';
 import type { CrmLead } from './types';
 import type { ChatState } from './useChats';
 import { countUnread, filterConversations, findLinkedLead } from './helpers';
+import { Button } from '../ui/Button';
 
 interface ChatTabProps {
   chat: ChatState;
@@ -57,18 +58,18 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
           <span style={{ color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <MessageSquare size={14} color="var(--accent-cyan)" /> Conversando via CRM com <strong>{activeConversation?.contactName || 'contato'}</strong>
           </span>
-          <button
+          <Button
             type="button"
             onClick={() => {
               const info = returnToInfo;
               setReturnToInfo(null);
               onNavigateToCrmLead?.(info.leadId, info.crmSubTab);
             }}
-            className="btn btn-secondary"
-            style={{ padding: '5px 12px', fontSize: '0.78rem', borderColor: 'var(--accent-cyan)', color: 'var(--accent-cyan)' }}
+            size="sm"
+            style={{ borderColor: 'var(--accent-cyan)', color: 'var(--accent-cyan)' }}
           >
             ← Voltar para o lead no CRM
-          </button>
+          </Button>
         </div>
       )}
 
@@ -95,20 +96,20 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             />
           </div>
           <div style={{ display: 'flex', gap: '6px' }}>
-            <button
+            <Button
               onClick={() => setChatFilter('ALL')}
-              className={chatFilter === 'ALL' ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
+              variant={chatFilter === 'ALL' ? 'primary' : 'secondary'} size="sm"
+              style={{ flex: 1 }}
             >
               Todas ({conversations.length})
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={() => setChatFilter('UNREAD')}
-              className={chatFilter === 'UNREAD' ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
+              variant={chatFilter === 'UNREAD' ? 'primary' : 'secondary'} size="sm"
+              style={{ flex: 1 }}
             >
               Não Lidas ({unreadCount})
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -159,9 +160,9 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                 {activeConversation.contactPhone} • Chip ativo: <span style={{ color: 'var(--accent-green)' }}>{activeConversation.chipKey}</span>
               </div>
             </div>
-            <button onClick={handleSuggestAiReply} className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '0.72rem' }}>
+            <Button onClick={handleSuggestAiReply} size="sm">
               <Zap size={12} color="var(--accent-cyan)" /> Sugestão de Resposta
-            </button>
+            </Button>
           </div>
 
           <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -214,9 +215,9 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                 fontSize: '0.85rem',
               }}
             />
-            <button type="submit" className="btn btn-primary" style={{ padding: '0 16px' }}>
+            <Button type="submit" variant="primary" size="sm">
               <Send size={16} />
-            </button>
+            </Button>
           </form>
         </div>
       ) : (
@@ -234,15 +235,15 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
           <h4 style={{ fontSize: '0.9rem', fontWeight: 800 }}>Ficha 360° do Lead</h4>
           {linkedLead && (
-            <button
+            <Button
               type="button"
               onClick={() => onNavigateToCrmLead?.(linkedLead.id, 'leads')}
-              className="btn btn-secondary"
-              style={{ padding: '3px 8px', fontSize: '0.72rem', color: 'var(--accent-cyan)' }}
+              size="sm"
+              style={{ color: 'var(--accent-cyan)' }}
               title="Abrir detalhes no CRM"
             >
               Ver no CRM ↗
-            </button>
+            </Button>
           )}
         </div>
 
@@ -310,14 +311,13 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               <div style={{ color: 'var(--text-muted)' }}>{activeConversation.contactPhone || activeConversation.phone}</div>
             </div>
             {!isLinkingOpen ? (
-              <button
+              <Button
                 type="button"
                 onClick={() => setIsLinkingOpen(true)}
-                className="btn btn-secondary"
-                style={{ fontSize: '0.78rem', justifyContent: 'center' }}
+                style={{ justifyContent: 'center' }}
               >
                 + Vincular a um Lead
-              </button>
+              </Button>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 600 }}>Selecione um lead da base:</div>
@@ -343,13 +343,9 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={() => setIsLinkingOpen(false)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: '0.7rem', cursor: 'pointer', textAlign: 'right' }}
-                >
+                <Button type="button" variant="ghost" size="sm" onClick={() => setIsLinkingOpen(false)} style={{ alignSelf: 'flex-end' }}>
                   Cancelar
-                </button>
+                </Button>
               </div>
             )}
           </div>

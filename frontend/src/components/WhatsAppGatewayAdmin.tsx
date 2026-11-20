@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Loader2, Plug, Save } from 'lucide-react';
 import { toast } from './ui/Toast';
+import { Button } from './ui/Button';
 
 /**
  * Painel admin — WhatsApp (gateway) (só OWNER).
@@ -45,11 +46,6 @@ const inputStyle: React.CSSProperties = {
   color: '#F8FAFC', fontSize: '0.85rem', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
 };
 const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' };
-const btnStyle: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 600,
-  cursor: 'pointer', color: '#E2E8F0', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', fontFamily: 'inherit',
-};
-const primaryBtn: React.CSSProperties = { ...btnStyle, background: 'var(--accent-green)', border: '1px solid #10B981', color: '#03140D' };
 const cardStyle: React.CSSProperties = {
   background: 'var(--bg-card, rgba(255,255,255,0.03))', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '18px',
   display: 'flex', flexDirection: 'column', gap: '14px',
@@ -166,7 +162,7 @@ export function WhatsAppGatewayAdmin() {
     return (
       <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
         <div role="alert" style={{ color: 'var(--accent-rose)', fontSize: '0.85rem' }}>Não foi possível carregar: {loadError}</div>
-        <button type="button" style={btnStyle} onClick={() => void load()}>Tentar de novo</button>
+        <Button type="button" onClick={() => void load()}>Tentar de novo</Button>
       </div>
     );
   }
@@ -227,10 +223,10 @@ export function WhatsAppGatewayAdmin() {
         )}
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button type="submit" style={primaryBtn} disabled={saving}>
-            {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+          <Button type="submit" variant="primary" loading={saving}>
+            {!saving && <Save size={14} aria-hidden="true" />}
             {saving ? 'Salvando...' : 'Salvar'}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -250,10 +246,10 @@ export function WhatsAppGatewayAdmin() {
         <h3 id={`${id}-test`} style={{ margin: 0, fontSize: '0.95rem' }}>Testar conexão</h3>
         <span style={hintStyle}>Consulta o status dos chips no gateway já salvo. Não envia mensagem. Salve antes de testar mudanças.</span>
         <div>
-          <button type="button" style={btnStyle} onClick={() => void test()} disabled={testing} aria-busy={testing}>
-            {testing ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} aria-hidden="true" /> : <Plug size={14} aria-hidden="true" />}
+          <Button type="button" onClick={() => void test()} loading={testing}>
+            {!testing && <Plug size={14} aria-hidden="true" />}
             {testing ? 'Testando...' : 'Testar conexão'}
-          </button>
+          </Button>
         </div>
         <div role={testResult && !testResult.ok ? 'alert' : 'status'} aria-live="polite">
           {testResult && (

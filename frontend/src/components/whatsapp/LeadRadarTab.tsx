@@ -1,5 +1,6 @@
 import { Search, Star, MapPin, UserPlus, Check, CheckCircle2 } from 'lucide-react';
 import type { LeadRadarState } from './useLeadRadar';
+import { Button } from '../ui/Button';
 
 interface LeadRadarTabProps {
   radar: LeadRadarState;
@@ -59,22 +60,21 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button
+            <Button
               onClick={radar.handleSearchRadar}
               disabled={radar.isSearchingRadar}
-              className="btn btn-primary"
-              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+              variant="primary"
+              style={{ flex: 1, display: 'flex', justifyContent: 'center' }}
             >
               <Search size={15} /> {radar.isSearchingRadar ? 'Varrendo Radar...' : 'Buscar no Radar'}
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={radar.handleImportAllRadar}
               disabled={!radar.radarConfigured || radar.radarResults.length === 0}
-              className="btn btn-secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+              style={{ display: 'flex' }}
             >
               <UserPlus size={15} /> Importar Todos
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -138,13 +138,12 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
                       <Check size={12} /> Importado no CRM
                     </span>
                   ) : (
-                    <button
+                    <Button
                       onClick={() => radar.handleImportRadarLead(item)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                      style={{ display: 'flex' }}
                     >
                       <UserPlus size={13} /> Importar para CRM
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

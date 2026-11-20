@@ -3,6 +3,7 @@ import { ATTENDANT_HINT } from '../../auth';
 import type { WhatsAppInstance } from './types';
 import type { ChipActions } from './useChipActions';
 import type { SpintaxPreviewState } from './useSpintaxPreview';
+import { Button } from '../ui/Button';
 
 interface ChipsTabProps {
   instances: WhatsAppInstance[];
@@ -25,24 +26,23 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        <button
+        <Button
           onClick={chips.handleRefreshStatus}
           disabled={!canManage || chips.refreshingStatus}
           title={canManage ? 'Consulta o gateway agora (também roda sozinho a cada 5 minutos)' : `Atualizar status: ${ATTENDANT_HINT}`}
-          className="btn btn-secondary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+          style={{ display: 'flex' }}
         >
           <RefreshCw size={16} /> {chips.refreshingStatus ? 'Atualizando…' : 'Atualizar status'}
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={() => chips.setShowAddInstanceModal(true)}
           disabled={!canManage}
           title={canManage ? undefined : `Cadastrar chips: ${ATTENDANT_HINT}`}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={16} /> Adicionar Nova Instância
-        </button>
+        </Button>
         </div>
       </div>
       {chips.statusMsg && (
@@ -88,40 +88,34 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 {!isConnected && (
-                  <button
+                  <Button
                     onClick={() => chips.handleOpenQrModal(inst.instanceKey)}
                     disabled={!canManage}
                     title={canManage ? undefined : `Conectar chips: ${ATTENDANT_HINT}`}
-                    className="btn btn-primary"
-                    style={{ flex: 1, fontSize: '0.78rem' }}
+                    variant="primary"
+                    style={{ flex: 1 }}
                   >
                     <QrCode size={14} /> Ler QR Code
-                  </button>
+                  </Button>
                 )}
                 {inst.statusSource === 'gateway' ? (
-                  <button
+                  <Button
                     onClick={chips.handleRefreshStatus}
                     disabled={!canManage || chips.refreshingStatus}
                     title={canManage ? 'O status deste chip vem do gateway' : `Atualizar status: ${ATTENDANT_HINT}`}
-                    className="btn btn-secondary"
-                    style={{ flex: 1, fontSize: '0.78rem' }}
+                    style={{ flex: 1 }}
                   >
                     <RefreshCw size={14} /> Atualizar status
-                  </button>
+                  </Button>
                 ) : (
-                <button
+                <Button
                   onClick={() => chips.handleToggleInstanceStatus(inst.instanceKey)}
                   disabled={!canManage}
                   title={canManage ? 'O gateway não informa o status deste chip: marcação manual' : `Alterar chips: ${ATTENDANT_HINT}`}
-                  className="btn btn-secondary"
-                  style={{
-                    flex: 1,
-                    fontSize: '0.78rem',
-                    color: isConnected ? 'var(--accent-amber)' : 'var(--accent-green)',
-                  }}
+                  style={{ flex: 1, color: isConnected ? 'var(--accent-amber)' : 'var(--accent-green)' }}
                 >
                   <Power size={14} /> {isConnected ? 'Marcar como desconectado' : 'Marcar como conectado'}
-                </button>
+                </Button>
                 )}
               </div>
             </div>
@@ -187,14 +181,14 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
           />
         </div>
 
-        <button
+        <Button
           onClick={spintax.handleTestSpintax}
           disabled={spintax.isTestingSpintax}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', marginBottom: '14px' }}
+          variant="primary"
+          style={{ display: 'flex', marginBottom: '14px' }}
         >
           <Radio size={14} /> {spintax.isTestingSpintax ? 'Processando Pacing...' : 'Testar Resolução & Jitter Gaussiano'}
-        </button>
+        </Button>
 
         {spintax.spintaxResult && (
           <div
