@@ -7,6 +7,7 @@
  * - maskCpf / canMessageLead: CPF mascarado na listagem (LGPD-5) e opt-out aplicado (LGPD-4, AUTO-5).
  * Os logs levam ids e contagens, nunca PII.
  */
+import { createHash } from "node:crypto";
 import type { Lead, Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
@@ -70,7 +71,9 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
     const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
 
     const orderWhere = { clientId, OR: anyContact(k, { leadId: "leadId", email: "leadEmail" }) };
-    const orderIds = (await tx.order.findMany({ where: orderWhere, select: { id: true } })).map((o) => o.id);
+    const orderRows = await tx.order.findMany({ where: orderWhere, select: { id: true, capiIdxMatched: true } });
+    const orderIds = orderRows.map((o) => o.id);
+    const intentIdxs = orderRows.map((o) => o.capiIdxMatched).filter((x): x is string => !!x);
     c.orders = (await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { leadName: "[removido]", leadEmail: "", leadId: null, capiIdxMatched: null } })).count;
     c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId, source: "ORDER", sourceId: { in: orderIds } } })).count;
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } })).count;
@@ -85,7 +88,13 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
       ).count;
       c.launchInbox = (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { phone: "participantPhone" }) } })).count;
     }
-    c.checkoutIntents = (await tx.checkoutIntent.deleteMany({ where: { OR: anyContact(k, { email: "leadEmail", phone: "leadPhone" }) } })).count;
+    // Checkout do titular: pelo pedido (capiIdx), pelo contato em claro ou pelo hash que a retenção grava
+    const sha = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
+    const intentOr: any[] = [...anyContact(k, { email: "leadEmail", phone: "leadPhone" })];
+    if (intentIdxs.length) intentOr.push({ capiIdx: { in: intentIdxs } });
+    if (k.emails.length) intentOr.push({ leadEmail: { in: k.emails.map((e) => sha(e.trim().toLowerCase())) } });
+    if (k.phones.length) intentOr.push({ leadPhone: { in: k.phones.map((p) => sha(p.replace(/\D/g, ""))) } });
+    c.checkoutIntents = intentOr.length ? (await tx.checkoutIntent.deleteMany({ where: { OR: intentOr } })).count : 0;
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId, leadId: lead.id } })).count;
     c.auditLogs = (await tx.conversionAuditLog.updateMany({ where: { clientId, leadId: lead.id }, data: { leadName: "[removido]", metaResponse: undefined } })).count;
     c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: lead.id } })).count;
