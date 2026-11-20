@@ -165,7 +165,7 @@ export async function createLead(req: Request, res: Response): Promise<void> {
     }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const now = nowIso();
+    const now = new Date();
     if (!normalizePhoneE164(String(phone))) {
       res.status(400).json({ error: "Telefone inválido" });
       return;
@@ -265,7 +265,7 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (origin !== undefined) data.origin = origin;
   if (whatsappOptOut !== undefined) {
     data.whatsappOptOut = Boolean(whatsappOptOut);
-    data.whatsappOptOutAt = whatsappOptOut ? nowIso() : null;
+    data.whatsappOptOutAt = whatsappOptOut ? new Date() : null;
   }
   if (req.body.legalBasis !== undefined) {
     if (req.body.legalBasis !== null && !isLegalBasis(req.body.legalBasis)) {
@@ -273,10 +273,10 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
       return;
     }
     data.legalBasis = req.body.legalBasis;
-    data.consentAt = req.body.legalBasis ? nowIso() : null;
+    data.consentAt = req.body.legalBasis ? new Date() : null;
   }
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
-  data.updatedAt = nowIso();
+  data.updatedAt = new Date();
 
   const lead = await prisma.lead.update({ where: { id }, data });
 
@@ -355,7 +355,7 @@ export async function listSales(req: Request, res: Response): Promise<void> {
   const base: Prisma.OrderWhereInput = { status: { not: "TEST" } };
   if (clientId) base.clientId = clientId;
   const since = salesPeriodStart(period);
-  if (since) base.createdAt = { gte: since };
+  if (since) base.createdAt = { gte: new Date(since) };
 
   const listWhere: Prisma.OrderWhereInput = { ...base };
   if (status && status !== "ALL") listWhere.status = String(status);

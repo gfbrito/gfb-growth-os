@@ -2,10 +2,10 @@
  * Registro de venda (SA-5): o Order é a fonte única de venda e faturamento. Venda manual do CRM,
  * "Marcar venda" do atendimento e a etapa VENDA do funil de tráfego passam por aqui. O webhook de
  * plataforma usa o mesmo helper de status/LTV (modules/webhooks/salesIngest.ts).
- * Contrato com o dashboard: status CONFIRMED conta; createdAt em ISO UTC; valor bruto em grossAmountCents.
+ * Contrato com o dashboard: status CONFIRMED conta; createdAt é timestamptz (Date); valor bruto em grossAmountCents.
  */
 import type { Order, Prisma } from "@prisma/client";
-import { genId, nowIso } from "../../services/db.js";
+import { genId, toDateOrNull } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
 import { applyLeadSaleDelta } from "../webhooks/salesIngest.js";
 
@@ -25,7 +25,7 @@ export interface RecordSaleInput {
   platformOrderId?: string;
   isAttributedToAds?: boolean;
   adCampaignName?: string | null;
-  createdAt?: string;
+  createdAt?: string | Date;
   capiStatus?: string;
 }
 
@@ -78,7 +78,7 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput): Promise<{ or
       platformOrderId,
       isAttributedToAds: Boolean(input.isAttributedToAds),
       adCampaignName: input.adCampaignName ?? null,
-      createdAt: input.createdAt || nowIso(),
+      createdAt: toDateOrNull(input.createdAt) ?? new Date(),
       capiStatus: input.capiStatus || "NOT_SENT",
     },
   });

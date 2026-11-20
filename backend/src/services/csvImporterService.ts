@@ -243,7 +243,7 @@ export class CsvImporterService {
                 platform: detectedPlatform,
                 platformOrderId,
                 isAttributedToAds: false,
-                createdAt,
+                createdAt: new Date(createdAt),
                 // Importação não vai para a Meta (venda antiga, fora do prazo de 7 dias)
                 capiStatus: "NOT_SENT",
               },
@@ -258,7 +258,7 @@ export class CsvImporterService {
                 purchaseCount: { increment: 1 },
                 totalSpentCents: { increment: amountCents },
                 rfmPoints: { increment: 50 },
-                updatedAt: nowIso(),
+                updatedAt: new Date(),
               },
             });
             return { lead: updated, created: resolved.created, hasOrder: true };

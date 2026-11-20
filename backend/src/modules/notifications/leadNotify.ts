@@ -410,7 +410,7 @@ export async function sendLeadNotification(
           title: `Novo lead: ${lead.name || lead.phone || lead.email || "sem nome"}`,
           message: [formatPhone(lead.phone), lead.email, lead.formName ? `Formulário: ${lead.formName}` : null, o ? `Origem: ${o}` : null].filter(Boolean).join(" · ") || "Lead do Meta Lead Ads",
           severity: "INFO",
-          createdAt: nowIso(),
+          createdAt: new Date(),
         },
       });
       res.app = true;

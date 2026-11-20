@@ -595,7 +595,7 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
 
   const updatedLead = await prisma.lead.update({
     where: { id: lead.id },
-    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: nowIso() },
+    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: new Date() },
   });
 
   res.json({

@@ -163,7 +163,7 @@ export async function persistLeadCycle(lead: ConversionLeadRef, newCycle: number
   lead.currentCycle = newCycle;
   await prisma.lead.updateMany({
     where: { id: lead.id },
-    data: { currentCycle: newCycle, updatedAt: new Date().toISOString() },
+    data: { currentCycle: newCycle, updatedAt: new Date() },
   });
 }
 
@@ -482,7 +482,7 @@ export class RuleEngineService {
     lead.stage = newStage;
     await prisma.lead.updateMany({
       where: { id: lead.id },
-      data: { stage: newStage, updatedAt: new Date().toISOString() },
+      data: { stage: newStage, updatedAt: new Date() },
     });
 
     const client = await prisma.client.findUnique({ where: { id: clientId } });

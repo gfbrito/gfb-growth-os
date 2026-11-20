@@ -170,8 +170,8 @@ export async function loadCrmSales(clientId: string, conta: string, since: strin
       clientId,
       status: "CONFIRMED",
       leadId: { in: leadIds },
-      // orders.created_at é ISO UTC em texto: comparação lexicográfica vale
-      createdAt: { gte: brtStart(since).toISOString(), lt: brtEndExcl(until).toISOString() },
+      // orders.created_at é timestamptz: intervalo [início do dia, fim do dia) de Brasília em Date
+      createdAt: { gte: brtStart(since), lt: brtEndExcl(until) },
     },
     _count: { _all: true },
     _sum: { grossAmountCents: true },

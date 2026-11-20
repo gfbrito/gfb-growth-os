@@ -50,6 +50,11 @@ export function brtDayRangeIso(date: string): { from: string; to: string } {
   return { from, to: new Date(new Date(from).getTime() + 86_400_000).toISOString() };
 }
 
+/** Filtro Prisma [from, to) com Date para coluna timestamptz (Order.createdAt etc.), a partir de um intervalo ISO. */
+export function dateRangeFilter(r: { from: string; to: string }): { gte: Date; lt: Date } {
+  return { gte: new Date(r.from), lt: new Date(r.to) };
+}
+
 export type PaceStatus = "NO_GOAL" | "GOAL_REACHED" | "ON_TRACK" | "BEHIND";
 
 export interface PaceInput {

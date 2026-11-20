@@ -377,8 +377,8 @@ model Lead {
   rfmPoints         Int      @default(0) @map("rfm_points")
   totalSpentCents   BigInt   @default(0) @map("total_spent_cents")
   purchaseCount     Int      @default(0) @map("purchase_count")
-  lastSeen          String   @map("last_seen")
-  firstSeen         String?  @map("first_seen")
+  lastSeen          DateTime   @map("last_seen") @db.Timestamptz(3)
+  firstSeen         DateTime?  @map("first_seen") @db.Timestamptz(3)
   attributionSource String?  @map("attribution_source")
   tags              String[] @default([])
   origin            String? // ORGANIC | ADS | INDICATION | IMPORT | MANUAL
@@ -388,7 +388,7 @@ model Lead {
   utmContent        String?  @map("utm_content")
   utmTerm           String?  @map("utm_term")
   whatsappOptOut    Boolean? @map("whatsapp_opt_out")
-  whatsappOptOutAt  String?  @map("whatsapp_opt_out_at")
+  whatsappOptOutAt  DateTime?  @map("whatsapp_opt_out_at") @db.Timestamptz(3)
   customFields      Json?    @map("custom_fields")
   originType        String?  @map("origin_type") // CLICK_TO_WHATSAPP | WEBSITE_CLICK | UNTRACKED
   ctwaClid          String?  @map("ctwa_clid")
@@ -402,9 +402,9 @@ model Lead {
   /// Base legal do tratamento (LGPD-10): CONTRATO | CONSENTIMENTO | LEGITIMO_INTERESSE
   legalBasis        String?  @map("legal_basis")
   /// Quando o consentimento/base foi registrado (ISO UTC)
-  consentAt         String?  @map("consent_at")
-  createdAt         String?  @map("created_at")
-  updatedAt         String?  @map("updated_at")
+  consentAt         DateTime?  @map("consent_at") @db.Timestamptz(3)
+  createdAt         DateTime?  @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime?  @map("updated_at") @db.Timestamptz(3)
 
   identities LeadIdentity[]
   client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -472,7 +472,7 @@ model AutomationRule {
   templateMessage String  @map("template_message")
   sentCount       Int     @default(0) @map("sent_count")
   convertedCount  Int     @default(0) @map("converted_count")
-  createdAt       String? @map("created_at")
+  createdAt       DateTime? @map("created_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("automation_rules")
@@ -501,7 +501,7 @@ model OperationalNotification {
   title     String
   message   String
   severity  String // INFO | WARNING | CRITICAL
-  createdAt String  @map("created_at")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
   isRead    Boolean @default(false) @map("is_read")
   actionUrl String? @map("action_url")
   leadId    String? @map("lead_id")
@@ -531,7 +531,7 @@ model Order {
   platform          String // KIWIFY | HOTMART | EDUZZ | GENERIC
   isAttributedToAds Boolean @default(false) @map("is_attributed_to_ads")
   adCampaignName    String? @map("ad_campaign_name")
-  createdAt         String  @map("created_at")
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(3)
   capiStatus        String  @default("PENDING") @map("capi_status")
   // ---- Campos de integração (webhooks Kiwify/Hotmart/Eduzz) ----
   leadId            String? @map("lead_id")
@@ -579,7 +579,7 @@ model RecoveryItem {
   type          String // ABANDONED_CART | PAYMENT_REFUSED | PENDING_PIX_BOLETO | REFUND
   status        String @default("PENDING")
   platform      String
-  createdAt     String @map("created_at")
+  createdAt     DateTime @map("created_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("recovery_items")

@@ -153,7 +153,7 @@ class IdentityService {
     if (!clientId) throw new Error("resolveOrCreateLead: clientId é obrigatório");
     const normPhone = this.normalizePhone(params.phone || "");
     const normEmail = this.normalizeEmail(params.email || "");
-    const now = nowIso();
+    const now = new Date();
 
     await this.lockContact(tx, clientId, normEmail, normPhone);
 
@@ -268,7 +268,7 @@ class IdentityService {
    * do objeto retornado pelo mock, ex: lead.temperature = "COLD").
    */
   public async updateLeadFields(leadId: string, data: Prisma.LeadUpdateInput): Promise<Lead> {
-    return prisma.lead.update({ where: { id: leadId }, data: { ...data, updatedAt: nowIso() } });
+    return prisma.lead.update({ where: { id: leadId }, data: { ...data, updatedAt: new Date() } });
   }
 
   /** Esquece a timeline em memória do lead (exclusão do titular, LGPD-1). */
@@ -341,7 +341,7 @@ class IdentityService {
         // Apenas atualizar o timestamp do carrinho existente (corrige o bug dos 792 carrinhos duplicados)
         const updated = await tx.recoveryItem.update({
           where: { id: existing.id },
-          data: { createdAt: nowIso() },
+          data: { createdAt: new Date() },
         });
         return { lead: resolved, recoveryItem: updated, isDuplicate: true };
       }
@@ -358,7 +358,7 @@ class IdentityService {
           type: "ABANDONED_CART",
           status: "PENDING",
           platform: params.platform,
-          createdAt: nowIso(),
+          createdAt: new Date(),
         },
       });
       return { lead: resolved, recoveryItem: created, isDuplicate: false };
