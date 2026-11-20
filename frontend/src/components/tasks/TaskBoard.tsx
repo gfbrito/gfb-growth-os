@@ -401,7 +401,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
   if (isAttendant) {
     return (
-      <div className="glass-panel" style={{ padding: '32px', textAlign: 'center' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-7)', textAlign: 'center' }}>
         <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-base)' }}>
           🔒 O perfil de atendente não possui permissão para visualizar o quadro de tarefas.
         </p>
@@ -410,7 +410,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Aviso flutuante: fica acima do overlay do drawer e dos modais */}
       {toast && (
         <div
@@ -424,13 +424,13 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             maxWidth: 'calc(100vw - 32px)',
             background: toast.tone === 'error' ? '#3B0D18' : '#0C2A3A',
             border: `1px solid ${toast.tone === 'error' ? '#F43F5E' : '#38BDF8'}`,
-            borderRadius: '10px',
-            padding: '12px 16px',
+            borderRadius: 'var(--radius-md)',
+            padding: 'var(--space-3) var(--space-4)',
             color: 'var(--white)',
             fontSize: 'var(--fs-md)',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-2)',
             boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
           }}
         >
@@ -451,16 +451,16 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       <div
         className="glass-panel"
         style={{
-          padding: '20px 24px',
+          padding: 'var(--space-5) var(--space-6)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
         }}
       >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)' }}>
             <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)' }}>
               <CheckCircle2 size={11} />
               GESTÃO DE SPRINT
@@ -475,7 +475,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         </div>
 
         {/* Action Controls & Top Switches */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
           {/* Apontamento de Horas Switch (MASTER_AGENCY only) */}
           {isAgencyScope && isAgencyMaster && (
             <button
@@ -483,10 +483,10 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
+                gap: 'var(--space-2)',
                 background: timeTrackingEnabled ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.04)',
                 border: `1px solid ${timeTrackingEnabled ? 'var(--accent-cyan)' : 'var(--border-subtle)'}`,
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 padding: '7px 12px',
                 color: timeTrackingEnabled ? 'var(--accent-cyan)' : 'var(--text-dim)',
                 fontSize: 'var(--fs-sm)',
@@ -529,7 +529,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       </div>
 
       {/* KPI Counters Bar (spec 8.4: Clicar num contador aplica o filtro correspondente) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterStatus('ALL');
@@ -546,7 +546,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para ver todas as tarefas abertas"
         >
-          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>Tarefas Abertas</div>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>Tarefas Abertas</div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.open}</div>
         </div>
 
@@ -566,7 +566,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas atrasadas"
         >
-          <div style={{ fontSize: 'var(--fs-sm)', color: '#F43F5E', marginBottom: '4px', fontWeight: 700 }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: '#F43F5E', marginBottom: 'var(--space-1)', fontWeight: 700 }}>
             Atrasadas {filterOverdue && '✓'}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : 'var(--white)' }}>
@@ -590,7 +590,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas aguardando aprovação"
         >
-          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
             Aguardando Aprovação {filterStatus === 'AWAITING_APPROVAL' && '✓'}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.awaitingApproval}</div>
@@ -611,7 +611,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas que vencem hoje"
         >
-          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
             Vencendo Hoje {filterDueToday && '✓'}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.dueToday}</div>
@@ -627,18 +627,18 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: 'var(--space-3)',
         }}
       >
         {/* Left: View Mode Toggle & Search */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
           {/* View Toggle */}
-          <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px', padding: '2px' }}>
+          <div style={{ display: 'flex', background: 'rgba(255, 255, 255, 0.05)', borderRadius: 'var(--radius-md)', padding: '2px' }}>
             <button
               onClick={() => setViewMode('KANBAN')}
               style={{
                 padding: '5px 10px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 'var(--fs-sm)',
                 fontWeight: 600,
                 border: 'none',
@@ -647,7 +647,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 color: viewMode === 'KANBAN' ? '#080C15' : 'var(--text-muted)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: 'var(--space-1)',
               }}
             >
               <Kanban size={13} /> Quadro
@@ -656,7 +656,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               onClick={() => setViewMode('LIST')}
               style={{
                 padding: '5px 10px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 'var(--fs-sm)',
                 fontWeight: 600,
                 border: 'none',
@@ -665,7 +665,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 color: viewMode === 'LIST' ? '#080C15' : 'var(--text-muted)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: 'var(--space-1)',
               }}
             >
               <ListIcon size={13} /> Lista
@@ -686,7 +686,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         </div>
 
         {/* Right: Dropdown Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
           {/* Client Filter (Agency Scope only) */}
           {isAgencyScope && (
             <select
@@ -781,14 +781,14 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               background: filterOverdue ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255, 255, 255, 0.04)',
               color: filterOverdue ? '#F43F5E' : 'var(--text-muted)',
               border: `1px solid ${filterOverdue ? '#F43F5E' : 'var(--border-subtle)'}`,
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-md)',
               padding: '6px 10px',
               fontSize: 'var(--fs-sm)',
               fontWeight: 600,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px',
+              gap: 'var(--space-1)',
             }}
           >
             <AlertCircle size={13} />
@@ -797,7 +797,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
           {/* Group By Selector (List View Only, spec 8.4) */}
           {viewMode === 'LIST' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginLeft: '6px' }}>
               <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>Agrupar:</span>
               <select
                 value={groupBy}
@@ -818,7 +818,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         <div
           className="glass-panel"
           role="alert"
-          style={{ padding: '32px', textAlign: 'center', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}
+          style={{ padding: 'var(--space-7)', textAlign: 'center', borderRadius: 'var(--radius-lg)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'center' }}
         >
           <AlertCircle size={22} color="#F43F5E" />
           <div style={{ color: 'var(--white)', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
@@ -828,7 +828,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           </Button>
         </div>
       ) : !hasLoaded ? (
-        <div className="glass-panel" role="status" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: '12px' }}>
+        <div className="glass-panel" role="status" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: 'var(--radius-lg)' }}>
           Carregando tarefas…
         </div>
       ) : viewMode === 'KANBAN' ? (
@@ -837,7 +837,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-            gap: '16px',
+            gap: 'var(--space-4)',
             alignItems: 'start',
           }}
         >
@@ -870,12 +870,12 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 style={{
                   background: 'rgba(11, 17, 32, 0.65)',
                   border: '1px solid var(--border-subtle)',
-                  borderRadius: '14px',
-                  padding: '16px',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: 'var(--space-4)',
                   minHeight: '420px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '12px',
+                  gap: 'var(--space-3)',
                 }}
               >
                 {/* Column Header */}
@@ -888,7 +888,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                     borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <span
                       style={{
                         width: '8px',
@@ -906,7 +906,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                       background: 'rgba(255, 255, 255, 0.06)',
                       color: 'var(--text-dim)',
                       padding: '2px 8px',
-                      borderRadius: '10px',
+                      borderRadius: 'var(--radius-md)',
                       fontSize: 'var(--fs-xs)',
                       fontWeight: 700,
                     }}
@@ -916,7 +916,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 </div>
 
                 {/* Cards Container */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', flex: 1 }}>
                   {columnTasks.map((task) => (
                     <TaskCard
                       key={task.id}
@@ -936,7 +936,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         color: 'var(--text-dim)',
                         fontSize: 'var(--fs-sm)',
                         border: '1px dashed rgba(255, 255, 255, 0.06)',
-                        borderRadius: '10px',
+                        borderRadius: 'var(--radius-md)',
                       }}
                     >
                       {isAgencyRole ? 'Arraste uma tarefa aqui' : 'Nenhuma tarefa'}
@@ -949,9 +949,9 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         </div>
       ) : (
         /* LIST VIEW (Ordenação por prazo crescente, com agrupamento conforme spec 8.4) */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {sortedListTasks.length === 0 ? (
-            <div className="glass-panel" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: '12px' }}>
+            <div className="glass-panel" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: 'var(--radius-lg)' }}>
               Nenhuma tarefa encontrada com os filtros selecionados.
             </div>
           ) : groupBy !== 'NONE' && groupedTasks ? (
@@ -959,7 +959,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               const isCollapsed = Boolean(collapsedGroups[groupName]);
 
               return (
-                <div key={groupName} className="glass-panel" style={{ borderRadius: '12px', overflow: 'hidden' }}>
+                <div key={groupName} className="glass-panel" style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
                   {/* Collapsible Accordion Header */}
                   <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                     onClick={() => toggleGroup(groupName)}
@@ -974,9 +974,9 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                       userSelect: 'none',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                       {isCollapsed ? <ChevronRight size={16} color="var(--text-dim)" /> : <ChevronDown size={16} color="var(--accent-cyan)" />}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         {groupBy === 'CLIENT' ? <Building2 size={14} color="var(--accent-cyan)" /> : <User size={14} color="var(--accent-cyan)" />}
                         <span style={{ fontWeight: 700, fontSize: 'var(--fs-base)', color: 'var(--white)' }}>
                           {groupName}
@@ -989,7 +989,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                           color: 'var(--accent-cyan)',
                           background: 'rgba(56, 189, 248, 0.1)',
                           padding: '2px 8px',
-                          borderRadius: '10px',
+                          borderRadius: 'var(--radius-md)',
                         }}
                       >
                         {groupList.length} {groupList.length === 1 ? 'tarefa' : 'tarefas'}
@@ -1007,21 +1007,21 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 <caption className="sr-only">Tarefas</caption>
                         <thead>
                           <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
                             {isAgencyScope && groupBy !== 'CLIENT' && (
-                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
+                              <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
                             )}
                             {groupBy !== 'ASSIGNEE' && (
-                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
+                              <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
                             )}
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
                             {timeTrackingEnabled && (
-                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
+                              <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
                             )}
-                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
+                            <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1046,14 +1046,14 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                   e.currentTarget.style.background = 'transparent';
                                 }}
                               >
-                                <td style={{ padding: '12px 16px' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                                   <span
                                     style={{
                                       background: colConfig.bg,
                                       color: colConfig.color,
                                       border: `1px solid ${colConfig.border}`,
                                       padding: '3px 8px',
-                                      borderRadius: '6px',
+                                      borderRadius: 'var(--radius-sm)',
                                       fontSize: 'var(--fs-xs)',
                                       fontWeight: 700,
                                     }}
@@ -1061,16 +1061,16 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                     {colConfig.label}
                                   </span>
                                 </td>
-                                <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--white)' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-4)', fontWeight: 600, color: 'var(--white)' }}>
                                   {task.title}
                                 </td>
-                                <td style={{ padding: '12px 16px' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                                   <span
                                     style={{
                                       color: priorityInfo.color,
                                       background: `${priorityInfo.color}15`,
                                       padding: '2px 8px',
-                                      borderRadius: '10px',
+                                      borderRadius: 'var(--radius-md)',
                                       fontSize: 'var(--fs-xs)',
                                       fontWeight: 700,
                                     }}
@@ -1078,39 +1078,39 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                     {priorityInfo.label}
                                   </span>
                                 </td>
-                                <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-muted)' }}>
                                   {areaInfo ? `${areaInfo.iconEmoji} ${areaInfo.label}` : '—'}
                                 </td>
                                 {isAgencyScope && groupBy !== 'CLIENT' && (
-                                  <td style={{ padding: '12px 16px', color: 'var(--accent-cyan)' }}>
+                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
                                     {task.clientName || 'Interna'}
                                   </td>
                                 )}
                                 {groupBy !== 'ASSIGNEE' && (
-                                  <td style={{ padding: '12px 16px', color: '#CBD5E1' }}>
+                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: '#CBD5E1' }}>
                                     {task.assigneeName || 'Sem responsável'}
                                   </td>
                                 )}
                                 <td
                                   style={{
-                                    padding: '12px 16px',
+                                    padding: 'var(--space-3) var(--space-4)',
                                     color: task.isOverdue ? '#EF4444' : 'var(--text-dim)',
                                     fontWeight: task.isOverdue ? 700 : 400,
                                   }}
                                 >
                                   {task.dueDate ? (
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
                                       {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800 }}>⚠️ Atrasada:</span>}
                                       <span>{task.dueDate.split('-').reverse().join('/')}</span>
                                     </span>
                                   ) : '—'}
                                 </td>
                                 {timeTrackingEnabled && (
-                                  <td style={{ padding: '12px 16px', color: 'var(--accent-cyan)' }}>
+                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
                                     {task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m
                                   </td>
                                 )}
-                                <td style={{ padding: '12px 16px' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                                   <Button
                                     size="sm"
                                     onClick={(e) => {
@@ -1134,24 +1134,24 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             })
           ) : (
             /* Non-grouped flat table */
-            <div className="glass-panel" style={{ overflowX: 'auto', borderRadius: '12px' }}>
+            <div className="glass-panel" style={{ overflowX: 'auto', borderRadius: 'var(--radius-lg)' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-md)', textAlign: 'left' }}>
 <caption className="sr-only">Tarefas</caption>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
                     {isAgencyScope && (
-                      <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
+                      <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
                     )}
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
                     {timeTrackingEnabled && (
-                      <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
+                      <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
                     )}
-                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
+                    <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1176,14 +1176,14 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                           e.currentTarget.style.background = 'transparent';
                         }}
                       >
-                        <td style={{ padding: '12px 16px' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                           <span
                             style={{
                               background: colConfig.bg,
                               color: colConfig.color,
                               border: `1px solid ${colConfig.border}`,
                               padding: '3px 8px',
-                              borderRadius: '6px',
+                              borderRadius: 'var(--radius-sm)',
                               fontSize: 'var(--fs-xs)',
                               fontWeight: 700,
                             }}
@@ -1191,16 +1191,16 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                             {colConfig.label}
                           </span>
                         </td>
-                        <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--white)' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)', fontWeight: 600, color: 'var(--white)' }}>
                           {task.title}
                         </td>
-                        <td style={{ padding: '12px 16px' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                           <span
                             style={{
                               color: priorityInfo.color,
                               background: `${priorityInfo.color}15`,
                               padding: '2px 8px',
-                              borderRadius: '10px',
+                              borderRadius: 'var(--radius-md)',
                               fontSize: 'var(--fs-xs)',
                               fontWeight: 700,
                             }}
@@ -1208,37 +1208,37 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                             {priorityInfo.label}
                           </span>
                         </td>
-                        <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-muted)' }}>
                           {areaInfo ? `${areaInfo.iconEmoji} ${areaInfo.label}` : '—'}
                         </td>
                         {isAgencyScope && (
-                          <td style={{ padding: '12px 16px', color: 'var(--accent-cyan)' }}>
+                          <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
                             {task.clientName || 'Interna'}
                           </td>
                         )}
-                        <td style={{ padding: '12px 16px', color: '#CBD5E1' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)', color: '#CBD5E1' }}>
                           {task.assigneeName || 'Sem responsável'}
                         </td>
                         <td
                           style={{
-                            padding: '12px 16px',
+                            padding: 'var(--space-3) var(--space-4)',
                             color: task.isOverdue ? '#EF4444' : 'var(--text-dim)',
                             fontWeight: task.isOverdue ? 700 : 400,
                           }}
                         >
                           {task.dueDate ? (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
                               {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800 }}>⚠️ Atrasada:</span>}
                               <span>{task.dueDate.split('-').reverse().join('/')}</span>
                             </span>
                           ) : '—'}
                         </td>
                         {timeTrackingEnabled && (
-                          <td style={{ padding: '12px 16px', color: 'var(--accent-cyan)' }}>
+                          <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
                             {task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m
                           </td>
                         )}
-                        <td style={{ padding: '12px 16px' }}>
+                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                           <Button
                             size="sm"
                             onClick={(e) => {

@@ -213,19 +213,19 @@ export function TaskForm({
       description={scope.kind === 'client' ? `Conta: ${scope.clientName}` : 'Gestão de Tarefas da Agência'}
       size="lg"
     >
-        <form onSubmit={handleSubmit} style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ padding: 'var(--space-6)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {error && (
             <div
               style={{
                 background: 'rgba(239, 68, 68, 0.1)',
                 border: '1px solid rgba(239, 68, 68, 0.3)',
                 padding: '10px 14px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 color: '#EF4444',
                 fontSize: 'var(--fs-md)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '8px',
+                gap: 'var(--space-2)',
               }}
             >
               <AlertCircle size={16} />
@@ -265,7 +265,7 @@ export function TaskForm({
           )}
 
           {/* Assignee & Priority Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: 'var(--space-4)' }}>
             {isAgencyRole && (
               <Field label="Responsável">
                 <select id="taskform-3"
@@ -302,7 +302,7 @@ export function TaskForm({
           </div>
 
           {/* Tipo, Área, Visibilidade & Prazo Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: 'var(--space-4)' }}>
             {isAgencyRole && (
             <Field label="Tipo da Tarefa">
               <select id="taskform-5"
@@ -337,11 +337,11 @@ export function TaskForm({
               style={{
                 background: 'rgba(56, 189, 248, 0.05)',
                 border: '1px solid rgba(56, 189, 248, 0.25)',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 padding: '14px',
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
-                gap: '12px',
+                gap: 'var(--space-3)',
               }}
             >
               <Field label="Frequência da Recorrência">
@@ -393,18 +393,18 @@ export function TaskForm({
               style={{
                 background: 'rgba(234, 179, 8, 0.08)',
                 border: '1px solid rgba(234, 179, 8, 0.3)',
-                borderRadius: '8px',
-                padding: '12px',
+                borderRadius: 'var(--radius-md)',
+                padding: 'var(--space-3)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
+                gap: 'var(--space-2)',
               }}
             >
               <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: '#FCD34D' }}>
                 Esta tarefa faz parte de uma série recorrente. Como deseja salvar?
               </div>
-              <div style={{ display: 'flex', gap: '16px', fontSize: 'var(--fs-sm)', color: 'var(--white)' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--fs-sm)', color: 'var(--white)' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}>
                   <input
                     type="radio"
                     name="applyToSeries"
@@ -413,7 +413,7 @@ export function TaskForm({
                   />
                   <span>Só esta tarefa</span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}>
                   <input
                     type="radio"
                     name="applyToSeries"
@@ -426,7 +426,7 @@ export function TaskForm({
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: 'var(--space-4)' }}>
             {isAgencyRole && (
               <Field label={<>Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: 'var(--fs-xs)' }}>(Travada em Interna)</span>}</>}>
                 <select id="taskform-10"
@@ -477,7 +477,7 @@ export function TaskForm({
           )}
 
           {/* Form Actions */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: '10px', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-subtle)' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>
