@@ -758,6 +758,17 @@ textarea::placeholder {
 .organic .o-modal-body { padding: var(--o-s4); overflow: auto; flex: 1 1 auto; }
 .organic .o-modal-foot { padding: var(--o-s3) var(--o-s4); border-top: 1px solid var(--o-border); display: flex; flex-wrap: wrap; gap: var(--o-s2); justify-content: flex-end; }
 
+/* Gaveta lateral (painel com layout próprio + DialogBehavior): mesmo fundo do Modal compartilhado.
+   z-index abaixo do .o-modal-root para confirmações e modais abrirem por cima. */
+.gfb-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.8);
+}
+
 /* ---- charts ---- */
 .organic .o-chart { position: relative; width: 100%; }
 .organic .o-chart svg { display: block; overflow: visible; }

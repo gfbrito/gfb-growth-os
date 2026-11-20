@@ -537,18 +537,7 @@ export function TaskDetailDrawer({
   const allStatuses: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'WAITING', 'AWAITING_APPROVAL', 'DONE'];
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 90,
-        display: 'flex',
-        justifyContent: 'flex-end',
-      }}
-      onClick={onClose}
-    >
+    <div className="gfb-drawer-backdrop" onClick={onClose}>
       <DialogBehavior targetId="dlg-task" onClose={onClose} />
       <div
         id="dlg-task"
