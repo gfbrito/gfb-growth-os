@@ -33,6 +33,7 @@ import { stopTrackedTimers } from "./utils/shutdown.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
 import { startOpsMonitor } from "./modules/ops/monitor.js";
+import { startChipStatusJob } from "./modules/whatsapp/chipStatus.job.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -216,6 +217,7 @@ server.listen(PORT, () => {
   startLeadNotifier();
   startOpsMonitor();
   startWhatsAppExecutor();
+  startChipStatusJob();
   startTrackingRetention();
   startMediaCleanup();
 });

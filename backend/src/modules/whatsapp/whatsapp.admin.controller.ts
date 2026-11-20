@@ -3,7 +3,7 @@
  *
  * - GET  /api/whatsapp/status?clientId=          — gateway configurado?, freio global e do cliente (todos com o módulo)
  * - GET  /api/admin/whatsapp/gateway             — config do gateway (OWNER; token nunca volta inteiro)
- * - PUT  /api/admin/whatsapp/gateway             — grava { provider, url, token } (token vazio = mantém o salvo)
+ * - PUT  /api/admin/whatsapp/gateway             — grava { provider, url, token, instanceKey? } (token vazio = mantém o salvo; instanceKey = chip que o token EvoGo representa)
  * - PUT  /api/whatsapp/clients/:clientId/pause   — { paused: boolean } liga/desliga o freio do cliente (OWNER/ADMIN)
  */
 import { Request, Response } from "express";
@@ -44,6 +44,7 @@ export async function getGatewaySettings(req: Request, res: Response): Promise<v
   res.json({
     provider: stored?.provider ?? effective?.provider ?? "evogo",
     url: stored?.url ?? "",
+    instanceKey: stored?.instanceKey ?? "",
     hasToken: !!stored?.token,
     tokenLast4: stored ? last4(stored.token) : null,
     ready: !!effective,
@@ -60,6 +61,8 @@ export async function putGatewaySettings(req: Request, res: Response): Promise<v
     provider: b.provider,
     url: b.url,
     token: typeof b.token === "string" && b.token.trim() ? b.token : cur?.token ?? "",
+    // EvoGo: chip que o token representa (liga o status do chip ao gateway). Ausente = mantém; "" = remove.
+    instanceKey: typeof b.instanceKey === "string" ? b.instanceKey : cur?.instanceKey,
   });
   if (next.url && !/^https?:\/\/\S+$/i.test(next.url)) {
     res.status(400).json({ error: "URL inválida (ex.: http://grupos_evogo:8080)" });

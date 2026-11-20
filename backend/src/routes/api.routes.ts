@@ -77,6 +77,7 @@ import {
   listInstances,
   createInstance,
   toggleInstanceStatus,
+  refreshInstancesStatus,
   connectInstance,
   listChats,
   openChat,
@@ -269,6 +270,7 @@ router.get("/api/launches/:id/webhooks/:webhookId/deliveries", listWebhookDelive
 // WhatsApp Routes
 router.get("/api/whatsapp/instances", listInstances);
 router.post("/api/whatsapp/instances", createInstance);
+router.post("/api/whatsapp/instances/refresh-status", refreshInstancesStatus);
 router.patch("/api/whatsapp/instances/:instanceKey", toggleInstanceStatus);
 router.get("/api/whatsapp/connect/:instanceKey?", connectInstance);
 router.get("/api/whatsapp/chats", listChats);
