@@ -10,6 +10,7 @@ import {
   Menu,
   ListChecks,
   Bell,
+  MessageCircle,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -57,6 +58,7 @@ const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPa
 
 const UsersAdmin = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.UsersAdmin })));
 const ChangePasswordModal = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.ChangePasswordModal })));
+const WhatsAppGatewayAdmin = lazyWithReload(() => import('./components/WhatsAppGatewayAdmin').then(m => ({ default: m.WhatsAppGatewayAdmin })));
 const LeadNotifyAdmin = lazyWithReload(() => import('./components/LeadNotifyAdmin').then(m => ({ default: m.LeadNotifyAdmin })));
 const ClientRegistration = lazyWithReload(() => import('./components/ClientRegistration').then(m => ({ default: m.ClientRegistration })));
 const ClientDashboard = lazyWithReload(() => import('./components/ClientDashboard').then(m => ({ default: m.ClientDashboard })));
@@ -76,7 +78,7 @@ function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
   );
 }
 
-type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal';
 
 const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
 
@@ -597,6 +599,7 @@ export function App({ user }: { user: AuthUser }) {
                 { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
                 { id: 'lead-notify' as AgencyView, label: 'Avisos de leads', icon: Bell, show: isOwner && !clientUser },
+                { id: 'whatsapp-gateway' as AgencyView, label: 'WhatsApp (gateway)', icon: MessageCircle, show: isOwner && !clientUser },
               ]
                 .filter((t) => t.show)
                 .map((t) => {
@@ -832,6 +835,7 @@ export function App({ user }: { user: AuthUser }) {
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
             {agencyView === 'lead-notify' && isOwner && !clientUser && <LeadNotifyAdmin />}
+            {agencyView === 'whatsapp-gateway' && isOwner && !clientUser && <WhatsAppGatewayAdmin />}
             {agencyView === 'tasks' && !clientUser && !restricted && (
               <TaskBoard scope={AGENCY_TASK_SCOPE} viewerRole={userRole} canManageRoutines={!restricted} />
             )}
