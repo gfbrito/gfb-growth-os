@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { OperationalNotification } from '../../types/crm';
+import { toast } from '../ui/Toast';
 import { getJson } from './api';
 import type { CrmDataScope } from './types';
 
@@ -19,12 +20,15 @@ export function useCrmNotifications({ clientId, currentTab, reloadKey, setLoadEr
   const handleMarkNotificationRead = async (id: string) => {
     try {
       const res = await fetch(`/api/crm/notifications/${id}/read`, { method: 'PATCH' });
-      if (!res.ok) return;
-      setNotificationsList(
-        notificationsList.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Não foi possível marcar a notificação como lida.');
+        return;
+      }
+      setNotificationsList((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     } catch (err) {
       console.error(err);
+      toast.error('Não foi possível marcar a notificação como lida.');
     }
   };
 
