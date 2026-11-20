@@ -38,6 +38,8 @@ import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 import { useCapabilities, ATTENDANT_HINT } from '../auth';
 import { activateOnKey } from './ui/clickable';
+import { useLeadRadar } from './whatsapp/useLeadRadar';
+import { LeadRadarTab } from './whatsapp/LeadRadarTab';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -127,15 +129,7 @@ export function ClientWhatsApp({
 
 
   // LeadRadar state
-  const [radarNiche, setRadarNiche] = useState('');
-  const [radarLocation, setRadarLocation] = useState('');
-  const [radarMessage, setRadarMessage] = useState<string | null>(null);
-  const [radarConfigured, setRadarConfigured] = useState(false);
-  const [radarOnlyWpp, setRadarOnlyWpp] = useState(true);
-  const [radarResults, setRadarResults] = useState<any[]>([]);
-  const [isSearchingRadar, setIsSearchingRadar] = useState(false);
-  const [importedRadarIds, setImportedRadarIds] = useState<Set<string>>(new Set());
-  const [radarFeedback, setRadarFeedback] = useState<string | null>(null);
+  const radar = useLeadRadar(clientId);
 
   const loadData = () => {
     fetch(`/api/launches/groups?clientId=${encodeURIComponent(clientId)}`)
@@ -363,60 +357,6 @@ export function ClientWhatsApp({
   };
 
 
-  // LeadRadar Actions
-  const handleSearchRadar = () => {
-    setIsSearchingRadar(true);
-    fetch(`/api/whatsapp/leadradar?niche=${encodeURIComponent(radarNiche)}&location=${encodeURIComponent(radarLocation)}&onlyWithWhatsApp=${radarOnlyWpp}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setRadarResults(data.results || []);
-        setRadarConfigured(!!data.configured);
-        setRadarMessage(data.message || null);
-      })
-      .catch((err) => console.error(err))
-      .finally(() => setIsSearchingRadar(false));
-  };
-
-  const handleImportRadarLead = (item: any) => {
-    fetch('/api/whatsapp/leadradar/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clientId: clientId || '',
-        items: [item],
-      }),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Falha ao importar');
-        setImportedRadarIds((prev) => new Set([...prev, item.id]));
-        setRadarFeedback(`Lead "${item.contactName || item.businessName}" importado para o CRM!`);
-        setTimeout(() => setRadarFeedback(null), 3000);
-      })
-      .catch((err) => setRadarMessage(err.message));
-  };
-
-  const handleImportAllRadar = () => {
-    const toImport = radarResults.filter((r) => !importedRadarIds.has(r.id) && !r.isImported);
-    if (toImport.length === 0) return;
-
-    fetch('/api/whatsapp/leadradar/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clientId: clientId || '',
-        items: toImport,
-      }),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Falha ao importar');
-        toImport.forEach((i) => setImportedRadarIds((prev) => new Set([...prev, i.id])));
-        setRadarFeedback(`${data.importedCount} leads importados para o CRM com sucesso!`);
-        setTimeout(() => setRadarFeedback(null), 3500);
-      })
-      .catch((err) => console.error(err));
-  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -1010,153 +950,7 @@ export function ClientWhatsApp({
       )}
 
       {/* SUBTAB 5: LEADRADAR B2B */}
-      {waSubTab === 'radar' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Search Header */}
-          <div className="glass-panel" style={{ padding: '24px' }}>
-            <div style={{ marginBottom: '14px' }}>
-              <span className="badge badge-cyan" style={{ marginBottom: '6px' }}>Prospecção B2B Outbound</span>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>LeadRadar: Busca de Empresas & Enriquecimento WhatsApp</h3>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Encontre clínicas, médicos e profissionais no OpenStreetMap com validação de número de WhatsApp para disparo seguro.
-              </p>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
-              <div>
-                <label htmlFor="clientwhat-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
-                <input id="clientwhat-2"
-                  type="text"
-                  value={radarNiche}
-                  onChange={(e) => setRadarNiche(e.target.value)}
-                  placeholder="Ex: Acupuntura, Fisioterapia, Nutrologia"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="clientwhat-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
-                <input id="clientwhat-3"
-                  type="text"
-                  value={radarLocation}
-                  onChange={(e) => setRadarLocation(e.target.value)}
-                  placeholder="Ex: São Paulo, Curitiba, Belo Horizonte"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  onClick={handleSearchRadar}
-                  disabled={isSearchingRadar}
-                  className="btn btn-primary"
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
-                >
-                  <Search size={15} /> {isSearchingRadar ? 'Varrendo Radar...' : 'Buscar no Radar'}
-                </button>
-                <button
-                  onClick={handleImportAllRadar}
-                  disabled={!radarConfigured || radarResults.length === 0}
-                  className="btn btn-secondary"
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-                >
-                  <UserPlus size={15} /> Importar Todos
-                </button>
-              </div>
-            </div>
-
-            {radarMessage && (
-              <div role="status" style={{ marginTop: '12px', padding: '10px', border: '1px solid var(--accent-amber)', borderRadius: '8px', color: 'var(--accent-amber)', fontSize: '0.8rem' }}>
-                {radarMessage}
-              </div>
-            )}
-
-            {radarFeedback && (
-              <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--accent-green)', borderRadius: '8px', color: 'var(--accent-green)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CheckCircle2 size={16} /> {radarFeedback}
-              </div>
-            )}
-          </div>
-
-          {/* Results Table */}
-          <div className="glass-panel" style={{ padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <h4 style={{ fontSize: '1rem', fontWeight: 800 }}>Resultados Encontrados ({radarResults.length})</h4>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{radarConfigured ? 'Fonte de prospecção ativa' : 'Fonte de prospecção não configurada'}</span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {radarResults.map((item) => {
-                const isImported = item.isImported || importedRadarIds.has(item.id);
-                return (
-                  <div
-                    key={item.id}
-                    style={{
-                      background: 'rgba(255,255,255,0.03)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '10px',
-                      padding: '16px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>{item.businessName}</span>
-                        {item.hasWhatsApp && <span className="badge badge-green">✓ WhatsApp Válido</span>}
-                        <span style={{ fontSize: '0.75rem', color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                          <Star size={12} fill="currentColor" /> {item.rating} ({item.reviewCount})
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-                        Contato: <strong>{item.contactName}</strong> • {item.category}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <MapPin size={12} /> {item.address}, {item.city} - {item.state} • {item.formattedPhone}
-                      </div>
-                    </div>
-
-                    <div>
-                      {isImported ? (
-                        <span className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Check size={12} /> Importado no CRM
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => handleImportRadarLead(item)}
-                          className="btn btn-secondary"
-                          style={{ fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                        >
-                          <UserPlus size={13} /> Importar para CRM
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {waSubTab === 'radar' && <LeadRadarTab radar={radar} />}
 
       {/* QR Code Reconnect Modal */}
       <Modal open={showQrModal} onClose={() => setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
