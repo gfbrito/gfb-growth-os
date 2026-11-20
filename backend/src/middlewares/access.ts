@@ -260,6 +260,7 @@ const CLIENT_IN_PATH: RegExp[] = [
   /^\/api\/traffic\/([^/]+)/i,
   /^\/api\/dashboard\/client\/([^/]+)/i,
   /^\/api\/clients\/([^/]+)\/?$/i,
+  /^\/api\/crm\/([^/]+)\/broadcasts(\/|$)/i,
 ];
 
 function clientIdsInRequest(req: Request): string[] {

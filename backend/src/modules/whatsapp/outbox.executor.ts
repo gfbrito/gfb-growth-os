@@ -109,7 +109,8 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     instance: usableInstance,
     instanceKey: row.instanceKey,
     optedOut,
-    automatic: row.sourceType === "LAUNCH_MESSAGE",
+    // Mensagem em massa do CRM também respeita a janela 08h–21h
+    automatic: row.sourceType === "LAUNCH_MESSAGE" || row.sourceType === "CRM_BROADCAST",
   });
   if (verdict.action === "HOLD") {
     await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
