@@ -132,3 +132,25 @@ export function healthOf(pace: PaceResult): "HEALTHY" | "ATTENTION_NEEDED" | "NO
   if (pace.status === "NO_GOAL") return "NO_GOAL";
   return pace.status === "GOAL_REACHED" || pace.status === "ON_TRACK" ? "HEALTHY" : "ATTENTION_NEEDED";
 }
+
+export const REPORT_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export type ReportMonthResult =
+  | { ok: true; month: string; isCurrent: boolean; dayOfMonth: number; daysInMonth: number }
+  | { ok: false; error: string };
+
+/**
+ * Mês pedido em ?mes=AAAA-MM (relatório do mês). Vazio = mês atual (BRT). Mês futuro e formato inválido são recusados.
+ * Mês passado conta como fechado: ritmo calculado sobre o mês inteiro.
+ */
+export function resolveReportMonth(mes: unknown, now: Date): ReportMonthResult {
+  const b = brtDay(now);
+  if (mes === undefined || mes === null || mes === "") {
+    return { ok: true, month: b.month, isCurrent: true, dayOfMonth: b.day, daysInMonth: daysInMonth(b.year, b.monthNumber) };
+  }
+  if (typeof mes !== "string" || !REPORT_MONTH_RE.test(mes)) return { ok: false, error: "Mês inválido (use AAAA-MM)." };
+  if (mes > b.month) return { ok: false, error: "Mês futuro: ainda não há dados." };
+  const dim = daysInMonth(Number(mes.slice(0, 4)), Number(mes.slice(5)));
+  if (mes === b.month) return { ok: true, month: mes, isCurrent: true, dayOfMonth: b.day, daysInMonth: dim };
+  return { ok: true, month: mes, isCurrent: false, dayOfMonth: dim, daysInMonth: dim };
+}

@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brtDay, brtDayRangeIso, brtMonthRangeIso, computePace, daysInMonth, healthOf } from "./dashboard.metrics.js";
+import { brtDay, brtDayRangeIso, brtMonthRangeIso, computePace, daysInMonth, healthOf, resolveReportMonth } from "./dashboard.metrics.js";
 
 test("dia 1: ritmo é o faturado no dia e a projeção é linear", () => {
   const p = computePace({ revenue: 1000, goal: 30000, dayOfMonth: 1, daysInMonth: 30 });
@@ -80,3 +80,16 @@ test("intervalos em ISO UTC refletem o offset de -3h", () => {
 function round(n: number) {
   return Math.round(n * 100) / 100;
 }
+
+test("resolveReportMonth: vazio = mês atual; mês passado fechado; futuro e formato inválido recusados (BRT)", () => {
+  const now = new Date("2026-11-20T15:00:00Z");
+  assert.deepEqual(resolveReportMonth(undefined, now), { ok: true, month: "2026-11", isCurrent: true, dayOfMonth: 20, daysInMonth: 30 });
+  assert.deepEqual(resolveReportMonth("2026-11", now), { ok: true, month: "2026-11", isCurrent: true, dayOfMonth: 20, daysInMonth: 30 });
+  assert.deepEqual(resolveReportMonth("2026-02", now), { ok: true, month: "2026-02", isCurrent: false, dayOfMonth: 28, daysInMonth: 28 });
+  assert.deepEqual(resolveReportMonth("2024-02", now), { ok: true, month: "2024-02", isCurrent: false, dayOfMonth: 29, daysInMonth: 29 });
+  for (const bad of ["2026-13", "2026-1", "26-11", "2026-11-01", ["2026-10"], 5]) assert.equal(resolveReportMonth(bad, now).ok, false);
+  assert.equal(resolveReportMonth("2026-12", now).ok, false);
+  // 01h UTC de 01/12 ainda é novembro em BRT: dezembro continua futuro
+  assert.equal(resolveReportMonth("2026-12", new Date("2026-12-01T01:00:00Z")).ok, false);
+  assert.equal(resolveReportMonth("2026-12", new Date("2026-12-01T04:00:00Z")).ok, true);
+});
