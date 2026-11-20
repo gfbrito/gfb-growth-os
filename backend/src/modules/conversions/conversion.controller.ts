@@ -81,7 +81,7 @@ export async function listConversionRules(req: Request, res: Response): Promise<
 }
 
 export async function createConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
 
   // CLIENT_ATTENDANT não edita regras
   if (userGrowthRole === "CLIENT_ATTENDANT") {
@@ -137,7 +137,7 @@ export async function createConversionRule(req: Request, res: Response): Promise
 }
 
 export async function updateConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não possuem permissão para editar regras." });
     return;
@@ -180,7 +180,7 @@ export async function updateConversionRule(req: Request, res: Response): Promise
 }
 
 export async function deleteConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não possuem permissão para excluir regras." });
     return;
@@ -212,7 +212,7 @@ export async function listReviewQueue(req: Request, res: Response): Promise<void
 }
 
 export async function approveReviewQueueItem(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não podem aprovar vendas na fila de revisão." });
     return;
@@ -323,7 +323,7 @@ export async function listAuditLogs(req: Request, res: Response): Promise<void> 
 }
 
 export async function updateConversionSettings(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   const { businessType, conversionTrackingEnabled, simulationMode, wabaAccountId, wabaDatasetId } = req.body;
   const clientId = effectiveClientId(req, req.body.clientId);
 

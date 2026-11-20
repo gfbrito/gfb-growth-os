@@ -44,6 +44,20 @@ function getWriteClientId(req: Request, bodyClientId?: string): string {
   return bodyClientId;
 }
 
+/**
+ * Papéis dentro do módulo (IAM-2): o atendente (COLLABORATOR → CLIENT_ATTENDANT) opera leads e vendas,
+ * mas não exclui, não exporta, não importa e não configura.
+ */
+function isAttendant(req: Request): boolean {
+  return (req.user as any)?.growthRole === "CLIENT_ATTENDANT";
+}
+
+function denyAttendant(req: Request, res: Response, what: string): boolean {
+  if (!isAttendant(req)) return false;
+  res.status(403).json({ error: `Atendentes não podem ${what}.`, code: "ATTENDANT_DENIED" });
+  return true;
+}
+
 /** Registro de outro cliente vira "não encontrado" para usuário restrito. */
 function outOfScope(req: Request, recordClientId: string | null | undefined): boolean {
   return isClientUser(req) && recordClientId !== (req.user as any)?.clientId;
@@ -222,6 +236,7 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
 }
 
 export async function deleteLead(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "excluir leads")) return;
   const id = String(req.params.id);
   const { count } = await prisma.lead.deleteMany({
     where: { id, ...(isClientUser(req) ? { clientId: (req.user as any)?.clientId || "__none__" } : {}) },
@@ -396,6 +411,7 @@ export async function updateRecoveryStatus(req: Request, res: Response): Promise
 }
 
 export async function importCsv(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "importar leads")) return;
   try {
     const { rows, clientId: bodyClientId } = req.body;
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -436,6 +452,7 @@ export async function listAutomations(req: Request, res: Response): Promise<void
 }
 
 export async function updateAutomation(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "configurar automações")) return;
   const id = String(req.params.id);
   const { isActive, delayMinutes, templateMessage } = req.body;
 
@@ -596,6 +613,7 @@ export async function getCrmSettings(req: Request, res: Response): Promise<void>
 }
 
 export async function updateCrmSettings(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "alterar as configurações do CRM")) return;
   const clientId = getEffectiveClientId(req);
   const { rfmWeights, temperatureDays, customFieldKeys } = req.body;
 
@@ -624,10 +642,6 @@ export async function updateCrmSettings(req: Request, res: Response): Promise<vo
 // WEBHOOKS DE VENDA: URLs com segredo do cliente + tokens oficiais das plataformas
 // ----------------------------------------------------------------------
 
-/** Atendente (COLLABORATOR) não configura integrações. */
-function isAttendant(req: Request): boolean {
-  return (req.user as any)?.growthRole === "CLIENT_ATTENDANT";
-}
 
 /** Só os 4 últimos caracteres do token, para a tela mostrar que está cadastrado. */
 function maskSecret(v: string | null | undefined): string | null {
@@ -668,10 +682,7 @@ async function webhookConfigFor(clientId: string, regenerate: boolean) {
 
 /** GET /api/crm/webhooks?clientId= — URLs (gera o segredo na primeira vez) e quais tokens estão cadastrados. */
 export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
-  if (isAttendant(req)) {
-    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
-    return;
-  }
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
   const clientId = getEffectiveClientId(req);
   const cfg = clientId ? await webhookConfigFor(clientId, false) : null;
   if (!cfg) {
@@ -683,10 +694,7 @@ export async function getSalesWebhooks(req: Request, res: Response): Promise<voi
 
 /** POST /api/crm/webhooks/regenerate — troca o segredo; as URLs antigas param de funcionar na hora. */
 export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
-  if (isAttendant(req)) {
-    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
-    return;
-  }
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
   const cfg = clientId ? await webhookConfigFor(clientId, true) : null;
   if (!cfg) {
@@ -698,10 +706,7 @@ export async function regenerateSalesWebhookSecret(req: Request, res: Response):
 
 /** PATCH /api/crm/webhooks — grava os tokens oficiais (texto vazio apaga). Nunca devolve o token. */
 export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
-  if (isAttendant(req)) {
-    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
-    return;
-  }
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
   const exists = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } }) : null;
   if (!exists) {

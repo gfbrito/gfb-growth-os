@@ -145,6 +145,8 @@ export function ClientCrm({
   onClearInitialLeadId,
 }: ClientCrmProps) {
   const currentTab = subTab;
+  // Atendente opera leads e vendas, mas não exclui, exporta, importa nem configura (IAM-2)
+  const isAttendant = userRole === 'CLIENT_ATTENDANT';
 
   // -------------------------------------------------------------
   // STATE: LEADS
@@ -978,6 +980,7 @@ export function ClientCrm({
 
               {/* Action Buttons */}
               <div style={{ display: 'flex', gap: '8px' }}>
+                {!isAttendant && (
                 <button
                   onClick={handleExportLeadsCsv}
                   className="btn btn-secondary"
@@ -985,6 +988,7 @@ export function ClientCrm({
                 >
                   <Download size={14} /> Exportar CSV ({filteredLeads.length})
                 </button>
+                )}
                 <button
                   onClick={() => {
                     setEditingLead(null);
@@ -1194,7 +1198,7 @@ export function ClientCrm({
                         >
                           <Edit3 size={13} />
                         </button>
-                        <button
+                        {!isAttendant && <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1205,7 +1209,7 @@ export function ClientCrm({
                           title="Remover Lead"
                         >
                           <Trash2 size={13} />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -1895,6 +1899,7 @@ export function ClientCrm({
                         <td style={{ padding: '14px 14px', whiteSpace: 'nowrap' }}>
                           <button
                             type="button"
+                            disabled={isAttendant}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleAutomation(auto.id, auto.isActive);
@@ -2257,7 +2262,7 @@ export function ClientCrm({
                     <div style={{ display: 'flex', gap: '10px', marginTop: 'auto', paddingTop: '10px' }}>
                       <button
                         onClick={handleSaveAutomationDetail}
-                        disabled={isSavingAutomation}
+                        disabled={isSavingAutomation || isAttendant}
                         className="btn btn-primary"
                         style={{
                           flex: 1,
@@ -2607,7 +2612,10 @@ export function ClientCrm({
       {/* ======================================================== */}
       {/* SUB-TAB 8: IMPORTADOR CSV INTELIGENTE */}
       {/* ======================================================== */}
-      {currentTab === 'import' && (
+      {currentTab === 'import' && isAttendant && (
+        <div className="glass-panel" style={{ padding: '22px', fontSize: '0.85rem', color: 'var(--text-dim)' }}>A importação de leads é feita pela agência ou pelo dono da conta.</div>
+      )}
+      {currentTab === 'import' && !isAttendant && (
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '14px' }}>
             {[
@@ -2947,7 +2955,10 @@ export function ClientCrm({
       {/* ======================================================== */}
       {/* SUB-TAB 11: CONFIGURAÇÕES DO CRM */}
       {/* ======================================================== */}
-      {currentTab === 'settings' && crmSettings && (
+      {currentTab === 'settings' && isAttendant && (
+        <div className="glass-panel" style={{ padding: '22px', fontSize: '0.85rem', color: 'var(--text-dim)' }}>As configurações do CRM são feitas pela agência ou pelo dono da conta.</div>
+      )}
+      {currentTab === 'settings' && crmSettings && !isAttendant && (
         <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {settingsFeedback && (
             <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#10B981', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
@@ -3040,7 +3051,7 @@ export function ClientCrm({
           </div>
 
           {/* Section 3: Webhook Endpoints (URL com segredo do cliente + token oficial de cada plataforma) */}
-          {userRole !== 'CLIENT_ATTENDANT' && clientId && <SalesWebhooksPanel clientId={clientId} />}
+          {clientId && <SalesWebhooksPanel clientId={clientId} />}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="submit" className="btn btn-primary" style={{ padding: '8px 24px', fontSize: '0.85rem' }}>
