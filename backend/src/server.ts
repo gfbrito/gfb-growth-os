@@ -34,6 +34,7 @@ import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
 import { startOpsMonitor } from "./modules/ops/monitor.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
+import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
@@ -53,6 +54,8 @@ process.on("uncaughtException", (err) => {
 };
 
 const app = express();
+// Primeiro de todos: X-Request-Id (do nginx) em req.reqId/req.log, também nos erros de parsing
+app.use(requestIdMiddleware);
 // Atrás de Traefik (Easypanel) → nginx: confia no X-Forwarded-* para IP real e cookie secure.
 // TRUST_PROXY (padrão 2 saltos); o primeiro login após o boot loga req.ip para conferir.
 app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
@@ -116,11 +119,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 // Request logging: antes dos portões de acesso, para os 401/403/404 deles aparecerem.
 // userId é lido no fim (req.user é preenchido pelo authUserMiddleware).
+// req.log já traz reqId (vinculado pelo requestIdMiddleware), então o log sai correlacionável.
 app.use((req, res, next) => {
   const start = Date.now();
   res.on("finish", () => {
     if (req.path === "/health" || req.path === "/health/ready") return;
-    logger.info(
+    req.log.info(
       {
         method: req.method,
         path: req.path,
@@ -175,7 +179,7 @@ if (fs.existsSync(frontendDist)) {
 
 // Global Error Handler
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-  logger.error(
+  req.log.error(
     {
       err: err.message,
       stack: env.NODE_ENV === "development" ? err.stack : undefined,

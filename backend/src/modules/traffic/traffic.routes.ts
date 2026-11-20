@@ -3,6 +3,7 @@
  * garantidos pelos middlewares globais; aqui validamos cliente/organização, a conta (?conta=)
  * e todos os parâmetros. Erros: { error, code }.
  */
+import { logger } from "../../utils/logger.js";
 import { Router } from "express";
 import type { Request, Response, NextFunction, RequestHandler, ErrorRequestHandler } from "express";
 import fs from "node:fs";
@@ -276,7 +277,7 @@ router.get(`${BASE}/midia/:key/video`, withConta, asyncHandler(async (req, res) 
   try {
     url = await getVideoSourceUrl(ctx.clientId, cr.mediaId);
   } catch (e) {
-    console.warn("[traffic] vídeo indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] vídeo indisponível");
   }
   if (!url || !/^https:\/\//.test(url)) return fail(res, 404, "MIDIA_NAO_ENCONTRADA", "Vídeo indisponível no Meta.");
   res.setHeader("Cache-Control", "private, no-store");
@@ -603,7 +604,7 @@ async function datasetBody(req: Request, ctx: TrafficCtx): Promise<LeadsDatasetR
     disponiveis = r.disponiveis;
     erro = r.erro;
   } catch (e) {
-    console.warn("[traffic] lista de conjuntos de dados indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] lista de conjuntos de dados indisponível");
     erro = "Não foi possível listar os conjuntos de dados agora.";
   }
   return {
@@ -642,7 +643,7 @@ router.post(`${BASE}/leads-dataset/teste`, withConta, somenteEditor, testeLimite
   try {
     res.json(await sendTestEvent(ctx.clientId));
   } catch (e) {
-    console.warn("[traffic] teste do conjunto de dados falhou:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] teste do conjunto de dados falhou");
     return fail(res, 502, "META_FALHOU", "Não foi possível enviar o teste para a Meta agora.");
   }
 }));
@@ -664,7 +665,7 @@ router.get(`${BASE}/publicos`, withConta, asyncHandler(async (req, res) => {
   try {
     res.json(await buildPublicos(ctxOf(res), key, r as Recorte));
   } catch (e) {
-    console.warn("[traffic] públicos indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] públicos indisponível");
     return fail(res, 502, "META_INDISPONIVEL", "Não foi possível consultar o Meta agora. Tente de novo em alguns minutos.");
   }
 }));
@@ -694,7 +695,7 @@ router.post(`${BASE}/sync`, withConta, somenteEditor, asyncHandler(async (req, r
   // account never synced: start the first sync (90 days) in the background
   const acc = await repo.getAccount(ctx.clientId, ctx.conta);
   if (!acc?.backfilledFrom) {
-    syncAdAccount(ctx.clientId, ctx.conta, { reason: "primeira" }).catch((e) => console.error("[traffic] primeira sincronização falhou:", safeMessage(e)));
+    syncAdAccount(ctx.clientId, ctx.conta, { reason: "primeira" }).catch((e) => logger.error({ err: safeMessage(e) }, "[traffic] primeira sincronização falhou"));
     const body: SyncResponse = { iniciado: true, motivo: null };
     return res.status(202).json(body);
   }
@@ -793,7 +794,7 @@ router.delete(`${BASE}/marcos/:id`, withConta, somenteEditor, asyncHandler(async
 const onError: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof LiveUnavailable) return fail(res, 503, "AO_VIVO_INDISPONIVEL", "Os dados de hoje vêm direto do Meta e não estão disponíveis agora. Tente de novo em instantes.");
-  console.error("[traffic] erro:", safeMessage(err));
+  logger.error({ err: safeMessage(err) }, "[traffic] erro");
   fail(res, 500, "ERRO_INTERNO", "Erro ao montar os dados de tráfego.");
 };
 router.use(BASE, onError);

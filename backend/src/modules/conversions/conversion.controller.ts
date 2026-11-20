@@ -3,6 +3,7 @@
  * Gerencia regras, fila de revisão humana, log de auditoria, captura de cliques e webhook de chat.
  */
 
+import { logger } from "../../utils/logger.js";
 import { Request, Response } from "express";
 import { prisma, nowIso } from "../../services/db.js";
 import {
@@ -534,7 +535,7 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
     });
   } catch (err: any) {
     res.status(500).json({ error: "Erro ao processar mensagem" });
-    console.error("[inbound-webhook]", err?.message);
+    logger.error({ err: err?.message }, "[inbound-webhook]");
   }
 }
 

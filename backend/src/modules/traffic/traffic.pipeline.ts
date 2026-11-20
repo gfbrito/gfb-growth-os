@@ -341,6 +341,6 @@ export function avisarEnvio(clientId: string): void {
   try {
     kickLeadsMetaSender(clientId);
   } catch (e) {
-    console.warn("[traffic] envio para a Meta não disparou:", e instanceof Error ? e.message.slice(0, 200) : "erro");
+    logger.warn({ err: e instanceof Error ? e.message.slice(0, 200) : "erro" }, "[traffic] envio para a Meta não disparou");
   }
 }
