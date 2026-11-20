@@ -18,6 +18,9 @@ import { TrafficAudiences } from './TrafficAudiences';
 import { TrafficStatus } from './TrafficStatus';
 import { TrafficSettings } from './TrafficSettings';
 import './traffic.css';
+import { readStoredChoice, writeStored } from '../../storage';
+
+const PERIOD_KEYS: readonly TrafficPeriodKey[] = ['hoje', 'ontem', '7d', '14d', '30d', 'este_mes', 'mes_passado', '90d'];
 
 type UserRole = 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
 
@@ -74,7 +77,7 @@ export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
 }) {
   const accounts = useMemo(() => normalizeAccounts(client), [client?.selectedAdAccounts, client?.selectedAdAccountIds]);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [periodo, setPeriodo] = useState<TrafficPeriodKey>('30d');
+  const [periodo, setPeriodo] = useState<TrafficPeriodKey>(() => readStoredChoice('gfb:periodo:traffic', PERIOD_KEYS, '30d'));
   const [activeTab, setActiveTab] = useState<TrafficTabKey>('visao_geral');
 
   // Always derived from the current client's accounts: a stale choice from another client falls back to the first one.
@@ -103,7 +106,7 @@ export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
       onSelectConta={setChosen}
       userRole={userRole}
       periodo={periodo}
-      onChangePeriodo={setPeriodo}
+      onChangePeriodo={(p) => { setPeriodo(p); writeStored('gfb:periodo:traffic', p); }}
       activeTab={activeTab}
       onChangeTab={setActiveTab}
       allowedTabs={allowedTabs}

@@ -462,6 +462,13 @@ export function TrafficLeads() {
                           {reenvioBusy ? 'Enfileirando…' : 'Reenviar aviso'}
                         </button>
                       )}
+                      {!podeReenviar && avisos.data && (
+                        <span className="o-muted o-small">
+                          {avisos.data.ativo
+                            ? 'Reenviar aviso indisponível: seu perfil não tem permissão para reenviar.'
+                            : 'Reenviar aviso indisponível: o aviso de novo lead não está ativo para este cliente.'}
+                        </span>
+                      )}
                       <button type="button" className="o-btn o-btn--ghost" onClick={() => setSel(new Set())} disabled={loteBusy || reenvioBusy}>Limpar seleção</button>
                     </>
                   )}
