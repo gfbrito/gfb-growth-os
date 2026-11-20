@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { decryptSecret, encryptSecret, isEncrypted, parseEncryptionKey, SecretKeyError, ENC_PREFIX } from "./crypto.js";
+import { decryptSecret, encryptSecret, isEncrypted, parseEncryptionKey, SecretKeyError, ENC_PREFIX, ENC_PREFIX_V2 } from "./crypto.js";
 
 const KEY = parseEncryptionKey(randomBytes(32).toString("base64"))!;
 const OTHER = parseEncryptionKey(randomBytes(32).toString("base64"))!;
@@ -56,8 +56,31 @@ test("chave: 32 bytes em base64; vazio = sem chave; outro tamanho ou formato →
   assert.throws(() => parseEncryptionKey("não é base64!"), SecretKeyError);
 });
 
-test("isEncrypted só reconhece o prefixo", () => {
+test("isEncrypted só reconhece os prefixos v1 e v2", () => {
   assert.equal(isEncrypted("enc:v1:a:b:c"), true);
-  assert.equal(isEncrypted("enc:v2:a"), false);
+  assert.equal(isEncrypted("enc:v2:a"), true);
+  assert.equal(isEncrypted("enc:v3:a"), false);
   assert.equal(isEncrypted(null), false);
+});
+
+test("v2: AAD com a coluna; outra coluna ou rótulo adulterado → recusa", () => {
+  const enc = encryptSecret("EAAG-tok", KEY, "Client.metaToken");
+  assert.ok(enc.startsWith(ENC_PREFIX_V2));
+  assert.equal(decryptSecret(enc, KEY), "EAAG-tok");
+  assert.equal(decryptSecret(enc, KEY, "Client.metaToken"), "EAAG-tok");
+  assert.equal(decryptSecret(enc, KEY, "metaToken"), "EAAG-tok");
+  assert.throws(() => decryptSecret(enc, KEY, "secret"), SecretKeyError);
+  assert.throws(() => decryptSecret(enc, KEY, "LaunchWebhook.secret"), SecretKeyError);
+  // Trocar o rótulo embutido quebra a tag do GCM
+  const [label, ...rest] = enc.slice(ENC_PREFIX_V2.length).split(":");
+  assert.equal(Buffer.from(label, "base64url").toString(), "Client.metaToken");
+  const forged = `${ENC_PREFIX_V2}${Buffer.from("LaunchWebhook.secret").toString("base64url")}:${rest.join(":")}`;
+  assert.throws(() => decryptSecret(forged, KEY, "secret"), SecretKeyError);
+  assert.throws(() => decryptSecret(`${ENC_PREFIX_V2}a:b:c`, KEY), SecretKeyError);
+});
+
+test("v1 legado (sem AAD) continua sendo lido, inclusive com coluna esperada", () => {
+  const v1 = encryptSecret("antigo", KEY);
+  assert.ok(v1.startsWith(ENC_PREFIX));
+  assert.equal(decryptSecret(v1, KEY, "Client.metaToken"), "antigo");
 });

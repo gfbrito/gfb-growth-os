@@ -73,8 +73,8 @@ test("leitura: decifra em relações aninhadas, arrays e Json; texto puro legado
   const row = {
     id: "s1",
     at: when,
-    client: { metaToken: encryptSecret("tok-aninhado") },
-    pixels: [{ capiToken: encryptSecret("capi-1") }, { capiToken: "legado" }],
+    client: { metaToken: encryptSecret("tok-aninhado", undefined, "Client.metaToken") },
+    pixels: [{ capiToken: encryptSecret("capi-1", undefined, "ClientPixel.capiToken") }, { capiToken: "legado" }],
     value: { token: encryptSecret("evo"), url: "http://x" },
   };
   const out = (await secretsQueryHook({ model: "OrganicStore", operation: "findMany", args: {}, query: async () => [row] })) as any[];
@@ -94,4 +94,16 @@ test("sem chave: grava texto puro (produção ainda não migrada)", () => {
 test("count/aggregate não passam pelo decifrador", async () => {
   const r = await secretsQueryHook({ model: "Client", operation: "count", args: {}, query: async () => 3 });
   assert.equal(r, 3);
+});
+
+test("v2: gravação leva AAD <Model>.<campo>; valor copiado de outra coluna não é lido", async () => {
+  const a = encryptWriteArgs("Client", "create", { data: { metaToken: "tok-a" } }) as any;
+  assert.ok(a.data.metaToken.startsWith("enc:v2:"));
+  assert.equal(decryptSecret(a.data.metaToken, undefined, "Client.metaToken"), "tok-a");
+  const j = encryptWriteArgs("AppSetting", "create", { data: { value: { token: "evo" } } }) as any;
+  assert.equal(decryptSecret(j.data.value.token, undefined, "AppSetting.value.token"), "evo");
+  const w = encryptWriteArgs("LaunchWebhook", "create", { data: { secret: "whsec" } }) as any;
+  // Segredo do webhook colado no metaToken de um cliente: leitura recusa
+  assert.throws(() => decryptDeep({ metaToken: w.data.secret }));
+  assert.equal(decryptDeep({ secret: w.data.secret }).secret, "whsec");
 });

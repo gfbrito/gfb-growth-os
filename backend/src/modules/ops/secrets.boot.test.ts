@@ -19,8 +19,11 @@ test("produção sem chave e com valor cifrado no banco → não sobe", () => {
   assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: false, inv: inv(2, 0), sampleOk: null }).level, "fatal");
 });
 
-test("produção sem chave e nada cifrado → sobe com aviso", () => {
-  assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: false, inv: inv(0, 4), sampleOk: null }).level, "warn");
+test("produção sem chave, mesmo sem nada cifrado → não sobe", () => {
+  assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: false, inv: inv(0, 4), sampleOk: null }).level, "fatal");
+  assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: false, inv: inv(0, 0), sampleOk: null }).level, "fatal");
+  // Banco fora no boot não transforma a falta da chave em aviso
+  assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: false, inv: null, sampleOk: null }).level, "fatal");
 });
 
 test("dev sem chave → não derruba", () => {

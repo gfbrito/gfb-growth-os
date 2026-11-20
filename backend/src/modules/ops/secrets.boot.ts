@@ -3,12 +3,13 @@
  *
  * - Chave com formato inválido → não sobe.
  * - Produção sem APP_ENCRYPTION_KEY e com valor cifrado no banco → não sobe (nada funcionaria).
- * - Produção sem chave e sem nada cifrado → sobe com aviso (segredos em texto puro).
+ * - Produção sem APP_ENCRYPTION_KEY, mesmo sem nada cifrado → não sobe (sem a chave os tokens
+ *   novos seriam gravados em texto puro sem ninguém perceber).
  * - Chave presente mas não decifra um valor do banco (chave trocada) → não sobe.
  * - Chave presente e ainda há texto puro → aviso para rodar scripts/encrypt-secrets.mjs.
  */
 import { prismaBase } from "../../services/prisma.js";
-import { decryptSecret, encryptionKey, ENC_PREFIX, SecretKeyError } from "../../utils/crypto.js";
+import { decryptSecret, encryptionKey, ENC_ANY_PREFIX, SecretKeyError } from "../../utils/crypto.js";
 import { logger } from "../../utils/logger.js";
 
 export interface SecretsInventory {
@@ -29,17 +30,18 @@ export function secretsBootDecision(p: {
   sampleOk: boolean | null;
 }): BootDecision {
   if (p.keyError) return { level: "fatal", message: p.keyError };
+  // Produção sem chave não sobe, nem com o banco fora (não depende do inventário)
+  if (p.production && !p.hasKey) {
+    return { level: "fatal", message: "APP_ENCRYPTION_KEY não definida em produção: tokens e senhas iriam para o banco em texto puro (P1-14)" };
+  }
   if (!p.inv) {
     return { level: "warn", message: "Não foi possível conferir os segredos no banco no boot (banco indisponível?)" };
   }
   if (!p.hasKey) {
     if (p.inv.encrypted > 0) {
-      const message = `Há ${p.inv.encrypted} segredo(s) cifrado(s) no banco e APP_ENCRYPTION_KEY não está definida`;
-      return { level: p.production ? "fatal" : "warn", message };
+      return { level: "warn", message: `Há ${p.inv.encrypted} segredo(s) cifrado(s) no banco e APP_ENCRYPTION_KEY não está definida` };
     }
-    return p.production
-      ? { level: "warn", message: "APP_ENCRYPTION_KEY não definida: tokens e senhas ficam em texto puro no banco (P1-14)" }
-      : { level: "ok", message: "Sem APP_ENCRYPTION_KEY (dev): segredos em texto puro" };
+    return { level: "ok", message: "Sem APP_ENCRYPTION_KEY (dev): segredos em texto puro" };
   }
   if (p.sampleOk === false) return { level: "fatal", message: "APP_ENCRYPTION_KEY não decifra os segredos do banco (chave trocada?)" };
   if (p.inv.plaintext > 0) {
@@ -50,10 +52,14 @@ export function secretsBootDecision(p: {
 
 /** Conta valores cifrados e em texto puro nas colunas de segredo (SQL cru: lê o que está gravado). */
 export async function secretsInventory(): Promise<SecretsInventory> {
-  const like = `${ENC_PREFIX}%`;
+  const like = `${ENC_ANY_PREFIX}%`;
   const rows = await prismaBase.$queryRaw<Array<{ enc: bigint; plain: bigint; sample: string | null }>>`
     WITH v AS (
       SELECT meta_token AS s FROM clients WHERE meta_token IS NOT NULL AND meta_token <> ''
+      UNION ALL SELECT sales_webhook_secret FROM clients WHERE coalesce(sales_webhook_secret, '') <> ''
+      UNION ALL SELECT kiwify_webhook_token FROM clients WHERE coalesce(kiwify_webhook_token, '') <> ''
+      UNION ALL SELECT hotmart_hottok FROM clients WHERE coalesce(hotmart_hottok, '') <> ''
+      UNION ALL SELECT eduzz_webhook_key FROM clients WHERE coalesce(eduzz_webhook_key, '') <> ''
       UNION ALL SELECT capi_token FROM client_pixels WHERE capi_token <> ''
       UNION ALL SELECT secret FROM launch_webhooks WHERE secret <> ''
       UNION ALL SELECT value->>'token' FROM app_settings WHERE coalesce(value->>'token', '') <> ''

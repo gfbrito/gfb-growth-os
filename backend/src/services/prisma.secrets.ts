@@ -42,20 +42,20 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   return p === Object.prototype || p === null;
 };
 
-function encryptValue(v: unknown): unknown {
-  if (typeof v === "string") return encryptSecret(v);
+function encryptValue(v: unknown, aad: string): unknown {
+  if (typeof v === "string") return encryptSecret(v, undefined, aad);
   // Forma { set: "..." } do Prisma
-  if (isPlainObject(v) && typeof v.set === "string") return { ...v, set: encryptSecret(v.set) };
+  if (isPlainObject(v) && typeof v.set === "string") return { ...v, set: encryptSecret(v.set, undefined, aad) };
   return v;
 }
 
-function encryptJsonProps(v: unknown, props: readonly string[]): unknown {
+function encryptJsonProps(v: unknown, props: readonly string[], aad: string): unknown {
   if (!isPlainObject(v)) return v;
   let out: Record<string, unknown> | null = null;
   for (const p of props) {
     if (typeof v[p] === "string" && v[p] !== "" && !isEncrypted(v[p])) {
       out ??= { ...v };
-      out[p] = encryptSecret(v[p] as string);
+      out[p] = encryptSecret(v[p] as string, undefined, `${aad}.${p}`);
     }
   }
   return out ?? v;
@@ -70,13 +70,14 @@ export function encryptData(model: string, data: unknown): unknown {
   let out: Record<string, unknown> | null = null;
   for (const c of cols ?? []) {
     if (data[c] === undefined) continue;
-    const next = encryptValue(data[c]);
+    const next = encryptValue(data[c], `${model}.${c}`); // AAD: texto cifrado ligado à coluna
     if (next !== data[c]) (out ??= { ...data })[c] = next;
   }
   for (const [col, props] of Object.entries(json ?? {})) {
     if (data[col] === undefined) continue;
     const raw = data[col];
-    const next = isPlainObject(raw) && "set" in raw ? { ...raw, set: encryptJsonProps(raw.set, props) } : encryptJsonProps(raw, props);
+    const aad = `${model}.${col}`;
+    const next = isPlainObject(raw) && "set" in raw ? { ...raw, set: encryptJsonProps(raw.set, props, aad) } : encryptJsonProps(raw, props, aad);
     if (next !== raw) (out ??= { ...data })[col] = next;
   }
   return out ?? data;
@@ -120,7 +121,7 @@ export function decryptDeep<T>(value: T): T {
     for (const k of Object.keys(o)) {
       const v = o[k];
       if (typeof v === "string") {
-        if (isEncrypted(v)) o[k] = decryptSecret(v);
+        if (isEncrypted(v)) o[k] = decryptSecret(v, undefined, k); // v2: confere que é desta coluna
       } else if (v !== null && typeof v === "object") decryptDeep(v);
     }
   }
