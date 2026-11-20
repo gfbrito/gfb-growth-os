@@ -62,7 +62,7 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
 
   // Fallback manual (só quando o gateway não informa o status do chip): Connected <-> Disconnected
   const handleToggleInstanceStatus = (instanceKey: string) => {
-    fetch(`/api/whatsapp/instances/${instanceKey}`, {
+    fetch(`/api/whatsapp/instances/${encodeURIComponent(instanceKey)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),

@@ -6,7 +6,7 @@ export function useLeads(clientId: string) {
   const [allLeads, setAllLeads] = useState<CrmLead[]>([]);
 
   useEffect(() => {
-    fetch(`/api/crm/leads?clientId=${clientId}`)
+    fetch(`/api/crm/leads?clientId=${encodeURIComponent(clientId)}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.leads) setAllLeads(data.leads);
