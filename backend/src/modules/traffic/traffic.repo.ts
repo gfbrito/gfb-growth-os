@@ -131,6 +131,12 @@ export interface LeadRowDb {
   /** Decimal → number */
   saleValue: number | null;
   saleCurrency: string | null;
+  // ---- aviso de novo lead (notifications/leadNotify.ts) ----
+  notifiedAt: string | null;
+  notifyStatus: string;
+  notifyAttempts: number;
+  notifyNextAt: string | null;
+  notifyError: string | null;
 }
 
 type Sums = Omit<InsightRow, "date" | "adAccountId" | "campaignId" | "adsetId" | "adId">;
@@ -421,6 +427,11 @@ function leadRow(l: LeadDb, formName: string | null): LeadRowDb {
     disqualifyNote: l.disqualifyNote,
     saleValue: numOrNull(l.saleValue),
     saleCurrency: l.saleCurrency,
+    notifiedAt: l.notifiedAt ? l.notifiedAt.toISOString() : null,
+    notifyStatus: l.notifyStatus,
+    notifyAttempts: l.notifyAttempts,
+    notifyNextAt: l.notifyNextAt ? l.notifyNextAt.toISOString() : null,
+    notifyError: l.notifyError,
   };
 }
 

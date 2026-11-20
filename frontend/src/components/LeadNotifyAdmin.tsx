@@ -250,7 +250,7 @@ function SmtpCard({ s, onSaved }: { s: Settings['smtp']; onSaved: () => void }) 
   };
 
   return (
-    <Card title="E-mail (SMTP)" icon={<Mail size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText="Não configurado" />}>
+    <Card title="E-mail (SMTP)" icon={<Mail size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText={s.host ? (s.user && !s.hasPass ? 'Incompleto: falta a senha' : 'Incompleto') : 'Não configurado'} />}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
         <label style={labelStyle}>Servidor<input style={inputStyle} value={f.host} onChange={(e) => set('host', e.target.value)} placeholder="smtp.gmail.com" /></label>
         <label style={labelStyle}>Porta<input style={inputStyle} value={f.port} onChange={(e) => set('port', e.target.value.replace(/\D/g, ''))} placeholder="587" /></label>
