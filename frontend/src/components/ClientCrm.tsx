@@ -64,6 +64,10 @@ import { CrmSubscriptionsTab } from './crm/CrmSubscriptionsTab';
 import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
 import { CrmImportTab } from './crm/CrmImportTab';
+import { CrmProductsTab } from './crm/CrmProductsTab';
+import { useProducts } from './crm/useProducts';
+import { CrmSalesTab } from './crm/CrmSalesTab';
+import { useSales } from './crm/useSales';
 import { CrmRecoveryTab } from './crm/CrmRecoveryTab';
 import { useRecovery } from './crm/useRecovery';
 import { CrmAutomationsTab } from './crm/CrmAutomationsTab';
@@ -109,6 +113,8 @@ function ClientCrmInner({
   };
   const scope: CrmDataScope = { clientId, currentTab, reloadKey, setLoadError, onLoadError };
 
+  const productsData = useProducts(scope);
+  const salesData = useSales(scope, reloadCrmData);
   const recoveryData = useRecovery(scope);
   const automationsData = useAutomations(scope, reloadCrmData);
   const subscriptionsData = useCrmSubscriptions(scope);
@@ -143,20 +149,6 @@ function ClientCrmInner({
   const [simulationStatus, setSimulationStatus] = useState<string | null>(null);
 
   // -------------------------------------------------------------
-  // STATE: PRODUCTS
-  // -------------------------------------------------------------
-  const [products, setProducts] = useState<any[]>([]);
-
-  // -------------------------------------------------------------
-  // STATE: SALES
-  // -------------------------------------------------------------
-  const [salesList, setSalesList] = useState<SaleOrder[]>([]);
-  const [salesMetrics, setSalesMetrics] = useState<{ totalRevenue: number; totalCount: number; averageTicket: number; approvalRatePct: number | null; ordersInPeriod?: number }>({ totalRevenue: 0, totalCount: 0, averageTicket: 0, approvalRatePct: null });
-  const [salePeriod, setSalePeriod] = useState<string>('ALL');
-  const [saleStatusFilter, setSaleStatusFilter] = useState<string>('ALL');
-  const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
-
-  // -------------------------------------------------------------
   // LOAD DATA
   // -------------------------------------------------------------
   useEffect(() => {
@@ -185,26 +177,10 @@ function ClientCrmInner({
     return () => ctrl.abort();
   }, [clientId, currentTab, filterTemp, filterStage, filterOrigin, debouncedSearch, leadPage, reloadKey]);
 
-  useEffect(() => {
-    if (!clientId || currentTab !== 'sales') return;
-    const ctrl = new AbortController();
-    setLoadError(null);
-    getJson(`/api/crm/sales?clientId=${enc}&status=${saleStatusFilter}&period=${salePeriod}`, ctrl.signal)
-      .then((data) => {
-        setSalesList(data.sales || []);
-        if (data.metrics) setSalesMetrics(data.metrics);
-      })
-      .catch(onLoadError);
-    return () => ctrl.abort();
-  }, [clientId, currentTab, salePeriod, saleStatusFilter, reloadKey]);
-
+  // Toda troca de sub-aba (ou recarga) limpa o erro anterior, inclusive nas sub-abas sem carga própria.
   useEffect(() => {
     if (!clientId) return;
-    const ctrl = new AbortController();
-    const sig = ctrl.signal;
     setLoadError(null);
-    if (currentTab === 'products') getJson(`/api/crm/products?clientId=${enc}`, sig).then((d) => setProducts(d.products || [])).catch(onLoadError);
-    return () => ctrl.abort();
   }, [clientId, currentTab, reloadKey]);
 
   useEffect(() => {
@@ -348,22 +324,6 @@ function ClientCrmInner({
     }
   };
 
-
-  // -------------------------------------------------------------
-  // HANDLERS: VENDAS
-  // -------------------------------------------------------------
-  const handleSaveSale = async (saleData: any) => {
-    const res = await fetch('/api/crm/sales', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(saleData),
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Erro ao registrar venda');
-    }
-    reloadCrmData();
-  };
 
   // -------------------------------------------------------------
   // HANDLERS: WEBHOOK SIMULATOR
@@ -870,222 +830,12 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 2: PRODUTOS & CATÁLOGO */}
       {/* ======================================================== */}
-      {currentTab === 'products' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
-            {products.map((prod) => (
-              <div key={prod.id} className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <span className="badge badge-purple" style={{ marginBottom: '6px' }}>{prod.type}</span>
-                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>{prod.name}</h3>
-                  </div>
-                  <span className={prod.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}>
-                    {prod.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', padding: '10px 14px', borderRadius: '8px' }}>
-                  <div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Preço Final</div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-green)' }}>
-                      R$ {prod.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Vendas Registradas</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)' }}>{prod.salesCount} un</div>
-                  </div>
-                </div>
-
-                {prod.externalPlatform && (
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    Plataforma Checkout: <span className="badge badge-cyan">{prod.externalPlatform}</span>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {currentTab === 'products' && <CrmProductsTab products={productsData.products} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 3: GESTÃO DE VENDAS & PEDIDOS */}
       {/* ======================================================== */}
-      {currentTab === 'sales' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Sales KPIs */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-            <div className="glass-panel" style={{ padding: '18px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Faturamento Aprovado</div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-green)' }}>
-                R$ {salesMetrics.totalRevenue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {salesMetrics.totalCount} pedidos aprovados
-              </div>
-            </div>
-
-            <div className="glass-panel" style={{ padding: '18px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Ticket Médio</div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                R$ {salesMetrics.averageTicket.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Média por compra
-              </div>
-            </div>
-
-            <div className="glass-panel" style={{ padding: '18px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Pedidos no período</div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--white)' }}>
-                {(salesMetrics as any).ordersInPeriod ?? salesList.length}
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Aprovados, pendentes, reembolsados e cancelados
-              </div>
-            </div>
-
-            <div className="glass-panel" style={{ padding: '18px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Taxa de Aprovação</div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-amber)' }}>
-                {salesMetrics.approvalRatePct === null ? '—' : `${salesMetrics.approvalRatePct}%`}
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Pedidos aprovados ÷ pedidos criados no período (não muda com o filtro de status)
-              </div>
-            </div>
-          </div>
-
-          {/* Filters & Action Bar */}
-          <div className="glass-panel" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              {/* Period */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Período:</span>
-                {[
-                  { id: 'ALL', label: 'Todos' },
-                  { id: 'TODAY', label: 'Hoje' },
-                  { id: '7D', label: '7 Dias' },
-                  { id: '30D', label: '30 Dias' },
-                  { id: 'THIS_MONTH', label: 'Este Mês' },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setSalePeriod(p.id)}
-                    style={{
-                      background: salePeriod === p.id ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-                      border: salePeriod === p.id ? '1px solid var(--border-highlight)' : '1px solid transparent',
-                      color: salePeriod === p.id ? 'var(--white)' : 'var(--text-dim)',
-                      borderRadius: '6px',
-                      padding: '4px 10px',
-                      fontSize: '0.72rem',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Status */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Status:</span>
-                {[
-                  { id: 'ALL', label: 'Todos' },
-                  { id: 'CONFIRMED', label: 'Aprovados' },
-                  { id: 'PENDING', label: 'Pendentes' },
-                  { id: 'REFUNDED', label: 'Reembolsados' },
-                ].map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setSaleStatusFilter(s.id)}
-                    style={{
-                      background: saleStatusFilter === s.id ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                      border: saleStatusFilter === s.id ? '1px solid var(--accent-cyan)' : '1px solid transparent',
-                      color: saleStatusFilter === s.id ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                      borderRadius: '6px',
-                      padding: '4px 10px',
-                      fontSize: '0.72rem',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              onClick={() => setIsSaleModalOpen(true)}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '7px 16px' }}
-            >
-              <Plus size={15} /> Nova Venda Manual / Balcão
-            </button>
-          </div>
-
-          {/* Sales Table */}
-          <div className="glass-panel" style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-<caption className="sr-only">Vendas</caption>
-              <thead>
-                <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th scope="col" style={{ padding: '12px 16px' }}>DATA</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>PLATAFORMA</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>ATRIBUIÇÃO</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {salesList.map((order) => (
-                  <tr key={order.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
-                    <td style={{ padding: '14px 16px', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-                      {new Date(order.createdAt).toLocaleDateString('pt-BR')} {new Date(order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{order.leadName}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{order.leadEmail}</div>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontWeight: 600 }}>{order.productName}</td>
-                    <td style={{ padding: '14px 16px', fontWeight: 800, color: 'var(--accent-green)' }}>
-                      R$ {Number(Number(order.grossAmountCents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <span className="badge badge-purple">{order.platform}</span>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontSize: '0.75rem' }}>
-                      {order.isAttributedToAds ? (
-                        <span className="badge badge-cyan">Meta CAPI ({order.adCampaignName || 'Ads'})</span>
-                      ) : (
-                        <span style={{ color: 'var(--text-dim)' }}>Orgânico / Balcão</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      {order.status === 'CONFIRMED' && <span className="badge badge-green">🟢 Aprovada</span>}
-                      {order.status === 'PENDING' && <span className="badge badge-amber">🟡 Pendente</span>}
-                      {order.status === 'REFUNDED' && <span className="badge badge-rose">🔴 Reembolsada</span>}
-                      {order.status === 'CHARGEBACK' && <span className="badge badge-rose">⚠️ Chargeback</span>}
-                    </td>
-                  </tr>
-                ))}
-                {salesList.length === 0 && (
-                  <tr>
-                    <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)' }}>
-                      Nenhuma venda registrada com os filtros selecionados.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {currentTab === 'sales' && <CrmSalesTab sales={salesData} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 4: RECUPERAÇÃO DE VENDAS */}
@@ -1445,9 +1195,9 @@ function ClientCrmInner({
       />
 
       <SaleModal
-        isOpen={isSaleModalOpen}
-        onClose={() => setIsSaleModalOpen(false)}
-        onSave={handleSaveSale}
+        isOpen={salesData.isSaleModalOpen}
+        onClose={() => salesData.setIsSaleModalOpen(false)}
+        onSave={salesData.handleSaveSale}
         clientId={clientId}
       />
     </div>
