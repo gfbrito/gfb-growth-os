@@ -17,8 +17,7 @@ interface ClientReportsProps {
 
 /**
  * Relatório do mês: tráfego pago (APIs de traffic), boletim orgânico e tarefas entregues.
- * Só mostra o que existe de verdade; seção sem dado explica o motivo. Abre no mês atual; o mês pode ser o atual ou o anterior
- * (a API de tráfego só oferece esses dois recortes de mês).
+ * Só mostra o que existe de verdade; seção sem dado explica o motivo. Abre no mês atual; o seletor oferece os últimos 12 meses.
  */
 export function ClientReports({ clientId = '', clientName = '', igAccounts = [], canManageTasks = false }: ClientReportsProps = {}) {
   const months = useMemo(() => monthOptions(), []);
@@ -74,7 +73,9 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
 
   const handleCsv = async () => {
     setNotice(null);
-    const body = [...sectionRows.current.values()].flat();
+    // O comentário da agência abre o arquivo
+    const note = sectionRows.current.get('note') ?? [];
+    const body = [...note, ...[...sectionRows.current.entries()].filter(([k]) => k !== 'note').flatMap(([, v]) => v)];
     if (body.length === 0) {
       setNotice('Ainda não há dados carregados para exportar neste mês.');
       return;

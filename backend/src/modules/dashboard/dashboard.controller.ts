@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
-import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, brtDayRangeIso } from "./dashboard.metrics.js";
+import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, resolveReportMonth } from "./dashboard.metrics.js";
+import { getReportNoteText } from "./reports.notes.js";
 import { getClientRevenue, getRevenueByClient, REVENUE_STATUS } from "./dashboard.revenue.js";
 
 /** Escapa texto vindo do banco (nomes/e-mails de compradores) antes de montar HTML. */
@@ -157,14 +158,19 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
   }
 
   const now = new Date();
-  const b = brtDay(now);
-  const revenue = await getClientRevenue(client, now);
+  // ?mes=AAAA-MM: faturamento de qualquer mês (relatório do mês); sem o parâmetro, o mês atual
+  const rm = resolveReportMonth(req.query.mes, now);
+  if (!rm.ok) {
+    res.status(400).json({ error: rm.error });
+    return;
+  }
+  const revenue = await getClientRevenue(client, now, rm.month);
   const revenueGoal = Number(client.revenueGoalCents) / 100;
   const pace = computePace({
     revenue: revenue.monthRevenue,
     goal: revenueGoal,
-    dayOfMonth: b.day,
-    daysInMonth: daysInMonth(b.year, b.monthNumber),
+    dayOfMonth: rm.dayOfMonth,
+    daysInMonth: rm.daysInMonth,
   });
 
   const [recentOrders, tempGroups] = await Promise.all([
@@ -254,6 +260,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
   const goal = Number(client.revenueGoalCents) / 100;
   const periodLabel = `${month.slice(5)}/${month.slice(0, 4)}`;
   const emitted = fmtDateBRT(new Date());
+  const agencyNote = await getReportNoteText(client.id, month);
 
   if (format === "csv" || format === "excel") {
     let csvContent = `EXTRATO DE VENDAS CONFIRMADAS\n`;
@@ -266,6 +273,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
       csvContent += `Meta do mês:;${fmtBRL(goal)}\n`;
       csvContent += `Atingimento:;${safePct(totalRevenue, goal)}%\n`;
     }
+    if (agencyNote) csvContent += `Comentário da agência:;${csvField(agencyNote.replace(/\s*\n\s*/g, " "))}\n`;
     csvContent += `\n`;
 
     csvContent += `ID Transação;Cliente;E-mail;Produto;Valor Bruto (R$);Status;Plataforma;Data\n`;
@@ -310,6 +318,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
       <div>Emitido em ${escapeHtml(emitted)} (horário de Brasília)</div>
     </div>
 
+    ${agencyNote ? `<div class="note" style="white-space:pre-wrap;border-left:3px solid #059669;padding:8px 12px;margin-bottom:20px;font-size:14px;color:#1e293b"><strong>Comentário da agência</strong><br>${escapeHtml(agencyNote)}</div>` : ""}
     <div class="kpi-grid">
       <div class="kpi-card">
         <div>Faturamento confirmado</div>

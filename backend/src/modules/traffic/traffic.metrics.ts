@@ -94,8 +94,11 @@ export function dowOf(d: string): number {
 // ==========================================
 export const PERIOD_KEYS: readonly TrafficPeriodKey[] = ["hoje", "ontem", "7d", "14d", "30d", "este_mes", "mes_passado", "90d"];
 
+/** Recorte de mês qualquer: `mes:AAAA-MM` (relatório do mês). */
+export const MES_KEY_RE = /^mes:(\d{4})-(0[1-9]|1[0-2])$/;
+
 export function isPeriodKey(x: unknown): x is TrafficPeriodKey {
-  return typeof x === "string" && (PERIOD_KEYS as readonly string[]).includes(x);
+  return typeof x === "string" && ((PERIOD_KEYS as readonly string[]).includes(x) || MES_KEY_RE.test(x));
 }
 
 const ROLLING: Partial<Record<TrafficPeriodKey, number>> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 };
@@ -134,6 +137,17 @@ export function resolvePeriodo(key: TrafficPeriodKey, nowMs: number = Date.now()
     const ci = addDays(cf, -(len - 1));
     return { inicio: ci, fim: cf, label: rangeLabel(ci, cf) };
   };
+  const mesKey = MES_KEY_RE.test(key) ? key.slice(4) : null;
+  if (mesKey) {
+    const atual = t.slice(0, 7);
+    if (mesKey === atual) return resolvePeriodo("este_mes", nowMs);
+    const ini = `${mesKey}-01`;
+    const fim = lastDayOfMonth(mesKey);
+    const pm = prevMonth(mesKey);
+    const comp = { inicio: `${pm}-01`, fim: lastDayOfMonth(pm), label: rangeLabel(`${pm}-01`, lastDayOfMonth(pm)) };
+    // Mês futuro: janela vazia (inicio > hoje), sem dados
+    return mk(ini, fim, `Mês ${mesKey.slice(5)}/${mesKey.slice(0, 4)} (${rangeLabel(ini, fim)})`, comp, false, null);
+  }
   switch (key) {
     case "hoje":
       return mk(t, t, `Hoje (${fmtDate(t)})`, { inicio: y, fim: y, label: `Ontem até ${now.hour}h` }, true, now.hour);

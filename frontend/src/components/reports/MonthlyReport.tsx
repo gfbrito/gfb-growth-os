@@ -3,7 +3,8 @@ import type { ContasResponse, KpisDTO, Metric, VisaoGeralResponse } from '../tra
 import type { BoletimResponse } from '../organic/organic.types';
 import { BoletimBody } from '../organic/OrganicReportModal';
 import { fmtDateTimeBRT } from '../organic/ui/format';
-import { BRT, tasksDeliveredInMonth, type DeliveredTask, type MonthOption } from './reportModel';
+import { BRT, TRAFFIC_REPROCESS_NOTE, tasksDeliveredInMonth, trafficMayChange, type DeliveredTask, type MonthOption } from './reportModel';
+import { AgencyNote } from './AgencyNote';
 import { useJson } from './useJson';
 
 interface Props {
@@ -99,10 +100,17 @@ function TrafficAccount({ clientId, conta, moeda, nome, month, onRows }: {
 
 function TrafficSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId' | 'month' | 'onSectionRows'>) {
   const contas = useJson<ContasResponse>(`/api/traffic/${encodeURIComponent(clientId)}/contas`);
+  const mayChange = trafficMayChange(month.value);
+  useEffect(() => {
+    onSectionRows('traffic-note', mayChange ? [['Tráfego pago', 'Aviso', TRAFFIC_REPROCESS_NOTE]] : undefined);
+    return () => onSectionRows('traffic-note', undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mayChange]);
   const synced = (contas.data?.contas ?? []).filter((c) => c.sincronizada);
   return (
     <section className="o-card" style={sectionStyle} aria-labelledby="rep-traffic">
       <h4 id="rep-traffic" className="o-label" style={{ margin: 0 }}>Tráfego pago</h4>
+      <Msg tone={mayChange ? 'warn' : undefined}>{TRAFFIC_REPROCESS_NOTE}</Msg>
       {contas.loading && <Msg>Carregando contas de anúncios…</Msg>}
       {contas.error && <Msg tone="warn">{contas.error.status === 403 ? 'Sem permissão para ver o tráfego.' : contas.error.message}</Msg>}
       {contas.data && contas.data.contas.length === 0 && <Msg>Nenhuma conta de anúncios vinculada a este cliente.</Msg>}
@@ -222,12 +230,11 @@ interface SalesDashboard {
 }
 
 /**
- * Vendas do mês (faturamento confirmado, nº de vendas, reembolsos). Vem de /api/dashboard/client, que só calcula o
- * mês atual; para o mês anterior a tela aponta o extrato de vendas (CSV), que aceita qualquer mês.
+ * Vendas do mês (faturamento confirmado, nº de vendas, reembolsos) de qualquer mês: /api/dashboard/client/:id?mes=AAAA-MM
+ * (pedidos CONFIRMED em horário de Brasília).
  */
 function SalesSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId' | 'month' | 'onSectionRows'>) {
-  const isCurrent = month.trafficPeriod === 'este_mes';
-  const s = useJson<SalesDashboard>(isCurrent ? `/api/dashboard/client/${encodeURIComponent(clientId)}` : null);
+  const s = useJson<SalesDashboard>(`/api/dashboard/client/${encodeURIComponent(clientId)}?mes=${month.value}`);
   const r = s.data?.revenue;
 
   useEffect(() => {
@@ -245,9 +252,8 @@ function SalesSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId'
   return (
     <section className="o-card" style={sectionStyle} aria-labelledby="rep-sales">
       <h4 id="rep-sales" className="o-label" style={{ margin: 0 }}>Vendas e faturamento</h4>
-      {!isCurrent && <Msg>O resumo de vendas na tela é do mês atual. Para este mês, baixe o “Extrato de vendas (CSV)”.</Msg>}
-      {isCurrent && s.loading && <Msg>Carregando vendas…</Msg>}
-      {isCurrent && s.error && <Msg tone="warn">{s.error.status === 403 ? 'Sem permissão para ver as vendas.' : s.error.message}</Msg>}
+      {s.loading && <Msg>Carregando vendas…</Msg>}
+      {s.error && <Msg tone="warn">{s.error.status === 403 ? 'Sem permissão para ver as vendas.' : s.error.message}</Msg>}
       {r && r.source === 'none' && <Msg>Nenhuma venda registrada neste mês.</Msg>}
       {r && r.source !== 'none' && (
         <>
@@ -266,6 +272,7 @@ function SalesSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId'
 export function MonthlyReport(props: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)' }}>
+      <AgencyNote clientId={props.clientId} month={props.month.value} onRows={(rows) => props.onSectionRows('note', rows)} />
       <SalesSection clientId={props.clientId} month={props.month} onSectionRows={props.onSectionRows} />
       <TrafficSection clientId={props.clientId} month={props.month} onSectionRows={props.onSectionRows} />
       <OrganicSection {...props} />

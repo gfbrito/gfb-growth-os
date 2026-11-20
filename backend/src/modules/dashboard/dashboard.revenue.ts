@@ -36,9 +36,12 @@ const toReais = (cents: bigint | null | undefined): number => Number(cents ?? Bi
 export async function getClientRevenue(
   client: { id: string; currentRevenueCents: bigint; todayRevenueCents: bigint },
   now: Date = new Date(),
+  /** AAAA-MM (BRT). Padrão: o mês de `now`. Mês passado não usa o valor digitado à mão (ele é do mês atual). */
+  month?: string,
 ): Promise<ClientRevenue> {
   const b = brtDay(now);
-  const m = brtMonthRangeIso(b.month);
+  const mes = month ?? b.month;
+  const m = brtMonthRangeIso(mes);
   const d = brtDayRangeIso(b.date);
 
   const [byStatus, today, anyOrder] = await Promise.all([
@@ -58,8 +61,9 @@ export async function getClientRevenue(
 
   if (anyOrder === 0) {
     // Nenhum pedido registrado: o campo digitado à mão é só um fallback e é rotulado como tal na tela.
-    const manualMonth = toReais(client.currentRevenueCents);
-    const manualToday = toReais(client.todayRevenueCents);
+    const past = mes !== b.month;
+    const manualMonth = past ? 0 : toReais(client.currentRevenueCents);
+    const manualToday = past ? 0 : toReais(client.todayRevenueCents);
     return {
       source: manualMonth > 0 || manualToday > 0 ? "manual" : "none",
       monthRevenue: manualMonth,
@@ -68,7 +72,7 @@ export async function getClientRevenue(
       todayOrders: 0,
       deducted: { orders: 0, amount: 0 },
       pendingOrders: 0,
-      month: b.month,
+      month: mes,
       today: b.date,
     };
   }
@@ -86,7 +90,7 @@ export async function getClientRevenue(
       amount: ded.reduce((a, g) => a + toReais(g._sum.grossAmountCents), 0),
     },
     pendingOrders: row("PENDING")?._count._all ?? 0,
-    month: b.month,
+    month: mes,
     today: b.date,
   };
 }

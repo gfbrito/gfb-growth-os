@@ -3,6 +3,7 @@ import { isScopedUser } from "../middlewares/access.js";
 import { prisma } from "../services/prisma.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 import { getAgencyDashboard, getClientDashboard, exportExecutiveReport } from "../modules/dashboard/dashboard.controller.js";
+import { getReportNote, putReportNote } from "../modules/dashboard/reports.notes.js";
 import { getPortfolio } from "../modules/dashboard/portfolio.routes.js";
 import {
   listTasks,
@@ -162,6 +163,8 @@ router.get("/api/agency/portfolio", requireGrowthRoles("MASTER_AGENCY", "AGENCY_
 router.get("/api/dashboard/agency", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), getAgencyDashboard);
 router.get("/api/dashboard/client/:clientId?", getClientDashboard);
 router.get("/api/reports/export/:format?", exportExecutiveReport);
+router.get("/api/reports/:clientId/notes/:mes", getReportNote);
+router.put("/api/reports/:clientId/notes/:mes", putReportNote);
 
 // Tasks Routes (ClickUp style)
 router.get("/api/tasks", listTasks);
