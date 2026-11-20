@@ -669,7 +669,8 @@ export function App({ user }: { user: AuthUser }) {
               {shownTab === 'dashboard' && (
                 <ClientDashboard
                   key={activeClient.id}
-                  clientData={{}}
+                  clientId={activeClient.id}
+                  showCrmLink={visibleTabs.includes('crm')}
                   clientName={activeClient.tradeName || activeClient.name}
                   onNavigateToTab={(tab: ClientNavTab) => goToTab(tab)}
                 />
@@ -678,6 +679,8 @@ export function App({ user }: { user: AuthUser }) {
                 <ClientReports
                   key={activeClient.id}
                   clientId={activeClient.id}
+                  clientName={activeClient.tradeName || activeClient.name}
+                  igAccounts={Array.isArray(activeClient.selectedInstagramAccounts) ? activeClient.selectedInstagramAccounts : []}
                   // Papel da agência e módulo de tarefas liberado no cliente (mesmo critério da aba Tarefas)
                   canManageTasks={userRole === 'MASTER_AGENCY' && visibleTabs.includes('tasks')}
                 />

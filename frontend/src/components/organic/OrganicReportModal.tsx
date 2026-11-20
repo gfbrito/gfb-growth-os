@@ -40,7 +40,7 @@ function plural(n: number, um: string, varios: string) {
   return n === 1 ? um : varios;
 }
 
-function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string }) {
+export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string }) {
   const k = b.kpis;
   const comp = b.periodo.comparacao?.label ?? null;
   const seg = kpiLabel('seguidores');

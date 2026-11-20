@@ -2,7 +2,7 @@
  * Abas do portal do cliente liberadas neste build.
  *
  * VITE_ENABLED_TABS (separadas por vírgula) filtra as abas do cliente e a sidebar.
- * Default: as abas reais hoje (organic, traffic, tasks). Os módulos dashboard, reports,
+ * Default: as abas com dados reais (dashboard, organic, traffic, tasks, reports). Os módulos
  * crm e whatsapp ficam escondidos até serem consertados; basta listá-los na variável para religar.
  * "media" nunca é liberada por aqui.
  */
@@ -11,7 +11,7 @@ export type EnableableTab = 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'rep
 /** Ordem de exibição na sidebar. */
 const KNOWN_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp'];
 
-export const DEFAULT_ENABLED_TABS: readonly EnableableTab[] = ['organic', 'traffic', 'tasks'];
+export const DEFAULT_ENABLED_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports'];
 
 /** Interpreta o valor da variável; valor vazio ou sem nenhuma aba válida cai no default. */
 export function parseEnabledTabs(raw: string | undefined | null): EnableableTab[] {
