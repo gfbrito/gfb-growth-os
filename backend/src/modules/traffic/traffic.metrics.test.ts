@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  resolvePeriodo, resolveLeadsPeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
+  resolvePeriodo, isPeriodKey, resolveLeadsPeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
   metricasLinha, emptySums, addInto, sumAll, decompose, resultadoInfo, ritmo, groupGaps, projectMonth, classifyFatigue, mapStatus, metric,
   costPerResult, resultsOf, buildDaily,
 } from "./traffic.metrics.js";
@@ -74,6 +74,26 @@ test("períodos: hoje, ontem, este mês no dia 1, mês passado e virada de ano/b
   assert.deepEqual([em15.comparacao!.inicio, em15.comparacao!.fim], ["2026-02-15", "2026-02-28"]);
   assert.match(em15.comparacao!.label, /até ontem/);
   assert.equal(em.hora_corte, 10); // dia 1: compara com ontem até a mesma hora
+});
+
+test("período mes:AAAA-MM: qualquer mês passado, mês atual vira este_mes e formato inválido é recusado", () => {
+  const now = at("2026-11-15T15:00:00Z");
+  assert.equal(isPeriodKey("mes:2026-03"), true);
+  for (const bad of ["mes:2026-13", "mes:2026-00", "mes:26-03", "mes:2026-3", "mes:", "mes:2026-03-01"]) assert.equal(isPeriodKey(bad), false, bad);
+  const p = resolvePeriodo("mes:2026-03", now);
+  assert.deepEqual([p.key, p.inicio, p.fim, p.inclui_hoje, p.hora_corte], ["mes:2026-03", "2026-03-01", "2026-03-31", false, null]);
+  assert.deepEqual([p.comparacao!.inicio, p.comparacao!.fim], ["2026-02-01", "2026-02-28"]);
+  // virada de ano e bissexto
+  const jan = resolvePeriodo("mes:2026-01", now);
+  assert.deepEqual([jan.comparacao!.inicio, jan.comparacao!.fim], ["2025-12-01", "2025-12-31"]);
+  assert.equal(resolvePeriodo("mes:2024-02", now).fim, "2024-02-29");
+  // mês atual = este_mes (ao vivo, inclui hoje)
+  const cur = resolvePeriodo("mes:2026-11", now);
+  assert.deepEqual([cur.key, cur.inicio, cur.fim, cur.inclui_hoje], ["este_mes", "2026-11-01", "2026-11-15", true]);
+  // mes:<mês anterior> dá o mesmo intervalo de mes_passado
+  const a = resolvePeriodo("mes:2026-10", now);
+  const b = resolvePeriodo("mes_passado", now);
+  assert.deepEqual([a.inicio, a.fim, a.comparacao!.inicio, a.comparacao!.fim], [b.inicio, b.fim, b.comparacao!.inicio, b.comparacao!.fim]);
 });
 
 // ---------- estatística ----------

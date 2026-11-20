@@ -140,7 +140,8 @@ const somenteEditor: RequestHandler = (req, res, next) => {
 function periodoKey(req: Request, res: Response): TrafficPeriodKey | null {
   const raw = req.query.periodo;
   if (raw == null || raw === "") return "30d";
-  if (isPeriodKey(raw)) return raw;
+  // mes:<mês atual> é o mesmo recorte de este_mes (comparação ao vivo)
+  if (isPeriodKey(raw)) return raw === `mes:${todayBRT().slice(0, 7)}` ? "este_mes" : raw;
   fail(res, 400, "PERIODO_INVALIDO", "Período inválido.", { aceitos: [...PERIOD_KEYS] });
   return null;
 }
