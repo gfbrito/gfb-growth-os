@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { prisma, nowIso, genId } from "./db.js";
 import { identityService } from "./identityService.js";
 import { parseBRL } from "../utils/money.js";
+import { normalizePhoneE164 } from "../utils/phone.js";
 import { parsePlatformDate } from "../modules/webhooks/platforms.js";
 
 /** Data da planilha: "dd/mm/aaaa[ hh:mm[:ss]]" (horário de Brasília) ou ISO. Inválida → null. */
@@ -56,41 +57,6 @@ export interface CsvImportSummary {
 }
 
 export class CsvImporterService {
-  /**
-   * Sanitiza e normaliza rigorosamente para formato E.164 (+55 DDD 9XXXX-XXXX)
-   */
-  public sanitizeE164(phoneRaw: string): string {
-    if (!phoneRaw) return "";
-    let clean = phoneRaw.replace(/\D/g, "");
-    if (!clean) return "";
-
-    // Se já vier com código do Brasil (55)
-    if (clean.startsWith("55")) {
-      clean = clean.substring(2);
-    }
-
-    // Se tiver 10 dígitos (DDD + 8 dígitos) e for celular (início 6, 7, 8 ou 9), insere o dígito 9
-    if (clean.length === 10) {
-      const ddd = clean.substring(0, 2);
-      const firstDigit = clean.charAt(2);
-      if (["6", "7", "8", "9"].includes(firstDigit)) {
-        clean = `${ddd}9${clean.substring(2)}`;
-      }
-    }
-
-    // Valida se ficou com 11 dígitos (DDD + 9 dígitos)
-    if (clean.length === 11) {
-      return `+55${clean}`;
-    }
-
-    // Caso de telefone internacional já formatado ou número fixo (10 dígitos)
-    if (clean.length >= 10 && clean.length <= 15) {
-      return `+55${clean}`;
-    }
-
-    return "";
-  }
-
   /**
    * Detecta o formato da plataforma a partir dos nomes das colunas
    */
@@ -188,7 +154,7 @@ export class CsvImporterService {
     return {
       name,
       email,
-      phone: this.sanitizeE164(rawPhone),
+      phone: normalizePhoneE164(rawPhone),
       product,
       amount,
       date: parseCsvDate(date) || undefined,

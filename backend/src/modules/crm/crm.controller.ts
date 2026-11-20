@@ -8,6 +8,9 @@ import { env } from "../../config/env.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
 import { reaisToCents } from "../../utils/money.js";
+import { normalizePhoneE164 } from "../../utils/phone.js";
+import { identityService } from "../../services/identityService.js";
+import { recordSaleTx } from "./sales.service.js";
 
 /** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
 const MANUAL_SALE_STATUSES = ["CONFIRMED", "PENDING"];
@@ -46,10 +49,6 @@ function outOfScope(req: Request, recordClientId: string | null | undefined): bo
   return isClientUser(req) && recordClientId !== (req.user as any)?.clientId;
 }
 
-function normalizeLeadPhone(phone: any): string {
-  const digitsOnly = String(phone).replace(/\D/g, "");
-  return String(phone).startsWith("+") ? String(phone) : `+${digitsOnly}`;
-}
 
 export async function listLeads(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
@@ -114,34 +113,51 @@ export async function createLead(req: Request, res: Response): Promise<void> {
 
     const clientId = getWriteClientId(req, bodyClientId);
     const now = nowIso();
+    if (!normalizePhoneE164(String(phone))) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
+    }
 
-    const lead = await prisma.lead.create({
-      data: {
-        id: genId("lead"),
+    // Contato só nasce pelo identityService (lock, telefone normalizado, SA-3). Já existe → 409 com o id,
+    // sem mesclar em silêncio.
+    const contactOr = identityService.contactFilter(String(email), String(phone), { email: "email", phone: "phone" });
+    const dup = contactOr.length ? await prisma.lead.findFirst({ where: { clientId, OR: contactOr }, select: { id: true, name: true } }) : null;
+    if (dup) {
+      res.status(409).json({ error: `Já existe um lead com este e-mail ou telefone (${dup.name}).`, leadId: dup.id });
+      return;
+    }
+    const outcome = await prisma.$transaction(async (tx) => {
+      const { lead: base, created } = await identityService.resolveOrCreateLeadTx(tx, {
         clientId,
-        name,
-        email: String(email).trim().toLowerCase(),
-        secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails : [],
-        phone: normalizeLeadPhone(phone),
-        cpf: cpf ?? null,
-        birthDate: birthDate ?? null,
-        address: address !== undefined && address !== null ? toJson(address) : undefined,
-        temperature,
-        stage,
-        rfmPoints: 50,
-        totalSpentCents: BigInt(0),
-        purchaseCount: 0,
-        lastSeen: now,
-        firstSeen: now,
-        attributionSource: "Cadastro Manual",
-        tags: Array.isArray(tags) ? tags : [],
-        origin,
-        whatsappOptOut: false,
-        customFields: toJson(customFields ?? {}),
-        createdAt: now,
-        updatedAt: now,
-      },
+        name: String(name),
+        email: String(email),
+        phone: String(phone),
+        cpf: cpf ? String(cpf) : undefined,
+        sourceTag: "Cadastro Manual",
+      });
+      if (!created) return { conflict: base.id } as const;
+      const lead = await tx.lead.update({
+        where: { id: base.id },
+        data: {
+          secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails : [],
+          birthDate: birthDate ?? null,
+          address: address !== undefined && address !== null ? toJson(address) : undefined,
+          temperature,
+          stage,
+          tags: Array.isArray(tags) ? tags : [],
+          origin,
+          whatsappOptOut: false,
+          customFields: toJson(customFields ?? {}),
+          updatedAt: now,
+        },
+      });
+      return { lead } as const;
     });
+    if ("conflict" in outcome) {
+      res.status(409).json({ error: "Já existe um lead com este e-mail ou telefone.", leadId: outcome.conflict });
+      return;
+    }
+    const lead = outcome.lead;
 
     res.status(201).json({ lead: { ...lead, totalSpent: 0 } });
   } catch (err: any) {
@@ -178,7 +194,14 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (name !== undefined) data.name = name;
   if (email !== undefined) data.email = String(email).trim().toLowerCase();
   if (secondaryEmails !== undefined) data.secondaryEmails = secondaryEmails;
-  if (phone !== undefined) data.phone = normalizeLeadPhone(phone);
+  if (phone !== undefined) {
+    const norm = normalizePhoneE164(String(phone ?? ""));
+    if (phone && !norm) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
+    }
+    data.phone = norm;
+  }
   if (cpf !== undefined) data.cpf = cpf;
   if (birthDate !== undefined) data.birthDate = birthDate;
   if (address !== undefined) data.address = address === null ? Prisma.DbNull : toJson(address);
@@ -298,74 +321,18 @@ export async function createSale(req: Request, res: Response): Promise<void> {
     }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const isConfirmed = status === "CONFIRMED";
-
-    const order = await prisma.$transaction(async (tx) => {
-      const now = nowIso();
-
-      // Atualiza ou cria lead automaticamente
-      const lead = await tx.lead.findFirst({
-        where: { clientId, email: { equals: String(leadEmail), mode: "insensitive" } },
-      });
-
-      if (lead) {
-        const data: Prisma.LeadUpdateInput = { lastSeen: now, updatedAt: now };
-        if (isConfirmed) {
-          const newCount = lead.purchaseCount + 1;
-          data.purchaseCount = { increment: 1 };
-          data.totalSpentCents = { increment: amountCents };
-          data.stage = newCount >= 3 ? "VIP" : "BUYER";
-          data.temperature = "HOT";
-          data.rfmPoints = { increment: 60 };
-        }
-        await tx.lead.update({ where: { id: lead.id }, data });
-      }
-
-      const leadId =
-        lead?.id ??
-        (
-          await tx.lead.create({
-            data: {
-              id: genId("lead"),
-              clientId,
-              name: leadName,
-              email: String(leadEmail).toLowerCase(),
-              phone: leadPhone || "",
-              temperature: "HOT",
-              stage: isConfirmed ? "BUYER" : "LEAD",
-              rfmPoints: isConfirmed ? 100 : 30,
-              totalSpentCents: isConfirmed ? amountCents : BigInt(0),
-              purchaseCount: isConfirmed ? 1 : 0,
-              lastSeen: now,
-              firstSeen: now,
-              origin: "MANUAL",
-              attributionSource: "Venda Balcão / Manual",
-              whatsappOptOut: false,
-              createdAt: now,
-            },
-          })
-        ).id;
-
-      const orderId = genId("ord");
-      return tx.order.create({
-        data: {
-          id: orderId,
-          platformOrderId: orderId,
-          clientId,
-          leadId,
-          leadName,
-          leadEmail,
-          productName,
-          grossAmountCents: amountCents,
-          status,
-          platform,
-          isAttributedToAds: Boolean(isAttributedToAds),
-          adCampaignName: adCampaignName ?? null,
-          createdAt: now,
-          capiStatus: "NOT_SENT",
-        },
-      });
-    });
+    const { order } = await prisma.$transaction((tx) =>
+      recordSaleTx(tx, {
+        clientId,
+        contact: { name: String(leadName), email: String(leadEmail), phone: leadPhone ? String(leadPhone) : null, sourceTag: "Venda Manual" },
+        productName: String(productName).slice(0, 200),
+        amountCents,
+        status,
+        platform,
+        isAttributedToAds: Boolean(isAttributedToAds),
+        adCampaignName: adCampaignName ? String(adCampaignName) : null,
+      })
+    );
 
     // leadPhone não é coluna de Order, mas o mock o devolvia na resposta
     res.status(201).json({ sale: { ...order, leadPhone, grossAmount: Number(amountCents) / 100 } });

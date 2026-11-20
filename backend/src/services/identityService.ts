@@ -11,6 +11,7 @@
 import type { Lead, Order, RecoveryItem, Prisma } from "@prisma/client";
 import { prisma, nowIso, genId } from "./db.js";
 import crypto from "crypto";
+import { normalizePhoneE164, phoneVariants } from "../utils/phone.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -87,17 +88,9 @@ class IdentityService {
   // Timeline 360° em memória (sem model no banco ainda). Perde-se em restart.
   private timelineStore: Map<string, LeadTimelineEvent[]> = new Map();
 
-  /**
-   * Normaliza telefone para formato internacional E.164 (+55 DDD 9XXXX-XXXX)
-   */
+  /** Telefone E.164 ("+55...") pelo normalizador único (utils/phone.ts); inválido → "". */
   public normalizePhone(rawPhone: string): string {
-    if (!rawPhone) return "";
-    let clean = rawPhone.replace(/\D/g, "");
-    if (!clean) return "";
-    if (!clean.startsWith("55") && (clean.length === 10 || clean.length === 11)) {
-      clean = "55" + clean;
-    }
-    return `+${clean}`;
+    return normalizePhoneE164(rawPhone);
   }
 
   /**
@@ -114,16 +107,9 @@ class IdentityService {
     return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
   }
 
-  /**
-   * Variações de um telefone já normalizado para busca no banco
-   * (leads antigos podem ter sido gravados sem o DDI 55, ex: "+11999998888").
-   */
+  /** Variantes para achar contatos gravados antes da normalização única (utils/phone.ts). */
   private phoneVariants(normPhone: string): string[] {
-    if (!normPhone) return [];
-    const digits = normPhone.replace(/\D/g, "");
-    const variants = new Set<string>([normPhone]);
-    if (digits.startsWith("55") && digits.length > 11) variants.add(`+${digits.slice(2)}`);
-    return [...variants];
+    return phoneVariants(normPhone);
   }
 
   /** Filtro Prisma "mesmo contato" por e-mail OU telefone (vazio se não houver identificador). */

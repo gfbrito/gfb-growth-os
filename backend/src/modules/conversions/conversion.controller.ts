@@ -18,6 +18,8 @@ import { leadOriginCaptureService, websiteClickTrackerService } from "./whatsapp
 import { conversionRouterService } from "./conversionRouter.service.js";
 import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
 import { canAccessClient, isScopedUser } from "../../middlewares/access.js";
+import { identityService } from "../../services/identityService.js";
+import { normalizePhoneE164 } from "../../utils/phone.js";
 
 /**
  * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
@@ -465,35 +467,22 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
       return;
     }
 
-    const cleanPhone = phone.replace(/\D/g, "");
-    const e164Phone = cleanPhone.startsWith("55") ? `+${cleanPhone}` : `+55${cleanPhone}`;
-
-    // 1. Localiza ou cria o lead
-    let lead = await prisma.lead.findFirst({
-      where: { clientId, phone: e164Phone },
-      orderBy: { createdAt: "asc" },
-    });
-    if (!lead) {
-      const now = nowIso();
-      lead = await prisma.lead.create({
-        data: {
-          id: `lead_wa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          name: contactName || "Novo Lead WhatsApp",
-          email: `${cleanPhone}@lead.whatsapp.com`,
-          phone: e164Phone,
-          temperature: "WARM",
-          stage: "LEAD",
-          rfmPoints: 10,
-          totalSpentCents: BigInt(0),
-          purchaseCount: 0,
-          lastSeen: now,
-          currentCycle: 1,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
+    if (!normalizePhoneE164(phone)) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
     }
+
+    // 1. Localiza ou cria o lead pelo ponto único (telefone normalizado, lock por contato; SA-3).
+    // Sem e-mail inventado: contato do WhatsApp fica com e-mail vazio.
+    const lead = await prisma.$transaction(async (tx) => {
+      const { lead: l } = await identityService.resolveOrCreateLeadTx(tx, {
+        clientId,
+        name: typeof contactName === "string" && contactName.trim() ? contactName.trim().slice(0, 120) : undefined,
+        phone,
+        sourceTag: "WhatsApp",
+      });
+      return l.currentCycle ? l : tx.lead.update({ where: { id: l.id }, data: { currentCycle: 1 } });
+    });
 
     // 2. Captura e congela a origem na primeira mensagem (CTWA vs Clique no Site vs Sem Identificador)
     const origin = await leadOriginCaptureService.captureAndLockOrigin(lead, {
