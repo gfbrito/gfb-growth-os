@@ -136,7 +136,6 @@ import {
   markManualSale,
 } from "../modules/conversions/conversion.controller.js";
 import { requireGrowthRoles } from "../middlewares/rbacMiddleware.js";
-import { eventBus } from "../services/eventBus.js";
 
 // Todas as rotas aceitam handlers async: erros rejeitados vão para o error handler global
 /**
@@ -152,9 +151,6 @@ function requireUnrestricted(req: Request, res: Response, next: NextFunction): v
 }
 
 const router = wrapAsyncRouter(Router());
-
-// Real-Time Server-Sent Events (SSE) Bus
-router.get("/api/events/stream", (req, res) => eventBus.registerClient(res));
 
 // Public Launch Redirection (SendFlow style: /l/:slug)
 router.get("/l/:slug", handleLaunchRedirect);
@@ -212,160 +208,6 @@ router.get("/api/users", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"),
     users = users.filter((u) => u.role !== "CLIENT" && u.role !== "COLLABORATOR");
   }
   res.json({ users });
-});
-
-// Agency Agent Interactive Consultation Route
-router.post("/api/agents/consult", (req: Request, res: Response) => {
-  const { agentId, query, context } = req.body;
-  const agentName = agentId || "ui-designer";
-
-  const agentTemplates: Record<string, { role: string; specialty: string; execute: (q: string, c?: string) => string }> = {
-    "ui-designer": {
-      role: "UI Designer",
-      specialty: "Visual design, component libraries, design systems",
-      execute: (q) => `### 🎯 Parecer do UI Designer
-**Diretiva de Interface para**: "${q}"
-
-1. **Tokens Visuais & Paleta HSL Refinada**:
-   - \`--accent-primary\`: \`hsl(158, 64%, 52%)\` (Emerald vibrante com contraste WCAG AAA sobre dark bg)
-   - \`--surface-card\`: \`rgba(18, 24, 38, 0.75)\` com backdrop-filter blur 12px
-   - \`--border-focus\`: \`1px solid rgba(16, 185, 129, 0.45)\`
-
-2. **Hierarquia & Componentes**:
-   - Tipografia: Inter / Outfit com escala modular 1.25 (\`0.85rem\`, \`1.0rem\`, \`1.25rem\`, \`1.8rem\`).
-   - Estados de Botão: \`hover: translateY(-1px)\`, \`active: scale(0.98)\`, feedback tátil.
-   - Micro-espaçamento: Grid de 4px/8px para zero desalinhamento visual.`
-    },
-    "ux-researcher": {
-      role: "UX Researcher",
-      specialty: "User testing, behavior analysis, research",
-      execute: (q) => `### 🔍 Diagnóstico do UX Researcher
-**Investigação Heurística & Pesquisa para**: "${q}"
-
-1. **Mapa de Fricção do Usuário**:
-   - Carga Cognitiva: Reduzir decisões paralelas no primeiro viewport para no máximo 1 ação primária.
-   - Fator de Ansiedade: Adicionar micro-provas de segurança (ex: SSL, garantia de reembolso, tempo médio de resposta).
-2. **Roteiro de Teste de Usabilidade (5 Usuários)**:
-   - Tarefa: "Encontre onde ativar a integração e configure em menos de 2 minutos."
-   - Métrica: Time-on-Task < 90s, taxa de sucesso sem hesitação > 85%.`
-    },
-    "ux-architect": {
-      role: "UX Architect",
-      specialty: "Technical architecture, CSS systems, implementation",
-      execute: (q) => `### 🏛️ Especificação do UX Architect
-**Fundação Técnica & Sistema CSS para**: "${q}"
-
-1. **Layout Architecture**:
-   - Layout CSS Grid com subgrid para alinhamento uniforme de cabeçalhos e CTAs.
-   - Zero Layout Shift (CLS = 0): Reservar dimensões de mídia e componentes dinâmicos.
-2. **Design Tokens & Variáveis Reutilizáveis**:
-   - Estrutura semântica token-to-class isolada de frameworks invasivos.
-   - Suporte completo a navegação por teclado (\`:focus-visible\`) e leitor de tela (ARIA roles).`
-    },
-    "brand-guardian": {
-      role: "Brand Guardian",
-      specialty: "Brand identity, consistency, positioning",
-      execute: (q) => `### 🎭 Diretriz do Brand Guardian
-**Posicionamento & Coerência de Marca para**: "${q}"
-
-1. **Voz & Tom GFB Growth OS**:
-   - Tom: Autoritário, de alta performance, data-driven, sem jargões vazios.
-   - Regra de Ouro: "Nunca mostre um dado sem indicar a próxima ação recomendada."
-2. **Fidelidade Visual**:
-   - Cores Proibidas: Tons neon saturados sem contraste ou gradientes genéricos de template.
-   - Aplicação de Logo & Selos: Margem de respiro mínima de 24px em qualquer viewport.`
-    },
-    "visual-storyteller": {
-      role: "Visual Storyteller",
-      specialty: "Visual narratives, multimedia content",
-      execute: (q) => `### 📖 Storyboard do Visual Storyteller
-**Narrativa Visual & Arco de Conversão para**: "${q}"
-
-1. **Ato 1 (A Dor Invisível)**: Visual que expõe o gargalo operacional ou perda de leads/vendas.
-2. **Ato 2 (O Ponto de Virada)**: O sistema agindo em tempo real (gráficos subindo, lead entrando).
-3. **Ato 3 (O Alívio & Controle Total)**: Dashboard limpo com métricas verdes e o time focado no estratégico.
-- Ritmo de Vídeo (9:16): Cortes dinâmicos a cada 2.5s com texto em karaoke cyan nos ganchos.`
-    },
-    "whimsy-injector": {
-      role: "Whimsy Injector",
-      specialty: "Personality, delight, playful interactions",
-      execute: (q) => `### ✨ Toques de Encantamento (Whimsy Injector)
-**Micro-interações e Momentos de Deleite para**: "${q}"
-
-1. **Micro-Interação de Sucesso**:
-   - Ao concluir uma meta ou fechar uma venda, disparar celebração sutil de confetes dourados/esmeralda no canto da tela.
-2. **Feedback Visual Surpreendente**:
-   - Botões de ação com brilho suave (\`shimmer effect\`) que reage à velocidade do cursor.
-   - Empty States bem-humorados: "Tudo limpo por aqui! Seus robôs cuidaram de tudo enquanto você tomava um café ☕."`
-    },
-    "image-prompt-engineer": {
-      role: "Image Prompt Engineer",
-      specialty: "AI image generation prompts, photography",
-      execute: (q) => `### 📷 Prompt Master do Image Prompt Engineer
-**Prompt Otimizado para**: "${q}"
-
-**Midjourney v6.0 / Flux.1 Prompt**:
-\`\`\`text
-high-end direct response visual, cinematic commercial photography, ${q}, editorial lighting, subtle volumetric atmosphere, shot on 85mm f/1.4 lens, 8k resolution, authentic textures, hyper-detailed, clean modern dark aesthetic --ar 16:9 --style raw --v 6.0
-\`\`\`
-
-**Variação Vertical (9:16 Reels/Stories)**:
-\`\`\`text
-vertical 9:16 smartphone ad visual, hero product presentation, ${q}, eye-level perspective, striking contrast, studio rim lighting, luxury modern vibe --ar 9:16 --v 6.0
-\`\`\`
-- **Dica de Direção**: Mantenha o terço superior desimpedido para aplicação de headline sem poluição visual.`
-    },
-    "inclusive-visuals": {
-      role: "Inclusive Visuals Specialist",
-      specialty: "Representation, bias mitigation, authentic imagery",
-      execute: (q) => `### 🌈 Auditoria do Inclusive Visuals Specialist
-**Equidade & Representatividade Autêntica para**: "${q}"
-
-1. **Mitigação de Estereótipos de IA**:
-   - Evitar poses estáticas artificiais de banco de imagens corporativo.
-   - Retratar lideranças femininas, diversas etnias e contextos reais de trabalho sem tokenismo.
-2. **Iluminação & Tom de Pele**:
-   - Usar iluminação quente de difusão suave para preservar tons naturais de pele em fotos e vídeos.`
-    },
-    "persona-walkthrough": {
-      role: "Persona Walkthrough Specialist",
-      specialty: "Persona-driven cognitive walkthroughs",
-      execute: (q) => `### 🎭 Simulação de Rolagem (Persona Walkthrough)
-**Reação Cognitiva de 3 Personas para**: "${q}"
-
-1. **Persona A: O Gestor de Tráfego Cético**:
-   - *Dobra 1*: "Isso realmente tem CAPI direto sem passar por servidor terceiro lento?" -> **Solução**: Mostrar logo da Meta API e badge EMQ 8.8 logo no topo.
-2. **Persona B: O Dono da Agência Ocupado**:
-   - *Dobra 2*: "Quanto tempo minha equipe perde configurando isso?" -> **Solução**: Destacar botão "1-Clique para conectar".
-3. **Persona C: O Cliente Final no Celular**:
-   - *Dobra 3*: Botões grandes de toque com área de 48px e navegação com uma só mão.`
-    },
-    "ui-finish-gate": {
-      role: "UI Finish-Gate Reviewer",
-      specialty: "Anti-generic UI finish gate",
-      execute: (q) => `### 🧱 Veredito do UI Finish-Gate Reviewer
-**Hard Finish-Gate Audit para**: "${q}"
-
-- **Critério 1: Anti-Generic AI Check**: 🟢 PASS (Uso de dados reais, paleta personalizada, tipografia estruturada).
-- **Critério 2: Densidade de Informação**: 🟢 PASS (Informações críticas agrupadas sem espaço desperdiçado).
-- **Critério 3: Real Product Job**: 🟢 PASS (Cada card possui uma ação direta e clara de negócio).
-- **Critério 4: Ergonomia Mobile (48px tap targets)**: 🟢 PASS.
-- **Critério 5: Zero Clutter**: 🟢 PASS (Sem elementos decorativos inúteis).
-
-**VEREDITO FINAL: PASS ✅** (Interface pronta para homologação e publicação sem ressalvas).`
-    }
-  };
-
-  const selectedAgent = agentTemplates[agentName] || agentTemplates["ui-designer"];
-  const responseMarkdown = selectedAgent.execute(query || "Interface do Sistema GFB Digital", context);
-
-  res.json({
-    agentId: agentName,
-    agentName: selectedAgent.role,
-    specialty: selectedAgent.specialty,
-    responseMarkdown,
-    timestamp: new Date().toISOString(),
-  });
 });
 
 // Launches (SendFlow style - Partes 6, 7, 8, 9)

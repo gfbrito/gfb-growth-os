@@ -3,7 +3,6 @@ import http from "node:http";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import { Server as SocketIOServer } from "socket.io";
 import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 import { prisma } from "./services/prisma.js";
@@ -22,10 +21,9 @@ import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.j
 import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
 import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
-import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
-import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, JWT_ALGORITHMS, publicIngestStatus } from "./middlewares/auth.js";
-import { enforceAccess, canAccessClient } from "./middlewares/access.js";
+import { authUserMiddleware, requireApiAuth, publicIngestStatus } from "./middlewares/auth.js";
+import { enforceAccess } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -53,61 +51,6 @@ app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 // Rotas case-sensitive: "/API/..." não pode casar com "/api/..." por fora do portão de auth
 app.set("case sensitive routing", true);
 const server = http.createServer(app);
-
-// Realtime Socket.IO configuration
-export const io = new SocketIOServer(server, {
-  cors: {
-    origin: env.NODE_ENV === "production" ? [env.FRONTEND_URL] : [env.FRONTEND_URL, "http://localhost:3000"],
-    credentials: true,
-  },
-});
-
-// Socket.IO só aceita conexões autenticadas (cookie access_token)
-function readCookie(header: string | undefined, name: string): string | undefined {
-  if (!header) return undefined;
-  for (const part of header.split(";")) {
-    const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
-  }
-  return undefined;
-}
-
-io.use(async (socket, next) => {
-  try {
-    // Só o cookie httpOnly (nenhum cliente usa handshake.auth.token)
-    const token = readCookie(socket.handshake.headers.cookie, ACCESS_COOKIE);
-    if (!token) return next(new Error("UNAUTHORIZED"));
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: JWT_ALGORITHMS }) as { sub: string; sv?: unknown };
-    const user = await loadAuthenticatedUser(decoded.sub, undefined, typeof decoded.sv === "number" ? decoded.sv : 0);
-    if (!user) return next(new Error("UNAUTHORIZED"));
-    socket.data.user = user;
-    next();
-  } catch {
-    next(new Error("UNAUTHORIZED"));
-  }
-});
-
-io.on("connection", (socket) => {
-  logger.info({ socketId: socket.id }, "Client connected to realtime socket");
-
-  socket.on("join:client", (clientId: string) => {
-    const u = socket.data.user;
-    // Usuário restrito só entra na sala dos clientes que pode ver
-    if (typeof clientId !== "string" || !canAccessClient(u, clientId)) return;
-    socket.join(`client:${clientId}`);
-    logger.debug({ socketId: socket.id, clientId }, "Socket joined client room");
-  });
-
-  socket.on("join:org", (orgId: string) => {
-    if (socket.data.user?.organizationId !== orgId) return;
-    socket.join(`org:${orgId}`);
-    logger.debug({ socketId: socket.id, orgId }, "Socket joined org room");
-  });
-
-  socket.on("disconnect", () => {
-    logger.info({ socketId: socket.id }, "Client disconnected from socket");
-  });
-});
 
 // Middleware stack
 app.use(
@@ -294,7 +237,6 @@ async function shutdown(signal: string): Promise<void> {
 
   const timers = stopTrackedTimers();
   logger.info({ timers }, "Agendadores parados");
-  io.disconnectSockets(true);
 
   await new Promise<void>((resolve) => {
     server.close((err) => {
