@@ -180,14 +180,17 @@ if (fs.existsSync(frontendDist)) {
 
 // Global Error Handler
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-  req.log.error(
+  // 4xx (validação, conflito) não é falha do servidor: warn, para não poluir os alertas de erro.
+  const httpStatus = Number(err?.status || err?.statusCode || 500);
+  req.log[httpStatus < 500 ? "warn" : "error"](
     {
+      status: httpStatus,
       err: err.message,
       stack: env.NODE_ENV === "development" ? err.stack : undefined,
       path: req.path,
       method: req.method,
     },
-    "Unhandled Exception"
+    httpStatus < 500 ? "Requisição recusada" : "Unhandled Exception"
   );
 
   // Handler que já respondeu (ex.: webhook que dá 200 antes de processar): só loga
