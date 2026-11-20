@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from '../ui/Toast';
+import { parseCsvObjects } from './csvParse';
 
 /**
  * Assistente de importação de CSV em 4 etapas (sub-aba import). O estado vive no contêiner, então a
@@ -23,17 +24,11 @@ export function useCsvImport(clientId: string, reloadCrmData: () => void) {
 
   const handleParseCsv = () => {
     if (!csvRawText.trim()) return;
-    const lines = csvRawText.trim().split('\n');
-    if (lines.length < 2) return;
-    const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-    const rows = lines.slice(1).map((line) => {
-      const vals = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
-      const obj: any = {};
-      headers.forEach((h, idx) => {
-        obj[h] = vals[idx] || '';
-      });
-      return obj;
-    });
+    const rows = parseCsvObjects(csvRawText);
+    if (rows.length === 0) {
+      toast.error('Não foi possível ler a planilha: informe o cabeçalho e ao menos uma linha de dados.');
+      return;
+    }
     setParsedRows(rows);
     setImportStep(2);
   };
