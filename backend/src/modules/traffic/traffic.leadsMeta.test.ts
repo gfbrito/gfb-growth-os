@@ -290,3 +290,17 @@ test("shouldRenewLease: renova só quando faltam menos de 3 min (ou já venceu)"
   assert.equal(m.shouldRenewLease(new Date(now + m.LEASE_RENEW_MARGIN_MS - 1), now), true);
   assert.equal(m.shouldRenewLease(new Date(now - 1), now), true);
 });
+
+test("Purchase sem valor fica AGUARDANDO_VALOR em vez de ir com value 0 (P1-15)", () => {
+  const purchase = { metaEvent: "Purchase" as const, metaStatus: "PENDENTE" as const, datasetId: "123" };
+  assert.equal(m.holdPurchaseWithoutValue(purchase, null).metaStatus, "AGUARDANDO_VALOR");
+  assert.equal(m.holdPurchaseWithoutValue(purchase, null).datasetId, "123");
+  assert.equal(m.holdPurchaseWithoutValue(purchase, 1500).metaStatus, "PENDENTE");
+  assert.equal(m.holdPurchaseWithoutValue(purchase, 0).metaStatus, "PENDENTE"); // zero informado é um valor
+  // outros eventos e outros status passam sem mudança
+  assert.equal(m.holdPurchaseWithoutValue({ metaEvent: "QualifiedLead" as const, metaStatus: "PENDENTE" as const }, null).metaStatus, "PENDENTE");
+  assert.equal(m.holdPurchaseWithoutValue({ ...purchase, metaStatus: "NAO_ENVIA" as const }, null).metaStatus, "NAO_ENVIA");
+  assert.equal(m.holdPurchaseWithoutValue({ ...purchase, metaStatus: "IGNORADO" as const }, null).metaStatus, "IGNORADO");
+  // uma compra aguardando valor não bloqueia a próxima (só ENVIADO, PENDENTE e ERRO com tentativas bloqueiam)
+  assert.equal(m.decideMetaPlan("VENDA", "123", [{ metaStatus: "AGUARDANDO_VALOR", metaNextAt: null }]).metaStatus, "PENDENTE");
+});

@@ -105,7 +105,7 @@ export interface ConfigResponse { metas: MetasDTO; } // GET config, PUT config b
 export type LeadStage = 'NOVO' | 'CONTATO' | 'QUALIFICADO' | 'VENDA' | 'DESQUALIFICADO';
 export type DisqualifyReason = 'NAO_ATENDE' | 'SEM_PERFIL' | 'SEM_ORCAMENTO' | 'DUPLICADO' | 'DADOS_FALSOS' | 'OUTRO';
 export type MetaEventName = 'Contact' | 'QualifiedLead' | 'Purchase' | 'DisqualifiedLead';
-export type MetaEnvioStatus = 'NAO_ENVIA' | 'PENDENTE' | 'ENVIADO' | 'ERRO' | 'IGNORADO';
+export type MetaEnvioStatus = 'NAO_ENVIA' | 'PENDENTE' | 'ENVIADO' | 'ERRO' | 'IGNORADO' | 'AGUARDANDO_VALOR';
 /** Campos de etapa presentes em todo LeadDTO */
 export interface LeadEtapaCampos { etapa: LeadStage; etapa_em: string | null; motivo: DisqualifyReason | null; motivo_nota: string | null; valor_venda: number | null; moeda_venda: string | null; }
 export interface LeadEtapaEventoDTO { id: string; de: LeadStage; para: LeadStage; por: string | null; em: string; meta_evento: MetaEventName | null; meta_status: MetaEnvioStatus; meta_erro: string | null; meta_enviado_em: string | null; motivo: DisqualifyReason | null; nota: string | null; valor: number | null; moeda: string | null; }
@@ -120,4 +120,4 @@ export interface LeadsCampanhasResponse { linhas: Array<{ id: string; nome: stri
 export interface LeadsDatasetResponse { dataset_id: string | null; dataset_nome: string | null; disponiveis: Array<{ id: string; nome: string }> | null; erro_lista: string | null; pode_editar: boolean; }
 export interface LeadsDatasetTesteResponse { ok: boolean; eventos_recebidos: number | null; trace_id: string | null; erro: string | null; /** código para procurar na aba "Testar eventos" do Gerenciador de Eventos */ codigo_teste?: string; }
 // GET leads-meta-status?conta= → LeadsMetaStatusResponse (cartão "Retorno para a Meta" na tela Status)
-export interface LeadsMetaStatusResponse { dataset_id: string | null; enviados_7d: Record<MetaEventName, number>; pendentes: number; erros: number; ultimos_erros: Array<{ lead_id: string; lead_nome: string | null; evento: MetaEventName; erro: string; em: string }>; ultimo_envio: string | null; }
+export interface LeadsMetaStatusResponse { dataset_id: string | null; enviados_7d: Record<MetaEventName, number>; pendentes: number; /** vendas sem valor: a compra só vai para a Meta quando o valor for informado */ aguardando_valor: number; erros: number; ultimos_erros: Array<{ lead_id: string; lead_nome: string | null; evento: MetaEventName; erro: string; em: string }>; ultimo_envio: string | null; }

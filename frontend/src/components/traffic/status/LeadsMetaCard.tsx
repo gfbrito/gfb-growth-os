@@ -37,6 +37,9 @@ export function LeadsMetaCard() {
               <Dado label="Conjunto de dados"><span className="o-num">{d.dataset_id ?? 'Não configurado'}</span></Dado>
               <Dado label="Último envio">{d.ultimo_envio ? <>{fmtDateTimeBRT(d.ultimo_envio)} <span className="o-xs o-muted">({fmtRelative(d.ultimo_envio)})</span></> : DASH}</Dado>
               <Dado label="Pendentes"><span className="o-num">{fmtInt(d.pendentes)}</span></Dado>
+              {(d.aguardando_valor ?? 0) > 0 && (
+                <Dado label="Vendas aguardando valor"><span className="o-num" title="A compra só vai para a Meta quando o valor da venda for informado no lead.">{fmtInt(d.aguardando_valor)}</span></Dado>
+              )}
               <Dado label="Com erro"><span className="o-num" style={{ color: d.erros > 0 ? 'var(--o-neg)' : undefined }}>{fmtInt(d.erros)}</span></Dado>
             </dl>
             <div>
