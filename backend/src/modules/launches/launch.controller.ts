@@ -5,7 +5,7 @@ import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
-import { participantTransition } from "./launch.participants.js";
+import { nextParticipantsCursor, parseParticipantsPage, participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
 import { WEBHOOK_EVENTS, deliverWebhook, deliveryView, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
@@ -764,11 +764,13 @@ export async function removeGroup(req: Request, res: Response): Promise<void> {
 export async function getGroupParticipants(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const groupId = String(req.params.groupId);
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id, groupIds: { has: groupId } },
-    orderBy: { joinedAt: "asc" },
-  });
-  res.json({ participants, total: participants.length });
+  const where = { launchId: id, groupIds: { has: groupId } };
+  const { skip, take } = parseParticipantsPage(req.query as Record<string, unknown>);
+  const [rows, total] = await Promise.all([
+    prisma.launchParticipant.findMany({ where, orderBy: [{ joinedAt: "asc" }, { id: "asc" }], skip, take: take + 1 }),
+    prisma.launchParticipant.count({ where }),
+  ]);
+  res.json({ participants: rows.slice(0, take), total, proximo: nextParticipantsCursor(skip, take, rows.length) });
 }
 
 // ----------------------------------------------------------------------
@@ -807,8 +809,10 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
   else if (sort === "oldest") orderBy = { joinedAt: "asc" };
   else orderBy = { joinedAt: "desc" };
 
-  const [participants, statusCounts] = await Promise.all([
-    prisma.launchParticipant.findMany({ where, orderBy }),
+  // DB-2: página de até 200 (default) com `proximo`; busca uma linha a mais para saber se há outra página
+  const { skip, take } = parseParticipantsPage(req.query as Record<string, unknown>);
+  const [rows, statusCounts] = await Promise.all([
+    prisma.launchParticipant.findMany({ where, orderBy: [orderBy, { id: "asc" }], skip, take: take + 1 }),
     prisma.launchParticipant.groupBy({
       by: ["status"],
       where: { launchId: id },
@@ -827,7 +831,7 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
     blocked,
   };
 
-  res.json({ leads: participants, counts });
+  res.json({ leads: rows.slice(0, take), counts, proximo: nextParticipantsCursor(skip, take, rows.length) });
 }
 
 export async function enrichLeads(req: Request, res: Response): Promise<void> {
