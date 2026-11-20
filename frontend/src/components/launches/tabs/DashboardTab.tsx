@@ -129,7 +129,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#fff' }}>Link Inteligente do Lançamento</span>
+              <span style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--white)' }}>Link Inteligente do Lançamento</span>
               <span
                 className={launch.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}
                 style={{ fontSize: '0.72rem' }}
@@ -192,7 +192,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             </span>
             <Users size={18} color="var(--accent-cyan)" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fff' }}>
+          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalLeads ?? 0).toLocaleString('pt-BR')}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
@@ -208,7 +208,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             </span>
             <MousePointerClick size={18} color="var(--accent-purple)" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: '#fff' }}>
+          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalClicks ?? 0).toLocaleString('pt-BR')}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
@@ -271,7 +271,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Layers size={18} color="var(--accent-cyan)" />
-            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: '#fff' }}>Ocupação dos Grupos VIP</h4>
+            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: 'var(--white)' }}>Ocupação dos Grupos VIP</h4>
           </div>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
             Capacidade total configurada com distribuição inteligente ({launch.fillOrder === 'PROPORTIONAL' ? 'Proporcional' : 'Sequencial'}).
@@ -302,7 +302,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
           <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Fila Auto-Criação</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
+            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
               {m.creationQueueCount ?? 0} grupos
             </div>
             <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -327,7 +327,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 1: Entradas por dia */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#fff' }}>Entradas por Dia (14d)</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Entradas por Dia (14d)</span>
             <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>Volume</span>
           </div>
           <SimpleBarChart
@@ -340,7 +340,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 2: Taxa de Entrada */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#fff' }}>Taxa de Entrada Diária (%)</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Taxa de Entrada Diária (%)</span>
             <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>Ritmo</span>
           </div>
           <SimpleLineChart
@@ -356,7 +356,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 3: Taxa de Saída */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#fff' }}>Taxa de Saída Diária (%)</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Taxa de Saída Diária (%)</span>
             <span className="badge badge-rose" style={{ fontSize: '0.7rem' }}>Churn</span>
           </div>
           <SimpleLineChart

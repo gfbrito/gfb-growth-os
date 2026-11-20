@@ -112,7 +112,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
             </label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(0,0,0,0.25)', padding: '12px', borderRadius: '8px' }}>
               {allEvents.map((ev) => (
-                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#fff', cursor: 'pointer' }}>
+                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--white)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={events.includes(ev.id)}

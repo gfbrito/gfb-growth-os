@@ -53,7 +53,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       {/* Header with Period Buttons */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Inteligência de Tráfego & Grupos</h3>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Inteligência de Tráfego & Grupos</h3>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
             Métricas detalhadas de captação, distribuição horária e performance de origens de tráfego.
           </p>
@@ -89,7 +89,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Captados</div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
             {a.leads7d}
           </div>
           <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '2px' }}>no período selecionado</div>
@@ -125,7 +125,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <BarChart3 size={18} color="var(--accent-cyan)" />
-            <span style={{ fontSize: '0.95rem', fontWeight: 750, color: '#fff' }}>Distribuição de Entradas por Horário</span>
+            <span style={{ fontSize: '0.95rem', fontWeight: 750, color: 'var(--white)' }}>Distribuição de Entradas por Horário</span>
           </div>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Horário de Brasília (BRT)</span>
         </div>
@@ -143,7 +143,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Users size={16} color="var(--accent-green)" />
-            <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>Desempenho por Grupo</span>
+            <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--white)' }}>Desempenho por Grupo</span>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -158,7 +158,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
               <tbody>
                 {(a.groupPerformance || []).map((grp) => (
                   <tr key={grp.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                    <td style={{ padding: '10px 8px', fontWeight: 600, color: '#fff' }}>{grp.name}</td>
+                    <td style={{ padding: '10px 8px', fontWeight: 600, color: 'var(--white)' }}>{grp.name}</td>
                     <td style={{ padding: '10px 8px' }}>{grp.memberCount} / {grp.maxMembers}</td>
                     <td style={{ padding: '10px 8px' }}>
                       <span style={{ color: (grp.occupancyPct ?? 0) > 90 ? 'var(--accent-rose)' : 'var(--accent-green)', fontWeight: 700 }}>
@@ -176,7 +176,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Compass size={16} color="var(--accent-purple)" />
-            <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>Origem UTM (Fontes de Tráfego)</span>
+            <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--white)' }}>Origem UTM (Fontes de Tráfego)</span>
           </div>
 
           <div style={{ overflowX: 'auto' }}>
@@ -194,7 +194,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
                     <td style={{ padding: '10px 8px', fontWeight: 600, color: 'var(--accent-cyan)' }}>
                       {utm.source || 'Direto / Sem UTM'}
                     </td>
-                    <td style={{ padding: '10px 8px', color: '#fff', fontWeight: 700 }}>{utm.count}</td>
+                    <td style={{ padding: '10px 8px', color: 'var(--white)', fontWeight: 700 }}>{utm.count}</td>
                     <td style={{ padding: '10px 8px', textAlign: 'right', color: 'var(--accent-green)' }}>
                       {fmtPct(utm.pct)}
                     </td>

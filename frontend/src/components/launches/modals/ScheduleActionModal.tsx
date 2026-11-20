@@ -90,7 +90,7 @@ export function ScheduleActionModal({
                       borderRadius: '8px',
                       background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
                       border: isSelected ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
-                      color: isSelected ? 'var(--accent-cyan)' : '#fff',
+                      color: isSelected ? 'var(--accent-cyan)' : 'var(--white)',
                       cursor: 'pointer',
                       textAlign: 'left',
                     }}
@@ -157,12 +157,12 @@ export function ScheduleActionModal({
 
           {/* Group Scope */}
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: '#fff' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
               Aplicar a todos os grupos atuais do lançamento ({groups.length})
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: '#fff' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToFuture} onChange={(e) => setApplyToFuture(e.target.checked)} />
               Replicar automaticamente em novos grupos gerados pela fila
             </label>

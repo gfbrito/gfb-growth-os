@@ -66,7 +66,7 @@ export function CreateGroupsModal({
                     borderRadius: '8px',
                     background: count === num ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255,255,255,0.05)',
                     border: count === num ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
-                    color: count === num ? 'var(--accent-green)' : '#fff',
+                    color: count === num ? 'var(--accent-green)' : 'var(--white)',
                     fontWeight: count === num ? 750 : 500,
                     cursor: 'pointer',
                   }}

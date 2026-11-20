@@ -148,7 +148,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Grupos Vinculados</div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff' }}>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)' }}>
               {groups.length} <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontWeight: 500 }}>({receivingCount} recebendo)</span>
             </div>
           </div>
@@ -275,7 +275,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
 
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ fontSize: '0.98rem', fontWeight: 800, color: '#fff' }}>{group.name}</span>
+                        <span style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--white)' }}>{group.name}</span>
                         <span
                           className={
                             group.status === 'RECEIVING'
@@ -334,7 +334,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           title="Copiar link de convite"
                           aria-label={`Copiar link de convite de ${group.name}`}
                           className="btn-icon"
-                          style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', padding: '6px' }}
+                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)', padding: '6px' }}
                         >
                           {copiedId === group.id ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
                         </button>
@@ -345,7 +345,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           title="Abrir no WhatsApp"
                           aria-label={`Abrir ${group.name} no WhatsApp`}
                           className="btn-icon"
-                          style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', padding: '6px', display: 'flex', alignItems: 'center' }}
+                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)', padding: '6px', display: 'flex', alignItems: 'center' }}
                         >
                           <ExternalLink size={14} />
                         </a>
@@ -403,7 +403,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fff' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--white)' }}>
                         Participantes do Grupo ({participants.length})
                       </span>
                     </div>
@@ -432,7 +432,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           <tbody>
                             {participants.map((p) => (
                               <tr key={p.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                                <td style={{ padding: '8px', fontWeight: 600, color: '#fff' }}>{p.phone}</td>
+                                <td style={{ padding: '8px', fontWeight: 600, color: 'var(--white)' }}>{p.phone}</td>
                                 <td style={{ padding: '8px', color: 'var(--text-muted)' }}>{p.name || '—'}</td>
                                 <td style={{ padding: '8px' }}>
                                   <span className={p.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.68rem' }}>

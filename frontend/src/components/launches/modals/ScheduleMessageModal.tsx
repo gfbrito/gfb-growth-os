@@ -151,7 +151,7 @@ export function ScheduleMessageModal({
                     }}
                   >
                     {groups.map((g) => (
-                      <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#fff', cursor: 'pointer' }}>
+                      <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--white)', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={targetGroupIds.includes(g.id)}

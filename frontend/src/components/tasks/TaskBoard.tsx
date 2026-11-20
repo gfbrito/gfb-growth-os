@@ -425,7 +425,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             border: `1px solid ${toast.tone === 'error' ? '#F43F5E' : '#38BDF8'}`,
             borderRadius: '10px',
             padding: '12px 16px',
-            color: '#fff',
+            color: 'var(--white)',
             fontSize: '0.82rem',
             display: 'flex',
             alignItems: 'center',
@@ -468,7 +468,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               {loading ? 'Carregando tarefas…' : loadError ? 'Falha ao atualizar' : 'Sincronizado com o servidor'}
             </span>
           </div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>
+          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>
             {isAgencyScope ? 'Quadro Geral de Tarefas' : `Tarefas • ${scope.clientName}`}
           </h2>
         </div>
@@ -547,7 +547,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           title="Clique para ver todas as tarefas abertas"
         >
           <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Tarefas Abertas</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>{counts.open}</div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.open}</div>
         </div>
 
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
@@ -569,7 +569,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <div style={{ fontSize: '0.75rem', color: '#F43F5E', marginBottom: '4px', fontWeight: 700 }}>
             Atrasadas {filterOverdue && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : '#fff' }}>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : 'var(--white)' }}>
             {counts.overdue}
           </div>
         </div>
@@ -593,7 +593,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
             Aguardando Aprovação {filterStatus === 'AWAITING_APPROVAL' && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>{counts.awaitingApproval}</div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.awaitingApproval}</div>
         </div>
 
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
@@ -614,7 +614,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
             Vencendo Hoje {filterDueToday && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>{counts.dueToday}</div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.dueToday}</div>
         </div>
       </div>
 
@@ -686,7 +686,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '6px 12px 6px 30px',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.8rem',
                 outline: 'none',
               }}
@@ -703,7 +703,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               onChange={(e) => setFilterClient(e.target.value)}
               style={{
                 background: 'rgba(255, 255, 255, 0.04)',
-                color: '#fff',
+                color: 'var(--white)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '6px 10px',
@@ -728,7 +728,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             onChange={(e) => setFilterKind(e.target.value)}
             style={{
               background: 'rgba(255, 255, 255, 0.04)',
-              color: '#fff',
+              color: 'var(--white)',
               border: '1px solid var(--border-subtle)',
               borderRadius: '8px',
               padding: '6px 10px',
@@ -748,7 +748,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             onChange={(e) => setFilterArea(e.target.value)}
             style={{
               background: 'rgba(255, 255, 255, 0.04)',
-              color: '#fff',
+              color: 'var(--white)',
               border: '1px solid var(--border-subtle)',
               borderRadius: '8px',
               padding: '6px 10px',
@@ -772,7 +772,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               onChange={(e) => setFilterAssignee(e.target.value)}
               style={{
                 background: 'rgba(255, 255, 255, 0.04)',
-                color: '#fff',
+                color: 'var(--white)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '6px 10px',
@@ -796,7 +796,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             onChange={(e) => setFilterPriority(e.target.value)}
             style={{
               background: 'rgba(255, 255, 255, 0.04)',
-              color: '#fff',
+              color: 'var(--white)',
               border: '1px solid var(--border-subtle)',
               borderRadius: '8px',
               padding: '6px 10px',
@@ -819,7 +819,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             onChange={(e) => setFilterStatus(e.target.value)}
             style={{
               background: 'rgba(255, 255, 255, 0.04)',
-              color: '#fff',
+              color: 'var(--white)',
               border: '1px solid var(--border-subtle)',
               borderRadius: '8px',
               padding: '6px 10px',
@@ -894,7 +894,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           style={{ padding: '32px', textAlign: 'center', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}
         >
           <AlertCircle size={22} color="#F43F5E" />
-          <div style={{ color: '#fff', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
+          <div style={{ color: 'var(--white)', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
           <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>{loadError}</div>
           <button className="btn btn-secondary" onClick={() => loadData()} disabled={loading} style={{ fontSize: '0.8rem' }}>
             {loading ? 'Tentando…' : 'Tentar novamente'}
@@ -970,7 +970,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         background: colConfig.color,
                       }}
                     />
-                    <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#fff' }}>
+                    <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--white)' }}>
                       {colConfig.label}
                     </span>
                   </div>
@@ -1051,7 +1051,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                       {isCollapsed ? <ChevronRight size={16} color="var(--text-dim)" /> : <ChevronDown size={16} color="var(--accent-cyan)" />}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         {groupBy === 'CLIENT' ? <Building2 size={14} color="var(--accent-cyan)" /> : <User size={14} color="var(--accent-cyan)" />}
-                        <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--white)' }}>
                           {groupName}
                         </span>
                       </div>
@@ -1134,7 +1134,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                     {colConfig.label}
                                   </span>
                                 </td>
-                                <td style={{ padding: '12px 16px', fontWeight: 600, color: '#fff' }}>
+                                <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--white)' }}>
                                   {task.title}
                                 </td>
                                 <td style={{ padding: '12px 16px' }}>
@@ -1264,7 +1264,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                             {colConfig.label}
                           </span>
                         </td>
-                        <td style={{ padding: '12px 16px', fontWeight: 600, color: '#fff' }}>
+                        <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--white)' }}>
                           {task.title}
                         </td>
                         <td style={{ padding: '12px 16px' }}>

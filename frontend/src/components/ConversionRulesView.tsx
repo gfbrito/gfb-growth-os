@@ -394,7 +394,7 @@ export function ConversionRulesView({
               style={{
                 background: clientData?.conversionTrackingEnabled ? '#10b981' : '#475569',
                 border: 'none',
-                color: '#fff',
+                color: 'var(--white)',
                 padding: '6px 14px',
                 borderRadius: '20px',
                 fontSize: '0.75rem',
@@ -521,7 +521,7 @@ export function ConversionRulesView({
             <span
               style={{
                 background: '#ef4444',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.7rem',
                 padding: '2px 7px',
                 borderRadius: '10px',
@@ -586,7 +586,7 @@ export function ConversionRulesView({
                 onClick={handleOpenCreateModal}
                 style={{
                   background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
-                  color: '#fff',
+                  color: 'var(--white)',
                   border: 'none',
                   borderRadius: '8px',
                   padding: '8px 16px',
@@ -787,7 +787,7 @@ export function ConversionRulesView({
                           onClick={() => handleApproveReview(item)}
                           style={{
                             background: '#10b981',
-                            color: '#fff',
+                            color: 'var(--white)',
                             border: 'none',
                             borderRadius: '8px',
                             padding: '8px 14px',
@@ -969,7 +969,7 @@ export function ConversionRulesView({
                 type="text"
                 value={simPhone}
                 onChange={(e) => setSimPhone(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
               />
             </div>
 
@@ -978,7 +978,7 @@ export function ConversionRulesView({
               <select id="conversion-2"
                 value={simSender}
                 onChange={(e) => setSimSender(e.target.value as any)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
               >
                 <option value="LEAD">Lead (Cliente)</option>
                 <option value="ATTENDANT">Atendente do WhatsApp</option>
@@ -1003,7 +1003,7 @@ export function ConversionRulesView({
                 rows={3}
                 value={simText}
                 onChange={(e) => setSimText(e.target.value)}
-                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem', resize: 'vertical' }}
+                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem', resize: 'vertical' }}
               />
             </div>
 
@@ -1012,7 +1012,7 @@ export function ConversionRulesView({
               disabled={isSimulating}
               style={{
                 background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
-                color: '#fff',
+                color: 'var(--white)',
                 border: 'none',
                 borderRadius: '8px',
                 padding: '10px 18px',
@@ -1085,7 +1085,7 @@ export function ConversionRulesView({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="Ex: Lead Qualificado (Interesse em Procedimento)"
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                 />
               </div>
 
@@ -1095,7 +1095,7 @@ export function ConversionRulesView({
                   <select id="conversion-5"
                     value={formStage}
                     onChange={(e) => setFormStage(e.target.value)}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                   >
                     {(clientData?.stages || ['Novo Lead', 'Em Atendimento', 'Qualificado', 'Proposta', 'Venda', 'Perdido']).map((st: string) => (
                       <option key={st} value={st}>{st}</option>
@@ -1108,7 +1108,7 @@ export function ConversionRulesView({
                   <select id="conversion-6"
                     value={formMetaEvent}
                     onChange={(e) => setFormMetaEvent(e.target.value)}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                   >
                     <option value="NONE">Não envia para a Meta (Apenas CRM)</option>
                     {ALLOWED_MESSAGING_EVENTS.map((ev) => (
@@ -1127,7 +1127,7 @@ export function ConversionRulesView({
                   value={formKeywords}
                   onChange={(e) => setFormKeywords(e.target.value)}
                   placeholder="orçamento, agendar, horário, preço (deixe vazio para 1ª mensagem)"
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                 />
               </div>
 
@@ -1137,7 +1137,7 @@ export function ConversionRulesView({
                   <select id="conversion-8"
                     value={formAllowedSender}
                     onChange={(e) => setFormAllowedSender(e.target.value as any)}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                   >
                     <option value="BOTH">Ambos (Lead ou Atendente)</option>
                     <option value="LEAD">Apenas o Lead</option>
@@ -1152,7 +1152,7 @@ export function ConversionRulesView({
                     step="0.01"
                     value={formDefaultValue}
                     onChange={(e) => setFormDefaultValue(e.target.value)}
-                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: 'var(--white)', fontSize: '0.85rem' }}
                   />
                 </div>
               </div>
@@ -1199,13 +1199,13 @@ export function ConversionRulesView({
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  style={{ background: '#334155', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px', fontSize: '0.85rem', cursor: 'pointer' }}
+                  style={{ background: '#334155', color: 'var(--white)', border: 'none', padding: '8px 16px', borderRadius: '8px', fontSize: '0.85rem', cursor: 'pointer' }}
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  style={{ background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)', color: 'var(--white)', border: 'none', padding: '8px 18px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Salvar Regra
                 </button>

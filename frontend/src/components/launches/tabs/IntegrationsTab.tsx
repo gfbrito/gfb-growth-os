@@ -96,7 +96,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       {/* Tracking Tags Card (Meta Pixel & GTM) */}
       <div className="glass-panel" style={{ padding: '24px' }}>
         <div style={{ marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Globe size={18} color="var(--accent-cyan)" />
             Rastreamento de Tráfego no Link Público (/l/{launch.slug})
           </h3>
@@ -156,7 +156,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Radio size={18} color="var(--accent-green)" />
               Webhooks de Saída (Notificações em Tempo Real)
             </h3>
@@ -202,7 +202,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: '#fff' }}>{wh.name}</span>
+                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>{wh.name}</span>
                     <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: '0.68rem' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
                     {wh.secretLast4 && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
                   </div>
@@ -234,7 +234,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
         {/* Deliveries History */}
         {recentDeliveries.length > 0 && (
           <div style={{ marginTop: '12px' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
               Histórico de Entregas Recentes
             </h4>
             <div style={{ overflowX: 'auto' }}>

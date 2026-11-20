@@ -450,7 +450,7 @@ export function TaskRoutinesModal({
                       }}
                     >
                       <Layers size={32} color="var(--text-dim)" style={{ marginBottom: '10px' }} />
-                      <div style={{ color: '#fff', fontWeight: 600 }}>Nenhuma rotina cadastrada</div>
+                      <div style={{ color: 'var(--white)', fontWeight: 600 }}>Nenhuma rotina cadastrada</div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
                         Crie pacotes de tarefas padrão para facilitar a ativação em novos clientes.
                       </div>
@@ -472,7 +472,7 @@ export function TaskRoutinesModal({
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                             <div>
-                              <div style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>
+                              <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--white)' }}>
                                 {rtn.name}
                               </div>
                               {rtn.description && (
@@ -538,7 +538,7 @@ export function TaskRoutinesModal({
                                     }}
                                   >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#fff' }}>
+                                      <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)' }}>
                                         {tpl.title}
                                       </span>
                                       {areaInfo && (
@@ -593,7 +593,7 @@ export function TaskRoutinesModal({
                 /* Edit Routine Form */
                 <form onSubmit={handleSaveRoutine} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                    <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                       {routineFormId ? 'Editar Rotina' : 'Nova Rotina de Serviço'}
                     </h3>
                     <button
@@ -623,7 +623,7 @@ export function TaskRoutinesModal({
                           border: '1px solid rgba(255, 255, 255, 0.12)',
                           borderRadius: '8px',
                           padding: '8px 12px',
-                          color: '#fff',
+                          color: 'var(--white)',
                           fontSize: '0.84rem',
                         }}
                       />
@@ -644,7 +644,7 @@ export function TaskRoutinesModal({
                           border: '1px solid rgba(255, 255, 255, 0.12)',
                           borderRadius: '8px',
                           padding: '8px 12px',
-                          color: '#fff',
+                          color: 'var(--white)',
                           fontSize: '0.84rem',
                         }}
                       />
@@ -654,7 +654,7 @@ export function TaskRoutinesModal({
                   {/* Template Tasks in Routine */}
                   <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)' }}>
                         Tarefas-Modelo da Rotina ({routineTemplates.length})
                       </span>
                       <button
@@ -714,7 +714,7 @@ export function TaskRoutinesModal({
                                   border: '1px solid rgba(255, 255, 255, 0.1)',
                                   borderRadius: '6px',
                                   padding: '6px 10px',
-                                  color: '#fff',
+                                  color: 'var(--white)',
                                   fontSize: '0.8rem',
                                 }}
                               />
@@ -733,7 +733,7 @@ export function TaskRoutinesModal({
                                   border: '1px solid rgba(255, 255, 255, 0.1)',
                                   borderRadius: '6px',
                                   padding: '6px 8px',
-                                  color: '#fff',
+                                  color: 'var(--white)',
                                   fontSize: '0.8rem',
                                 }}
                               >
@@ -758,7 +758,7 @@ export function TaskRoutinesModal({
                                   border: '1px solid rgba(255, 255, 255, 0.1)',
                                   borderRadius: '6px',
                                   padding: '6px 8px',
-                                  color: '#fff',
+                                  color: 'var(--white)',
                                   fontSize: '0.8rem',
                                 }}
                               >
@@ -790,7 +790,7 @@ export function TaskRoutinesModal({
                                   border: '1px solid rgba(255, 255, 255, 0.1)',
                                   borderRadius: '6px',
                                   padding: '6px 8px',
-                                  color: '#fff',
+                                  color: 'var(--white)',
                                   fontSize: '0.8rem',
                                 }}
                               >
@@ -814,7 +814,7 @@ export function TaskRoutinesModal({
                                     border: '1px solid rgba(255, 255, 255, 0.1)',
                                     borderRadius: '6px',
                                     padding: '6px 8px',
-                                    color: '#fff',
+                                    color: 'var(--white)',
                                     fontSize: '0.8rem',
                                   }}
                                 >
@@ -844,7 +844,7 @@ export function TaskRoutinesModal({
                                     border: '1px solid rgba(255, 255, 255, 0.1)',
                                     borderRadius: '6px',
                                     padding: '6px 8px',
-                                    color: '#fff',
+                                    color: 'var(--white)',
                                     fontSize: '0.8rem',
                                   }}
                                 />
@@ -864,7 +864,7 @@ export function TaskRoutinesModal({
                                   border: '1px solid rgba(255, 255, 255, 0.1)',
                                   borderRadius: '6px',
                                   padding: '6px 8px',
-                                  color: '#fff',
+                                  color: 'var(--white)',
                                   fontSize: '0.8rem',
                                 }}
                               >
@@ -890,7 +890,7 @@ export function TaskRoutinesModal({
                                 border: '1px solid rgba(255, 255, 255, 0.1)',
                                 borderRadius: '6px',
                                 padding: '6px 10px',
-                                color: '#fff',
+                                color: 'var(--white)',
                                 fontSize: '0.78rem',
                                 resize: 'vertical',
                               }}
@@ -924,7 +924,7 @@ export function TaskRoutinesModal({
                                 border: '1px solid rgba(255, 255, 255, 0.1)',
                                 borderRadius: '6px',
                                 padding: '6px 10px',
-                                color: '#fff',
+                                color: 'var(--white)',
                                 fontSize: '0.78rem',
                                 resize: 'vertical',
                               }}
@@ -986,7 +986,7 @@ export function TaskRoutinesModal({
                       border: '1px solid rgba(56, 189, 248, 0.3)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.88rem',
                       fontWeight: 600,
                     }}
@@ -1054,7 +1054,7 @@ export function TaskRoutinesModal({
                     >
                       <div style={{ flex: 1, minWidth: '240px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '0.98rem', fontWeight: 800, color: '#fff' }}>
+                          <span style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--white)' }}>
                             {rtn.name}
                           </span>
                           <span
@@ -1121,7 +1121,7 @@ export function TaskRoutinesModal({
                                 border: '1px solid rgba(255, 255, 255, 0.12)',
                                 borderRadius: '6px',
                                 padding: '5px 8px',
-                                color: '#fff',
+                                color: 'var(--white)',
                                 fontSize: '0.76rem',
                               }}
                             >

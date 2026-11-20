@@ -71,7 +71,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
             <ShieldAlert size={22} />
           </div>
           <div>
-            <h4 style={{ fontSize: '0.98rem', fontWeight: 750, color: '#fff' }}>Políticas de Disparo Privado (1 a 1)</h4>
+            <h4 style={{ fontSize: '0.98rem', fontWeight: 750, color: 'var(--white)' }}>Políticas de Disparo Privado (1 a 1)</h4>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               Dispare apenas para quem já entrou voluntariamente nos grupos. Delays inteligentes evitam bloqueios no chip.
             </p>

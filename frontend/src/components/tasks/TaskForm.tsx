@@ -249,7 +249,7 @@ export function TaskForm({
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '10px 14px',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.88rem',
                 outline: 'none',
               }}
@@ -271,7 +271,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -302,7 +302,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '9px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                     outline: 'none',
                   }}
@@ -333,7 +333,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -363,7 +363,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -387,7 +387,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -427,7 +427,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.82rem',
                     outline: 'none',
                   }}
@@ -452,7 +452,7 @@ export function TaskForm({
                       border: '1px solid var(--border-subtle)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.82rem',
                       outline: 'none',
                     }}
@@ -483,7 +483,7 @@ export function TaskForm({
                       border: '1px solid var(--border-subtle)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.82rem',
                       outline: 'none',
                     }}
@@ -509,7 +509,7 @@ export function TaskForm({
               <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#FCD34D' }}>
                 Esta tarefa faz parte de uma série recorrente. Como deseja salvar?
               </div>
-              <div style={{ display: 'flex', gap: '16px', fontSize: '0.78rem', color: '#fff' }}>
+              <div style={{ display: 'flex', gap: '16px', fontSize: '0.78rem', color: 'var(--white)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="radio"
@@ -548,7 +548,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '9px 12px',
-                    color: !clientId ? 'var(--text-dim)' : '#fff',
+                    color: !clientId ? 'var(--text-dim)' : 'var(--white)',
                     fontSize: '0.85rem',
                     outline: 'none',
                     cursor: !clientId ? 'not-allowed' : 'pointer',
@@ -574,7 +574,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '8px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -598,7 +598,7 @@ export function TaskForm({
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '10px 14px',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.85rem',
                 outline: 'none',
                 resize: 'vertical',
@@ -626,7 +626,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '8px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}

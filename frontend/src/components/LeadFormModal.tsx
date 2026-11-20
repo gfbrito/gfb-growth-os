@@ -223,7 +223,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -245,7 +245,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -267,7 +267,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -288,7 +288,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -308,7 +308,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -327,7 +327,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -357,7 +357,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -381,7 +381,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     <button
                       type="button"
                       onClick={() => handleRemoveSecondaryEmail(em)}
-                      style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 0 }}
+                      style={{ background: 'none', border: 'none', color: 'var(--white)', cursor: 'pointer', padding: 0 }}
                     >
                       ×
                     </button>
@@ -410,7 +410,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -434,7 +434,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -482,7 +482,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -506,7 +506,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     <button
                       type="button"
                       onClick={() => handleRemoveTag(t)}
-                      style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 0 }}
+                      style={{ background: 'none', border: 'none', color: 'var(--white)', cursor: 'pointer', padding: 0 }}
                     >
                       ×
                     </button>
@@ -537,7 +537,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -558,7 +558,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -579,7 +579,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -600,7 +600,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -621,7 +621,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -642,7 +642,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -664,7 +664,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -693,7 +693,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -714,7 +714,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -735,7 +735,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />

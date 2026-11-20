@@ -433,7 +433,7 @@ export function App({ user }: { user: AuthUser }) {
           >
             <TrendingUp size={20} color="var(--accent-green)" />
           </div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>Olá, {user.name}</h1>
+          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
           </p>
@@ -514,7 +514,7 @@ export function App({ user }: { user: AuthUser }) {
             </div>
             <div className="app-header__wordmark">
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: '#fff' }}>
+                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
                 <span className="badge app-header__version" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
@@ -784,7 +784,7 @@ export function App({ user }: { user: AuthUser }) {
               </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>Nenhuma área liberada</h2>
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                     Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
                   </p>
@@ -799,7 +799,7 @@ export function App({ user }: { user: AuthUser }) {
             <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
                 </h2>
                 {!user.clientId && (

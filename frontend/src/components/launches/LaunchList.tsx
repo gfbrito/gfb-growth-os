@@ -97,7 +97,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             <Rocket size={24} />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
               Lançamentos & Grupos VIP
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -156,7 +156,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 fontSize: '0.78rem',
                 border: 'none',
                 background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
-                color: statusFilter === tab.id ? '#fff' : 'var(--text-dim)',
+                color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
                 fontWeight: statusFilter === tab.id ? 700 : 500,
                 cursor: 'pointer',
               }}
@@ -210,7 +210,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 {/* Top: Name & Status */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', margin: 0, lineHeight: 1.3 }}>
+                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
                       {l.name}
                     </h4>
                     <span
@@ -287,7 +287,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 >
                   <div>
                     <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>GRUPOS</div>
-                    <strong style={{ color: '#fff', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
+                    <strong style={{ color: 'var(--white)', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
                   </div>
                   <div>
                     <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>LEADS</div>

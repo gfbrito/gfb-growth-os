@@ -103,7 +103,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
         <div className="glass-panel" style={{ padding: '16px' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total de Leads</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
             {(stats?.total ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
@@ -247,7 +247,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                   return (
                     <tr key={lead.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                       <td style={{ padding: '12px 16px' }}>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{lead.name || lead.phone}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name || lead.phone}</div>
                         {lead.name && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{lead.phone}</div>
                         )}

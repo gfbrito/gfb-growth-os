@@ -52,8 +52,8 @@ const btn = (primary: boolean): React.CSSProperties => ({
   padding: '8px 14px',
   borderRadius: '8px',
   border: primary ? 'none' : '1px solid rgba(255,255,255,0.15)',
-  background: primary ? '#10B981' : 'transparent',
-  color: primary ? '#fff' : '#CBD5E1',
+  background: primary ? 'var(--accent-green)' : 'transparent',
+  color: primary ? 'var(--white)' : '#CBD5E1',
   fontWeight: 600,
   fontSize: '0.8rem',
   cursor: 'pointer',
@@ -190,7 +190,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
   return (
     <div style={{ marginBottom: '32px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-        <div style={{ width: 28, height: 28, borderRadius: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981' }}>
+        <div style={{ width: 28, height: 28, borderRadius: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
           <Radio size={14} />
         </div>
         <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>Pixel do site e API de Conversões</h3>

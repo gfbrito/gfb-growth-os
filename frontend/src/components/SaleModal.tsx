@@ -82,7 +82,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
               value={leadName}
               onChange={(e) => setLeadName(e.target.value)}
               placeholder="Ex: Dra. Mariana Costa"
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
             />
           </div>
 
@@ -97,7 +97,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
                 value={leadEmail}
                 onChange={(e) => setLeadEmail(e.target.value)}
                 placeholder="mariana@exemplo.com"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
               />
             </div>
             <div>
@@ -109,7 +109,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
                 value={leadPhone}
                 onChange={(e) => setLeadPhone(e.target.value)}
                 placeholder="+55 11 98888-7777"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
               />
             </div>
           </div>
@@ -124,7 +124,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
               value={productName}
               onChange={(e) => setProductName(e.target.value)}
               placeholder="Ex: Programa Primeira Página (PPP)"
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
             />
           </div>
 
@@ -139,7 +139,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="997,00"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
               />
             </div>
             <div>
@@ -149,7 +149,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
               <select id="salemodal-6"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as any)}
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
               >
                 <option value="GENERIC">Balcão / PIX Direto</option>
                 <option value="KIWIFY">Kiwify</option>
@@ -166,7 +166,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             <select id="salemodal-7"
               value={status}
               onChange={(e) => setStatus(e.target.value as any)}
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
             >
               <option value="CONFIRMED">🟢 Aprovado / Pago</option>
               <option value="PENDING">🟡 Pendente (Aguardando PIX)</option>

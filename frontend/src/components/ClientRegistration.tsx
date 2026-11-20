@@ -276,7 +276,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const inputFocusStyle: React.CSSProperties = {
-  borderColor: '#10B981',
+  borderColor: 'var(--accent-green)',
   boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.15)',
 };
 
@@ -478,8 +478,8 @@ function Toggle({
           width: '40px',
           height: '22px',
           borderRadius: '11px',
-          background: value ? '#10B981' : '#1E293B',
-          border: `1px solid ${value ? '#10B981' : 'rgba(255,255,255,0.15)'}`,
+          background: value ? 'var(--accent-green)' : '#1E293B',
+          border: `1px solid ${value ? 'var(--accent-green)' : 'rgba(255,255,255,0.15)'}`,
           position: 'relative',
           transition: 'all 0.2s ease',
         }}
@@ -489,7 +489,7 @@ function Toggle({
             width: '16px',
             height: '16px',
             borderRadius: '50%',
-            background: '#fff',
+            background: 'var(--white)',
             position: 'absolute',
             top: '2px',
             left: value ? '20px' : '2px',
@@ -584,7 +584,7 @@ function Section({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#10B981',
+            color: 'var(--accent-green)',
           }}
         >
           {icon}
@@ -1250,8 +1250,8 @@ function TabIntegracoes({
                 padding: '10px 20px',
                 borderRadius: '8px',
                 border: 'none',
-                background: canValidate ? '#10B981' : '#1E293B',
-                color: '#fff',
+                background: canValidate ? 'var(--accent-green)' : '#1E293B',
+                color: 'var(--white)',
                 fontWeight: 600,
                 fontSize: '0.85rem',
                 cursor: canValidate ? 'pointer' : 'not-allowed',
@@ -1317,7 +1317,7 @@ function TabIntegracoes({
                     <CheckCircle2 size={18} color="#10B981" />
                   </div>
                   <div>
-                    <div style={{ fontWeight: 700, color: '#10B981', fontSize: '0.95rem' }}>
+                    <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: '0.95rem' }}>
                       Token Meta Conectado com Sucesso
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#94A3B8' }}>
@@ -1372,7 +1372,7 @@ function TabIntegracoes({
                           form.selectedAdAccountIds.length > 0
                             ? 'rgba(16, 185, 129, 0.2)'
                             : 'rgba(255, 255, 255, 0.08)',
-                        color: form.selectedAdAccountIds.length > 0 ? '#10B981' : '#94A3B8',
+                        color: form.selectedAdAccountIds.length > 0 ? 'var(--accent-green)' : '#94A3B8',
                       }}
                     >
                       {form.selectedAdAccountIds.length} selecionada
@@ -1461,7 +1461,7 @@ function TabIntegracoes({
                                 height: '20px',
                                 borderRadius: '5px',
                                 border: isSelected ? '2px solid #10B981' : '2px solid #475569',
-                                background: isSelected ? '#10B981' : 'transparent',
+                                background: isSelected ? 'var(--accent-green)' : 'transparent',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -1496,7 +1496,7 @@ function TabIntegracoes({
                                 {acc.accountStatus === 1 && (
                                   <>
                                     <span>·</span>
-                                    <span style={{ color: '#10B981' }}>Ativa</span>
+                                    <span style={{ color: 'var(--accent-green)' }}>Ativa</span>
                                   </>
                                 )}
                               </div>
@@ -1512,7 +1512,7 @@ function TabIntegracoes({
                               background: isSelected
                                 ? 'rgba(16, 185, 129, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
-                              color: isSelected ? '#10B981' : 'var(--text-dim)',
+                              color: isSelected ? 'var(--accent-green)' : 'var(--text-dim)',
                               transition: 'all 0.15s',
                             }}
                           >
@@ -2139,7 +2139,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: isEditing ? '#0EA5E9' : '#10B981',
+                color: isEditing ? '#0EA5E9' : 'var(--accent-green)',
               }}
             >
               {isEditing ? <Building2 size={22} /> : <Plus size={22} />}
@@ -2226,7 +2226,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                     width: '6px',
                     height: '6px',
                     borderRadius: '50%',
-                    background: '#10B981',
+                    background: 'var(--accent-green)',
                     position: 'absolute',
                     top: '8px',
                     right: '10px',
@@ -2264,7 +2264,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
         {/* Tab Description */}
         <div style={{ marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: '#475569' }}>
-            <span style={{ color: '#10B981', fontWeight: 700 }}>
+            <span style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
               {String(currentTabIndex + 1).padStart(2, '0')}
             </span>
             <span>/</span>
@@ -2350,7 +2350,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           ) : (
             <AlertCircle size={18} color="#F43F5E" />
           )}
-          <span style={{ color: saveResult.success ? '#10B981' : '#F43F5E', fontWeight: 600 }}>
+          <span style={{ color: saveResult.success ? 'var(--accent-green)' : '#F43F5E', fontWeight: 600 }}>
             {saveResult.message}
           </span>
         </div>
@@ -2396,8 +2396,8 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 padding: '10px 24px',
                 borderRadius: '8px',
                 border: 'none',
-                background: '#10B981',
-                color: '#fff',
+                background: 'var(--accent-green)',
+                color: 'var(--white)',
                 fontSize: '0.85rem',
                 fontWeight: 700,
                 cursor: 'pointer',
@@ -2418,8 +2418,8 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 padding: '10px 28px',
                 borderRadius: '8px',
                 border: 'none',
-                background: saving || saveBlocked ? '#065F46' : '#10B981',
-                color: '#fff',
+                background: saving || saveBlocked ? '#065F46' : 'var(--accent-green)',
+                color: 'var(--white)',
                 fontSize: '0.88rem',
                 fontWeight: 700,
                 cursor: saving || saveBlocked ? 'not-allowed' : 'pointer',

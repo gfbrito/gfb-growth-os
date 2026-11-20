@@ -104,7 +104,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Settings size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff' }}>Dados Básicos do Lançamento</h3>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
@@ -185,7 +185,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Layers size={18} color="var(--accent-green)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff' }}>Regras de Distribuição & Grupos</h3>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
@@ -234,7 +234,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </div>
 
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: '#fff', cursor: 'pointer', fontWeight: 650 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
               <input
                 type="checkbox"
                 checked={autoCreateEnabled}
@@ -279,10 +279,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Bot size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff' }}>Assistente de IA do Lançamento</h3>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: '#fff', cursor: 'pointer', fontWeight: 650 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
             <input
               type="checkbox"
               checked={aiEnabled}
@@ -349,7 +349,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         </p>
 
         <div style={{ background: 'rgba(0,0,0,0.3)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-          <code style={{ color: '#fff', fontSize: '0.88rem', fontWeight: 700 }}>{launch.name}</code>
+          <code style={{ color: 'var(--white)', fontSize: '0.88rem', fontWeight: 700 }}>{launch.name}</code>
         </div>
 
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>

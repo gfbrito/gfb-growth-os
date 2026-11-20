@@ -47,7 +47,7 @@ interface ModuleOption {
 }
 
 const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint: string; color: string }> = {
-  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total a todos os clientes e aos usuários', color: '#10B981' },
+  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total a todos os clientes e aos usuários', color: 'var(--accent-green)' },
   ADMIN: { label: 'Administrador', group: 'agency', hint: 'Acesso total a todos os clientes; gerencia usuários', color: '#0EA5E9' },
   GESTOR: { label: 'Equipe da agência (acesso escolhido)', group: 'agency', hint: 'Trabalha só nos clientes e áreas marcados abaixo', color: '#6366F1' },
   CLIENT: { label: 'Cliente — dono da conta', group: 'client', hint: 'Vê o painel dos clientes e áreas marcados abaixo', color: '#F59E0B' },
@@ -241,7 +241,7 @@ function AccessEditor({
                   type="checkbox"
                   checked={on}
                   onChange={(e) => setClient(c, e.target.checked)}
-                  style={{ width: '17px', height: '17px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                  style={{ width: '17px', height: '17px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                 />
                 <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.name}
@@ -272,7 +272,7 @@ function AccessEditor({
                           checked={granted}
                           ref={(el) => { if (el) el.indeterminate = partial; }}
                           onChange={() => toggle(row!, m.key)}
-                          style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                          style={{ width: '16px', height: '16px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                         />
                         <span style={{ minWidth: 0 }}>
                           {m.label}
@@ -312,7 +312,7 @@ function AccessEditor({
                                 checked={full}
                                 onChange={() => (full ? undefined : setAllTabs(row!, mk))}
                                 disabled={full}
-                                style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                                style={{ width: '15px', height: '15px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                               />
                               Todas as abas
                             </label>
@@ -322,7 +322,7 @@ function AccessEditor({
                                   type="checkbox"
                                   checked={full || row!.modules.includes(t.key)}
                                   onChange={() => toggleTab(row!, mk, t.key)}
-                                  style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                                  style={{ width: '15px', height: '15px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                                 />
                                 <span style={{ minWidth: 0 }}>{t.label}</span>
                               </label>
@@ -657,7 +657,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
     <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>Usuários</h1>
+          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', letterSpacing: '-0.02em' }}>Usuários</h1>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
             {counts.agency} da agência/parceiros · {counts.client} de clientes
           </p>

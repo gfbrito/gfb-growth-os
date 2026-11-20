@@ -25,6 +25,8 @@
   --text-muted: #94A3B8;
   --text-dim: #8494AB; /* >= 4,5:1 sobre todos os fundos escuros (A11Y-8) */
   --text-inverse: #02120A;
+  --white: #fff; /* alias do #fff literal que se repetia nos componentes (UI-2) */
+  --cyan-500: #06B6D4; /* alias do ciano literal dos gráficos e destaques (UI-5) */
 
   /* Functional Accents (Restrained, high-contrast, zero-neon) */
   --accent-green: #10B981;

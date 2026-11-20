@@ -18,7 +18,7 @@ interface SimpleLineChartProps {
 
 export function SimpleLineChart({
   data,
-  strokeColor = '#06B6D4',
+  strokeColor = 'var(--cyan-500)',
   fillColor = 'rgba(6, 182, 212, 0.15)',
   height = 140,
   valueSuffix = '',
@@ -103,7 +103,7 @@ export function SimpleLineChart({
               cx={pt.x}
               cy={pt.y}
               r={hoveredIdx === idx ? 5 : 3}
-              fill={hoveredIdx === idx ? '#fff' : strokeColor}
+              fill={hoveredIdx === idx ? 'var(--white)' : strokeColor}
               stroke="#0f172a"
               strokeWidth="2"
               onMouseEnter={() => setHoveredIdx(idx)}
@@ -126,7 +126,7 @@ export function SimpleLineChart({
             padding: '4px 10px',
             borderRadius: '6px',
             fontSize: '0.72rem',
-            color: '#fff',
+            color: 'var(--white)',
             display: 'flex',
             gap: '6px',
           }}

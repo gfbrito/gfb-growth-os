@@ -49,7 +49,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
             justifyContent: 'center',
             fontWeight: 800,
             fontSize: '0.85rem',
-            color: '#fff',
+            color: 'var(--white)',
           }}
         >
           {groupName.substring(0, 2).toUpperCase()}

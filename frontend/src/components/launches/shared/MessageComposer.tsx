@@ -193,7 +193,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 onClick={() => insertFormatting('*', '*')}
                 title="Negrito (*texto*)"
                 className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: '#fff' }}
+                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Bold size={13} />
               </button>
@@ -202,7 +202,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 onClick={() => insertFormatting('_', '_')}
                 title="Itálico (_texto_)"
                 className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: '#fff' }}
+                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Italic size={13} />
               </button>
@@ -211,7 +211,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 onClick={() => insertFormatting('~', '~')}
                 title="Tachado (~texto~)"
                 className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: '#fff' }}
+                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Strikethrough size={13} />
               </button>
@@ -220,7 +220,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 onClick={() => insertFormatting('```', '```')}
                 title="Monoespaçado"
                 className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: '#fff' }}
+                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Code size={13} />
               </button>
@@ -368,7 +368,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Clock size={14} color="var(--accent-cyan)" />
-              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fff' }}>Intervalo Anti-Ban (Humano)</span>
+              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--white)' }}>Intervalo Anti-Ban (Humano)</span>
             </div>
             <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
               {delayMin}s a {delayMax}s aleatório

@@ -39,7 +39,7 @@ interface ClientSummary {
 }
 
 const STATUS_MAP: Record<string, { label: string; color: string; bg: string }> = {
-  ATIVO: { label: 'Ativo', color: '#10B981', bg: 'rgba(16, 185, 129, 0.12)' },
+  ATIVO: { label: 'Ativo', color: 'var(--accent-green)', bg: 'rgba(16, 185, 129, 0.12)' },
   PAUSADO: { label: 'Pausado', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.12)' },
   ONBOARDING: { label: 'Onboarding', color: '#0EA5E9', bg: 'rgba(14, 165, 233, 0.12)' },
   CANCELADO: { label: 'Cancelado', color: '#F43F5E', bg: 'rgba(244, 63, 94, 0.12)' },
@@ -77,7 +77,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const TOKEN_LABEL: Record<PortfolioRow['token'], { text: string; color: string }> = {
-  ok: { text: 'Token ok', color: '#10B981' },
+  ok: { text: 'Token ok', color: 'var(--accent-green)' },
   expiring: { text: 'Token vence', color: '#F59E0B' },
   invalid: { text: 'Token inválido', color: '#F43F5E' },
   missing: { text: 'Sem token', color: 'var(--text-dim)' },
@@ -248,8 +248,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '10px 22px',
             borderRadius: '8px',
             border: 'none',
-            background: '#10B981',
-            color: '#fff',
+            background: 'var(--accent-green)',
+            color: 'var(--white)',
             fontSize: '0.85rem',
             fontWeight: 700,
             cursor: 'pointer',
@@ -286,7 +286,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Clientes ativos
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#10B981', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
             {totalActive}
           </div>
         </div>
@@ -466,8 +466,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                   padding: '10px 22px',
                   borderRadius: '8px',
                   border: 'none',
-                  background: '#10B981',
-                  color: '#fff',
+                  background: 'var(--accent-green)',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -541,7 +541,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#10B981',
+                      color: 'var(--accent-green)',
                       fontWeight: 800,
                       fontSize: '0.85rem',
                       flexShrink: 0,
@@ -606,7 +606,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                         alignItems: 'center',
                         gap: '4px',
                         fontSize: '0.75rem',
-                        color: '#10B981',
+                        color: 'var(--accent-green)',
                         fontWeight: 600,
                       }}
                     >

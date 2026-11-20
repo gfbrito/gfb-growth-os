@@ -234,7 +234,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           >
             <TrendingUp size={19} color="var(--accent-green)" />
           </div>
-          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: '#fff' }}>
+          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
             GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
           </span>
         </div>
