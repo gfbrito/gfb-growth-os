@@ -273,7 +273,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--o-s2)', flexWrap: 'wrap' }}>
           {cooldownMin != null && !running && (
             <span className="o-muted" style={{ fontSize: 'var(--fs-sm)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-              <Clock size={12} aria-hidden="true" />
+              <Clock size={14} aria-hidden="true" />
               Aguarde {cooldownMin} min
               {st.proximaSyncPermitidaEm ? ` (liberado às ${fmtTimeBRT(st.proximaSyncPermitidaEm)})` : ''}
             </span>
@@ -284,7 +284,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
             onClick={() => start()}
             disabled={running || starting || cooldownMin != null}
           >
-            <RefreshCw size={13} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
+            <RefreshCw size={14} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
             {running ? 'Sincronizando' : starting ? 'Iniciando…' : 'Sincronizar agora'}
           </button>
         </div>

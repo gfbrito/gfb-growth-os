@@ -412,7 +412,7 @@ export function TaskRoutinesModal({
                       variant="primary"
                       style={{ display: 'flex' }}
                     >
-                      <Plus size={15} />
+                      <Plus size={16} />
                       <span>Nova Rotina</span>
                     </Button>
                   </div>
@@ -469,13 +469,13 @@ export function TaskRoutinesModal({
                                 onClick={() => handleEditRoutine(rtn)}
                                 style={{ display: 'flex' }}
                               >
-                                <Edit2 size={13} />
+                                <Edit2 size={14} />
                                 <span>Editar</span>
                               </Button>
                               <Button variant="danger"
                                 onClick={() => handleDeleteRoutine(rtn.id)}
                               >
-                                <Trash2 size={13} />
+                                <Trash2 size={14} />
                               </Button>
                             </div>
                           </div>
@@ -614,7 +614,7 @@ export function TaskRoutinesModal({
                         size="sm"
                         style={{ display: 'flex' }}
                       >
-                        <Plus size={13} />
+                        <Plus size={14} />
                         <span>Adicionar Tarefa-Modelo</span>
                       </Button>
                     </div>

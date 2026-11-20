@@ -30,7 +30,7 @@ export function LeadsMetaCard() {
           <div className="o-stack" style={{ gap: 'var(--o-s3)' }}>
             {!d.dataset_id && (
               <p className="o-small" style={{ margin: 0, color: 'var(--o-warn)' }}>
-                <AlertTriangle size={12} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha o conjunto de dados em Configurações.
+                <AlertTriangle size={14} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha o conjunto de dados em Configurações.
               </p>
             )}
             <dl style={DL}>

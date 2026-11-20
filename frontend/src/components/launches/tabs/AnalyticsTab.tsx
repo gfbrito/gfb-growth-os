@@ -124,7 +124,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <BarChart3 size={18} color="var(--accent-cyan)" />
+            <BarChart3 size={20} color="var(--accent-cyan)" />
             <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Distribuição de Entradas por Horário</span>
           </div>
           <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Horário de Brasília (BRT)</span>

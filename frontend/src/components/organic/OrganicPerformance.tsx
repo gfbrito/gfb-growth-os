@@ -39,7 +39,7 @@ function MetaCell({ feito, meta, emAndamento }: { feito: number | null; meta: nu
   return (
     <div style={{ minWidth: 92 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--o-text)', fontWeight: 600 }}>
-        <ui.Icon size={12} color={ui.color} aria-hidden="true" />
+        <ui.Icon size={14} color={ui.color} aria-hidden="true" />
         {fmtInt(feito)} / {fmtDec(meta, Number.isInteger(meta) ? 0 : 1)}
       </div>
       <div aria-hidden="true" style={{ height: 4, borderRadius: 2, background: 'var(--o-card-inset)', margin: '4px 0 2px', overflow: 'hidden' }}>
@@ -52,13 +52,13 @@ function MetaCell({ feito, meta, emAndamento }: { feito: number | null; meta: nu
 
 function StatusSemana({ s }: { s: SemanaDTO }) {
   if (s.cumpriu === true) {
-    return <span className="o-badge o-badge--pos"><CheckCircle2 size={12} aria-hidden="true" /> No alvo</span>;
+    return <span className="o-badge o-badge--pos"><CheckCircle2 size={14} aria-hidden="true" /> No alvo</span>;
   }
   if (s.cumpriu === false) {
-    return <span className="o-badge o-badge--warn"><AlertTriangle size={12} aria-hidden="true" /> Abaixo da meta</span>;
+    return <span className="o-badge o-badge--warn"><AlertTriangle size={14} aria-hidden="true" /> Abaixo da meta</span>;
   }
   if (s.emAndamento) {
-    return <span className="o-badge o-badge--info"><Clock size={12} aria-hidden="true" /> Em andamento</span>;
+    return <span className="o-badge o-badge--info"><Clock size={14} aria-hidden="true" /> Em andamento</span>;
   }
   return <span className="o-badge">Sem histórico de stories</span>;
 }

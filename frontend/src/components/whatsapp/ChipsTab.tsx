@@ -127,7 +127,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
       <div className="glass-panel" style={{ padding: 'var(--space-6)', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Radio size={18} color="var(--accent-cyan)" />
+            <Radio size={20} color="var(--accent-cyan)" />
             <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700 }}>Simulador de Spintax & Pacing Anti-Ban SendGate</h4>
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>

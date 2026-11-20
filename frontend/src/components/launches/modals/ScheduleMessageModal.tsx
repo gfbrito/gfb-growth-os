@@ -237,7 +237,7 @@ export function ScheduleMessageModal({
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
-              <Send size={15} /> {submitting ? 'Processando...' : sendNow ? 'Iniciar Disparo' : 'Agendar Mensagem'}
+              <Send size={16} /> {submitting ? 'Processando...' : sendNow ? 'Iniciar Disparo' : 'Agendar Mensagem'}
             </Button>
           </div>
         </form>

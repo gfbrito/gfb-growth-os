@@ -68,7 +68,7 @@ function monthLabel(month: string): string {
 function Tip({ text }: { text: string }) {
   return (
     <span title={text} aria-label={text} role="img" style={{ display: 'inline-flex', cursor: 'help', color: 'var(--text-dim)' }}>
-      <Info size={13} aria-hidden="true" />
+      <Info size={14} aria-hidden="true" />
     </span>
   );
 }
@@ -173,7 +173,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
 
       {noRevenue && (
         <div className="glass-panel" role="status" style={{ padding: 'var(--space-6)', display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start' }}>
-          <Inbox size={22} color="var(--text-dim)" aria-hidden="true" />
+          <Inbox size={20} color="var(--text-dim)" aria-hidden="true" />
           <div>
             <div style={{ fontWeight: 700, marginBottom: 'var(--space-1)' }}>Sem vendas registradas</div>
             <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', maxWidth: 560 }}>
@@ -198,7 +198,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
               <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {isManual ? manualBadge : (
                   <>
-                    <TrendingUp size={13} color="var(--accent-green)" />
+                    <TrendingUp size={14} color="var(--accent-green)" />
                     {int(revenue.todayOrders)} {revenue.todayOrders === 1 ? 'venda confirmada' : 'vendas confirmadas'}
                   </>
                 )}
@@ -285,7 +285,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
 
           <div className="glass-panel" style={{ padding: '22px', border: '1px solid var(--border-default)', background: 'var(--bg-surface-elevated)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: '14px', flexWrap: 'wrap' }}>
-              <TrendingUp size={17} color="var(--accent-cyan)" />
+              <TrendingUp size={16} color="var(--accent-cyan)" />
               <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: '#F1F5F9' }}>Projeção de fechamento do mês</h3>
               <Tip text={PACE_TIP} />
             </div>
@@ -320,12 +320,12 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
         <div className="glass-panel" style={{ padding: 'var(--space-6)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <DollarSign size={18} color="var(--accent-green)" />
+              <DollarSign size={20} color="var(--accent-green)" />
               Últimas vendas confirmadas
             </h3>
             {showCrmLink && (
               <Button onClick={() => onNavigateToTab('crm', 'sales')} size="sm">
-                Ver todas no CRM <ArrowRight size={13} />
+                Ver todas no CRM <ArrowRight size={14} />
               </Button>
             )}
           </div>
@@ -363,7 +363,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
         <div className="glass-panel" style={{ padding: 'var(--space-6)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Flame size={18} color="var(--accent-amber)" />
+              <Flame size={20} color="var(--accent-amber)" />
               Temperatura da Base
             </h3>
             <span className="badge badge-cyan">{int(temp.total)} {temp.total === 1 ? 'lead' : 'leads'}</span>

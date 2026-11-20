@@ -98,7 +98,7 @@ export function PostCard(p: {
           <span className="o-xs o-muted o-num">{data}</span>
           {post.maturando && (
             <span className="o-badge o-badge--info" title={GLOSSARY.maturando.tooltip}>
-              <Hourglass size={11} aria-hidden="true" /> {GLOSSARY.maturando.label}
+              <Hourglass size={14} aria-hidden="true" /> {GLOSSARY.maturando.label}
             </span>
           )}
           {post.impulsionado === true && <span className="o-badge">Impulsionado</span>}
@@ -183,7 +183,7 @@ export function PostCard(p: {
       )}
       {link && (
         <a href={link} target="_blank" rel="noopener noreferrer" className="o-link o-small" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', minHeight: 28 }}>
-          Ver no Instagram <ExternalLink size={12} aria-hidden="true" />
+          Ver no Instagram <ExternalLink size={14} aria-hidden="true" />
           <span className="o-sr-only"> (abre em nova aba)</span>
         </a>
       )}

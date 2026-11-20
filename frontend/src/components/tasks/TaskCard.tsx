@@ -94,7 +94,7 @@ export function TaskCard({
                 gap: '3px',
               }}
             >
-              <AlertCircle size={11} /> Atrasada
+              <AlertCircle size={14} /> Atrasada
             </span>
           )}
           {areaInfo && (
@@ -147,7 +147,7 @@ export function TaskCard({
                 gap: '3px',
               }}
             >
-              <Repeat size={10} /> Recorrente
+              <Repeat size={14} /> Recorrente
             </span>
           )}
         </div>
@@ -187,7 +187,7 @@ export function TaskCard({
             gap: 'var(--space-1)',
           }}
         >
-          <Clock size={12} />
+          <Clock size={14} />
           <span><strong>Esperando:</strong> {task.waitingReason}</span>
         </div>
       )}
@@ -195,7 +195,7 @@ export function TaskCard({
       {/* Client indicator in Agency Scope */}
       {isAgencyScope && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)' }}>
-          <Building2 size={12} />
+          <Building2 size={14} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {task.clientName || 'Interna (Agência)'}
           </span>
@@ -217,21 +217,21 @@ export function TaskCard({
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           {totalChecklists > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: doneChecklists === totalChecklists ? 'var(--accent-green)' : 'inherit' }}>
-              <CheckSquare size={13} />
+              <CheckSquare size={14} />
               <span>{doneChecklists}/{totalChecklists}</span>
             </div>
           )}
 
           {Boolean(task.commentCount && task.commentCount > 0) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: 'var(--accent-purple)' }}>
-              <MessageSquare size={12} />
+              <MessageSquare size={14} />
               <span>{task.commentCount}</span>
             </div>
           )}
 
           {timeTrackingEnabled && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: 'var(--accent-cyan)' }}>
-              <Clock size={11} />
+              <Clock size={14} />
               <span>{task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m</span>
             </div>
           )}
@@ -246,7 +246,7 @@ export function TaskCard({
                 fontWeight: task.isOverdue ? 700 : 400,
               }}
             >
-              {task.isOverdue ? <AlertCircle size={13} /> : <Clock size={13} />}
+              {task.isOverdue ? <AlertCircle size={14} /> : <Clock size={14} />}
               <span>{task.dueDate.split('-').reverse().slice(0, 2).join('/')}</span>
             </div>
           )}
@@ -296,7 +296,7 @@ export function TaskCard({
                 color: 'var(--text-dim)',
               }}
             >
-              <User size={12} />
+              <User size={14} />
             </span>
           )}
         </div>

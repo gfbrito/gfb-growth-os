@@ -149,7 +149,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
               onClick={onBack}
               style={{ display: 'flex' }}
             >
-              <ArrowLeft size={15} /> Voltar aos Lançamentos
+              <ArrowLeft size={16} /> Voltar aos Lançamentos
             </Button>
 
             <div>
@@ -171,7 +171,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
                   title="Copiar link"
                   style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '2px' }}
                 >
-                  {copiedLink ? <Check size={13} color="var(--accent-green)" /> : <Copy size={13} />}
+                  {copiedLink ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
                 </button>
                 <a
                   href={`/l/${launch.slug}`}
@@ -180,7 +180,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
                   title="Testar link público"
                   style={{ color: 'var(--text-dim)', display: 'flex', alignItems: 'center' }}
                 >
-                  <ExternalLink size={13} />
+                  <ExternalLink size={14} />
                 </a>
               </div>
             </div>

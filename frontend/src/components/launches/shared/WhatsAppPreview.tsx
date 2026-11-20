@@ -123,7 +123,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
               }}
             >
               <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Play size={18} fill="#fff" color="#fff" />
+                <Play size={20} fill="#fff" color="#fff" />
               </div>
             </div>
           )}
@@ -142,7 +142,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
 
           {data.type === 'DOCUMENT' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', background: 'rgba(0,0,0,0.15)', padding: 'var(--space-2)', borderRadius: 'var(--radius-sm)', marginBottom: '6px' }}>
-              <FileText size={22} color="#25D366" />
+              <FileText size={20} color="#25D366" />
               <div style={{ flex: 1, overflow: 'hidden' }}>
                 <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   documento-exclusivo.pdf

@@ -179,7 +179,7 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
                   <>
                     {' · '}
                     <a href={concUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--o-info)', whiteSpace: 'nowrap' }}>
-                      Ver publicação <ExternalLink size={11} aria-hidden="true" />
+                      Ver publicação <ExternalLink size={14} aria-hidden="true" />
                       <span className="o-sr-only"> (abre o Instagram em nova aba)</span>
                     </a>
                   </>

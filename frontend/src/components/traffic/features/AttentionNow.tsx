@@ -44,7 +44,7 @@ function AlertItem({ a, dest }: { a: AlertaDTO; dest: Destino }) {
       <div className="t-alert-body">
         <div className="o-row" style={{ gap: 'var(--space-2)' }}>
           <span className={`o-badge ${GRAVIDADE_BADGE[a.gravidade]}`}>
-            {a.gravidade === 'critico' && <AlertTriangle size={11} aria-hidden="true" />}
+            {a.gravidade === 'critico' && <AlertTriangle size={14} aria-hidden="true" />}
             {GRAVIDADE_LABEL[a.gravidade]}
           </span>
           <span className="t-alert-title">{a.titulo}</span>
@@ -59,7 +59,7 @@ function AlertItem({ a, dest }: { a: AlertaDTO; dest: Destino }) {
       {dest && (
         <button type="button" className="o-btn o-btn--ghost t-alert-go" onClick={dest.go}>
           {dest.label}
-          <ChevronRight size={15} aria-hidden="true" />
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
       )}
     </li>

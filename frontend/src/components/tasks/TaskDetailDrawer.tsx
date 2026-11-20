@@ -620,7 +620,7 @@ export function TaskDetailDrawer({
                 style={{ display: 'flex' }}
                 title="Editar Tarefa"
               >
-                <Edit3 size={13} />
+                <Edit3 size={14} />
                 <span>Editar</span>
               </Button>
             )}
@@ -630,12 +630,12 @@ export function TaskDetailDrawer({
                 onClick={handleDeleteTask}
                 title="Excluir Tarefa"
               >
-                <Trash2 size={13} />
+                <Trash2 size={14} />
               </Button>
             )}
 
             <Button variant="ghost" iconOnly onClick={onClose} aria-label="Fechar">
-              <X size={18} />
+              <X size={20} />
             </Button>
           </div>
         </div>
@@ -805,7 +805,7 @@ export function TaskDetailDrawer({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                <AlertCircle size={18} color="#F59E0B" />
+                <AlertCircle size={20} color="#F59E0B" />
                 <div>
                   <div style={{ fontWeight: 800, color: 'var(--white)', fontSize: 'var(--fs-base)' }}>
                     Aprovação Pendente
@@ -1155,7 +1155,7 @@ export function TaskDetailDrawer({
                             padding: '2px',
                           }}
                         >
-                          <ArrowUp size={13} />
+                          <ArrowUp size={14} />
                         </button>
                         <button
                           type="button"
@@ -1169,7 +1169,7 @@ export function TaskDetailDrawer({
                             padding: '2px',
                           }}
                         >
-                          <ArrowDown size={13} />
+                          <ArrowDown size={14} />
                         </button>
                         <button
                           type="button"
@@ -1183,7 +1183,7 @@ export function TaskDetailDrawer({
                           }}
                           title="Remover item"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     )}
@@ -1254,7 +1254,7 @@ export function TaskDetailDrawer({
                   size="sm"
                   style={{ display: 'flex' }}
                 >
-                  <Plus size={12} /> {showAddAttachment ? 'Cancelar' : 'Novo Anexo'}
+                  <Plus size={14} /> {showAddAttachment ? 'Cancelar' : 'Novo Anexo'}
                 </Button>
               )}
             </div>
@@ -1346,7 +1346,7 @@ export function TaskDetailDrawer({
                       }}
                       title="Remover anexo"
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} />
                     </button>
                   )}
                 </div>
@@ -1432,7 +1432,7 @@ export function TaskDetailDrawer({
                   variant="primary"
                   style={{ display: 'flex' }}
                 >
-                  <Send size={13} /> Comentar
+                  <Send size={14} /> Comentar
                 </Button>
               </div>
             </form>

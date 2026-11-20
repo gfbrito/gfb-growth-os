@@ -97,7 +97,7 @@ export function ScheduleActionModal({
                       textAlign: 'left',
                     }}
                   >
-                    <Icon size={18} />
+                    <Icon size={20} />
                     <div>
                       <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{item.label}</div>
                       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{item.desc}</div>

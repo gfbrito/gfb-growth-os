@@ -101,7 +101,7 @@ export function Modal(p: {
               {p.description && <p id={descId} className="o-card-sub" style={{ marginTop: 'var(--space-1)' }}>{p.description}</p>}
             </div>
             <button type="button" className="o-btn o-btn--ghost o-btn--icon" aria-label="Fechar" onClick={p.onClose}>
-              <X size={18} aria-hidden="true" />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
           <div className={p.printable ? 'o-modal-body o-print-area' : 'o-modal-body'}>{p.children}</div>

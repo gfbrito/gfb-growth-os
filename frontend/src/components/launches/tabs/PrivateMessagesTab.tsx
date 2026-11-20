@@ -69,7 +69,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
               color: 'var(--accent-amber)',
             }}
           >
-            <ShieldAlert size={22} />
+            <ShieldAlert size={20} />
           </div>
           <div>
             <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Políticas de Disparo Privado (1 a 1)</h4>
@@ -84,7 +84,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
           variant="primary"
           style={{ display: 'flex' }}
         >
-          <Plus size={15} /> Nova Mensagem no Privado
+          <Plus size={16} /> Nova Mensagem no Privado
         </Button>
       </div>
 

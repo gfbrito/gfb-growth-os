@@ -31,7 +31,7 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
       <div className="o-row" style={{ gap: 'var(--space-2)' }}>
         {sla && (
           <span className={`o-badge ${sla.cls}`}>
-            <sla.Icon size={12} aria-hidden="true" />
+            <sla.Icon size={14} aria-hidden="true" />
             <span className="o-sr-only">Prazo de resposta: </span>{sla.label}
           </span>
         )}
@@ -47,7 +47,7 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
             @{c.usuario}
             {c.likeCount > 0 && (
               <span className="o-xs o-muted" style={{ fontWeight: 500, marginLeft: 'var(--space-2)' }}>
-                <Heart size={11} aria-hidden="true" style={{ verticalAlign: -1 }} /> {fmtInt(c.likeCount)} <span className="o-sr-only">curtidas</span>
+                <Heart size={14} aria-hidden="true" style={{ verticalAlign: -1 }} /> {fmtInt(c.likeCount)} <span className="o-sr-only">curtidas</span>
               </span>
             )}
           </div>
@@ -61,7 +61,7 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
               <>
                 {' · '}
                 <a className="o-link" href={link} target="_blank" rel="noopener noreferrer">
-                  ver post <ExternalLink size={11} aria-hidden="true" style={{ verticalAlign: -1 }} />
+                  ver post <ExternalLink size={14} aria-hidden="true" style={{ verticalAlign: -1 }} />
                   <span className="o-sr-only"> (abre em nova aba)</span>
                 </a>
               </>

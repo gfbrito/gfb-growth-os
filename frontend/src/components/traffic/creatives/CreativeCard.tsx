@@ -22,7 +22,7 @@ export function creativeTitle(c: { titulo: string | null; tipo: CriativoCard['ti
 export function DynamicBadge(p: { n: number }) {
   return (
     <span className="o-badge o-badge--info" title={p.n > 1 ? `Anúncio dinâmico com ${p.n} vídeos/imagens: os números deste cartão juntam todos eles.` : 'Anúncio dinâmico (a Meta varia textos/formatos) com um único arquivo de mídia.'}>
-      <Layers size={11} aria-hidden="true" />{p.n > 1 ? `Dinâmico · ${p.n} ativos` : 'Dinâmico'}
+      <Layers size={14} aria-hidden="true" />{p.n > 1 ? `Dinâmico · ${p.n} ativos` : 'Dinâmico'}
     </span>
   );
 }

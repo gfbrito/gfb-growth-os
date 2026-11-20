@@ -60,12 +60,12 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
   const footer = (
     <div style={{ display: 'flex', gap: 'var(--o-s2)', flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
       <button type="button" className="o-btn o-btn--ghost" onClick={() => state.reload()} disabled={state.loading}>
-        <RefreshCw size={13} aria-hidden="true" className={state.loading ? 'animate-spin' : undefined} />
+        <RefreshCw size={14} aria-hidden="true" className={state.loading ? 'animate-spin' : undefined} />
         Atualizar
       </button>
       {ctx.canTriggerSync && (
         <button type="button" className="o-btn o-btn--primary" onClick={sincronizar} disabled={syncing}>
-          <CloudDownload size={13} aria-hidden="true" />
+          <CloudDownload size={14} aria-hidden="true" />
           {syncing ? 'Iniciando…' : 'Sincronizar agora'}
         </button>
       )}
@@ -145,7 +145,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                                 color: ui.color, background: ui.bg, padding: '2px 8px', borderRadius: 'var(--o-r-chip)', whiteSpace: 'nowrap',
                               }}
                             >
-                              <ui.Icon size={12} aria-hidden="true" /> {ui.label}
+                              <ui.Icon size={14} aria-hidden="true" /> {ui.label}
                             </span>
                           </li>
                         );

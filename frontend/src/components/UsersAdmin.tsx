@@ -632,7 +632,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
           </p>
         </div>
         <Button type="button" variant="primary" onClick={() => setEditing('new')}>
-          <Plus size={15} />
+          <Plus size={16} />
           Novo usuário
         </Button>
       </div>
@@ -712,7 +712,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                     <td style={{ padding: 'var(--space-3) var(--space-4)', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {canEdit && (
                         <Button type="button" size="sm" onClick={() => setEditing(u)} title="Editar" aria-label={`Editar ${u.name}`} style={{ marginLeft: '6px' }}>
-                          <Pencil size={13} />
+                          <Pencil size={14} />
                         </Button>
                       )}
                       {canEdit && !isSelf && (
@@ -724,7 +724,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                           aria-label={`${u.isActive ? 'Desativar' : 'Reativar'} ${u.name}`}
                           style={{ marginLeft: '6px' }}
                         >
-                          {u.isActive ? <UserX size={13} /> : <UserCheck size={13} />}
+                          {u.isActive ? <UserX size={14} /> : <UserCheck size={14} />}
                         </Button>
                       )}
                     </td>

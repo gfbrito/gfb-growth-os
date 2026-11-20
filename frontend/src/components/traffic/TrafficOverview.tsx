@@ -32,7 +32,7 @@ function PeriodHeader(p: { d: VisaoGeralResponse }) {
         {resultado.motivo && <InfoTip text={resultado.motivo} label="Por que este resultado?" />}
         {p.d.ao_vivo_em && periodo.inclui_hoje && (
           <span className="o-small o-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-            <Radio size={12} aria-hidden="true" /> hoje ao vivo às {fmtTimeBRT(p.d.ao_vivo_em)}
+            <Radio size={14} aria-hidden="true" /> hoje ao vivo às {fmtTimeBRT(p.d.ao_vivo_em)}
           </span>
         )}
       </div>

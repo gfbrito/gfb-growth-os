@@ -122,7 +122,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
-              <Plus size={15} /> {submitting ? 'Salvando...' : 'Criar Webhook'}
+              <Plus size={16} /> {submitting ? 'Salvando...' : 'Criar Webhook'}
             </Button>
           </div>
         </form>

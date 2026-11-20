@@ -75,7 +75,7 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
       </div>
       {status.canManage && (
         <Button type="button" onClick={togglePause} disabled={busy} aria-pressed={status.clientPaused}>
-          {status.clientPaused ? <PlayCircle size={15} aria-hidden="true" /> : <PauseCircle size={15} aria-hidden="true" />}{' '}
+          {status.clientPaused ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{' '}
           {status.clientPaused ? 'Soltar freio de envios' : 'Pausar envios deste cliente'}
         </Button>
       )}

@@ -371,7 +371,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                       style={{ display: 'flex' }}
                     >
                       <Users size={14} /> Participantes
-                      {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </Button>
 
                     {canManage && <Button
@@ -381,7 +381,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                       variant="ghost" iconOnly
                       style={{ background: 'transparent', color: 'var(--accent-rose)' }}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={16} />
                     </Button>}
                   </div>
                 </div>

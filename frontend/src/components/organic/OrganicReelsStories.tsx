@@ -32,7 +32,7 @@ function LinkInstagram({ url }: { url: string | null }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" aria-label="Ver no Instagram (abre em nova aba)"
       style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--o-info)' }}>
-      <ExternalLink size={13} aria-hidden="true" /> Ver
+      <ExternalLink size={14} aria-hidden="true" /> Ver
     </a>
   );
 }
@@ -156,7 +156,7 @@ export function OrganicReels() {
               subtitle="A Meta não informa a duração dos vídeos nem a taxa de pulo pela API."
               actions={
                 <button type="button" className="o-btn o-btn--ghost" onClick={exportar}>
-                  <Download size={13} aria-hidden="true" /> Exportar CSV
+                  <Download size={14} aria-hidden="true" /> Exportar CSV
                 </button>
               }
             >

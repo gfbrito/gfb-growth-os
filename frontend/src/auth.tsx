@@ -221,7 +221,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
               border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
           >
-            <TrendingUp size={19} color="var(--accent-green)" />
+            <TrendingUp size={20} color="var(--accent-green)" />
           </div>
           <span style={{ fontWeight: 800, fontSize: 'var(--fs-xl)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
             GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
@@ -274,7 +274,7 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)' }}>
-        <Loader2 size={22} color="var(--accent-green)" className="animate-spin" />
+        <Loader2 size={20} color="var(--accent-green)" className="animate-spin" />
       </div>
     );
   }

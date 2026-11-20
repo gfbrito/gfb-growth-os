@@ -443,7 +443,7 @@ export function ConversionRulesView({
                 gap: 'var(--space-1)',
               }}
             >
-              {!isAgency && <Lock size={12} />}
+              {!isAgency && <Lock size={14} />}
               {clientData?.simulationMode ? 'LIGADO (SEGURO)' : 'PRODUÇÃO REAL'}
             </button>
             {clientData?.metaTargets && (
@@ -674,7 +674,7 @@ export function ConversionRulesView({
                     <td style={{ padding: '14px 16px' }}>
                       {rule.requiresConfirmation ? (
                         <span style={{ color: '#f59e0b', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                          <ShieldAlert size={12} /> Exige Aprovação
+                          <ShieldAlert size={14} /> Exige Aprovação
                         </span>
                       ) : (
                         <span style={{ color: '#10b981', fontSize: 'var(--fs-sm)' }}>Automático</span>
@@ -687,14 +687,14 @@ export function ConversionRulesView({
                             onClick={() => handleOpenEditModal(rule)}
                             title="Editar"
                           >
-                            <Edit2 size={15} />
+                            <Edit2 size={16} />
                           </Button>
                           <Button variant="ghost" size="sm" iconOnly
                             onClick={() => handleDeleteRule(rule.id)}
                             style={{ color: '#ef4444' }}
                             title="Excluir"
                           >
-                            <Trash2 size={15} />
+                            <Trash2 size={16} />
                           </Button>
                         </div>
                       ) : (
@@ -924,7 +924,7 @@ export function ConversionRulesView({
             }}
           >
             <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Play size={18} color="#06b6d4" />
+              <Play size={20} color="#06b6d4" />
               Simulador de Mensagem de WhatsApp
             </h3>
             <p style={{ margin: 0, fontSize: 'var(--fs-md)', color: '#94a3b8' }}>

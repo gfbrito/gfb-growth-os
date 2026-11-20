@@ -358,7 +358,7 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
           Perguntas — emoji, rótulo e ordem na mensagem (em branco = sugestão em cinza)
         </div>
         {!questions ? (
-          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}><Spinner size={12} /> Carregando perguntas…</div>
+          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}><Spinner size={14} /> Carregando perguntas…</div>
         ) : !rows.length ? (
           <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>Nenhum lead baixado deste formulário ainda.</div>
         ) : (
@@ -366,8 +366,8 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
             {rows.map((r, i) => (
               <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '16px 52px minmax(0,1fr) 68px', gap: 'var(--space-2)', alignItems: 'center', opacity: r.hidden ? 0.45 : 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={13} /></Button>
-                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={13} /></Button>
+                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={14} /></Button>
+                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={14} /></Button>
                 </div>
                 <input className="gfb-input" style={{ textAlign: 'center' }} value={r.emoji ?? ''} placeholder={defaultEmoji(r.key)} maxLength={16} onChange={(e) => update(i, { emoji: e.target.value })} aria-label="Emoji" />
                 <div style={{ minWidth: 0 }}>
@@ -548,7 +548,7 @@ export function LeadNotifyAdmin() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
       <div>
         <h2 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
-          <Bell size={18} /> Avisos de novos leads
+          <Bell size={20} /> Avisos de novos leads
         </h2>
         <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', margin: 'var(--space-1) 0 0' }}>
           Cada lead novo do Meta Lead Ads vira um aviso no painel, no WhatsApp e no e-mail do cliente. O lead chega na sincronização (a cada 30 min, das 7h às 23h).

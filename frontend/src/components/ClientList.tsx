@@ -71,7 +71,7 @@ function StatusBadge({ status }: { status: string }) {
         letterSpacing: '0.02em',
       }}
     >
-      <Circle size={6} fill={config.color} color={config.color} />
+      <Circle size={14} fill={config.color} color={config.color} />
       {config.label}
     </span>
   );
@@ -104,7 +104,7 @@ function HealthCell({ row }: { row: PortfolioRow }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: 'var(--fs-sm)', paddingRight: 'var(--space-2)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1) var(--space-3)', alignItems: 'center' }}>
         <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-          <Shield size={12} aria-hidden="true" />
+          <Shield size={14} aria-hidden="true" />
           {tk.text}{row.token === 'expiring' && row.tokenDaysLeft !== null ? ` (${row.tokenDaysLeft} d)` : ''}
         </span>
         {row.criticalAlerts > 0 && (
@@ -222,7 +222,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               color: '#0EA5E9',
             }}
           >
-            <Users size={22} />
+            <Users size={20} />
           </div>
           <div>
             <h1
@@ -553,7 +553,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                         fontWeight: 600,
                       }}
                     >
-                      <Shield size={12} />
+                      <Shield size={14} />
                       Conectado
                     </span>
                   ) : (
@@ -573,7 +573,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                     title="Abrir o painel deste cliente"
                     style={{ background: 'rgba(225, 48, 108, 0.15)', border: '1px solid rgba(225, 48, 108, 0.3)', color: '#F472B6' }}
                   >
-                    <InstagramIcon size={12} color="#F472B6" />
+                    <InstagramIcon size={14} color="#F472B6" />
                     Abrir
                   </Button>
 

@@ -78,7 +78,7 @@ export function PartialBadge(p: { children: React.ReactNode; tone?: 'warn' | 'in
   const tone = p.tone ?? 'warn';
   return (
     <span className={`o-badge o-badge--${tone}`}>
-      {tone === 'warn' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
+      {tone === 'warn' ? <AlertTriangle size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}
       {p.children}
     </span>
   );

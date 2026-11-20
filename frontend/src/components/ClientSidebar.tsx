@@ -287,7 +287,7 @@ export function ClientSidebar({
               onClick={onRequestClose}
               aria-label="Fechar menu"
             >
-              <X size={18} />
+              <X size={20} />
             </button>
           )}
           <img
@@ -351,7 +351,7 @@ export function ClientSidebar({
                       color: isActive ? 'var(--accent-cyan)' : 'currentColor',
                     }}
                   >
-                    <Icon size={15} strokeWidth={isActive ? 2 : 1.75} />
+                    <Icon size={16} strokeWidth={isActive ? 2 : 1.75} />
                   </div>
                   <div>
                     <div style={{ fontSize: 'var(--fs-md)', fontWeight: isActive ? 700 : 600, color: isActive ? 'var(--white)' : 'inherit' }}>
@@ -542,10 +542,10 @@ export function ClientSidebar({
             }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <ArrowLeft size={13} color="var(--accent-green)" />
+              <ArrowLeft size={14} color="var(--accent-green)" />
               Voltar à Agência Master
             </span>
-            <ChevronRight size={13} />
+            <ChevronRight size={14} />
           </button>
         )}
 

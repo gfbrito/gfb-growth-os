@@ -117,7 +117,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
           variant="primary"
           style={{ display: 'flex' }}
         >
-          <Plus size={15} /> Agendar Ação em Massa
+          <Plus size={16} /> Agendar Ação em Massa
         </Button>
       </div>
 

@@ -56,7 +56,7 @@ function Form({ d, onSaved }: { d: LeadsDatasetResponse; onSaved: () => void }) 
     <div className="o-stack" style={{ gap: 'var(--o-s3)' }}>
       {!d.dataset_id && (
         <p role="status" className="o-small" style={{ margin: 0, color: 'var(--o-warn)' }}>
-          <AlertTriangle size={12} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha um conjunto de dados abaixo.
+          <AlertTriangle size={14} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha um conjunto de dados abaixo.
         </p>
       )}
       {d.erro_lista && (
@@ -99,8 +99,8 @@ function Form({ d, onSaved }: { d: LeadsDatasetResponse; onSaved: () => void }) 
       {teste && (
         <p role={teste.ok ? 'status' : 'alert'} className="o-small" style={{ margin: 0, color: teste.ok ? 'var(--o-pos)' : 'var(--o-neg)', overflowWrap: 'anywhere' }}>
           {teste.ok
-            ? <><CheckCircle2 size={12} aria-hidden="true" /> Teste enviado{teste.eventos_recebidos !== null ? ` (${teste.eventos_recebidos} evento recebido pela Meta)` : ''}. Confira na aba Testar eventos do Gerenciador de Eventos{teste.codigo_teste ? `, procurando pelo código ${teste.codigo_teste}` : ''}.</>
-            : <><AlertTriangle size={12} aria-hidden="true" /> O teste falhou: {teste.erro ?? 'erro desconhecido'}</>}
+            ? <><CheckCircle2 size={14} aria-hidden="true" /> Teste enviado{teste.eventos_recebidos !== null ? ` (${teste.eventos_recebidos} evento recebido pela Meta)` : ''}. Confira na aba Testar eventos do Gerenciador de Eventos{teste.codigo_teste ? `, procurando pelo código ${teste.codigo_teste}` : ''}.</>
+            : <><AlertTriangle size={14} aria-hidden="true" /> O teste falhou: {teste.erro ?? 'erro desconhecido'}</>}
         </p>
       )}
     </div>

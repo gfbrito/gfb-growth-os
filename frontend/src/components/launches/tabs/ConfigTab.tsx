@@ -105,7 +105,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         {/* Card 1: Informações Gerais */}
         <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
-            <Settings size={18} color="var(--accent-cyan)" />
+            <Settings size={20} color="var(--accent-cyan)" />
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
           </div>
 
@@ -174,7 +174,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         {/* Card 2: Regras dos Grupos & Auto-Criação */}
         <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
-            <Layers size={18} color="var(--accent-green)" />
+            <Layers size={20} color="var(--accent-green)" />
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
           </div>
 
@@ -259,7 +259,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         {/* Card 3: IA do Lançamento */}
         <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
-            <Bot size={18} color="var(--accent-cyan)" />
+            <Bot size={20} color="var(--accent-cyan)" />
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
           </div>
 

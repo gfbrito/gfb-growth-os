@@ -130,7 +130,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
         }}
       >
         <div style={{ position: 'relative', flex: 1, minWidth: '240px', maxWidth: '380px' }}>
-          <Search size={15} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+          <Search size={16} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
             className="gfb-input"
@@ -248,7 +248,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                     title="Copiar Link"
                     style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '2px' }}
                   >
-                    {copiedId === l.id ? <Check size={13} color="var(--accent-green)" /> : <Copy size={13} />}
+                    {copiedId === l.id ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
                   </button>
                 </div>
 

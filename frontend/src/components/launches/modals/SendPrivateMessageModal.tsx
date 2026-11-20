@@ -136,7 +136,7 @@ export function SendPrivateMessageModal({
               Cancelar
             </Button>
             <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
-              <Send size={15} /> {submitting ? 'Iniciando...' : 'Iniciar Disparo Privado'}
+              <Send size={16} /> {submitting ? 'Iniciando...' : 'Iniciar Disparo Privado'}
             </Button>
           </div>
         </form>

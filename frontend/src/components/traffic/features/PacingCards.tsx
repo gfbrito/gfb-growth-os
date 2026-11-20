@@ -96,7 +96,7 @@ function Arrow(p: { atual: number | null; anterior: number | null; maiorEhBom: b
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : ArrowRight;
   return (
     <span className={`o-var ${good === null ? 'o-var--neutral' : good ? 'o-var--good' : 'o-var--bad'}`}>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span className="o-sr-only">{dir === 'up' ? 'aumento' : dir === 'down' ? 'queda' : 'estável'}: </span>
       <span className="o-num">{fmtSigned(ch, 1)}%</span>
     </span>

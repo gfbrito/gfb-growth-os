@@ -109,7 +109,7 @@ export function MarkersCard() {
                 <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{m.texto}</span>
                 {ctx.podeEditar && (
                   <button type="button" className="o-btn o-btn--ghost o-btn--icon" onClick={() => { setErroExcluir(null); setExcluir(m); }} aria-label={`Excluir marco de ${fmtDateBR(m.data)}`}>
-                    <Trash2 size={15} aria-hidden="true" />
+                    <Trash2 size={16} aria-hidden="true" />
                   </button>
                 )}
               </li>

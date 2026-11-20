@@ -131,7 +131,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
               color: 'var(--accent-cyan)',
             }}
           >
-            <Bot size={22} />
+            <Bot size={20} />
           </div>
           <div>
             <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Central de Atendimento IA</h4>
@@ -303,14 +303,14 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                         disabled={isActing}
                         style={{ display: 'flex' }}
                       >
-                        <EyeOff size={13} /> Ignorar
+                        <EyeOff size={14} /> Ignorar
                       </Button>
                       <Button variant="danger"
                         onClick={() => handleReject(msg.id)}
                         disabled={isActing}
                         style={{ display: 'flex' }}
                       >
-                        <XCircle size={13} /> Rejeitar
+                        <XCircle size={14} /> Rejeitar
                       </Button>
                       <Button
                         onClick={() => handleSend(msg.id)}
@@ -318,7 +318,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                         variant="primary"
                         style={{ display: 'flex' }}
                       >
-                        <Send size={13} /> Enviar Resposta
+                        <Send size={14} /> Enviar Resposta
                       </Button>
                     </div>
                   )}

@@ -153,7 +153,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               </div>
             </div>
             <Button onClick={handleSuggestAiReply} size="sm">
-              <Zap size={12} color="var(--accent-cyan)" /> Sugestão de Resposta
+              <Zap size={14} color="var(--accent-cyan)" /> Sugestão de Resposta
             </Button>
           </div>
 
@@ -177,7 +177,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                   <div>{m.text}</div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 'var(--space-1)', marginTop: 'var(--space-1)', fontSize: 'var(--fs-xs)', opacity: 0.8 }}>
                     <span>{m.time}</span>
-                    {isAgent && m.status === 'SENT' && <CheckCheck size={12} aria-label="Enviada" />}
+                    {isAgent && m.status === 'SENT' && <CheckCheck size={14} aria-label="Enviada" />}
                     {isAgent && m.status !== 'SENT' && <span>· {sendStatusLabel(m.status).label}</span>}
                   </div>
                   {isAgent && m.statusReason && m.status !== 'SENT' && (

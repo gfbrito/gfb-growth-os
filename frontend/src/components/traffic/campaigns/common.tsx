@@ -97,7 +97,7 @@ export function StatusPill(p: { status: EntityStatus; statusMeta?: string | null
   return (
     <span className="o-row" style={{ gap: 'var(--space-1)', display: 'inline-flex' }}>
       <span className={cls} title={title}>
-        <CircleDot size={10} aria-hidden="true" />
+        <CircleDot size={14} aria-hidden="true" />
         {m.label}
       </span>
       {semEntrega && (
@@ -113,7 +113,7 @@ export function LearningBadge(p: { aprendizado: Aprendizado }) {
   if (p.aprendizado === 'aprendendo') {
     return (
       <span className="o-row" style={{ gap: 2, display: 'inline-flex' }}>
-        <span className="o-badge o-badge--info"><GraduationCap size={11} aria-hidden="true" />Aprendendo</span>
+        <span className="o-badge o-badge--info"><GraduationCap size={14} aria-hidden="true" />Aprendendo</span>
         <InfoTip label="O que é fase de aprendizado?" text="A Meta ainda está aprendendo a entregar este conjunto (normalmente até cerca de 50 resultados em 7 dias). Os custos oscilam mais; evite mudanças grandes nesse período." />
       </span>
     );
@@ -121,7 +121,7 @@ export function LearningBadge(p: { aprendizado: Aprendizado }) {
   if (p.aprendizado === 'limitado') {
     return (
       <span className="o-row" style={{ gap: 2, display: 'inline-flex' }}>
-        <span className="o-badge o-badge--warn"><GraduationCap size={11} aria-hidden="true" />Aprendizado limitado</span>
+        <span className="o-badge o-badge--warn"><GraduationCap size={14} aria-hidden="true" />Aprendizado limitado</span>
         <InfoTip label="O que é aprendizado limitado?" text="O conjunto não junta resultados suficientes para sair da fase de aprendizado. Costuma pedir mais orçamento, público maior ou juntar conjuntos parecidos." />
       </span>
     );
@@ -134,7 +134,7 @@ export function ProblemsBadge(p: { problemas: string[] }) {
   const n = p.problemas.length;
   return (
     <span className="o-row" style={{ gap: 2, display: 'inline-flex' }}>
-      <span className="o-badge o-badge--neg"><AlertTriangle size={11} aria-hidden="true" />{n === 1 ? '1 problema' : `${n} problemas`}</span>
+      <span className="o-badge o-badge--neg"><AlertTriangle size={14} aria-hidden="true" />{n === 1 ? '1 problema' : `${n} problemas`}</span>
       <InfoTip label="Ver problemas informados pela Meta" text={p.problemas.join(' • ')} />
     </span>
   );
@@ -235,7 +235,7 @@ export function FadigaBadge(p: { status: FadigaStatus; motivo?: string | null; w
   const cls = m.tone === 'none' ? 'o-badge' : `o-badge o-badge--${m.tone}`;
   return (
     <span className="o-row" style={{ gap: 2, display: 'inline-flex' }}>
-      <span className={cls}>{p.status === 'fadiga' && <AlertTriangle size={11} aria-hidden="true" />}{m.label}</span>
+      <span className={cls}>{p.status === 'fadiga' && <AlertTriangle size={14} aria-hidden="true" />}{m.label}</span>
       {p.withTip !== false && <InfoTip label={`O que significa "${m.label}"?`} text={`${p.motivo || m.texto} ${TIPS.fadiga}`} />}
     </span>
   );

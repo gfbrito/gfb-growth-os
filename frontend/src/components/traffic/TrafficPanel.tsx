@@ -441,7 +441,7 @@ function SyncBar(p: {
       </div>
       {podeEditar && (
         <button type="button" className="o-btn" onClick={p.onSync} disabled={running || starting}>
-          <RefreshCw size={13} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
+          <RefreshCw size={14} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
           {running ? 'Sincronizando' : starting ? 'Atualizando…' : 'Atualizar agora'}
         </button>
       )}

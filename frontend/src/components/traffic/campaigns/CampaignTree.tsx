@@ -19,8 +19,8 @@ export interface TreeCommon {
 // ---------- header ----------
 
 function SortIcon(p: { active: boolean; dir: 'asc' | 'desc' }) {
-  if (!p.active) return <ArrowUpDown size={12} aria-hidden="true" style={{ opacity: 0.5 }} />;
-  return p.dir === 'asc' ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />;
+  if (!p.active) return <ArrowUpDown size={14} aria-hidden="true" style={{ opacity: 0.5 }} />;
+  return p.dir === 'asc' ? <ArrowUp size={14} aria-hidden="true" /> : <ArrowDown size={14} aria-hidden="true" />;
 }
 
 export function TreeHead(p: { common: TreeCommon; onSort: (k: SortKey) => void }) {

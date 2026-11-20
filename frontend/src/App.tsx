@@ -513,7 +513,7 @@ export function App({ user }: { user: AuthUser }) {
                 boxShadow: '0 1px 3px rgba(0, 0, 0, 0.4)',
               }}
             >
-              <TrendingUp size={17} color="var(--accent-green)" />
+              <TrendingUp size={16} color="var(--accent-green)" />
             </div>
             <div className="app-header__wordmark">
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
@@ -554,10 +554,10 @@ export function App({ user }: { user: AuthUser }) {
                   cursor: 'pointer',
                 }}
               >
-                <ArrowLeft size={13} />
+                <ArrowLeft size={14} />
                 Clientes
               </button>
-              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={14} color="#64748B" />
               </>)}
               {showClientSwitcher || showOwnerSwitcher ? (
                 <select
@@ -578,7 +578,7 @@ export function App({ user }: { user: AuthUser }) {
                   {activeClient.tradeName || activeClient.name}
                 </span>
               )}
-              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={14} color="#64748B" />
               <span
                 className={`app-crumbs__tab${showClientSwitcher || showOwnerSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
                 style={{

@@ -116,7 +116,7 @@ export function StoryRetention(p: { sequencia: StorySequencia }) {
                   ) : (
                     <>
                       <span className={flagged ? undefined : 'o-muted'} style={flagged ? { color: '#F5B841', fontWeight: 700 } : undefined}>
-                        {flagged && <TrendingDown size={12} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 3 }} />}
+                        {flagged && <TrendingDown size={14} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 3 }} />}
                         {perda === null ? `vs anterior: ${DASH}` : perda >= 0 ? `−${fmtPct(perda, 0)} vs anterior` : `+${fmtPct(-perda, 0)} vs anterior`}
                         {flagged && ' (queda forte)'}
                       </span>

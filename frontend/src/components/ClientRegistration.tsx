@@ -596,7 +596,7 @@ function TabDados({
             value={form.name}
             onChange={(v) => updateField('name', v)}
             placeholder="Ex: GFB Digital Marketing Ltda"
-            icon={<Building2 size={15} />}
+            icon={<Building2 size={16} />}
           />
         </Field>
         <Field label="Nome Fantasia">
@@ -632,7 +632,7 @@ function TabDados({
             value={form.contactName}
             onChange={(v) => updateField('contactName', v)}
             placeholder="Nome do responsável"
-            icon={<User size={15} />}
+            icon={<User size={16} />}
           />
         </Field>
         <Field label="Cargo">
@@ -647,7 +647,7 @@ function TabDados({
             value={form.whatsapp}
             onChange={(v) => updateField('whatsapp', formatPhone(v))}
             placeholder="(00) 00000-0000"
-            icon={<Phone size={15} />}
+            icon={<Phone size={16} />}
           />
         </Field>
         <Field label="E-mail">
@@ -656,7 +656,7 @@ function TabDados({
             onChange={(v) => updateField('email', v)}
             placeholder="contato@empresa.com"
             type="email"
-            icon={<Mail size={15} />}
+            icon={<Mail size={16} />}
           />
         </Field>
         <Field label="Telefone fixo">
@@ -750,7 +750,7 @@ function TabDados({
             value={form.website}
             onChange={(v) => updateField('website', v)}
             placeholder="https://seusite.com.br"
-            icon={<Globe size={15} />}
+            icon={<Globe size={16} />}
           />
         </Field>
         <Field label="Instagram">
@@ -758,7 +758,7 @@ function TabDados({
             value={form.instagramHandle}
             onChange={(v) => updateField('instagramHandle', v)}
             placeholder="@perfil"
-            icon={<InstagramIcon size={15} />}
+            icon={<InstagramIcon size={16} />}
           />
         </Field>
         <Field label="Status">
@@ -793,7 +793,7 @@ function TabDados({
             value={form.relationshipStartDate}
             onChange={(v) => updateField('relationshipStartDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
       </Section>
@@ -864,7 +864,7 @@ function TabContrato({
             value={form.billingEmail}
             onChange={(v) => updateField('billingEmail', v)}
             placeholder="financeiro@empresa.com"
-            icon={<Mail size={15} />}
+            icon={<Mail size={16} />}
             type="email"
           />
         </Field>
@@ -884,7 +884,7 @@ function TabContrato({
             value={form.contractStartDate}
             onChange={(v) => updateField('contractStartDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
         <Field label="Fim do contrato">
@@ -892,7 +892,7 @@ function TabContrato({
             value={form.contractEndDate}
             onChange={(v) => updateField('contractEndDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
         <Field label="Duração (meses)">
@@ -1198,7 +1198,7 @@ function TabIntegracoes({
                       : 'Token salvo. Deixe em branco para manter.'
                     : 'EAAxxxxxxxxxxxxxxx...'
                 }
-                icon={<Shield size={15} />}
+                icon={<Shield size={16} />}
               />
             </div>
             <Button variant="primary"
@@ -1258,7 +1258,7 @@ function TabIntegracoes({
                       justifyContent: 'center',
                     }}
                   >
-                    <CheckCircle2 size={18} color="#10B981" />
+                    <CheckCircle2 size={20} color="#10B981" />
                   </div>
                   <div>
                     <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: 'var(--fs-lg)' }}>
@@ -1285,7 +1285,7 @@ function TabIntegracoes({
                       color: '#0EA5E9',
                     }}
                   >
-                    <Building2 size={13} />
+                    <Building2 size={14} />
                     <span>BM: {validationResult.businesses[0].name}</span>
                   </div>
                 )}
@@ -1574,7 +1574,7 @@ function TabIntegracoes({
                                   justifyContent: 'center',
                                 }}
                               >
-                                <InstagramIcon size={18} color="#E879F9" />
+                                <InstagramIcon size={20} color="#E879F9" />
                               </div>
                               <div>
                                 <div
@@ -1637,7 +1637,7 @@ function TabIntegracoes({
                 gap: 'var(--space-3)',
               }}
             >
-              <AlertCircle size={18} color="#F43F5E" />
+              <AlertCircle size={20} color="#F43F5E" />
               <div>
                 <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                   {usedStoredToken ? 'Não foi possível consultar a Meta com o token salvo' : 'Token inválido'}
@@ -2054,7 +2054,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 color: isEditing ? '#0EA5E9' : 'var(--accent-green)',
               }}
             >
-              {isEditing ? <Building2 size={22} /> : <Plus size={22} />}
+              {isEditing ? <Building2 size={20} /> : <Plus size={20} />}
             </div>
             <div>
               <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
@@ -2188,7 +2188,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
               border: '1px solid rgba(244, 63, 94, 0.25)',
             }}
           >
-            <AlertCircle size={18} color="#F43F5E" />
+            <AlertCircle size={20} color="#F43F5E" />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                 Não foi possível carregar o cliente
@@ -2235,9 +2235,9 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           }}
         >
           {saveResult.success ? (
-            <CheckCircle2 size={18} color="#10B981" />
+            <CheckCircle2 size={20} color="#10B981" />
           ) : (
-            <AlertCircle size={18} color="#F43F5E" />
+            <AlertCircle size={20} color="#F43F5E" />
           )}
           <span style={{ color: saveResult.success ? 'var(--accent-green)' : '#F43F5E', fontWeight: 600 }}>
             {saveResult.message}

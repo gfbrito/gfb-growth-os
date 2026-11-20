@@ -197,7 +197,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 variant="ghost" size="sm" iconOnly
                 style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
-                <Bold size={13} />
+                <Bold size={14} />
               </Button>
               <Button
                 type="button"
@@ -206,7 +206,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 variant="ghost" size="sm" iconOnly
                 style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
-                <Italic size={13} />
+                <Italic size={14} />
               </Button>
               <Button
                 type="button"
@@ -215,7 +215,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 variant="ghost" size="sm" iconOnly
                 style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
-                <Strikethrough size={13} />
+                <Strikethrough size={14} />
               </Button>
               <Button
                 type="button"
@@ -224,7 +224,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 variant="ghost" size="sm" iconOnly
                 style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
-                <Code size={13} />
+                <Code size={14} />
               </Button>
             </div>
           </div>
@@ -268,7 +268,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 cursor: 'pointer',
               }}
             >
-              <Sparkles size={12} /> Testar Spintax
+              <Sparkles size={14} /> Testar Spintax
             </button>
           </div>
 
@@ -321,7 +321,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                     cursor: 'pointer',
                   }}
                 >
-                  <Plus size={12} /> Adicionar Opção
+                  <Plus size={14} /> Adicionar Opção
                 </button>
               )}
             </div>

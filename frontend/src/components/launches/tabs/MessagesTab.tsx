@@ -64,12 +64,12 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
   const getTypeIcon = (type: LaunchMessage['type']) => {
     switch (type) {
-      case 'TEXT': return <FileText size={15} color="var(--accent-cyan)" />;
-      case 'IMAGE': return <ImageIcon size={15} color="var(--accent-green)" />;
-      case 'VIDEO': return <VideoIcon size={15} color="var(--accent-purple)" />;
-      case 'AUDIO': return <Mic size={15} color="var(--accent-amber)" />;
-      case 'DOCUMENT': return <FileCheck size={15} color="var(--accent-cyan)" />;
-      case 'POLL': return <BarChart2 size={15} color="var(--accent-rose)" />;
+      case 'TEXT': return <FileText size={16} color="var(--accent-cyan)" />;
+      case 'IMAGE': return <ImageIcon size={16} color="var(--accent-green)" />;
+      case 'VIDEO': return <VideoIcon size={16} color="var(--accent-purple)" />;
+      case 'AUDIO': return <Mic size={16} color="var(--accent-amber)" />;
+      case 'DOCUMENT': return <FileCheck size={16} color="var(--accent-cyan)" />;
+      case 'POLL': return <BarChart2 size={16} color="var(--accent-rose)" />;
     }
   };
 
@@ -99,7 +99,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           variant="primary"
           style={{ display: 'flex' }}
         >
-          <Plus size={15} /> Nova Mensagem para os Grupos
+          <Plus size={16} /> Nova Mensagem para os Grupos
         </Button>
       </div>
 

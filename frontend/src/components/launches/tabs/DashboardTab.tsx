@@ -126,7 +126,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
               color: launch.status === 'ACTIVE' ? 'var(--accent-green)' : 'var(--accent-amber)',
             }}
           >
-            <Sparkles size={22} />
+            <Sparkles size={20} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
@@ -188,7 +188,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Leads
             </span>
-            <Users size={18} color="var(--accent-cyan)" />
+            <Users size={20} color="var(--accent-cyan)" />
           </div>
           <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalLeads ?? 0).toLocaleString('pt-BR')}
@@ -204,7 +204,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Cliques
             </span>
-            <MousePointerClick size={18} color="var(--accent-purple)" />
+            <MousePointerClick size={20} color="var(--accent-purple)" />
           </div>
           <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalClicks ?? 0).toLocaleString('pt-BR')}
@@ -220,7 +220,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Movimentação Hoje
             </span>
-            <TrendingUp size={18} color="var(--accent-green)" />
+            <TrendingUp size={20} color="var(--accent-green)" />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
             <span style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)' }}>
@@ -244,7 +244,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Taxa de Conversão
             </span>
-            <Percent size={18} color="var(--accent-amber)" />
+            <Percent size={20} color="var(--accent-amber)" />
           </div>
           <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-amber)' }}>
             {fmtPct(m.conversionRatePct)}
@@ -268,7 +268,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Layers size={18} color="var(--accent-cyan)" />
+            <Layers size={20} color="var(--accent-cyan)" />
             <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Ocupação dos Grupos VIP</h4>
           </div>
           <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>

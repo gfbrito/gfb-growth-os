@@ -462,7 +462,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)' }}>
             <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)' }}>
-              <CheckCircle2 size={11} />
+              <CheckCircle2 size={14} />
               GESTÃO DE SPRINT
             </span>
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }} aria-live="polite">
@@ -496,7 +496,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               }}
               title="Ligar ou desligar apontamento de minutos nas tarefas"
             >
-              {timeTrackingEnabled ? <ToggleRight size={18} /> : <ToggleLeft size={18} />}
+              {timeTrackingEnabled ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
               <span>Apontamento de Horas: {timeTrackingEnabled ? 'Ligado' : 'Desligado'}</span>
             </button>
           )}
@@ -650,7 +650,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 gap: 'var(--space-1)',
               }}
             >
-              <Kanban size={13} /> Quadro
+              <Kanban size={14} /> Quadro
             </button>
             <button
               onClick={() => setViewMode('LIST')}
@@ -668,7 +668,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 gap: 'var(--space-1)',
               }}
             >
-              <ListIcon size={13} /> Lista
+              <ListIcon size={14} /> Lista
             </button>
           </div>
 
@@ -791,7 +791,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               gap: 'var(--space-1)',
             }}
           >
-            <AlertCircle size={13} />
+            <AlertCircle size={14} />
             <span>Atrasadas</span>
           </button>
 
@@ -820,7 +820,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           role="alert"
           style={{ padding: 'var(--space-7)', textAlign: 'center', borderRadius: 'var(--radius-lg)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'center' }}
         >
-          <AlertCircle size={22} color="#F43F5E" />
+          <AlertCircle size={20} color="#F43F5E" />
           <div style={{ color: 'var(--white)', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
           <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>{loadError}</div>
           <Button onClick={() => loadData()} disabled={loading}>
@@ -1119,7 +1119,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                     }}
                                     style={{ display: 'flex' }}
                                   >
-                                    <Eye size={12} /> Detalhes
+                                    <Eye size={14} /> Detalhes
                                   </Button>
                                 </td>
                               </tr>
@@ -1247,7 +1247,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                             }}
                             style={{ display: 'flex' }}
                           >
-                            <Eye size={12} /> Detalhes
+                            <Eye size={14} /> Detalhes
                           </Button>
                         </td>
                       </tr>

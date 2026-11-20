@@ -49,14 +49,14 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
               variant="primary"
               style={{ flex: 1, display: 'flex', justifyContent: 'center' }}
             >
-              <Search size={15} /> {radar.isSearchingRadar ? 'Varrendo Radar...' : 'Buscar no Radar'}
+              <Search size={16} /> {radar.isSearchingRadar ? 'Varrendo Radar...' : 'Buscar no Radar'}
             </Button>
             <Button
               onClick={radar.handleImportAllRadar}
               disabled={!radar.radarConfigured || radar.radarResults.length === 0}
               style={{ display: 'flex' }}
             >
-              <UserPlus size={15} /> Importar Todos
+              <UserPlus size={16} /> Importar Todos
             </Button>
           </div>
         </div>
@@ -104,28 +104,28 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
                     <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)' }}>{item.businessName}</span>
                     {item.hasWhatsApp && <span className="badge badge-green">✓ WhatsApp Válido</span>}
                     <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                      <Star size={12} fill="currentColor" /> {item.rating} ({item.reviewCount})
+                      <Star size={14} fill="currentColor" /> {item.rating} ({item.reviewCount})
                     </span>
                   </div>
                   <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                     Contato: <strong>{item.contactName}</strong> • {item.category}
                   </div>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                    <MapPin size={12} /> {item.address}, {item.city} - {item.state} • {item.formattedPhone}
+                    <MapPin size={14} /> {item.address}, {item.city} - {item.state} • {item.formattedPhone}
                   </div>
                 </div>
 
                 <div>
                   {isImported ? (
                     <span className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                      <Check size={12} /> Importado no CRM
+                      <Check size={14} /> Importado no CRM
                     </span>
                   ) : (
                     <Button
                       onClick={() => radar.handleImportRadarLead(item)}
                       style={{ display: 'flex' }}
                     >
-                      <UserPlus size={13} /> Importar para CRM
+                      <UserPlus size={14} /> Importar para CRM
                     </Button>
                   )}
                 </div>

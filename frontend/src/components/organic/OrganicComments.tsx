@@ -56,7 +56,7 @@ function ResumoCards({ r }: { r: ComentariosResumo }) {
         badge={
           r.pctRespondidos === null ? undefined : (
             <span className={`o-badge ${noAlvo ? 'o-badge--pos' : 'o-badge--warn'}`}>
-              <Target size={12} aria-hidden="true" /> {noAlvo ? 'Na meta' : 'Abaixo da meta'}
+              <Target size={14} aria-hidden="true" /> {noAlvo ? 'Na meta' : 'Abaixo da meta'}
             </span>
           )
         }
@@ -85,21 +85,21 @@ function Sinais({ c }: { c: ComentarioDTO }) {
   if (c.sinais.lead) {
     itens.push(
       <span key="lead" className="o-badge o-badge--pos">
-        <Target size={12} aria-hidden="true" /> Sinal de compra{c.sinais.termosLead.length > 0 ? `: ${c.sinais.termosLead.join(', ')}` : ''}
+        <Target size={14} aria-hidden="true" /> Sinal de compra{c.sinais.termosLead.length > 0 ? `: ${c.sinais.termosLead.join(', ')}` : ''}
       </span>,
     );
   }
   if (c.sinais.critica) {
     itens.push(
       <span key="critica" className="o-badge o-badge--neg">
-        <AlertTriangle size={12} aria-hidden="true" /> Crítica
+        <AlertTriangle size={14} aria-hidden="true" /> Crítica
       </span>,
     );
   }
   if (c.sinais.marcouAlguem) {
     itens.push(
       <span key="marcou" className="o-badge o-badge--info">
-        <AtSign size={12} aria-hidden="true" /> Marcou alguém
+        <AtSign size={14} aria-hidden="true" /> Marcou alguém
       </span>,
     );
   }
@@ -124,7 +124,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
             )}
             {c.status === 'RESPONDIDO' && c.fonteResposta === 'meta' && (
               <span className="o-muted">
-                <MessageCircleReply size={12} aria-hidden="true" /> Respondido pelo perfil no Instagram{c.respondidoEm ? ` em ${fmtDateTimeBRT(c.respondidoEm)}` : ''}
+                <MessageCircleReply size={14} aria-hidden="true" /> Respondido pelo perfil no Instagram{c.respondidoEm ? ` em ${fmtDateTimeBRT(c.respondidoEm)}` : ''}
               </span>
             )}
             {c.status === 'RESPONDIDO' && c.fonteResposta !== 'meta' && c.respondidoEm && (
@@ -132,7 +132,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
             )}
             {c.status === 'PENDENTE' && c.sla && (
               <span className={`o-badge ${c.sla === 'atrasado' ? 'o-badge--neg' : c.sla === 'atencao' ? 'o-badge--warn' : ''}`}>
-                <Clock size={12} aria-hidden="true" /> {fmtRelative(c.timestamp)}
+                <Clock size={14} aria-hidden="true" /> {fmtRelative(c.timestamp)}
                 {c.sla === 'atrasado' ? ' (atrasado)' : c.sla === 'atencao' ? ' (atenção)' : ''}
               </span>
             )}
@@ -148,7 +148,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
               <>
                 {' · '}
                 <a href={link} target="_blank" rel="noopener noreferrer">
-                  Ver publicação <ExternalLink size={11} aria-hidden="true" />
+                  Ver publicação <ExternalLink size={14} aria-hidden="true" />
                   <span className="o-sr-only"> (abre em nova aba)</span>
                 </a>
               </>

@@ -98,7 +98,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       <div className="glass-panel" style={{ padding: 'var(--space-6)' }}>
         <div style={{ marginBottom: '18px' }}>
           <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Globe size={18} color="var(--accent-cyan)" />
+            <Globe size={20} color="var(--accent-cyan)" />
             Rastreamento de Tráfego no Link Público (/l/{launch.slug})
           </h3>
           <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
@@ -158,7 +158,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
           <div>
             <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Radio size={18} color="var(--accent-green)" />
+              <Radio size={20} color="var(--accent-green)" />
               Webhooks de Saída (Notificações em Tempo Real)
             </h3>
             <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
@@ -222,7 +222,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                     title={canManage ? undefined : `Testar webhooks: ${ATTENDANT_HINT}`}
                     style={{ display: 'flex' }}
                   >
-                    <Play size={13} />
+                    <Play size={14} />
                     {testingId === wh.id ? 'Disparando...' : 'Testar Envio'}
                   </Button>
                 </div>

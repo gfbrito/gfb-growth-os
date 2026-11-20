@@ -206,7 +206,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
           {/* Section 1: Dados Principais */}
           <div>
             <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <User size={15} /> Dados Principais
+              <User size={16} /> Dados Principais
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
               <Field label="Nome Completo *">
@@ -415,7 +415,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
           {/* Section 3: Endereço */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
             <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-purple)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <MapPin size={15} /> Endereço Completo
+              <MapPin size={16} /> Endereço Completo
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
               <Field label="CEP">

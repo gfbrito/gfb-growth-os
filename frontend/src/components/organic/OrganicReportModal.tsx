@@ -222,7 +222,7 @@ export function OrganicReportModal({ open, onClose }: { open: boolean; onClose: 
     <div className="no-print" style={{ display: 'flex', gap: 'var(--o-s2)', flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
       <button type="button" className="o-btn o-btn--ghost" onClick={onClose}>Fechar</button>
       <button type="button" className="o-btn o-btn--primary" onClick={() => window.print()} disabled={!state.data || state.loading}>
-        <Printer size={13} aria-hidden="true" /> Imprimir
+        <Printer size={14} aria-hidden="true" /> Imprimir
       </button>
     </div>
   );

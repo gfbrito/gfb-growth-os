@@ -37,11 +37,11 @@ export function WhatsAppHeader({ waSubTab, instances }: WhatsAppHeaderProps) {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
         <div className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <Radio size={12} className="animate-pulse" />
+          <Radio size={14} className="animate-pulse" />
           {instances.filter((i) => i.status === 'CONNECTED').length} Chip(s) Conectado(s)
         </div>
         <div className="badge badge-cyan" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <ShieldCheck size={12} />
+          <ShieldCheck size={14} />
           SendGate Protegido
         </div>
       </div>
