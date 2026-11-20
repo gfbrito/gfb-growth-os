@@ -251,7 +251,7 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
     where: { id, status: "PENDING" },
     data: {
       status: "APPROVED",
-      reviewedAt: nowIso(),
+      reviewedAt: new Date(),
       reviewedBy: req.user?.name || "Gestor",
     },
   });
@@ -299,7 +299,7 @@ export async function rejectReviewQueueItem(req: Request, res: Response): Promis
     where: { id, status: "PENDING", ...(isScopedUser(req.user) ? { clientId: req.user?.clientId || "__none__" } : {}) },
     data: {
       status: "REJECTED",
-      reviewedAt: nowIso(),
+      reviewedAt: new Date(),
       reviewedBy: req.user?.name || "Operador",
     },
   });
@@ -394,7 +394,7 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
   // Todas as validações acontecem antes de qualquer escrita; grava tudo de uma vez
   const updated =
     Object.keys(data).length > 0
-      ? await prisma.client.update({ where: { id: client.id }, data: { ...data, updatedAt: nowIso() } })
+      ? await prisma.client.update({ where: { id: client.id }, data: { ...data, updatedAt: new Date() } })
       : client;
 
   if (seedLocalRules) {
@@ -595,7 +595,7 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
 
   const updatedLead = await prisma.lead.update({
     where: { id: lead.id },
-    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: nowIso() },
+    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: new Date() },
   });
 
   res.json({

@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
-import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
+import { prisma, nowIso, todayDate, genId, toJson, isoOrNull, toDateOrNull } from "../../services/db.js";
 import { handleTaskCompletionRecurrence, validateCanReopen, lockSeries } from "./recurrence.service.js";
 import { toTask, taskCreateData, historyData, toHistoryEvent, findActiveTask } from "./task.mapper.js";
 import {
@@ -216,9 +216,9 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
       },
       select: { id: true, title: true, status: true, dueDate: true, completedAt: true },
     });
-    seriesOccurrences = others.sort((a, b) =>
-      (b.completedAt || b.dueDate || "").localeCompare(a.completedAt || a.dueDate || "")
-    );
+    seriesOccurrences = others
+      .map((o) => ({ ...o, completedAt: isoOrNull(o.completedAt) }))
+      .sort((a, b) => (b.completedAt || b.dueDate || "").localeCompare(a.completedAt || a.dueDate || ""));
   }
 
   res.json({ task: { ...enriched, seriesOccurrences } });
@@ -518,13 +518,13 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       data[key] = after[key];
     }
   }
-  data.updatedAt = next.updatedAt;
+  data.updatedAt = toDateOrNull(next.updatedAt);
 
   await prisma
     .$transaction(async (tx) => {
       if (endWholeSeries && original.seriesId) await lockSeries(tx, original.seriesId);
       const { count } = await tx.task.updateMany({
-        where: { id, deletedAt: null, updatedAt: original.updatedAt ?? null },
+        where: { id, deletedAt: null, updatedAt: toDateOrNull(original.updatedAt) },
         data: data as Prisma.TaskUpdateManyMutationInput,
       });
       if (count === 0) throw new TaskConflictError();
@@ -532,12 +532,12 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       if (history.length > 0) await tx.taskHistoryEvent.createMany({ data: history });
 
       if (endWholeSeries) {
-        const endedAt = nowIso();
+        const endedAt = new Date();
         await tx.task.updateMany({
           where: { seriesId: original.seriesId!, deletedAt: null },
           data: { seriesEndedAt: endedAt },
         });
-        next.seriesEndedAt = endedAt;
+        next.seriesEndedAt = endedAt.toISOString();
       }
 
       // Regra 1 e 2: Criar próxima ocorrência da série recorrente
@@ -565,7 +565,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
               id: { not: id },
               deletedAt: null,
             },
-            data: { ...seriesData, updatedAt: nowIso() },
+            data: { ...seriesData, updatedAt: new Date() },
           });
         }
       }
@@ -627,10 +627,10 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
         where: { id: task.id, deletedAt: null, status: "AWAITING_APPROVAL" },
         data: {
           status: task.status,
-          completedAt: task.completedAt,
+          completedAt: toDateOrNull(task.completedAt),
           approvedByUserId: task.approvedByUserId,
-          approvedAt: task.approvedAt,
-          updatedAt: task.updatedAt,
+          approvedAt: toDateOrNull(task.approvedAt),
+          updatedAt: new Date(now),
         },
       });
       if (count === 0) throw new TaskConflictError("Esta tarefa já não está aguardando aprovação. Recarregue.");
@@ -678,9 +678,9 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
     return;
   }
 
-  const now = nowIso();
+  const now = new Date();
   task.status = "IN_PROGRESS";
-  task.updatedAt = now;
+  task.updatedAt = now.toISOString();
 
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.task.updateMany({
@@ -746,13 +746,14 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
       return;
     }
 
-    const previousUpdatedAt = task.updatedAt ?? null;
+    const previousUpdatedAt = toDateOrNull(task.updatedAt);
     item.done = !item.done;
-    task.updatedAt = nowIso();
+    const updatedAt = new Date();
+    task.updatedAt = updatedAt.toISOString();
 
     const { count } = await prisma.task.updateMany({
       where: { id: task.id, deletedAt: null, updatedAt: previousUpdatedAt },
-      data: { checklists: toJson(task.checklists), updatedAt: task.updatedAt },
+      data: { checklists: toJson(task.checklists), updatedAt },
     });
     if (count === 1) {
       res.json({ success: true, task: await enrichTask(task, today) });
@@ -785,7 +786,7 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const now = nowIso();
+  const now = new Date();
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.task.updateMany({ where: scope, data: { deletedAt: now, updatedAt: now } });
     if (count === 0) throw new TaskConflictError("A tarefa já foi excluída.");
@@ -879,7 +880,7 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
     authorName: user?.name || "Usuário",
     body: String(body).trim(),
     internal: isInternal,
-    createdAt: nowIso(),
+    createdAt: new Date(),
   };
 
   await prisma.taskComment.create({ data: newComment });

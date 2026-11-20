@@ -165,7 +165,7 @@ export async function createLead(req: Request, res: Response): Promise<void> {
     }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const now = nowIso();
+    const now = new Date();
     if (!normalizePhoneE164(String(phone))) {
       res.status(400).json({ error: "Telefone inválido" });
       return;
@@ -265,7 +265,7 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (origin !== undefined) data.origin = origin;
   if (whatsappOptOut !== undefined) {
     data.whatsappOptOut = Boolean(whatsappOptOut);
-    data.whatsappOptOutAt = whatsappOptOut ? nowIso() : null;
+    data.whatsappOptOutAt = whatsappOptOut ? new Date() : null;
   }
   if (req.body.legalBasis !== undefined) {
     if (req.body.legalBasis !== null && !isLegalBasis(req.body.legalBasis)) {
@@ -273,10 +273,10 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
       return;
     }
     data.legalBasis = req.body.legalBasis;
-    data.consentAt = req.body.legalBasis ? nowIso() : null;
+    data.consentAt = req.body.legalBasis ? new Date() : null;
   }
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
-  data.updatedAt = nowIso();
+  data.updatedAt = new Date();
 
   const lead = await prisma.lead.update({ where: { id }, data });
 
@@ -355,7 +355,7 @@ export async function listSales(req: Request, res: Response): Promise<void> {
   const base: Prisma.OrderWhereInput = { status: { not: "TEST" } };
   if (clientId) base.clientId = clientId;
   const since = salesPeriodStart(period);
-  if (since) base.createdAt = { gte: since };
+  if (since) base.createdAt = { gte: new Date(since) };
 
   const listWhere: Prisma.OrderWhereInput = { ...base };
   if (status && status !== "ALL") listWhere.status = String(status);
@@ -771,7 +771,7 @@ async function webhookConfigFor(clientId: string, organizationId: string, regene
   let secret = client.salesWebhookSecret;
   if (!secret || regenerate) {
     secret = generateWebhookSecret();
-    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: nowIso() } });
+    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: new Date() } });
   }
   return {
     urls: salesWebhookUrls(clientId, secret),
@@ -839,7 +839,7 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
     data[col] = t || null;
   }
   if (Object.keys(data).length > 0) {
-    await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+    await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: new Date() } });
     audit("webhook.tokens.updated", { userId: (req.user as any)?.id ?? null, clientId, platforms: Object.keys(data) });
   }
   const cfg = await webhookConfigFor(clientId, orgIdOf(req), false);

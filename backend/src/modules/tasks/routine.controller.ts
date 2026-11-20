@@ -29,7 +29,7 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
     return;
   }
 
-  const now = nowIso();
+  const now = new Date();
   const row = await prisma.taskRoutine.create({
     data: {
       id: genId("rtn"),
@@ -69,7 +69,7 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
       ...(name !== undefined ? { name: String(name).trim() } : {}),
       ...(description !== undefined ? { description: String(description).trim() } : {}),
       ...(Array.isArray(templates) ? { templates: toJson(templates.map(normalizeTemplate)) } : {}),
-      updatedAt: nowIso(),
+      updatedAt: new Date(),
     },
   });
 
@@ -140,7 +140,7 @@ async function stopSeries(db: Db, seriesIds: string[], authorName: string): Prom
   if (seriesIds.length === 0) return;
   // Mesmo lock da conclusão: uma ocorrência concluída agora não ressuscita a série
   for (const sid of [...new Set(seriesIds)].sort()) await lockSeries(db, sid);
-  const now = nowIso();
+  const now = new Date();
   const untouched = await db.task.findMany({
     where: { seriesId: { in: seriesIds }, deletedAt: null, status: "TODO" },
     select: { id: true },

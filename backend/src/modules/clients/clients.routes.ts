@@ -3,7 +3,7 @@ import { Prisma, Client } from "@prisma/client";
 import { triggerClientSync } from "../organic/organic.sync.js";
 import { redact } from "../organic/organic.graph.js";
 import { graphGetWithToken, graphGetAllWithToken } from "../traffic/traffic.graph.js";
-import { prisma, nowIso, genId, toJson } from "../../services/db.js";
+import { prisma, genId, toJson } from "../../services/db.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
 import { resolveMetaTarget } from "../capi/metaTarget.js";
@@ -285,7 +285,7 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
   if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
   const metaToken = newMetaToken(body.metaToken);
 
-  const now = nowIso();
+  const now = new Date();
   const buildData = (slug: string): Prisma.ClientUncheckedCreateInput => ({
     id: genId("cli"),
     organizationId: orgId,
@@ -423,7 +423,7 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
   const updated = await prisma.$transaction(async (tx) => {
     const u = await tx.client.update({
       where: { id: existing.id },
-      data: { ...updateData, updatedAt: nowIso() },
+      data: { ...updateData, updatedAt: new Date() },
     });
     if (simChange) {
       await tx.conversionConfigAudit.create({
@@ -652,7 +652,7 @@ router.post(
         data: {
           metaTokenValid: true,
           ...(result.businesses?.length ? { metaBusinessId: result.businesses[0].id } : {}),
-          updatedAt: nowIso(),
+          updatedAt: new Date(),
         },
       });
     }

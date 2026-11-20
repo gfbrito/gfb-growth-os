@@ -49,7 +49,7 @@ async function main() {
       pares += g.leads.length - 1;
       console.log(`  ${g.phone}`);
       for (const l of g.leads) {
-        console.log(`    - ${l.id}  ${l.name || "(sem nome)"}  <${l.email || "sem e-mail"}>  tel ${l.phone}  compras ${l.purchaseCount}  criado ${l.createdAt ?? "?"}`);
+        console.log(`    - ${l.id}  ${l.name || "(sem nome)"}  <${l.email || "sem e-mail"}>  tel ${l.phone}  compras ${l.purchaseCount}  criado ${l.createdAt ? new Date(l.createdAt).toISOString() : "?"}`);
       }
     }
   }

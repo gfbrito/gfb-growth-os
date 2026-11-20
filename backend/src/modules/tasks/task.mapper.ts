@@ -20,7 +20,7 @@ import {
   MockRoutineTemplate,
   MockClientRoutineSubscription,
 } from "../../services/domainTypes.js";
-import { prisma, nowIso, genId, toJson, fromJson } from "../../services/db.js";
+import { prisma, genId, toJson, fromJson, isoOrNull, toDateOrNull } from "../../services/db.js";
 import {
   TaskValidationError,
   parseEnum,
@@ -37,6 +37,13 @@ export type Db = PrismaClient | Prisma.TransactionClient;
 export function toTask(row: TaskRow): MockTask {
   return {
     ...row,
+    // Instantes (timestamptz) voltam como ISO, o formato que a API sempre devolveu
+    seriesEndedAt: isoOrNull(row.seriesEndedAt),
+    approvedAt: isoOrNull(row.approvedAt),
+    createdAt: isoOrNull(row.createdAt),
+    updatedAt: isoOrNull(row.updatedAt),
+    completedAt: isoOrNull(row.completedAt),
+    deletedAt: isoOrNull(row.deletedAt),
     checklists: fromJson<MockTaskChecklistItem[]>(row.checklists, []),
     attachments: fromJson<MockTaskAttachment[]>(row.attachments, []),
     recurrence: fromJson<TaskRecurrence | null>(row.recurrence, null),
@@ -67,14 +74,14 @@ export function taskCreateData(task: MockTask): Prisma.TaskCreateManyInput {
     timeSpentMinutes: task.timeSpentMinutes ?? null,
     seriesId: task.seriesId ?? null,
     recurrence: task.recurrence ? toJson(task.recurrence) : Prisma.DbNull,
-    seriesEndedAt: task.seriesEndedAt ?? null,
+    seriesEndedAt: toDateOrNull(task.seriesEndedAt),
     approvedByUserId: task.approvedByUserId ?? null,
-    approvedAt: task.approvedAt ?? null,
+    approvedAt: toDateOrNull(task.approvedAt),
     createdByUserId: task.createdByUserId ?? null,
-    createdAt: task.createdAt ?? nowIso(),
-    updatedAt: task.updatedAt ?? nowIso(),
-    completedAt: task.completedAt ?? null,
-    deletedAt: task.deletedAt ?? null,
+    createdAt: toDateOrNull(task.createdAt) ?? new Date(),
+    updatedAt: toDateOrNull(task.updatedAt) ?? new Date(),
+    completedAt: toDateOrNull(task.completedAt),
+    deletedAt: toDateOrNull(task.deletedAt),
   };
 }
 
@@ -92,7 +99,7 @@ export function historyData(e: {
   from?: unknown;
   to?: unknown;
   authorName: string;
-  createdAt?: string;
+  createdAt?: string | Date;
 }): Prisma.TaskHistoryEventCreateManyInput {
   return {
     id: genId("his"),
@@ -101,7 +108,7 @@ export function historyData(e: {
     from: historyValue(e.from),
     to: historyValue(e.to),
     authorName: e.authorName,
-    createdAt: e.createdAt ?? nowIso(),
+    createdAt: toDateOrNull(e.createdAt) ?? new Date(),
   };
 }
 
@@ -111,9 +118,10 @@ export function historyData(e: {
  * testa `evt.from !== undefined` para exibir a transição.
  */
 export function toHistoryEvent(row: TaskHistoryRow): MockTaskHistoryEvent {
-  const { from, to, ...rest } = row;
-  if (from === null && to === null) return { ...rest };
-  return { ...rest, from, to };
+  const { from, to, createdAt, ...rest } = row;
+  const base = { ...rest, createdAt: createdAt.toISOString() };
+  if (from === null && to === null) return base;
+  return { ...base, from, to };
 }
 
 /** Normaliza e valida um modelo de rotina vindo do body (400 em valor inválido). */
@@ -151,8 +159,8 @@ export function toRoutine(row: TaskRoutineRow): MockTaskRoutine {
     name: row.name,
     description: row.description ?? "",
     templates: fromJson<MockRoutineTemplate[]>(row.templates, []),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 

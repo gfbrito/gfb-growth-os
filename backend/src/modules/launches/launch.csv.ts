@@ -11,8 +11,8 @@ export interface ParticipantCsvRow {
   classification: string;
   engagementScore: number;
   groupIds: string[];
-  joinedAt: string;
-  leftAt: string | null;
+  joinedAt: Date;
+  leftAt: Date | null;
 }
 
 const STATUS_PT: Record<string, string> = { ACTIVE: "Ativo", LEFT: "Saiu", BLOCKED: "Bloqueado" };
@@ -27,8 +27,8 @@ export function participantsCsv(rows: ParticipantCsvRow[], groupNames: Map<strin
       p.classification,
       p.engagementScore,
       p.groupIds.map((g) => groupNames.get(g) ?? g).join(", "),
-      fmtDateTimeBRT(p.joinedAt),
-      p.leftAt ? fmtDateTimeBRT(p.leftAt) : "",
+      fmtDateTimeBRT(p.joinedAt.toISOString()),
+      p.leftAt ? fmtDateTimeBRT(p.leftAt.toISOString()) : "",
     ]),
   );
 }

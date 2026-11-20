@@ -76,7 +76,7 @@ async function syncSource(row: OutboxRow, status: OutboxStatus, reason: string |
     const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
     await prisma.launchInboxMessage.updateMany({
       where: { id: row.sourceId },
-      data: { status: mapped, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" ? { repliedAt: new Date().toISOString() } : {}) },
+      data: { status: mapped, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" ? { repliedAt: new Date() } : {}) },
     });
   }
 }

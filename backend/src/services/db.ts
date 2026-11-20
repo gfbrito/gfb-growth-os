@@ -11,6 +11,21 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Instante do banco (timestamptz → Date) para o DTO da API: string ISO UTC ou null. */
+export function isoOrNull(d: Date | null | undefined): string | null {
+  return d ? d.toISOString() : null;
+}
+
+/**
+ * Instante vindo do domínio/da API (ISO ou Date) → Date para gravar em coluna timestamptz.
+ * null/undefined/"" → null; texto que não parseia também vira null (nunca Invalid Date).
+ */
+export function toDateOrNull(v: string | Date | null | undefined): Date | null {
+  if (v === null || v === undefined || v === "") return null;
+  const d = v instanceof Date ? v : new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /** Fuso de negócio da agência: o "hoje" das tarefas vira à meia-noite de Brasília, não às 21h (UTC). */
 export const BUSINESS_TIME_ZONE = "America/Sao_Paulo";
 const businessDateFormat = new Intl.DateTimeFormat("en-CA", {

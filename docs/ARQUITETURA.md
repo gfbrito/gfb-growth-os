@@ -45,6 +45,18 @@ Regra para código novo: fica em `modules/<domínio>/`, com função pura testá
   `media/<cliente>/<id>.<ext>` (nome no disco nunca vem do usuário). Download só por `/api/media/files/:id/raw`.
   Limpeza diária (`media.cleanup.ts`, heartbeat `media-cleanup`): sessões vencidas, arquivo sem registro e
   registro sem arquivo (muitos de uma vez = volume ausente: segura e avisa por `alertOps`).
+- **Disparo em massa do CRM** (`crm/crm.broadcasts.ts`, sub-aba Mensagens em Massa): `POST
+  /api/crm/:clientId/broadcasts/preview` conta a audiência (filtros de temperatura, estágio, origem, tags; tira
+  opt-out, telefone inválido e repetido) e mostra bloqueios, sem gravar. `POST /api/crm/:clientId/broadcasts`
+  (só OWNER/ADMIN/GESTOR, com `expectedCount` da prévia: audiência mudou = 409; mesma campanha em 60 s = 409)
+  grava `crm_broadcasts` e, na mesma transação, uma linha por destinatário em `whatsapp_outbox` com
+  `source_type = 'CRM_BROADCAST'` e `source_id` = id da campanha. Quem envia é o executor do outbox
+  (`whatsapp/outbox.executor.ts`) pelo SendGate: freio global e por cliente, opt-out conferido de novo na hora,
+  janela 08h–21h BRT (como mensagem automática), intervalo por chip (15–45 s), teto por ação
+  (`WHATSAPP_MAX_RECIPIENTS_PER_ACTION`, 200), teto diário por cliente e por chip e expiração. Sem gateway ou
+  sem chip conectado a campanha é gravada com os itens `NOT_SENT` e o motivo (`not_sent_reason`). O histórico
+  (`GET .../broadcasts`, `GET .../broadcasts/:id` para o polling) soma os status reais do outbox por campanha.
+  A exclusão LGPD apaga as linhas `CRM_BROADCAST` do contato (ou do cliente inteiro).
 - **Alertas ao operador** (`ops/`): agendador parado, token Meta inválido e aviso FAILED viram `alertOps`
   (1 por chave a cada 6 h); às 08:00 BRT sai o resumo dos alertas crítico/alto novos de tráfego.
 
@@ -124,6 +136,19 @@ Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo
   (`chip-down:<chave>`) e a tarefa "Reconectar chip"; ao voltar a tarefa fecha. O SendGate só envia por chip
   CONNECTED, então passa a confiar nesse status. `PATCH /instances/:chave` (manual) responde 409 para chip
   que o gateway informa; o botão manual só aparece para chip sem status do gateway (`statusSource: "manual"`).
+
+- **Datas e horas no banco (DB-10, nov/2026)**: instante é `DateTime @db.Timestamptz(3)` (UTC no banco). Os 45
+  campos que eram texto ISO (`created_at`/`updated_at` de clientes, tarefas, leads, pedidos, lançamentos etc.,
+  `leads.last_seen`, `launch_messages.scheduled_at`, `conversion_audit_logs.timestamp`...) foram convertidos
+  pelas migrations `20261120200000_tstz_platform` a `20261120200400_tstz_launches` (valor que não parseia:
+  NULL, ou o `created_at` da linha/`now()` em coluna NOT NULL, com WARNING e contagem no log do migrate).
+  Regras para código novo: grave e filtre com `Date` (nunca compare instante como texto); a API continua
+  devolvendo string ISO (`toISOString()`/`isoOrNull` em `services/db.ts`; `res.json` de uma linha do Prisma
+  também sai ISO); agregação por dia ou hora de Brasília no SQL com `col AT TIME ZONE 'America/Sao_Paulo'`;
+  em `$queryRaw` passe `Date` como parâmetro (texto contra `timestamptz` dá erro de operador). Ficam texto de
+  propósito: datas de calendário `AAAA-MM-DD` (`tasks.due_date`, `leads.birth_date`, datas de contrato do
+  cliente, `subscriptions.current_period_end`, que não tem gravador e é exibida crua), a chave de dia
+  `whatsapp_instances.sent_count_day` e a hora `chat_conversations.last_message_time` (`HH:MM`).
 
 ## Scripts de manutenção (`backend/scripts/`)
 

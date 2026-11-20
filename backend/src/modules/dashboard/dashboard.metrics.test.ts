@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brtDay, brtDayRangeIso, brtMonthRangeIso, computePace, daysInMonth, healthOf, resolveReportMonth } from "./dashboard.metrics.js";
+import { brtDay, brtDayRangeIso, brtMonthRangeIso, computePace, dateRangeFilter, daysInMonth, healthOf, resolveReportMonth } from "./dashboard.metrics.js";
 
 test("dia 1: ritmo é o faturado no dia e a projeção é linear", () => {
   const p = computePace({ revenue: 1000, goal: 30000, dayOfMonth: 1, daysInMonth: 30 });
@@ -92,4 +92,14 @@ test("resolveReportMonth: vazio = mês atual; mês passado fechado; futuro e for
   // 01h UTC de 01/12 ainda é novembro em BRT: dezembro continua futuro
   assert.equal(resolveReportMonth("2026-12", new Date("2026-12-01T01:00:00Z")).ok, false);
   assert.equal(resolveReportMonth("2026-12", new Date("2026-12-01T04:00:00Z")).ok, true);
+});
+
+test("dateRangeFilter: mês de Brasília vira [gte, lt) em Date para coluna timestamptz (DB-10)", () => {
+  const f = dateRangeFilter(brtMonthRangeIso("2026-11"));
+  assert.ok(f.gte instanceof Date && f.lt instanceof Date);
+  assert.equal(f.gte.toISOString(), "2026-11-01T03:00:00.000Z");
+  assert.equal(f.lt.toISOString(), "2026-12-01T03:00:00.000Z");
+  // Venda às 23:30 de 30/11 em Brasília (02:30Z de 01/12) ainda é de novembro
+  const venda = new Date("2026-12-01T02:30:00.000Z");
+  assert.ok(venda >= f.gte && venda < f.lt);
 });

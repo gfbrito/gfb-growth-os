@@ -102,7 +102,7 @@ async function main() {
   }
 
   if ((await prisma.taskRoutine.count()) === 0) {
-    const now = new Date().toISOString();
+    const now = new Date();
     await prisma.taskRoutine.createMany({
       data: DEFAULT_ROUTINES.map((r) => ({ ...r, createdAt: now, updatedAt: now })),
     });

@@ -8,7 +8,7 @@
  */
 
 import { Prisma, ConversionRule as ConversionRuleRow } from "@prisma/client";
-import { prisma } from "../../services/db.js";
+import { prisma, toDateOrNull } from "../../services/db.js";
 import {
   ConversionRule,
   ConversionReviewQueueItem,
@@ -163,7 +163,7 @@ export async function persistLeadCycle(lead: ConversionLeadRef, newCycle: number
   lead.currentCycle = newCycle;
   await prisma.lead.updateMany({
     where: { id: lead.id },
-    data: { currentCycle: newCycle, updatedAt: new Date().toISOString() },
+    data: { currentCycle: newCycle, updatedAt: new Date() },
   });
 }
 
@@ -190,7 +190,7 @@ async function queueForReview(
   const open = await prisma.conversionReviewQueueItem.findFirst({ where: { clientId: item.clientId, leadId: item.leadId, ruleId: item.ruleId, status: "PENDING" }, select: { id: true } });
   if (open) return;
   await prisma.$transaction([
-    prisma.conversionReviewQueueItem.create({ data: { ...item } }),
+    prisma.conversionReviewQueueItem.create({ data: { ...item, createdAt: new Date(item.createdAt), reviewedAt: toDateOrNull(item.reviewedAt) } }),
     prisma.conversionAuditLog.create({
       data: {
         id: log.id,
@@ -199,7 +199,7 @@ async function queueForReview(
         leadName: log.lead.name,
         ruleId: log.rule.id,
         ruleName: log.rule.name,
-        timestamp: new Date().toISOString(),
+        timestamp: new Date(),
         event: log.event,
         amountCents: log.amountCents,
         rail: railForLead(log.lead),
@@ -482,7 +482,7 @@ export class RuleEngineService {
     lead.stage = newStage;
     await prisma.lead.updateMany({
       where: { id: lead.id },
-      data: { stage: newStage, updatedAt: new Date().toISOString() },
+      data: { stage: newStage, updatedAt: new Date() },
     });
 
     const client = await prisma.client.findUnique({ where: { id: clientId } });

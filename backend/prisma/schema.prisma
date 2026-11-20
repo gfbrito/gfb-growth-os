@@ -5,10 +5,13 @@
 // - Os models "de domínio" espelham 1:1 as interfaces que a API já devolvia
 //   (antigo services/mockDb.ts, clients.json, organic_*.json). Mesmos nomes de
 //   campo => o JSON devolvido ao frontend continua idêntico.
-// - Timestamps desses models são String ISO-8601 (ex: "2026-09-25T08:30:00.000Z"),
-//   e datas puras são "YYYY-MM-DD" — exatamente como o mock. ISO ordena
-//   lexicograficamente, então orderBy/gte/lt funcionam. Use nowIso() de
-//   services/db.ts ao gravar.
+// - Instantes são DateTime @db.Timestamptz(3) (DB-10, nov/2026: antes eram String
+//   ISO-8601). Grave Date (new Date()), filtre com Date; a API continua devolvendo
+//   string ISO (Date.toJSON = toISOString; nos DTOs tipados use isoOrNull/toISOString).
+//   Ficam String de propósito: datas de calendário "YYYY-MM-DD" (Task.dueDate,
+//   Lead.birthDate, datas de contrato do Client, SubscriptionItem.currentPeriodEnd),
+//   chaves de dia (WhatsAppInstance.sentCountDay) e hora "HH:MM"
+//   (ChatConversation.lastMessageTime). Agregação por dia: AT TIME ZONE 'America/Sao_Paulo'.
 // - Estruturas que a API trata como embutidas (checklists, recurrence,
 //   deliveries, messages de chat, etc.) ficam em colunas Json.
 // - Valores em centavos são BigInt (BigInt.prototype.toJSON → Number em server.ts).
@@ -236,8 +239,8 @@ model Client {
   eduzzWebhookKey           String?  @map("eduzz_webhook_key")
 
   isActive  Boolean @default(true) @map("is_active")
-  createdAt String  @map("created_at")
-  updatedAt String  @map("updated_at")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
 
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      ClientMember[]
@@ -279,14 +282,14 @@ model Task {
   seriesId            String? @map("series_id")
   /// TaskRecurrence | null
   recurrence          Json?
-  seriesEndedAt       String? @map("series_ended_at")
+  seriesEndedAt       DateTime? @map("series_ended_at") @db.Timestamptz(3)
   approvedByUserId    String? @map("approved_by_user_id")
-  approvedAt          String? @map("approved_at")
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz(3)
   createdByUserId     String? @map("created_by_user_id")
-  createdAt           String? @map("created_at")
-  updatedAt           String? @map("updated_at")
-  completedAt         String? @map("completed_at")
-  deletedAt           String? @map("deleted_at")
+  createdAt           DateTime? @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime? @map("updated_at") @db.Timestamptz(3)
+  completedAt         DateTime? @map("completed_at") @db.Timestamptz(3)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   assignee User?              @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   comments TaskComment[]
@@ -308,7 +311,7 @@ model TaskComment {
   authorName String  @map("author_name")
   body       String
   internal   Boolean @default(false)
-  createdAt  String  @map("created_at")
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
@@ -323,7 +326,7 @@ model TaskHistoryEvent {
   from       Json?
   to         Json?
   authorName String @map("author_name")
-  createdAt  String @map("created_at")
+  createdAt  DateTime @map("created_at") @db.Timestamptz(3)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
@@ -337,8 +340,8 @@ model TaskRoutine {
   description String?
   /// MockRoutineTemplate[]
   templates   Json    @default("[]")
-  createdAt   String  @map("created_at")
-  updatedAt   String  @map("updated_at")
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
 
   @@map("task_routines")
 }
@@ -374,8 +377,8 @@ model Lead {
   rfmPoints         Int      @default(0) @map("rfm_points")
   totalSpentCents   BigInt   @default(0) @map("total_spent_cents")
   purchaseCount     Int      @default(0) @map("purchase_count")
-  lastSeen          String   @map("last_seen")
-  firstSeen         String?  @map("first_seen")
+  lastSeen          DateTime   @map("last_seen") @db.Timestamptz(3)
+  firstSeen         DateTime?  @map("first_seen") @db.Timestamptz(3)
   attributionSource String?  @map("attribution_source")
   tags              String[] @default([])
   origin            String? // ORGANIC | ADS | INDICATION | IMPORT | MANUAL
@@ -385,7 +388,7 @@ model Lead {
   utmContent        String?  @map("utm_content")
   utmTerm           String?  @map("utm_term")
   whatsappOptOut    Boolean? @map("whatsapp_opt_out")
-  whatsappOptOutAt  String?  @map("whatsapp_opt_out_at")
+  whatsappOptOutAt  DateTime?  @map("whatsapp_opt_out_at") @db.Timestamptz(3)
   customFields      Json?    @map("custom_fields")
   originType        String?  @map("origin_type") // CLICK_TO_WHATSAPP | WEBSITE_CLICK | UNTRACKED
   ctwaClid          String?  @map("ctwa_clid")
@@ -399,9 +402,9 @@ model Lead {
   /// Base legal do tratamento (LGPD-10): CONTRATO | CONSENTIMENTO | LEGITIMO_INTERESSE
   legalBasis        String?  @map("legal_basis")
   /// Quando o consentimento/base foi registrado (ISO UTC)
-  consentAt         String?  @map("consent_at")
-  createdAt         String?  @map("created_at")
-  updatedAt         String?  @map("updated_at")
+  consentAt         DateTime?  @map("consent_at") @db.Timestamptz(3)
+  createdAt         DateTime?  @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime?  @map("updated_at") @db.Timestamptz(3)
 
   identities LeadIdentity[]
   client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -469,7 +472,7 @@ model AutomationRule {
   templateMessage String  @map("template_message")
   sentCount       Int     @default(0) @map("sent_count")
   convertedCount  Int     @default(0) @map("converted_count")
-  createdAt       String? @map("created_at")
+  createdAt       DateTime? @map("created_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("automation_rules")
@@ -498,7 +501,7 @@ model OperationalNotification {
   title     String
   message   String
   severity  String // INFO | WARNING | CRITICAL
-  createdAt String  @map("created_at")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
   isRead    Boolean @default(false) @map("is_read")
   actionUrl String? @map("action_url")
   leadId    String? @map("lead_id")
@@ -528,7 +531,7 @@ model Order {
   platform          String // KIWIFY | HOTMART | EDUZZ | GENERIC
   isAttributedToAds Boolean @default(false) @map("is_attributed_to_ads")
   adCampaignName    String? @map("ad_campaign_name")
-  createdAt         String  @map("created_at")
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(3)
   capiStatus        String  @default("PENDING") @map("capi_status")
   // ---- Campos de integração (webhooks Kiwify/Hotmart/Eduzz) ----
   leadId            String? @map("lead_id")
@@ -576,7 +579,7 @@ model RecoveryItem {
   type          String // ABANDONED_CART | PAYMENT_REFUSED | PENDING_PIX_BOLETO | REFUND
   status        String @default("PENDING")
   platform      String
-  createdAt     String @map("created_at")
+  createdAt     DateTime @map("created_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("recovery_items")
@@ -598,7 +601,7 @@ model WhatsAppInstance {
   dailySendCap   Int     @default(50) @map("daily_send_cap")
   sentTodayCount Int     @default(0) @map("sent_today_count")
   proxy          String?
-  lastActive     String? @map("last_active")
+  lastActive     DateTime? @map("last_active") @db.Timestamptz(3)
   /// Dia (YYYY-MM-DD, BRT) a que sent_today_count se refere; outro dia = contador zerado na próxima reserva
   sentCountDay   String?   @map("sent_count_day")
   /// Próximo envio permitido neste chip (intervalo mínimo entre envios, aplicado no banco)
@@ -715,8 +718,8 @@ model Launch {
   groupCount                 Int     @default(0) @map("group_count")
   totalLeads                 Int     @default(0) @map("total_leads")
   conversionRatePct          Float   @default(0) @map("conversion_rate_pct")
-  createdAt                  String  @map("created_at")
-  updatedAt                  String? @map("updated_at")
+  createdAt                  DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime? @map("updated_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("launches")
@@ -733,7 +736,7 @@ model LaunchGroup {
   inviteUrl       String @map("invite_url")
   whatsappGroupId String @map("whatsapp_group_id")
   position        Int
-  createdAt       String @map("created_at")
+  createdAt       DateTime @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_groups")
@@ -749,8 +752,8 @@ model LaunchParticipant {
   status          String   @default("ACTIVE") // ACTIVE | LEFT | BLOCKED
   engagementScore Int      @default(0) @map("engagement_score")
   classification  String   @default("COLD") // HOT | WARM | COOL | COLD
-  joinedAt        String   @map("joined_at")
-  leftAt          String?  @map("left_at")
+  joinedAt        DateTime   @map("joined_at") @db.Timestamptz(3)
+  leftAt          DateTime?  @map("left_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@index([launchId, phone])
@@ -765,7 +768,7 @@ model LaunchClick {
   utmMedium       String? @map("utm_medium")
   utmCampaign     String? @map("utm_campaign")
   assignedGroupId String? @map("assigned_group_id")
-  createdAt       String  @map("created_at")
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_clicks")
@@ -777,8 +780,8 @@ model LaunchQueueItem {
   groupNumber Int     @map("group_number")
   status      String  @default("PENDING") // PENDING | CREATING | DONE | FAILED
   error       String?
-  createdAt   String  @map("created_at")
-  processedAt String? @map("processed_at")
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
   attempts        Int       @default(0)
   nextAttemptAt   DateTime? @map("next_attempt_at") @db.Timestamptz(3)
   createdByUserId String?   @map("created_by_user_id")
@@ -796,7 +799,7 @@ model LaunchMessage {
   mediaUrl         String?  @map("media_url")
   pollOptions      String[] @default([]) @map("poll_options")
   pollMaxAnswers   Int?     @map("poll_max_answers")
-  scheduledAt      String?  @map("scheduled_at")
+  scheduledAt      DateTime?  @map("scheduled_at") @db.Timestamptz(3)
   /// SCHEDULED | SENDING | SENT | PARTIAL | FAILED | NOT_SENT | CANCELED (SENT só com resposta do gateway)
   status           String   @default("SCHEDULED")
   statusReason     String?  @map("status_reason")
@@ -809,8 +812,8 @@ model LaunchMessage {
   delayMaxSeconds  Int      @default(8) @map("delay_max_seconds")
   /// MockLaunchMessageDelivery[]
   deliveries       Json     @default("[]")
-  createdAt        String   @map("created_at")
-  updatedAt        String?  @map("updated_at")
+  createdAt        DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime?  @map("updated_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_messages")
@@ -821,7 +824,7 @@ model LaunchScheduledGroupAction {
   launchId         String   @map("launch_id")
   type             String
   payload          String
-  scheduledAt      String   @map("scheduled_at")
+  scheduledAt      DateTime   @map("scheduled_at") @db.Timestamptz(3)
   applyToFuture    Boolean  @default(false) @map("apply_to_future")
   applyToAllGroups Boolean  @default(true) @map("apply_to_all_groups")
   selectedGroupIds String[] @default([]) @map("selected_group_ids")
@@ -829,10 +832,10 @@ model LaunchScheduledGroupAction {
   statusReason     String?  @map("status_reason")
   attempts         Int      @default(0)
   createdByUserId  String?  @map("created_by_user_id")
-  executedAt       String?  @map("executed_at")
+  executedAt       DateTime?  @map("executed_at") @db.Timestamptz(3)
   /// Array<{ groupId, status, error? }>
   results          Json?
-  createdAt        String   @map("created_at")
+  createdAt        DateTime   @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_scheduled_actions")
@@ -853,8 +856,8 @@ model LaunchInboxMessage {
   confidencePercent Int?     @map("confidence_percent")
   isAutoReplied     Boolean? @map("is_auto_replied")
   replyText         String?  @map("reply_text")
-  receivedAt        String   @map("received_at")
-  repliedAt         String?  @map("replied_at")
+  receivedAt        DateTime   @map("received_at") @db.Timestamptz(3)
+  repliedAt         DateTime?  @map("replied_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_inbox_messages")
@@ -868,7 +871,7 @@ model LaunchWebhook {
   events    String[] @default([])
   secret    String
   enabled   Boolean  @default(true)
-  createdAt String   @map("created_at")
+  createdAt DateTime   @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_webhooks")
@@ -880,7 +883,7 @@ model LaunchWebhookDelivery {
   launchId   String @map("launch_id")
   event      String
   status     Int
-  occurredAt String @map("occurred_at")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
   payload    Json
 
   @@index([webhookId])
@@ -918,7 +921,7 @@ model ConversionAuditLog {
   leadName     String? @map("lead_name")
   ruleId       String? @map("rule_id")
   ruleName     String? @map("rule_name")
-  timestamp    String
+  timestamp    DateTime @db.Timestamptz(3)
   event        String
   amountCents  BigInt  @default(0) @map("amount_cents")
   rail         String // BUSINESS_MESSAGING | WEB_REUSED | UNTRACKED
@@ -944,8 +947,8 @@ model ConversionReviewQueueItem {
   proposedValueCents BigInt  @default(0) @map("proposed_value_cents")
   confidenceScore    Float   @map("confidence_score")
   status             String  @default("PENDING") // PENDING | APPROVED | REJECTED
-  createdAt          String  @map("created_at")
-  reviewedAt         String? @map("reviewed_at")
+  createdAt          DateTime  @map("created_at") @db.Timestamptz(3)
+  reviewedAt         DateTime? @map("reviewed_at") @db.Timestamptz(3)
   reviewedBy         String? @map("reviewed_by")
 
   @@index([clientId, status])
@@ -1143,7 +1146,7 @@ model MediaJob {
   durationSeconds  Float   @default(0) @map("duration_seconds")
   outputVideoUrl   String? @map("output_video_url")
   transcriptSample Json?   @map("transcript_sample")
-  createdAt        String  @map("created_at")
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
 
   @@map("media_jobs")
 }

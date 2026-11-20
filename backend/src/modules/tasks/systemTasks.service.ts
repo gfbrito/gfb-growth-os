@@ -94,7 +94,7 @@ export async function resolveSystemTask(sourceRef: string): Promise<MockTask[]> 
     });
     const done: MockTask[] = [];
     for (const task of open) {
-      const now = nowIso();
+      const now = new Date();
       const { count } = await tx.task.updateMany({
         where: { id: task.id, status: { not: "DONE" }, deletedAt: null },
         data: { status: "DONE", completedAt: now, updatedAt: now, waitingReason: null },

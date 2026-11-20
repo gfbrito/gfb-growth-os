@@ -10,7 +10,7 @@
  * - recuperação: pendente abre PENDING_PIX_BOLETO, aprovado fecha as abertas do contato.
  */
 import type { Lead, Order, Prisma } from "@prisma/client";
-import { prisma, genId, nowIso } from "../../services/db.js";
+import { prisma, genId, toDateOrNull } from "../../services/db.js";
 import { identityService, matchCheckoutIntentTx } from "../../services/identityService.js";
 import { applyLeadDelta, planOrderTransition, type OrderStatus } from "../crm/orderStatus.js";
 import type { SaleEvent } from "./platforms.js";
@@ -34,8 +34,8 @@ export async function applyLeadSaleDelta(tx: Tx, leadId: string, delta: -1 | 1, 
     data: {
       ...next,
       temperature: delta === 1 ? "HOT" : next.purchaseCount === 0 ? "COLD" : lead.temperature,
-      lastSeen: nowIso(),
-      updatedAt: nowIso(),
+      lastSeen: new Date(),
+      updatedAt: new Date(),
     },
   });
 }
@@ -72,7 +72,7 @@ async function openPendingPaymentRecovery(tx: Tx, clientId: string, lead: Lead, 
       type: "PENDING_PIX_BOLETO",
       status: "PENDING",
       platform: ev.platform,
-      createdAt: nowIso(),
+      createdAt: new Date(),
     },
   });
 }
@@ -140,7 +140,7 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
       legalBasis: "CONTRATO",
     });
 
-    const now = nowIso();
+    const now = new Date();
     const status = opts.forceStatus ?? nextStatus;
     const gross = ev.grossCents ?? existing?.grossAmountCents ?? 0n;
     let order: Order;
@@ -163,8 +163,8 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
           isAttributedToAds: !!(fbc || ev.utms.utm_campaign),
           adCampaignName: ev.utms.utm_campaign || null,
           capiIdxMatched: intent?.capiIdx ?? null,
-          // Data do pedido = aprovação do pagamento quando houver (receita no dia/mês certo); ISO UTC
-          createdAt: (nextStatus === "CONFIRMED" && ev.approvedAt) || now,
+          // Data do pedido = aprovação do pagamento quando houver (receita no dia/mês certo)
+          createdAt: (nextStatus === "CONFIRMED" && toDateOrNull(ev.approvedAt)) || now,
           capiStatus: status === "CONFIRMED" ? "PENDING" : "NOT_SENT",
         },
       });
@@ -176,7 +176,7 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
       if (intent && !existing.capiIdxMatched) data.capiIdxMatched = intent.capiIdx;
       // Pendente que foi pago: a data do pedido passa a ser a do pagamento
       if (nextStatus === "CONFIRMED" && existing.status !== "CONFIRMED") {
-        data.createdAt = ev.approvedAt || now;
+        data.createdAt = toDateOrNull(ev.approvedAt) ?? now;
         if (existing.capiStatus === "NOT_SENT") data.capiStatus = "PENDING";
       }
       order = await tx.order.update({ where: { id: existing.id }, data });
@@ -202,7 +202,7 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
         sourceId: order.id,
         eventId: purchaseEventId(order.platform, order.platformOrderId),
         eventName: "Purchase",
-        eventTime: new Date(order.createdAt),
+        eventTime: order.createdAt,
         event: {
           action_source: "website",
           ...(intent?.landingUrl ? { event_source_url: intent.landingUrl } : {}),

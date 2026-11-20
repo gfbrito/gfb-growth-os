@@ -1,5 +1,5 @@
 import { prisma } from "../../services/db.js";
-import { brtDay, brtDayRangeIso, brtMonthRangeIso } from "./dashboard.metrics.js";
+import { brtDay, brtDayRangeIso, brtMonthRangeIso, dateRangeFilter } from "./dashboard.metrics.js";
 
 /**
  * Faturamento a partir da tabela Order.
@@ -8,7 +8,7 @@ import { brtDay, brtDayRangeIso, brtMonthRangeIso } from "./dashboard.metrics.js
  *  - Só CONFIRMED conta como faturado. Reembolso, chargeback e cancelamento mudam o status do mesmo
  *    pedido, então já saem da soma; PENDING ainda não é receita.
  *  - Valor = grossAmountCents (bruto pago pelo comprador).
- *  - Order.createdAt é string ISO em UTC; o mês e o dia são os de Brasília (UTC-3 fixo).
+ *  - Order.createdAt é timestamptz (instante); o mês e o dia são os de Brasília (UTC-3 fixo).
  */
 export const REVENUE_STATUS = "CONFIRMED";
 const DEDUCTION_STATUSES = ["REFUNDED", "CHARGEBACK", "CANCELED"];
@@ -47,12 +47,12 @@ export async function getClientRevenue(
   const [byStatus, today, anyOrder] = await Promise.all([
     prisma.order.groupBy({
       by: ["status"],
-      where: { clientId: client.id, createdAt: { gte: m.from, lt: m.to } },
+      where: { clientId: client.id, createdAt: dateRangeFilter(m) },
       _sum: { grossAmountCents: true },
       _count: { _all: true },
     }),
     prisma.order.aggregate({
-      where: { clientId: client.id, status: REVENUE_STATUS, createdAt: { gte: d.from, lt: d.to } },
+      where: { clientId: client.id, status: REVENUE_STATUS, createdAt: dateRangeFilter(d) },
       _sum: { grossAmountCents: true },
       _count: { _all: true },
     }),
@@ -109,12 +109,12 @@ export async function getRevenueByClient(
   const [month, today, totals] = await Promise.all([
     prisma.order.groupBy({
       by: ["clientId"],
-      where: { clientId: { in: ids }, status: REVENUE_STATUS, createdAt: { gte: m.from, lt: m.to } },
+      where: { clientId: { in: ids }, status: REVENUE_STATUS, createdAt: dateRangeFilter(m) },
       _sum: { grossAmountCents: true },
     }),
     prisma.order.groupBy({
       by: ["clientId"],
-      where: { clientId: { in: ids }, status: REVENUE_STATUS, createdAt: { gte: d.from, lt: d.to } },
+      where: { clientId: { in: ids }, status: REVENUE_STATUS, createdAt: dateRangeFilter(d) },
       _sum: { grossAmountCents: true },
     }),
     prisma.order.groupBy({ by: ["clientId"], where: { clientId: { in: ids } }, _count: { _all: true } }),

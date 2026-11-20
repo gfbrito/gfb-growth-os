@@ -11,7 +11,7 @@
  * Pausa do cliente / WHATSAPP_SENDS_DISABLED seguram tudo (sem gastar); depois de MAX_HOLD_MS, NOT_SENT.
  */
 import { Prisma } from "@prisma/client";
-import { prisma, nowIso, genId, toJson } from "../../services/db.js";
+import { prisma, genId, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { refreshLaunchCounters } from "../../services/launchRouterService.js";
 import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange } from "../whatsapp/gateway.js";
@@ -60,8 +60,8 @@ export function actionChange(type: string, payload: string): GroupChange | null 
 
 export const ACTION_TYPES = ["CHANGE_NAME", "CHANGE_DESCRIPTION", "CHANGE_PHOTO", "LOCK_MESSAGES", "UNLOCK_MESSAGES"] as const;
 
-/** Quando venceu (ISO) — scheduledAt nulo = na hora da criação. */
-const dueTime = (scheduledAt: string | null, createdAt: string) => Date.parse(scheduledAt || createdAt) || Date.now();
+/** Quando venceu (ms) — scheduledAt nulo = na hora da criação. */
+const dueTime = (scheduledAt: Date | null, createdAt: Date) => (scheduledAt ?? createdAt).getTime() || Date.now();
 
 // ---------------------------------------------------------------------------
 // Pré-condições comuns
@@ -85,7 +85,7 @@ async function precheck(ctx: TickContext, clientId: string, instanceKey: string 
 
 async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
   const due = await prisma.launchMessage.findMany({
-    where: { status: "SCHEDULED", OR: [{ scheduledAt: null }, { scheduledAt: { lte: now.toISOString() } }] },
+    where: { status: "SCHEDULED", OR: [{ scheduledAt: null }, { scheduledAt: { lte: now } }] },
     orderBy: { createdAt: "asc" },
     take: MSG_BATCH,
   });
@@ -94,7 +94,7 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
     const dueAt = dueTime(m.scheduledAt, m.createdAt);
     const expired = now.getTime() > dueAt + MAX_HOLD_MS;
     const stop = async (reason: string) => {
-      await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason, updatedAt: nowIso() } });
+      await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason, updatedAt: new Date() } });
     };
     if (!launch) { await stop("não enviado — lançamento não encontrado"); continue; }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
@@ -153,7 +153,7 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.launchMessage.updateMany({
         where: { id: m.id, status: "SCHEDULED" },
-        data: { status: "SENDING", statusReason: skippedOptOut ? `${skippedOptOut} contato(s) com opt-out fora do envio` : null, updatedAt: nowIso() },
+        data: { status: "SENDING", statusReason: skippedOptOut ? `${skippedOptOut} contato(s) com opt-out fora do envio` : null, updatedAt: new Date() },
       });
       if (!claimed.count) return;
       await tx.whatsAppOutbox.createMany({
@@ -207,7 +207,7 @@ export async function finalizeLaunchMessages(): Promise<void> {
             error: r.status === "SENT" ? null : r.statusReason,
           })),
         ),
-        updatedAt: nowIso(),
+        updatedAt: new Date(),
       },
     });
   }
@@ -236,11 +236,11 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
       });
     const launch = await prisma.launch.findUnique({ where: { id: it.launchId } });
     if (!launch) {
-      await prisma.launchQueueItem.updateMany({ where: { id: it.id }, data: { status: "FAILED", error: "lançamento não encontrado", processedAt: nowIso() } });
+      await prisma.launchQueueItem.updateMany({ where: { id: it.id }, data: { status: "FAILED", error: "lançamento não encontrado", processedAt: new Date() } });
       continue;
     }
     if (it.attempts >= QUEUE_MAX_ATTEMPTS) {
-      await prisma.launchQueueItem.updateMany({ where: { id: it.id, status: it.status }, data: { status: "FAILED", error: it.error || "tentativas esgotadas", processedAt: nowIso() } });
+      await prisma.launchQueueItem.updateMany({ where: { id: it.id, status: it.status }, data: { status: "FAILED", error: it.error || "tentativas esgotadas", processedAt: new Date() } });
       continue;
     }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
@@ -274,10 +274,10 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
             inviteUrl: g.inviteUrl ?? "",
             whatsappGroupId: g.jid,
             position: n,
-            createdAt: nowIso(),
+            createdAt: new Date(),
           },
         });
-        await tx.launchQueueItem.update({ where: { id: it.id }, data: { status: "DONE", error: g.inviteUrl ? null : "grupo criado sem link de convite", processedAt: nowIso(), nextAttemptAt: null } });
+        await tx.launchQueueItem.update({ where: { id: it.id }, data: { status: "DONE", error: g.inviteUrl ? null : "grupo criado sem link de convite", processedAt: new Date(), nextAttemptAt: null } });
         await refreshLaunchCounters(launch.id, tx);
       });
       logger.info({ launchId: launch.id, groupNumber: it.groupNumber }, "Lançamento: grupo criado no WhatsApp");
@@ -289,7 +289,7 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
         await prisma.launchQueueItem.updateMany({
           where: { id: it.id, status: "CREATING" },
           data: last
-            ? { status: "FAILED", error: `falhou ${it.attempts + 1} vezes: ${msg}`, processedAt: nowIso(), nextAttemptAt: null }
+            ? { status: "FAILED", error: `falhou ${it.attempts + 1} vezes: ${msg}`, processedAt: new Date(), nextAttemptAt: null }
             : { status: "PENDING", error: `falhou (tentativa ${it.attempts + 1}): ${msg}`, nextAttemptAt: new Date(Date.now() + 5 * 60_000) },
         });
       }
@@ -306,7 +306,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function processActions(ctx: TickContext, now: Date): Promise<void> {
   const due = await prisma.launchScheduledGroupAction.findMany({
-    where: { status: "SCHEDULED", scheduledAt: { lte: now.toISOString() } },
+    where: { status: "SCHEDULED", scheduledAt: { lte: now } },
     orderBy: { scheduledAt: "asc" },
     take: ACTION_BATCH,
   });
@@ -316,7 +316,7 @@ async function processActions(ctx: TickContext, now: Date): Promise<void> {
     const launch = await prisma.launch.findUnique({ where: { id: a.launchId }, select: { clientId: true, instanceKey: true } });
     if (!launch) { await stop("não aplicada — lançamento não encontrado"); continue; }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
-    const expired = now.getTime() > (Date.parse(a.scheduledAt) || 0) + MAX_HOLD_MS;
+    const expired = now.getTime() > a.scheduledAt.getTime() + MAX_HOLD_MS;
     if (pre.kind === "stop") { await stop(pre.reason.replace("não enviado", "não aplicada")); continue; }
     if (pre.kind === "hold") {
       if (expired) await stop(`não aplicada — ${pre.reason} até expirar`);
@@ -361,7 +361,7 @@ async function processActions(ctx: TickContext, now: Date): Promise<void> {
       where: { id: a.id },
       data: {
         status,
-        executedAt: ok > 0 ? nowIso() : null,
+        executedAt: ok > 0 ? new Date() : null,
         statusReason: status === "EXECUTED" ? null : `${ok} de ${results.length} grupos · ${results.find((r) => r.error)?.error ?? ""}`.slice(0, 500),
         results: results as unknown as Prisma.InputJsonValue,
       },

@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
-import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
+import { prisma, genId, toJson, compact } from "../../services/db.js";
 import { loadGateway, GatewayUnsupportedError, EVOGO_NO_MEDIA } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
@@ -254,7 +254,7 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const now = nowIso();
+  const now = new Date();
   const launchId = genId("lnc");
   const memberLimit = Number(memberLimitPerGroup) || 1000;
   const countToCreate = Math.min(MAX_GROUPS_PER_REQUEST, Math.max(0, Number(initialGroupCount) || 0));
@@ -322,11 +322,11 @@ async function gatewayForClient(clientId: string) {
   return c ? loadGateway(c.organizationId).catch(() => null) : null;
 }
 
-/** Data/hora de agendamento: vazio = agora (null); inválida = erro. Devolve ISO UTC. */
-function parseSchedule(v: unknown): { ok: true; iso: string | null } | { ok: false } {
-  if (v === undefined || v === null || v === "") return { ok: true, iso: null };
+/** Data/hora de agendamento: vazio = agora (null); inválida = erro. Devolve o instante (Date). */
+function parseSchedule(v: unknown): { ok: true; at: Date | null } | { ok: false } {
+  if (v === undefined || v === null || v === "") return { ok: true, at: null };
   const t = Date.parse(String(v));
-  return Number.isFinite(t) ? { ok: true, iso: new Date(t).toISOString() } : { ok: false };
+  return Number.isFinite(t) ? { ok: true, at: new Date(t) } : { ok: false };
 }
 
 /** Busca o lançamento respeitando o escopo do usuário cliente (404 se fora do escopo). */
@@ -425,7 +425,7 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
     aiEnabled: aiEnabled !== undefined ? Boolean(aiEnabled) : undefined,
     aiSystemPrompt,
     aiAutoReply: aiAutoReply !== undefined ? Boolean(aiAutoReply) : undefined,
-    updatedAt: nowIso(),
+    updatedAt: new Date(),
   });
 
   const wantsSlug = slug !== undefined && slug.trim();
@@ -490,12 +490,12 @@ interface DayRow { day: string; entries: number; exits: number; clicks: number; 
 async function dailySeries(launchId: string, fromDay: string, toDay: string): Promise<DayRow[]> {
   return prisma.$queryRaw<DayRow[]>`
     WITH days AS (SELECT generate_series(${fromDay}::date, ${toDay}::date, interval '1 day')::date AS d),
-    p AS (SELECT (joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS jd,
-                 (left_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS ld
+    p AS (SELECT (joined_at AT TIME ZONE 'America/Sao_Paulo')::date AS jd,
+                 (left_at AT TIME ZONE 'America/Sao_Paulo')::date AS ld
             FROM launch_participants WHERE launch_id = ${launchId}),
-    c AS (SELECT (created_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS cd, visitor_id
+    c AS (SELECT (created_at AT TIME ZONE 'America/Sao_Paulo')::date AS cd, visitor_id
             FROM launch_clicks
-           WHERE launch_id = ${launchId} AND created_at >= ${new Date(Date.parse(fromDay) - 86_400_000).toISOString()})
+           WHERE launch_id = ${launchId} AND created_at >= ${new Date(Date.parse(fromDay) - 86_400_000)})
     SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
            (SELECT count(*) FROM p WHERE p.jd = days.d)::int AS entries,
            (SELECT count(*) FROM p WHERE p.ld = days.d)::int AS exits,
@@ -599,7 +599,7 @@ export async function enqueueGroups(req: Request, res: Response): Promise<void> 
         launchId: id,
         groupNumber: existing + inQueue + i,
         status: "PENDING",
-        createdAt: nowIso(),
+        createdAt: new Date(),
         createdByUserId: req.user?.id ?? null,
       });
     }
@@ -671,7 +671,7 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
         inviteUrl: invite.value || "",
         whatsappGroupId: jid,
         position: nextNumber,
-        createdAt: nowIso(),
+        createdAt: new Date(),
       },
     });
     await refreshLaunchCounters(id, tx);
@@ -936,8 +936,8 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
     res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
     return;
   }
-  const when = sched.iso ? new Date(sched.iso) : new Date();
-  if (sched.iso && when.getTime() < Date.now() - 60_000) {
+  const when = sched.at ?? new Date();
+  if (sched.at && when.getTime() < Date.now() - 60_000) {
     res.status(400).json({ error: "A data de agendamento já passou.", code: "SCHEDULE_IN_PAST" });
     return;
   }
@@ -969,7 +969,7 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
     return;
   }
 
-  const now = nowIso();
+  const now = new Date();
   const gateway = await gatewayForClient(launch.clientId);
   if (body.kind !== "TEXT" && gateway?.provider === "evogo") {
     res.status(422).json({ error: EVOGO_NO_MEDIA, code: "MEDIA_NOT_SUPPORTED" });
@@ -985,7 +985,7 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
       mediaUrl: body.kind === "TEXT" ? null : body.url,
       pollOptions: Array.isArray(pollOptions) ? pollOptions.map(String) : [],
       pollMaxAnswers: Number(pollMaxAnswers) || 1,
-      scheduledAt: sched.iso,
+      scheduledAt: sched.at,
       status: "SCHEDULED",
       statusReason: gateway ? null : `${NOT_CONFIGURED}: a mensagem não sairá enquanto o gateway não for configurado`,
       targetType,
@@ -1029,7 +1029,7 @@ export async function cancelLaunchMessage(req: Request, res: Response): Promise<
       data: { status: "CANCELED", statusReason: `cancelado por ${req.user?.id ?? "usuário"}` },
     });
     if (msg.status === "SCHEDULED") {
-      await tx.launchMessage.updateMany({ where: { id: msg.id, status: "SCHEDULED" }, data: { status: "CANCELED", statusReason: null, updatedAt: nowIso() } });
+      await tx.launchMessage.updateMany({ where: { id: msg.id, status: "SCHEDULED" }, data: { status: "CANCELED", statusReason: null, updatedAt: new Date() } });
     }
     return r.count;
   });
@@ -1100,7 +1100,7 @@ export async function createLaunchAction(req: Request, res: Response): Promise<v
     }
   }
 
-  const now = nowIso();
+  const now = new Date();
   const gateway = await gatewayForClient(launch.clientId);
   const newAction = await prisma.launchScheduledGroupAction.create({
     data: {
@@ -1108,7 +1108,7 @@ export async function createLaunchAction(req: Request, res: Response): Promise<v
       launchId: id,
       type,
       payload,
-      scheduledAt: sched.iso || now,
+      scheduledAt: sched.at ?? now,
       applyToFuture: Boolean(applyToFuture),
       applyToAllGroups: all,
       selectedGroupIds: all ? [] : selectedGroupIds,
@@ -1155,20 +1155,20 @@ export async function getLaunchAnalytics(req: Request, res: Response): Promise<v
 
   const periodDays = req.query.period === "30d" ? 30 : req.query.period === "14d" ? 14 : 7;
   const days = lastDaysBrt(periodDays);
-  const since7d = new Date(Date.now() - periodDays * 86_400_000).toISOString();
+  const since7d = new Date(Date.now() - periodDays * 86_400_000);
   const [groups, statusCounts, totalClicks, visitors, series, utmRows, hourly] = await Promise.all([
     prisma.launchGroup.findMany({ where: { launchId: id }, orderBy: { createdAt: "asc" } }),
     prisma.launchParticipant.groupBy({ by: ["status"], where: { launchId: id }, _count: { _all: true } }),
     prisma.launchClick.count({ where: { launchId: id } }),
     uniqueVisitors(id),
     dailySeries(id, days[0].key, days[days.length - 1].key),
-    prisma.$queryRaw<Array<{ source: string | null; medium: string | null; campaign: string | null; clicks: number; visitors: number; first: string }>>`
+    prisma.$queryRaw<Array<{ source: string | null; medium: string | null; campaign: string | null; clicks: number; visitors: number; first: Date }>>`
       SELECT NULLIF(utm_source, '') AS source, NULLIF(utm_medium, '') AS medium, NULLIF(utm_campaign, '') AS campaign,
              count(*)::int AS clicks, count(DISTINCT visitor_id)::int AS visitors, min(created_at) AS first
         FROM launch_clicks WHERE launch_id = ${id}
        GROUP BY 1, 2, 3 ORDER BY first`,
     prisma.$queryRaw<Array<{ h: number; n: number }>>`
-      SELECT extract(hour FROM joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::int AS h, count(*)::int AS n
+      SELECT extract(hour FROM joined_at AT TIME ZONE 'America/Sao_Paulo')::int AS h, count(*)::int AS n
         FROM launch_participants WHERE launch_id = ${id} AND joined_at >= ${since7d}
        GROUP BY 1`,
   ]);
@@ -1322,7 +1322,7 @@ export async function ignoreInboxReply(req: Request, res: Response): Promise<voi
 }
 
 /** Webhook na tela: o segredo nunca volta inteiro (só os 4 últimos caracteres). */
-function webhookView(w: { id: string; launchId: string; name: string; targetUrl: string; events: string[]; secret: string; enabled: boolean; createdAt: string }) {
+function webhookView(w: { id: string; launchId: string; name: string; targetUrl: string; events: string[]; secret: string; enabled: boolean; createdAt: Date }) {
   return {
     id: w.id,
     launchId: w.launchId,
@@ -1331,7 +1331,7 @@ function webhookView(w: { id: string; launchId: string; name: string; targetUrl:
     events: w.events,
     isActive: w.enabled,
     secretLast4: w.secret.slice(-4),
-    createdAt: w.createdAt,
+    createdAt: w.createdAt.toISOString(),
   };
 }
 
@@ -1381,7 +1381,7 @@ export async function createWebhook(req: Request, res: Response): Promise<void> 
       events,
       secret,
       enabled: true,
-      createdAt: nowIso(),
+      createdAt: new Date(),
     },
   });
 
@@ -1485,7 +1485,7 @@ export async function handleGroupParticipantWebhook(req: Request, res: Response)
     const current = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
     const t = participantTransition(current, groupId, action);
     if (!t.next) return null;
-    const now = nowIso();
+    const now = new Date();
 
     if (t.create) {
       await tx.launchParticipant.create({

@@ -224,7 +224,7 @@ export async function validateCanReopen(
       id: { not: task.id },
       OR: [
         { status: { not: "DONE" } },
-        ...(task.createdAt ? [{ createdAt: { gt: task.createdAt } }] : []),
+        ...(task.createdAt ? [{ createdAt: { gt: new Date(task.createdAt) } }] : []),
         ...(task.dueDate ? [{ dueDate: { gt: task.dueDate } }] : []),
       ],
     },
@@ -261,7 +261,7 @@ export async function endTaskSeries(
   if (task.seriesEndedAt) return { success: true };
 
   await lockSeries(db, task.seriesId);
-  const endedAt = nowIso();
+  const endedAt = new Date();
   await db.task.updateMany({
     where: { seriesId: task.seriesId, deletedAt: null },
     data: { seriesEndedAt: endedAt, updatedAt: endedAt },

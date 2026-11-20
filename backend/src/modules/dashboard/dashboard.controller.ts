@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
-import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, resolveReportMonth } from "./dashboard.metrics.js";
+import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, resolveReportMonth, dateRangeFilter } from "./dashboard.metrics.js";
 import { getReportNoteText } from "./reports.notes.js";
 import { getClientRevenue, getRevenueByClient, REVENUE_STATUS } from "./dashboard.revenue.js";
 
@@ -187,7 +187,7 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     productName: o.productName,
     adCampaignName: o.adCampaignName,
     platform: o.platform,
-    createdAt: o.createdAt,
+    createdAt: o.createdAt.toISOString(),
     capiStatus: o.capiStatus,
     grossAmount: Number(o.grossAmountCents) / 100,
   }));
@@ -247,7 +247,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
   const month = mesRaw || brtDay(new Date()).month;
   const range = brtMonthRangeIso(month);
   const clientOrders = await prisma.order.findMany({
-    where: { clientId: client.id, status: REVENUE_STATUS, createdAt: { gte: range.from, lt: range.to } },
+    where: { clientId: client.id, status: REVENUE_STATUS, createdAt: dateRangeFilter(range) },
     orderBy: { createdAt: "desc" },
   });
 
@@ -278,7 +278,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
 
     csvContent += `ID Transação;Cliente;E-mail;Produto;Valor Bruto (R$);Status;Plataforma;Data\n`;
     for (const o of clientOrders) {
-      csvContent += `${csvField(o.id)};${csvField(o.leadName)};${csvField(o.leadEmail)};${csvField(o.productName)};${(Number(o.grossAmountCents) / 100).toFixed(2)};${csvField(o.status)};${csvField(o.platform)};${csvField(o.createdAt)}\n`;
+      csvContent += `${csvField(o.id)};${csvField(o.leadName)};${csvField(o.leadEmail)};${csvField(o.productName)};${(Number(o.grossAmountCents) / 100).toFixed(2)};${csvField(o.status)};${csvField(o.platform)};${csvField(o.createdAt.toISOString())}\n`;
     }
 
     const filename = `vendas_${client.slug}_${month}.${format === "excel" ? "xls" : "csv"}`;
