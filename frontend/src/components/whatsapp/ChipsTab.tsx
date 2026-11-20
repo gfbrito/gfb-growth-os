@@ -16,7 +16,7 @@ interface ChipsTabProps {
 // e o simulador de Spintax & Pacing do SendGate.
 export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Header Action Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
@@ -25,7 +25,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
             Controle o ciclo de vida dos seus números, conexão por QR Code e pausas preventivas automáticas.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
         <Button
           onClick={chips.handleRefreshStatus}
           disabled={!canManage || chips.refreshingStatus}
@@ -50,7 +50,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
       )}
 
       {/* Active Chips Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 'var(--space-4)' }}>
         {instances.map((inst) => {
           const isConnected = inst.status === 'CONNECTED';
           return (
@@ -62,19 +62,19 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                 border: isConnected ? '1px solid var(--border-subtle)' : '1px solid rgba(245, 158, 11, 0.4)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2)' }}>
                 <span className={isConnected ? 'badge badge-green' : 'badge badge-amber'}>
                   {isConnected ? 'Conectado · Ativo' : inst.status}
                 </span>
                 {inst.proxy && <span className="badge badge-cyan">{inst.proxy}</span>}
               </div>
               <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800 }}>{inst.name}</h4>
-              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '16px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: 'var(--space-4)' }}>
                 Instância: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
-                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: 'var(--radius-md)' }}>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Risco de Ban</div>
                   <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                     {inst.banRiskScore ?? 0}%
@@ -86,7 +86,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                 Envios hoje: <strong>{inst.sentTodayCount ?? 0} / {inst.dailySendCap ?? '—'}</strong>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                 {!isConnected && (
                   <Button
                     onClick={() => chips.handleOpenQrModal(inst.instanceKey)}
@@ -124,19 +124,19 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
       </div>
 
       {/* SendGate Interactive Spintax & Gaussian Pacing Simulator */}
-      <div className="glass-panel" style={{ padding: '24px', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-6)', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <Radio size={18} color="var(--accent-cyan)" />
             <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700 }}>Simulador de Spintax & Pacing Anti-Ban SendGate</h4>
           </div>
-          <div style={{ display: 'flex', gap: '6px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <span className="badge badge-green">Horário Comercial: 08h-21h</span>
             <span className="badge badge-cyan">Gaussiano: 15s-45s</span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: '14px' }}>
           <label htmlFor="clientwhat-sim-chip" className="gfb-field__label">
             Chip usado na simulação:
           </label>
@@ -178,11 +178,11 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
             style={{
               background: 'rgba(6, 182, 212, 0.06)',
               border: '1px solid rgba(6, 182, 212, 0.25)',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               padding: '14px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '8px',
+              gap: 'var(--space-2)',
               fontSize: 'var(--fs-sm)',
             }}
           >
@@ -193,14 +193,14 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '6px' }}>
-              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)', marginTop: '6px' }}>
+              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: 'var(--radius-sm)' }}>
                 <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Jitter Gaussiano</div>
                 <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                   {spintax.spintaxResult.gaussianDelaySeconds} segundos
                 </div>
               </div>
-              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
+              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: 'var(--radius-sm)' }}>
                 <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Diagnóstico Anti-Ban</div>
                 <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--white)' }}>
                   {spintax.spintaxResult.diagnostic}

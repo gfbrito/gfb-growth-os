@@ -20,7 +20,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
-            <div style={{ background: 'var(--white)', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
+            <div style={{ background: 'var(--white)', padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', display: 'inline-block', marginBottom: 'var(--space-4)' }}>
               {chips.qrCodeData ? (
                 <img src={chips.qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
               ) : (
@@ -51,7 +51,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
         size="md"
       >
 
-            <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               <Field label="Nome do Chip / Instância">
                 <input
                   id="wa-new-instance-name"
@@ -75,7 +75,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
                 />
               </Field>
 
-              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: '10px' }}>
                 <Button type="button" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>
                   Cancelar
                 </Button>

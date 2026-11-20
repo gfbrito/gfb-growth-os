@@ -42,8 +42,8 @@ interface SendStatus {
 }
 
 const cardStyle: React.CSSProperties = {
-  background: 'var(--bg-card, rgba(255,255,255,0.03))', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '18px',
-  display: 'flex', flexDirection: 'column', gap: '14px',
+  background: 'var(--bg-card, rgba(255,255,255,0.03))', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 'var(--radius-lg)', padding: '18px',
+  display: 'flex', flexDirection: 'column', gap: 'var(--space-4)',
 };
 const hintStyle: React.CSSProperties = { fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text-muted)' };
 
@@ -148,14 +148,14 @@ export function WhatsAppGatewayAdmin() {
 
   if (loading) {
     return (
-      <div role="status" style={{ padding: '24px', color: 'var(--text-muted)', display: 'flex', gap: '8px', alignItems: 'center' }}>
+      <div role="status" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)', display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
         <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} aria-hidden="true" /> Carregando configuração do gateway...
       </div>
     );
   }
   if (loadError) {
     return (
-      <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
+      <div style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
         <div role="alert" style={{ color: 'var(--accent-rose)', fontSize: 'var(--fs-base)' }}>Não foi possível carregar: {loadError}</div>
         <Button type="button" onClick={() => void load()}>Tentar de novo</Button>
       </div>
@@ -163,10 +163,10 @@ export function WhatsAppGatewayAdmin() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '720px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxWidth: '720px' }}>
       <div>
         <h2 style={{ margin: 0, fontSize: 'var(--fs-xl)' }}>WhatsApp (gateway)</h2>
-        <p style={{ margin: '4px 0 0', ...hintStyle }}>
+        <p style={{ margin: 'var(--space-1) 0 0', ...hintStyle }}>
           Gateway usado nos lançamentos, no chat e nas conversões. Sem ele, nenhuma mensagem sai.
           {saved?.source ? ` Configuração atual: ${saved.source}.` : ' Ainda não configurado.'}
         </p>
@@ -217,7 +217,7 @@ export function WhatsAppGatewayAdmin() {
           <div id={`${id}-err`} role="alert" style={{ color: 'var(--accent-rose)', fontSize: 'var(--fs-md)' }}>{formError}</div>
         )}
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
           <Button type="submit" variant="primary" loading={saving}>
             {!saving && <Save size={14} aria-hidden="true" />}
             {saving ? 'Salvando...' : 'Salvar'}
