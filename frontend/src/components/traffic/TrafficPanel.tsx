@@ -90,8 +90,12 @@ export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
     return (
       <div className="organic traffic">
         <EmptyState
-          title="Nenhuma conta de anúncios vinculada"
-          description="Abra o cadastro do cliente, conecte o token da Meta e marque as contas de anúncios em “Contas de anúncios”. Depois disso, a primeira sincronização baixa os últimos 90 dias."
+          title={userRole === 'MASTER_AGENCY' ? 'Nenhuma conta de anúncios vinculada' : 'Estamos configurando o seu tráfego pago'}
+          description={
+            userRole === 'MASTER_AGENCY'
+              ? 'Abra o cadastro do cliente, conecte o token da Meta e marque as contas de anúncios em “Contas de anúncios”. Depois disso, a primeira sincronização baixa os últimos 90 dias.'
+              : 'Assim que a conexão estiver pronta, os números das suas campanhas aparecem aqui. Nossa equipe já está cuidando disso.'
+          }
         />
       </div>
     );
@@ -131,7 +135,7 @@ function syncErrorMessage(err: ApiFailure): string {
 
 /** Mounted with key = client:account, so switching accounts drops every tab's state. */
 function TrafficWorkspace(props: WorkspaceProps) {
-  const { clientId, accounts, conta, onSelectConta, periodo, onChangePeriodo, activeTab, onChangeTab: changeTabRaw, allowedTabs } = props;
+  const { clientId, accounts, conta, onSelectConta, userRole, periodo, onChangePeriodo, activeTab, onChangeTab: changeTabRaw, allowedTabs } = props;
   const allowedKey = allowedTabs ? allowedTabs.join(',') : '*';
   const account = accounts.find((a) => a.id === conta) ?? accounts[0];
 
@@ -283,8 +287,17 @@ function TrafficWorkspace(props: WorkspaceProps) {
             <div className="t-banner t-banner--warn" role="alert">
               <AlertTriangle size={16} aria-hidden="true" />
               <div>
-                <strong>O token da Meta deste cliente está inválido ou expirou.</strong>{' '}
-                <span className="o-muted">Os dados já baixados continuam aqui, mas nada novo chega até alguém reconectar o token no cadastro do cliente.</span>
+                {userRole === 'MASTER_AGENCY' ? (
+                  <>
+                    <strong>O token da Meta deste cliente está inválido ou expirou.</strong>{' '}
+                    <span className="o-muted">Os dados já baixados continuam aqui, mas nada novo chega até alguém reconectar o token no cadastro do cliente.</span>
+                  </>
+                ) : (
+                  <>
+                    <strong>Estamos ajustando a conexão com a Meta; a agência já foi avisada.</strong>{' '}
+                    <span className="o-muted">Os números já carregados continuam aqui, mas pode haver atraso nas novidades até lá.</span>
+                  </>
+                )}
               </div>
             </div>
           )}

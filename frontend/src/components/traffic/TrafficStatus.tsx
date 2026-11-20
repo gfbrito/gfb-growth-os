@@ -7,6 +7,7 @@ import { DataGate } from '../organic/ui/StateViews';
 import { DASH, fmtDateBR, fmtDateTimeBRT, fmtInt, fmtPct, fmtRelative } from '../organic/ui/format';
 import type { StatusResponse, SyncResponse } from './traffic.types';
 import { LeadsMetaCard } from './status/LeadsMetaCard';
+import { useCapabilities } from '../../auth';
 import { fmtMoney, trafficRequest, useTraffic, useTrafficApi } from './ui/api';
 
 type JobStatus = StatusResponse['sync']['rotinas'][number]['status'];
@@ -118,6 +119,21 @@ function ContaCard({ d }: { d: StatusResponse }) {
 
 function TokenCard({ d }: { d: StatusResponse }) {
   const t = d.token;
+  const { isClientUser } = useCapabilities();
+  if (isClientUser) {
+    // Cliente não reconecta nada (é a agência): sem jargão de token
+    return (
+      <Card title="Conexão com a Meta">
+        <div className="o-row">
+          <span className={`o-badge ${t.valido ? 'o-badge--pos' : 'o-badge--neg'}`}>
+            {t.valido ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
+            {t.valido ? 'Conexão ativa' : 'Em ajuste'}
+          </span>
+        </div>
+        {!t.valido && <p className="o-small" style={{ margin: 0 }}>Estamos ajustando a conexão com a Meta; a agência já foi avisada.</p>}
+      </Card>
+    );
+  }
   return (
     <Card title={<>Conexão com a Meta <InfoTip label="O que é a conexão?" text="O painel lê os dados da Meta com o token cadastrado no cliente. Se ele expirar ou perder permissão, as atualizações param até ser renovado no cadastro do cliente." /></>}>
       <div className="o-row">
