@@ -25,6 +25,7 @@ import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, publicIngestStatus } from "./middlewares/auth.js";
 import { enforceAccess } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
+import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
@@ -204,8 +205,10 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   });
 });
 
-// Server boot
+// Server boot. Antes de ouvir: a chave de criptografia precisa decifrar os segredos do banco (P1-14).
 const PORT = env.PORT || 3001;
+const secretsOk = await checkSecretsAtBoot();
+if (!secretsOk) process.exit(1);
 server.listen(PORT, () => {
   logger.info(`🚀 GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
   const ingest = publicIngestStatus();
