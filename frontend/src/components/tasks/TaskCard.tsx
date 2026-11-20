@@ -125,6 +125,10 @@ export function TaskCard({
                 border: '1px solid rgba(100, 116, 139, 0.3)',
                 padding: '1px 6px',
                 borderRadius: '4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)',
+                whiteSpace: 'nowrap',
               }}
             >
               <Lock size={14} aria-hidden="true" /> Interna
