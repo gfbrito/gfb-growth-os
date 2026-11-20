@@ -413,6 +413,33 @@ model Lead {
   @@map("leads")
 }
 
+/// Campanha de mensagens em massa do CRM. Cada destinatário vira uma linha em whatsapp_outbox
+/// (source_type CRM_BROADCAST, source_id = id da campanha); os números do histórico vêm de lá.
+/// Sem dados pessoais aqui: só os filtros, o texto e as contagens da montagem da audiência.
+model CrmBroadcast {
+  id                String   @id @default(cuid())
+  clientId          String   @map("client_id")
+  /// Texto com spintax e {nome}
+  message           String
+  /// Filtros usados (temperaturas, estágios, origem, tags)
+  filters           Json
+  instanceKey       String?  @map("instance_key")
+  /// Destinatários enfileirados (uma linha no outbox cada)
+  totalRecipients   Int      @map("total_recipients")
+  /// Contatos que casaram com os filtros, antes das exclusões
+  matchedCount      Int      @map("matched_count")
+  excludedOptOut    Int      @default(0) @map("excluded_opt_out")
+  excludedInvalid   Int      @default(0) @map("excluded_invalid")
+  excludedDuplicate Int      @default(0) @map("excluded_duplicate")
+  /// Motivo quando nada pôde ir para a fila (ex.: "não enviado — WhatsApp não configurado")
+  notSentReason     String?  @map("not_sent_reason")
+  createdByUserId   String?  @map("created_by_user_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([clientId, createdAt(sort: Desc)])
+  @@map("crm_broadcasts")
+}
+
 model LeadIdentity {
   id        String   @id @default(cuid())
   leadId    String   @map("lead_id")

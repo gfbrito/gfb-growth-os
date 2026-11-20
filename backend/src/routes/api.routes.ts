@@ -116,6 +116,7 @@ import {
   exportLeadData,
   offboardClientData,
 } from "../modules/crm/crm.controller.js";
+import { previewBroadcast, createBroadcast, listBroadcasts, getBroadcast } from "../modules/crm/crm.broadcasts.js";
 import { mediaRoutes } from "../modules/media/media.routes.js";
 import {
   handleKiwifyWebhook,
@@ -293,6 +294,11 @@ router.get("/api/crm/leads", listLeads);
 router.post("/api/crm/leads", createLead);
 router.patch("/api/crm/leads/:id", updateLead);
 router.delete("/api/crm/leads/:id", deleteLead);
+// Mensagens em massa do CRM (fila do WhatsApp + SendGate)
+router.post("/api/crm/:clientId/broadcasts/preview", previewBroadcast);
+router.get("/api/crm/:clientId/broadcasts", listBroadcasts);
+router.post("/api/crm/:clientId/broadcasts", createBroadcast);
+router.get("/api/crm/:clientId/broadcasts/:id", getBroadcast);
 router.get("/api/crm/leads/:id/timeline", getLeadTimeline);
 
 router.get("/api/crm/sales", listSales);

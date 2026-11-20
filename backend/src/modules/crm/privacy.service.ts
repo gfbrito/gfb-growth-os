@@ -79,6 +79,10 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } })).count;
     c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) } })).count;
+    // Itens de mensagens em massa do CRM guardam telefone (só dígitos) e nome do titular
+    c.broadcastItems = k.phones.length
+      ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: k.phones.map((p) => p.replace(/\D/g, "")) } } })).count
+      : 0;
     if (launchIds.length) {
       c.launchParticipants = (
         await tx.launchParticipant.updateMany({
@@ -158,6 +162,8 @@ export async function eraseClientData(clientId: string): Promise<Record<string, 
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId } })).count;
     c.chats = (await tx.chatConversation.deleteMany({ where: { clientId } })).count;
+    c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST" } })).count;
+    c.broadcasts = (await tx.crmBroadcast.deleteMany({ where: { clientId } })).count;
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;
     c.auditLogs = (await tx.conversionAuditLog.deleteMany({ where: { clientId } })).count;
     c.notifications = (await tx.operationalNotification.deleteMany({ where: { clientId } })).count;

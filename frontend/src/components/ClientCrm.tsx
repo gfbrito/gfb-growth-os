@@ -58,6 +58,7 @@ import { toast } from './ui/Toast';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { activateOnKey } from './ui/clickable';
 import { DialogBehavior } from './ui/DialogBehavior';
+import { CrmBroadcasts } from './crm/CrmBroadcasts';
 
 interface ClientCrmProps {
   subTab?: CrmSubTab;
@@ -234,13 +235,6 @@ function ClientCrmInner({
   const [isSavingAutomation, setIsSavingAutomation] = useState(false);
 
   // -------------------------------------------------------------
-  // STATE: BROADCASTS
-  // -------------------------------------------------------------
-  const [broadcastTargetTemp, setBroadcastTargetTemp] = useState<string>('ALL');
-  const [broadcastTargetStage, setBroadcastTargetStage] = useState<string>('ALL');
-  const [broadcastMessage, setBroadcastMessage] = useState('{Olá|Oi|Tudo bem}, {primeiro_nome}! Temos uma condição exclusiva para você concluir o seu acesso.');
-
-  // -------------------------------------------------------------
   // STATE: SUBSCRIPTIONS
   // -------------------------------------------------------------
   const [subscriptionsList, setSubscriptionsList] = useState<SubscriptionItem[]>([]);
@@ -293,19 +287,16 @@ function ClientCrmInner({
   }, [searchLead]);
 
   useEffect(() => {
-    if (!clientId || (currentTab !== 'leads' && currentTab !== 'broadcasts')) return;
+    // A sub-aba de massa monta a audiência no servidor (CrmBroadcasts); aqui só a base de leads
+    if (!clientId || currentTab !== 'leads') return;
     const ctrl = new AbortController();
     const params = new URLSearchParams({ clientId });
-    if (currentTab === 'leads') {
-      if (filterTemp !== 'ALL') params.set('temperature', filterTemp);
-      if (filterStage !== 'ALL') params.set('stage', filterStage);
-      if (filterOrigin !== 'ALL') params.set('origin', filterOrigin);
-      if (debouncedSearch) params.set('search', debouncedSearch);
-      params.set('limit', String(leadsPerPage));
-      params.set('offset', String((leadPage - 1) * leadsPerPage));
-    } else {
-      params.set('limit', '200');
-    }
+    if (filterTemp !== 'ALL') params.set('temperature', filterTemp);
+    if (filterStage !== 'ALL') params.set('stage', filterStage);
+    if (filterOrigin !== 'ALL') params.set('origin', filterOrigin);
+    if (debouncedSearch) params.set('search', debouncedSearch);
+    params.set('limit', String(leadsPerPage));
+    params.set('offset', String((leadPage - 1) * leadsPerPage));
     setLoadError(null);
     getJson(`/api/crm/leads?${params.toString()}`, ctrl.signal)
       .then((data) => {
@@ -729,11 +720,6 @@ function ClientCrmInner({
   };
 
   // -------------------------------------------------------------
-  // HANDLERS: BROADCASTS
-  // -------------------------------------------------------------
-  // Disparo em massa ainda não existe no backend (nada enfileira na whatsapp_outbox): o botão fica desabilitado.
-
-  // -------------------------------------------------------------
   // HANDLERS: NOTIFICAÇÕES
   // -------------------------------------------------------------
   const handleMarkNotificationRead = async (id: string) => {
@@ -902,13 +888,6 @@ function ClientCrmInner({
   const filteredLeads = leads;
   const totalPages = Math.ceil(leadsTotal / leadsPerPage) || 1;
   const paginatedLeads = leads;
-
-  const broadcastTargetLeads = leads.filter((l) => {
-    if (l.whatsappOptOut) return false;
-    const matchTemp = broadcastTargetTemp === 'ALL' || l.temperature === broadcastTargetTemp;
-    const matchStage = broadcastTargetStage === 'ALL' || l.stage === broadcastTargetStage;
-    return matchTemp && matchStage;
-  });
 
   const filteredRecovery = recoveryItems.filter((i) => {
     if (recoveryFilter === 'ALL') return true;
@@ -2606,97 +2585,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 7: MENSAGENS EM MASSA (BROADCASTS) */}
       {/* ======================================================== */}
-      {currentTab === 'broadcasts' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>
-              Nova Campanha de Mensagens em Massa
-            </h3>
-
-            {/* Segmentação */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-              <div>
-                <label htmlFor="clientcrm-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Temperatura Alvo
-                </label>
-                <select id="clientcrm-2"
-                  value={broadcastTargetTemp}
-                  onChange={(e) => setBroadcastTargetTemp(e.target.value)}
-                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
-                >
-                  <option value="ALL">Todas as Temperaturas</option>
-                  <option value="HOT">🔥 Somente Quentes (Score alto)</option>
-                  <option value="WARM">⚡ Somente Mornos</option>
-                  <option value="COLD">❄️ Somente Frios</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="clientcrm-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Estágio no Funil
-                </label>
-                <select id="clientcrm-3"
-                  value={broadcastTargetStage}
-                  onChange={(e) => setBroadcastTargetStage(e.target.value)}
-                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
-                >
-                  <option value="ALL">Todos os Estágios</option>
-                  <option value="LEAD">Leads (Ainda não compraram)</option>
-                  <option value="BUYER">Compradores (Cross-sell)</option>
-                  <option value="VIP">VIPs</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Audience counter */}
-            <div style={{ background: 'rgba(6, 182, 212, 0.08)', border: '1px solid rgba(6, 182, 212, 0.25)', padding: '12px 16px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--white)' }}>
-                🎯 Audiência Selecionada: <strong>{broadcastTargetLeads.length} leads qualificados</strong> (Opt-out excluídos)
-              </span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)' }}>
-                Tempo estimado de disparo seguro: ~{Math.ceil((broadcastTargetLeads.length * 30) / 60)} min
-              </span>
-            </div>
-
-            {/* Message editor */}
-            <div>
-              <label htmlFor="clientcrm-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                Mensagem com Spintax Anti-Ban & Variáveis
-              </label>
-              <textarea id="clientcrm-4"
-                rows={3}
-                value={broadcastMessage}
-                onChange={(e) => setBroadcastMessage(e.target.value)}
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '10px 14px', color: 'var(--white)', fontSize: '0.85rem' }}
-              />
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-                Suporta spintax: <code>{'{Olá|Oi|Tudo bem}'}</code> e tags: <code>{'{primeiro_nome}'}</code>, <code>{'{email}'}</code>.
-              </div>
-            </div>
-
-            <p id="broadcast-unavailable" role="note" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-amber)' }}>
-              Disparo em massa ainda não disponível. Nada é enviado por esta tela; use o chat ou os lançamentos para falar com os contatos.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                disabled
-                aria-describedby="broadcast-unavailable"
-                className="btn btn-primary"
-                style={{ padding: '8px 22px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Send size={15} /> Disparar para {broadcastTargetLeads.length} Leads
-              </button>
-            </div>
-          </div>
-
-          {/* Histórico: só existirá quando o disparo em massa existir (nada de campanha inventada) */}
-          <div className="glass-panel" style={{ padding: '20px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '8px' }}>Histórico de campanhas</h4>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma campanha enviada por aqui.</p>
-          </div>
-        </div>
-      )}
+      {currentTab === 'broadcasts' && <CrmBroadcasts clientId={clientId} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 8: IMPORTADOR CSV INTELIGENTE */}
