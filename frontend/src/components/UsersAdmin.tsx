@@ -4,6 +4,7 @@ import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, ty
 import { toast } from './ui/Toast';
 import { Modal as SharedModal } from './organic/ui/Modal';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { Button } from './ui/Button';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 
@@ -143,17 +144,6 @@ function accessSummary(u: UserRow): string[] {
   });
 }
 
-const quickBtnStyle: React.CSSProperties = {
-  padding: '4px 10px',
-  borderRadius: '6px',
-  fontSize: '0.72rem',
-  fontWeight: 600,
-  cursor: 'pointer',
-  color: '#E2E8F0',
-  background: 'rgba(255,255,255,0.05)',
-  border: '1px solid rgba(255,255,255,0.12)',
-  fontFamily: 'inherit',
-};
 
 /** Editor de acesso: clientes que o usuário vê e, em cada um, as áreas liberadas. */
 function AccessEditor({
@@ -249,12 +239,12 @@ function AccessEditor({
               </label>
               {on && (
                 <>
-                  <button type="button" style={quickBtnStyle} onClick={() => update(c.id, [...MODULE_KEYS])} aria-label={`Liberar tudo em ${c.name}`}>
+                  <Button type="button" size="sm" onClick={() => update(c.id, [...MODULE_KEYS])} aria-label={`Liberar tudo em ${c.name}`}>
                     Tudo
-                  </button>
-                  <button type="button" style={quickBtnStyle} onClick={() => update(c.id, ['organic'])} aria-label={`Liberar só o Orgânico em ${c.name}`}>
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => update(c.id, ['organic'])} aria-label={`Liberar só o Orgânico em ${c.name}`}>
                     Só Orgânico
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -297,7 +287,7 @@ function AccessEditor({
                           aria-expanded={expanded}
                           aria-controls={panelId}
                           onClick={() => setOpenTabs((o) => ({ ...o, [panelKey]: !expanded }))}
-                          style={{ ...quickBtnStyle, background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--text-muted)' }}
+                          style={{ fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer', background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--text-muted)' }}
                         >
                           {expanded ? '▾' : '▸'} Escolher abas de {m.label}
                           <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
@@ -418,12 +408,12 @@ function PasswordField({ value, onChange, label, required }: { value: string; on
           placeholder="Mínimo de 10 caracteres"
           style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
         />
-        <button type="button" className="btn btn-secondary" title="Gerar senha" aria-label="Gerar senha" onClick={() => onChange(generatePassword())} style={{ padding: '6px 9px' }}>
+        <Button type="button" title="Gerar senha" aria-label="Gerar senha" onClick={() => onChange(generatePassword())}>
           <RefreshCw size={14} />
-        </button>
-        <button type="button" className="btn btn-secondary" title="Copiar senha" aria-label="Copiar senha" onClick={copy} disabled={!value} style={{ padding: '6px 9px' }}>
+        </Button>
+        <Button type="button" title="Copiar senha" aria-label="Copiar senha" onClick={copy} disabled={!value}>
           {copied ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
-        </button>
+        </Button>
       </div>
     </label>
   );
@@ -550,11 +540,11 @@ function UserFormModal({
         />
         <ErrorBox message={error} />
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
+          <Button type="button" onClick={onClose}>Cancelar</Button>
+          <Button type="submit" variant="primary" disabled={saving}>
             {saving && <Loader2 size={14} className="animate-spin" />}
             {editing ? 'Salvar' : 'Criar usuário'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -574,15 +564,14 @@ function CredentialsModal({ email, password, onClose }: { email: string; passwor
         {text}
       </pre>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
-        <button
+        <Button
           type="button"
-          className="btn btn-secondary"
           onClick={() => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copiado' : 'Copiar'}
-        </button>
-        <button type="button" className="btn btn-primary" onClick={onClose}>Concluir</button>
+        </Button>
+        <Button type="button" variant="primary" onClick={onClose}>Concluir</Button>
       </div>
     </Modal>
   );
@@ -662,10 +651,10 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
             {counts.agency} da agência/parceiros · {counts.client} de clientes
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
+        <Button type="button" variant="primary" onClick={() => setEditing('new')}>
           <Plus size={15} />
           Novo usuário
-        </button>
+        </Button>
       </div>
 
       <div role="tablist" aria-label="Filtrar usuários" style={{ display: 'flex', gap: '6px', marginBottom: '14px' }}>
@@ -742,21 +731,21 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                     </td>
                     <td style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {canEdit && (
-                        <button type="button" className="btn btn-secondary" onClick={() => setEditing(u)} title="Editar" aria-label={`Editar ${u.name}`} style={{ padding: '5px 8px', marginLeft: '6px' }}>
+                        <Button type="button" size="sm" onClick={() => setEditing(u)} title="Editar" aria-label={`Editar ${u.name}`} style={{ marginLeft: '6px' }}>
                           <Pencil size={13} />
-                        </button>
+                        </Button>
                       )}
                       {canEdit && !isSelf && (
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-secondary"
+                          size="sm"
                           onClick={() => toggleActive(u)}
                           title={u.isActive ? 'Desativar acesso' : 'Reativar acesso'}
                           aria-label={`${u.isActive ? 'Desativar' : 'Reativar'} ${u.name}`}
-                          style={{ padding: '5px 8px', marginLeft: '6px' }}
+                          style={{ marginLeft: '6px' }}
                         >
                           {u.isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                        </button>
+                        </Button>
                       )}
                     </td>
                   </tr>
@@ -823,7 +812,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Senha alterada. Use a nova senha no próximo login.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-primary" onClick={onClose}>Fechar</button>
+            <Button type="button" variant="primary" onClick={onClose}>Fechar</Button>
           </div>
         </div>
       ) : (
@@ -835,11 +824,11 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
           <PasswordField label="Nova senha" value={next} onChange={setNext} required />
           <ErrorBox message={error} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
+            <Button type="button" onClick={onClose}>Cancelar</Button>
+            <Button type="submit" variant="primary" disabled={saving}>
               {saving ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
               Salvar nova senha
-            </button>
+            </Button>
           </div>
         </form>
       )}

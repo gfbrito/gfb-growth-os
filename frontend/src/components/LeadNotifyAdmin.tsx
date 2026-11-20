@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ChevronDown, ChevronRight, ChevronUp, Loader2, Mail, MessageCircle, Save, Send, Server } from 'lucide-react';
+import { Button } from './ui/Button';
 
 /**
  * Painel admin — Avisos de novo lead (só OWNER).
@@ -67,11 +68,6 @@ const inputStyle: React.CSSProperties = {
 };
 const smallInput: React.CSSProperties = { ...inputStyle, padding: '6px 8px', fontSize: '0.82rem' };
 const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' };
-const btnStyle: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 600,
-  cursor: 'pointer', color: '#E2E8F0', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', fontFamily: 'inherit',
-};
-const primaryBtn: React.CSSProperties = { ...btnStyle, background: 'var(--accent-green)', border: '1px solid #10B981', color: '#03140D' };
 const iconBtn: React.CSSProperties = { background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0, display: 'flex' };
 const checkStyle: React.CSSProperties = { width: '16px', height: '16px', accentColor: 'var(--accent-green)', margin: 0 };
 const spin: React.CSSProperties = { animation: 'spin 1s linear infinite' };
@@ -206,9 +202,9 @@ function WhatsappCard({ s, onSaved }: { s: Settings['whatsapp']; onSaved: () => 
         </label>
       </div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <button type="button" style={primaryBtn} onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</button>
+        <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
         <input style={{ ...inputStyle, width: '200px' }} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Nº para teste (opcional)" />
-        <button type="button" style={btnStyle} onClick={test} disabled={!!busy || !s.ready}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</button>
+        <Button type="button" onClick={test} disabled={!!busy || !s.ready}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
       </div>
       <Msg msg={msg} />
     </Card>
@@ -266,9 +262,9 @@ function SmtpCard({ s, onSaved }: { s: Settings['smtp']; onSaved: () => void }) 
         </label>
       </div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <button type="button" style={primaryBtn} onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</button>
+        <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
         <input style={{ ...inputStyle, width: '220px' }} value={to} onChange={(e) => setTo(e.target.value)} placeholder="E-mail para teste" />
-        <button type="button" style={btnStyle} onClick={test} disabled={!!busy || !s.ready || !to}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</button>
+        <Button type="button" onClick={test} disabled={!!busy || !s.ready || !to}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
       </div>
       <Msg msg={msg} />
     </Card>
@@ -384,8 +380,8 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
             {rows.map((r, i) => (
               <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '16px 52px minmax(0,1fr) 68px', gap: '8px', alignItems: 'center', opacity: r.hidden ? 0.45 : 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <button type="button" style={iconBtn} onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={13} /></button>
-                  <button type="button" style={iconBtn} onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={13} /></button>
+                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={13} /></Button>
+                  <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={13} /></Button>
                 </div>
                 <input style={{ ...smallInput, textAlign: 'center' }} value={r.emoji ?? ''} placeholder={defaultEmoji(r.key)} maxLength={16} onChange={(e) => update(i, { emoji: e.target.value })} aria-label="Emoji" />
                 <div style={{ minWidth: 0 }}>
@@ -404,8 +400,8 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
         )}
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" style={primaryBtn} onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar formulário</button>
-          <button type="button" style={btnStyle} onClick={test} disabled={!!busy}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Enviar teste</button>
+          <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar formulário</Button>
+          <Button type="button" onClick={test} disabled={!!busy}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Enviar teste</Button>
         </div>
         <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
           O teste manda o último lead deste formulário, marcado [TESTE], para os destinos do cliente, pelos canais marcados (sem salvar).
@@ -500,7 +496,7 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
             </label>
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button type="button" style={primaryBtn} onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <Save size={14} />}Salvar cliente</button>
+            <Button type="button" variant="primary" onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <Save size={14} />}Salvar cliente</Button>
             <Msg msg={msg} />
           </div>
 
