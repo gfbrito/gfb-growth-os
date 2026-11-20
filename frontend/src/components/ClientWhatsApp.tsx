@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 
 import type { WhatsAppSubTab } from '../types/crm';
+import { sendStatusLabel } from './launches/shared/sendStatus';
+import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 
@@ -93,7 +95,9 @@ export function ClientWhatsApp({
 
   // Chat state
   const [conversations, setConversations] = useState<any[]>([]);
-  const [activeChatId, setActiveChatId] = useState<string>('chat_1');
+  const [activeChatId, setActiveChatId] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [chatSearch, setChatSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'ALL' | 'UNREAD'>('ALL');
@@ -190,6 +194,23 @@ export function ClientWhatsApp({
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || conversations[0];
 
+  // Histórico da conversa aberta (a lista de conversas não traz as mensagens)
+  const activeConversationId = activeConversation?.id;
+  const loadChatMessages = (convId: string) =>
+    fetch(`/api/whatsapp/chats/${encodeURIComponent(convId)}/messages`)
+      .then((res) => (res.ok ? res.json() : { messages: [] }))
+      .then((data) => setChatMessages(data.messages || []))
+      .catch(() => setChatMessages([]));
+  useEffect(() => {
+    setChatMessages([]);
+    setChatError(null);
+    if (!activeConversationId) return;
+    loadChatMessages(activeConversationId);
+    // Mensagens na fila mudam de estado quando o executor envia: relê a cada 15 s
+    const iv = setInterval(() => loadChatMessages(activeConversationId), 15_000);
+    return () => clearInterval(iv);
+  }, [activeConversationId]);
+
   const linkedLead = activeConversation
     ? allLeads.find((l) => l.id === activeConversation.leadId) ||
       allLeads.find((l) => {
@@ -209,34 +230,24 @@ export function ClientWhatsApp({
     e.preventDefault();
     if (!messageInput.trim() || !activeConversation) return;
 
-    const newMsg = {
-      id: `msg_${Date.now()}`,
-      sender: 'AGENT',
-      text: messageInput,
-      time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      status: 'DELIVERED',
-    };
-
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === activeConversation.id
-          ? {
-              ...c,
-              messages: [...c.messages, newMsg],
-              lastMessage: messageInput,
-              lastMessageTime: newMsg.time,
-            }
-          : c
-      )
-    );
-
+    const text = messageInput;
+    setChatError(null);
+    // O status vem do servidor: "na fila" até o gateway confirmar; sem gateway, "não enviada" com o motivo
     fetch('/api/whatsapp/chats/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: activeConversation.id, text: messageInput }),
-    }).catch((err) => console.error(err));
-
-    setMessageInput('');
+      body: JSON.stringify({ conversationId: activeConversation.id, text }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao registrar a mensagem');
+        setChatMessages((prev) => [...prev, data.message]);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConversation.id ? { ...c, lastMessage: text, lastMessageTime: data.message?.time } : c))
+        );
+        setMessageInput('');
+      })
+      .catch((err) => setChatError(err.message));
   };
 
   const handleSuggestAiReply = () => {
@@ -369,6 +380,8 @@ export function ClientWhatsApp({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {clientId && <WhatsAppSendBanner clientId={clientId} />}
+
       {/* Sub-view Header (navegação orientada pelo Sidebar) */}
       <div
         style={{
@@ -556,7 +569,7 @@ export function ClientWhatsApp({
               </div>
 
               <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {(activeConversation.messages || []).map((m: any) => {
+                {chatMessages.map((m: any) => {
                   const isAgent = m.sender === 'AGENT';
                   return (
                     <div
@@ -575,13 +588,20 @@ export function ClientWhatsApp({
                       <div>{m.text}</div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '0.65rem', opacity: 0.8 }}>
                         <span>{m.time}</span>
-                        {isAgent && <CheckCheck size={12} />}
+                        {isAgent && m.status === 'SENT' && <CheckCheck size={12} aria-label="Enviada" />}
+                        {isAgent && m.status !== 'SENT' && <span>· {sendStatusLabel(m.status).label}</span>}
                       </div>
+                      {isAgent && m.statusReason && m.status !== 'SENT' && (
+                        <div style={{ fontSize: '0.65rem', opacity: 0.9, marginTop: '2px' }}>{m.statusReason}</div>
+                      )}
                     </div>
                   );
                 })}
               </div>
 
+              {chatError && (
+                <div role="alert" style={{ padding: '6px 12px', fontSize: '0.75rem', color: 'var(--accent-rose)' }}>{chatError}</div>
+              )}
               <form onSubmit={handleSendMessage} style={{ padding: '12px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.02)' }}>
                 <input
                   type="text"

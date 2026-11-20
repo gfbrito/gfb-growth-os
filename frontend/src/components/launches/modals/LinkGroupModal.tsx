@@ -18,17 +18,19 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
   const [manualInviteUrl, setManualInviteUrl] = useState<string>('');
   const [isManual, setIsManual] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [linkableReason, setLinkableReason] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setLoadingAvailable(true);
       fetchLinkableGroups(launch.id)
-        .then((groups) => {
+        .then(({ groups, reason }) => {
+          setLinkableReason(reason);
           setAvailableGroups(groups);
           if (groups.length > 0) {
             setSelectedJid(groups[0].jid);
             setManualName(groups[0].name);
-            setManualInviteUrl(groups[0].inviteUrl || '');
+            setManualInviteUrl('');
           } else {
             setIsManual(true);
           }
@@ -51,7 +53,6 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
         const found = availableGroups.find((g) => g.jid === selectedJid);
         if (found) {
           name = found.name;
-          inviteUrl = found.inviteUrl || '';
         }
       }
 
@@ -119,6 +120,11 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               Inserir Manualmente
             </button>
           </div>
+          {linkableReason && (
+            <p role="status" style={{ fontSize: '0.78rem', color: 'var(--accent-amber)', margin: 0 }}>
+              {linkableReason}
+            </p>
+          )}
 
           {!isManual ? (
             <div>

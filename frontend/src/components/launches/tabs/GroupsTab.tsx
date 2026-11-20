@@ -6,6 +6,8 @@ import {
   updateGroup,
   removeGroup,
   fetchGroupParticipants,
+  fetchGroupQueue,
+  type GroupQueueItem,
 } from '../launchApi';
 import { CreateGroupsModal } from '../modals/CreateGroupsModal';
 import { LinkGroupModal } from '../modals/LinkGroupModal';
@@ -37,6 +39,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
   const [isLinkOpen, setIsLinkOpen] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [queue, setQueue] = useState<GroupQueueItem[]>([]);
 
   // Group participants drawer/expansion state
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
@@ -46,8 +49,9 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
   const loadGroups = async () => {
     try {
       setLoading(true);
-      const data = await fetchLaunchGroups(launch.id);
+      const [data, q] = await Promise.all([fetchLaunchGroups(launch.id), fetchGroupQueue(launch.id)]);
       setGroups(data);
+      setQueue(q);
     } catch (e) {
       console.error(e);
     } finally {
@@ -179,6 +183,21 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
           </button>
         </div>
       </div>
+
+      {/* Fila de criação: grupos pedidos que ainda não existem no WhatsApp (com o motivo) */}
+      {queue.some((q) => q.status !== 'DONE') && (
+        <div className="glass-panel" role="status" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <strong style={{ fontSize: '0.86rem' }}>Grupos na fila de criação</strong>
+          {queue
+            .filter((q) => q.status !== 'DONE')
+            .map((q) => (
+              <div key={q.id} style={{ fontSize: '0.78rem', color: q.status === 'FAILED' ? 'var(--accent-rose)' : 'var(--text-muted)' }}>
+                Grupo {q.groupNumber}: {q.status === 'CREATING' ? 'criando no WhatsApp…' : q.status === 'FAILED' ? 'falhou' : 'pendente'}
+                {q.error ? ` — ${q.error}` : ''}
+              </div>
+            ))}
+        </div>
+      )}
 
       {/* Groups List / Table */}
       {loading ? (

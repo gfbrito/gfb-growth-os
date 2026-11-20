@@ -922,8 +922,15 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
   }
   const { title, content, mediaUrl, pollOptions, pollMaxAnswers, mentionAll, linkPreview } = req.body;
   const type = String(req.body.type || "TEXT");
-  const targetType = kind === "PRIVATE" ? "PRIVATE_ACTIVE_LEADS" : req.body.targetType === "SELECTED_GROUPS" ? "SELECTED_GROUPS" : "ALL_GROUPS";
-  const selectedGroupIds: string[] = Array.isArray(req.body.selectedGroupIds) ? req.body.selectedGroupIds.map(String) : [];
+  // A tela manda targetGroups ALL|SPECIFIC + targetGroupIds; a API antiga, targetType + selectedGroupIds
+  const specific = req.body.targetType === "SELECTED_GROUPS" || req.body.targetGroups === "SPECIFIC";
+  const targetType = kind === "PRIVATE" ? "PRIVATE_ACTIVE_LEADS" : specific ? "SELECTED_GROUPS" : "ALL_GROUPS";
+  const rawIds = req.body.selectedGroupIds ?? req.body.targetGroupIds;
+  const selectedGroupIds: string[] = Array.isArray(rawIds) ? rawIds.map(String) : [];
+  if (targetType === "SELECTED_GROUPS" && selectedGroupIds.length === 0) {
+    res.status(400).json({ error: "Escolha pelo menos um grupo.", code: "NO_GROUPS_SELECTED" });
+    return;
+  }
 
   if (type !== "TEXT") {
     res.status(422).json({ error: "Por enquanto só mensagens de texto são enviadas pelo WhatsApp.", code: "TYPE_NOT_SUPPORTED" });
@@ -1290,7 +1297,7 @@ export async function sendInboxReply(req: Request, res: Response): Promise<void>
     res.status(409).json({ error: "Esta mensagem já foi respondida ou está na fila", code: "ALREADY_HANDLED" });
     return;
   }
-  const text = String(req.body?.text || item.suggestedReply || "").trim();
+  const text = String(req.body?.text || req.body?.replyText || item.suggestedReply || "").trim();
   const phone = item.participantPhone.replace(/\D/g, "");
   if (!text || phone.length < 10) {
     res.status(400).json({ error: "Resposta vazia ou telefone inválido", code: "INVALID_REPLY" });

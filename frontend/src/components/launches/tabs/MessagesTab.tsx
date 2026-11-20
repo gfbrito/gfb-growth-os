@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchGroup, LaunchMessage } from '../launchTypes';
 import { fetchLaunchMessages, cancelLaunchMessage, fetchLaunchGroups } from '../launchApi';
 import { ScheduleMessageModal } from '../modals/ScheduleMessageModal';
+import { sendStatusLabel, isCancelable } from '../shared/sendStatus';
 import {
   MessageSquare,
   Plus,
@@ -113,8 +114,9 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           {messages.map((msg) => {
             const isSent = msg.status === 'SENT';
             const isScheduled = msg.status === 'SCHEDULED';
-            const isSending = msg.status === 'SENDING';
-            const isFailed = msg.status === 'FAILED';
+            const st = sendStatusLabel(msg.status);
+            const sentCount = (msg.deliveries || []).filter((d) => d.status === 'SENT').length;
+            const totalCount = (msg.deliveries || []).length;
 
             return (
               <div
@@ -147,26 +149,14 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span
-                        className={
-                          isSent
-                            ? 'badge badge-green'
-                            : isScheduled
-                            ? 'badge badge-cyan'
-                            : isSending
-                            ? 'badge badge-amber'
-                            : isFailed
-                            ? 'badge badge-rose'
-                            : 'badge badge-gray'
-                        }
-                        style={{ fontSize: '0.68rem' }}
-                      >
-                        {isSent ? 'Enviada' : isScheduled ? 'Agendada' : isSending ? 'Enviando...' : isFailed ? 'Falhou' : 'Cancelada'}
+                      <span className={st.className} style={{ fontSize: '0.68rem' }}>
+                        {st.label}
                       </span>
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                        {msg.targetGroups === 'ALL'
-                          ? `Todos os grupos (${groups.length})`
-                          : `${(msg.targetGroupIds || []).length} grupo(s)`}
+                        {msg.targetType === 'SELECTED_GROUPS'
+                          ? `${(msg.selectedGroupIds || []).length} grupo(s)`
+                          : `Todos os grupos (${groups.length})`}
+                        {totalCount > 0 && ` · ${sentCount} de ${totalCount} enviados`}
                       </span>
                     </div>
 
@@ -174,9 +164,11 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                       {msg.content || msg.caption || `[Arquivo ${msg.type}]`}
                     </div>
 
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-                      Intervalo: {msg.delayMinSeconds}s a {msg.delayMaxSeconds}s
-                    </div>
+                    {msg.statusReason && (
+                      <div style={{ fontSize: '0.72rem', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                        {msg.statusReason}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -188,15 +180,16 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                         : new Date(msg.createdAt).toLocaleDateString('pt-BR')}
                     </div>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                      {isSent ? 'Disparo concluído' : isScheduled ? 'Programado' : 'Data de criação'}
+                      {isScheduled ? 'Programado' : msg.scheduledAt ? 'Agendado para' : 'Data de criação'}
                     </div>
                   </div>
 
-                  {(isScheduled || isSending) && (
+                  {isCancelable(msg.status) && (
                     <button
                       onClick={() => handleCancel(msg.id)}
                       className="btn-icon"
-                      title="Cancelar Envio"
+                      title="Cancelar envio"
+                      aria-label="Cancelar envio"
                       style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
                     >
                       <Trash2 size={16} />

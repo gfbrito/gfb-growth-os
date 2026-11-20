@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchMessage } from '../launchTypes';
 import { fetchPrivateMessages } from '../launchApi';
 import { SendPrivateMessageModal } from '../modals/SendPrivateMessageModal';
+import { sendStatusLabel } from '../shared/sendStatus';
 import {
   MessageSquare,
   Plus,
@@ -127,16 +128,23 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span className="badge badge-green" style={{ fontSize: '0.68rem' }}>
-                      {msg.status === 'SENT' ? 'Enviada' : 'Em andamento'}
+                    <span className={sendStatusLabel(msg.status).className} style={{ fontSize: '0.68rem' }}>
+                      {sendStatusLabel(msg.status).label}
                     </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                      Intervalo: {msg.delayMinSeconds}s a {msg.delayMaxSeconds}s
-                    </span>
+                    {(msg.deliveries || []).length > 0 && (
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                        {(msg.deliveries || []).filter((d) => d.status === 'SENT').length} de {(msg.deliveries || []).length} enviados
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.4 }}>
                     {msg.content}
                   </div>
+                  {msg.statusReason && (
+                    <div style={{ fontSize: '0.72rem', color: msg.status === 'SENT' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                      {msg.statusReason}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -13,6 +13,12 @@ import type {
 
 const BASE_URL = '/api/launches';
 
+/** Erro com a mensagem do servidor (ex.: teto de destinatários, fora do horário), ou a padrão. */
+async function apiError(res: Response, fallback: string): Promise<Error> {
+  const body = await res.json().catch(() => ({}));
+  return new Error((body && (body.error || body.message)) || fallback);
+}
+
 export async function fetchLaunches(clientId?: string): Promise<Launch[]> {
   const url = clientId ? `${BASE_URL}?clientId=${encodeURIComponent(clientId)}` : BASE_URL;
   const res = await fetch(url);
@@ -81,15 +87,31 @@ export async function fetchLaunchGroups(id: string): Promise<LaunchGroup[]> {
   return data.groups || [];
 }
 
-export async function enqueueGroups(id: string, count: number): Promise<LaunchGroup[]> {
+/** Põe grupos na fila de criação (quem cria é o executor, pelo gateway real). */
+export async function enqueueGroups(id: string, count: number): Promise<{ queuedCount: number; message: string }> {
   const res = await fetch(`${BASE_URL}/${id}/groups`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ count }),
   });
-  if (!res.ok) throw new Error('Falha ao criar grupos');
+  if (!res.ok) throw await apiError(res, 'Falha ao pedir grupos');
   const data = await res.json();
-  return data.groups || [];
+  return { queuedCount: data.queuedCount ?? 0, message: data.message ?? '' };
+}
+
+export interface GroupQueueItem {
+  id: string;
+  groupNumber: number;
+  status: 'PENDING' | 'CREATING' | 'DONE' | 'FAILED';
+  error?: string | null;
+  createdAt: string;
+}
+
+export async function fetchGroupQueue(id: string): Promise<GroupQueueItem[]> {
+  const res = await fetch(`${BASE_URL}/${id}/groups-queue`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.items || [];
 }
 
 export async function linkExistingGroup(id: string, payload: { jid: string; name: string; inviteUrl?: string }): Promise<LaunchGroup> {
@@ -98,16 +120,17 @@ export async function linkExistingGroup(id: string, payload: { jid: string; name
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Falha ao vincular grupo');
+  if (!res.ok) throw await apiError(res, 'Falha ao vincular grupo');
   const data = await res.json();
   return data.group;
 }
 
-export async function fetchLinkableGroups(id: string): Promise<any[]> {
+/** Grupos do chip ainda não vinculados (lidos do gateway). Sem gateway: lista vazia com o motivo. */
+export async function fetchLinkableGroups(id: string): Promise<{ groups: Array<{ jid: string; name: string; memberCount: number | null }>; reason: string | null }> {
   const res = await fetch(`${BASE_URL}/${id}/groups/linkable`);
-  if (!res.ok) throw new Error('Falha ao buscar grupos disponíveis');
+  if (!res.ok) throw await apiError(res, 'Falha ao buscar grupos disponíveis');
   const data = await res.json();
-  return data.groups || [];
+  return { groups: data.groups || [], reason: data.reason ?? null };
 }
 
 export async function syncGroups(id: string): Promise<LaunchGroup[]> {
@@ -178,14 +201,14 @@ export async function createLaunchMessage(id: string, payload: Partial<LaunchMes
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Falha ao agendar mensagem');
+  if (!res.ok) throw await apiError(res, 'Falha ao agendar mensagem');
   const data = await res.json();
   return data.message;
 }
 
 export async function cancelLaunchMessage(id: string, messageId: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/${id}/messages/${messageId}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Falha ao cancelar mensagem');
+  if (!res.ok) throw await apiError(res, 'Falha ao cancelar mensagem');
 }
 
 export async function fetchPrivateMessages(id: string): Promise<LaunchMessage[]> {
@@ -201,7 +224,7 @@ export async function createPrivateMessage(id: string, payload: Partial<LaunchMe
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Falha ao disparar mensagens privadas');
+  if (!res.ok) throw await apiError(res, 'Falha ao disparar mensagens privadas');
   const data = await res.json();
   return data.message;
 }
@@ -219,14 +242,14 @@ export async function createLaunchAction(id: string, payload: Partial<LaunchSche
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Falha ao agendar ação');
+  if (!res.ok) throw await apiError(res, 'Falha ao agendar ação');
   const data = await res.json();
   return data.action;
 }
 
 export async function cancelLaunchAction(id: string, actionId: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/${id}/actions/${actionId}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Falha ao cancelar ação');
+  if (!res.ok) throw await apiError(res, 'Falha ao cancelar ação');
 }
 
 export async function fetchLaunchAnalytics(id: string, period?: string): Promise<LaunchAnalytics> {
@@ -248,9 +271,9 @@ export async function sendInboxReply(id: string, inboxId: string, replyText?: st
   const res = await fetch(`${BASE_URL}/${id}/inbox/${inboxId}/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ replyText }),
+    body: JSON.stringify({ text: replyText }),
   });
-  if (!res.ok) throw new Error('Falha ao enviar resposta');
+  if (!res.ok) throw await apiError(res, 'Falha ao enviar resposta');
 }
 
 export async function rejectInboxReply(id: string, inboxId: string): Promise<void> {
@@ -300,4 +323,28 @@ export async function fetchConnectedInstances(): Promise<Array<{ instanceKey: st
   if (!res.ok) return [];
   const data = await res.json();
   return data.instances || [];
+}
+
+export interface WhatsAppSendStatus {
+  gatewayConfigured: boolean;
+  provider: 'evogo' | 'evolution' | null;
+  globalDisabled: boolean;
+  clientPaused: boolean;
+  clientPausedAt: string | null;
+  canManage: boolean;
+}
+
+export async function fetchWhatsAppStatus(clientId: string): Promise<WhatsAppSendStatus> {
+  const res = await fetch(`/api/whatsapp/status?clientId=${encodeURIComponent(clientId)}`);
+  if (!res.ok) throw await apiError(res, 'Falha ao ler o estado do WhatsApp');
+  return res.json();
+}
+
+export async function setClientSendsPaused(clientId: string, paused: boolean): Promise<void> {
+  const res = await fetch(`/api/whatsapp/clients/${encodeURIComponent(clientId)}/pause`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ paused }),
+  });
+  if (!res.ok) throw await apiError(res, 'Falha ao alterar o freio de envios');
 }

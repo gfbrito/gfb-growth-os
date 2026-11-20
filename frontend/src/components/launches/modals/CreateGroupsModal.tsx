@@ -27,7 +27,8 @@ export function CreateGroupsModal({
     e.preventDefault();
     try {
       setLoading(true);
-      await enqueueGroups(launch.id, count);
+      const r = await enqueueGroups(launch.id, count);
+      if (r.message) alert(r.message);
       onSuccess();
       onClose();
     } catch (err: any) {

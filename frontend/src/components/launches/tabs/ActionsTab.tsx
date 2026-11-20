@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchGroup, LaunchScheduledGroupAction } from '../launchTypes';
+import { sendStatusLabel } from '../shared/sendStatus';
 import { fetchLaunchActions, cancelLaunchAction, fetchLaunchGroups } from '../launchApi';
 import { ScheduleActionModal } from '../modals/ScheduleActionModal';
 import {
@@ -130,7 +131,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {actions.map((act) => {
             const isScheduled = act.status === 'SCHEDULED';
-            const isExecuted = act.status === 'EXECUTED';
+            const st = sendStatusLabel(act.status);
 
             return (
               <div
@@ -165,17 +166,8 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                       <span style={{ fontSize: '0.92rem', fontWeight: 750, color: '#fff' }}>
                         {getActionLabel(act.type)}
                       </span>
-                      <span
-                        className={
-                          isScheduled
-                            ? 'badge badge-cyan'
-                            : isExecuted
-                            ? 'badge badge-green'
-                            : 'badge badge-gray'
-                        }
-                        style={{ fontSize: '0.68rem' }}
-                      >
-                        {isScheduled ? 'Agendada' : isExecuted ? 'Executada' : 'Cancelada'}
+                      <span className={st.className} style={{ fontSize: '0.68rem' }}>
+                        {st.label}
                       </span>
                     </div>
 
@@ -183,8 +175,13 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                       {act.applyToAllGroups
                         ? `Aplicado a todos os grupos (${groups.length})`
                         : `Aplicado a ${(act.selectedGroupIds || []).length} grupo(s)`}
-                      {act.applyToFuture && ' · Ativo para novos grupos'}
+                      {act.applyToFuture && ' · novos grupos: ainda não aplicado automaticamente'}
                     </div>
+                    {act.statusReason && (
+                      <div style={{ fontSize: '0.72rem', color: act.status === 'EXECUTED' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '2px' }}>
+                        {act.statusReason}
+                      </div>
+                    )}
 
                     {act.payload && (
                       <div style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '2px' }}>
@@ -201,7 +198,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                       {new Date(act.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                     </div>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                      {isExecuted ? 'Executado com sucesso' : 'Horário programado'}
+                      {act.executedAt ? `Aplicada em ${new Date(act.executedAt).toLocaleString('pt-BR')}` : 'Horário programado'}
                     </div>
                   </div>
 
@@ -209,7 +206,8 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                     <button
                       onClick={() => handleCancel(act.id)}
                       className="btn-icon"
-                      title="Cancelar Agendamento"
+                      title="Cancelar agendamento"
+                      aria-label="Cancelar agendamento"
                       style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
                     >
                       <Trash2 size={16} />

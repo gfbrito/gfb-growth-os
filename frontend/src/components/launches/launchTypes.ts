@@ -96,8 +96,14 @@ export interface LaunchMessage {
   mediaUrl?: string | null;
   caption?: string | null;
   pollOptions?: string[] | null;
-  status: 'DRAFT' | 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELED';
-  targetGroups: 'ALL' | 'SPECIFIC';
+  status: 'SCHEDULED' | 'SENDING' | 'SENT' | 'PARTIAL' | 'FAILED' | 'NOT_SENT' | 'CANCELED';
+  /** Motivo de "não enviada", falha ou envio parcial (vem do executor) */
+  statusReason?: string | null;
+  targetType?: 'ALL_GROUPS' | 'SELECTED_GROUPS' | 'PRIVATE_ACTIVE_LEADS';
+  selectedGroupIds?: string[];
+  deliveries?: Array<{ targetId: string; targetName: string; status: string; sentAt: string | null; error: string | null }>;
+  /** Só no envio: 'SPECIFIC' = grupos escolhidos */
+  targetGroups?: 'ALL' | 'SPECIFIC';
   targetGroupIds?: string[];
   scheduledAt?: string | null;
   delayMinSeconds: number;
@@ -115,9 +121,10 @@ export interface LaunchScheduledGroupAction {
   applyToFuture: boolean;
   applyToAllGroups: boolean;
   selectedGroupIds?: string[];
-  status: 'SCHEDULED' | 'EXECUTED' | 'CANCELED';
+  status: 'SCHEDULED' | 'RUNNING' | 'EXECUTED' | 'PARTIAL' | 'FAILED' | 'NOT_SENT' | 'CANCELED';
+  statusReason?: string | null;
   executedAt?: string;
-  results?: Array<{ groupId: string; status: 'SUCCESS' | 'FAILED'; error?: string }>;
+  results?: Array<{ groupId: string; status: 'SUCCESS' | 'FAILED' | 'NOT_SENT'; error?: string }>;
   createdAt: string;
 }
 
@@ -129,7 +136,8 @@ export interface LaunchInboxMessage {
   origin: 'GROUP' | 'PRIVATE';
   groupId?: string;
   messageText: string;
-  status: 'PENDING' | 'SENT' | 'REJECTED' | 'IGNORED';
+  status: 'PENDING' | 'QUEUED' | 'SENT' | 'FAILED' | 'NOT_SENT' | 'REJECTED' | 'IGNORED';
+  statusReason?: string | null;
   suggestedReply?: string;
   confidencePercent?: number;
   isAutoReplied?: boolean;

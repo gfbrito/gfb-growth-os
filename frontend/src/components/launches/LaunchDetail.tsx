@@ -11,6 +11,7 @@ import { MessagesTab } from './tabs/MessagesTab';
 import { PrivateMessagesTab } from './tabs/PrivateMessagesTab';
 import { IntegrationsTab } from './tabs/IntegrationsTab';
 import { ConfigTab } from './tabs/ConfigTab';
+import WhatsAppSendBanner from './shared/WhatsAppSendBanner';
 import {
   ArrowLeft,
   Rocket,
@@ -250,6 +251,8 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           })}
         </div>
       </div>
+
+      <WhatsAppSendBanner clientId={launch.clientId} />
 
       {/* Render Active Tab */}
       <div>
