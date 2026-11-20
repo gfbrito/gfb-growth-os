@@ -79,12 +79,16 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
     return;
   }
   const organizationId: string | undefined = user?.organizationId;
+  if (!organizationId) {
+    res.status(403).json({ error: "Usuário sem organização", code: "FORBIDDEN" });
+    return;
+  }
   const now = new Date();
   const since24 = new Date(now.getTime() - DAY);
   const since7d = new Date(now.getTime() - 7 * DAY);
 
   const clients = await prisma.client.findMany({
-    where: organizationId ? { organizationId } : {},
+    where: { organizationId },
     select: { id: true, status: true, metaToken: true, metaTokenValid: true },
   });
   const ids = clients.map((c) => c.id);

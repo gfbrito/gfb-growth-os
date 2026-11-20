@@ -26,6 +26,14 @@ function isFullAccess(req: Request): boolean {
   return !!req.user && !isScopedUser(req.user) && isUnrestrictedRole((req.user as any).role);
 }
 
+/**
+ * Organização do usuário (achado 9). Sem organização, nada é encontrado: o `where` recebe um id
+ * impossível em vez de `undefined` (que o Prisma ignoraria, liberando todas as organizações).
+ */
+function orgIdOf(req: Request): string {
+  return (req.user as any)?.organizationId || "__none__";
+}
+
 /** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
 const MANUAL_SALE_STATUSES = ["CONFIRMED", "PENDING"];
 const MANUAL_SALE_PLATFORMS = ["GENERIC", "KIWIFY", "HOTMART", "EDUZZ", "MANUAL"];
@@ -302,7 +310,7 @@ export async function exportLeadData(req: Request, res: Response): Promise<void>
     return;
   }
   const id = String(req.params.id);
-  const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
+  const lead = await prisma.lead.findFirst({ where: { id, client: { organizationId: orgIdOf(req) } }, select: { clientId: true } });
   const data = lead ? await exportSubject(lead.clientId, id) : null;
   if (!data) {
     res.status(404).json({ error: "Lead não encontrado" });
@@ -322,7 +330,7 @@ export async function offboardClientData(req: Request, res: Response): Promise<v
     return;
   }
   const clientId = typeof req.body?.clientId === "string" ? req.body.clientId : "";
-  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true, name: true, status: true } }) : null;
+  const client = clientId ? await prisma.client.findFirst({ where: { id: clientId, organizationId: orgIdOf(req) }, select: { id: true, name: true, status: true } }) : null;
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -754,9 +762,9 @@ export function salesWebhookUrls(clientId: string, secret: string): { kiwify: st
   };
 }
 
-async function webhookConfigFor(clientId: string, regenerate: boolean) {
-  const client = await prisma.client.findUnique({
-    where: { id: clientId },
+async function webhookConfigFor(clientId: string, organizationId: string, regenerate: boolean) {
+  const client = await prisma.client.findFirst({
+    where: { id: clientId, organizationId },
     select: { id: true, salesWebhookSecret: true, kiwifyWebhookToken: true, hotmartHottok: true, eduzzWebhookKey: true },
   });
   if (!client) return null;
@@ -779,7 +787,7 @@ async function webhookConfigFor(clientId: string, regenerate: boolean) {
 export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "ver a configuração dos webhooks de venda")) return;
   const clientId = getEffectiveClientId(req);
-  const cfg = clientId ? await webhookConfigFor(clientId, false) : null;
+  const cfg = clientId ? await webhookConfigFor(clientId, orgIdOf(req), false) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -792,7 +800,7 @@ export async function getSalesWebhooks(req: Request, res: Response): Promise<voi
 export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "gerar um novo segredo de webhook")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
-  const cfg = clientId ? await webhookConfigFor(clientId, true) : null;
+  const cfg = clientId ? await webhookConfigFor(clientId, orgIdOf(req), true) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -805,7 +813,7 @@ export async function regenerateSalesWebhookSecret(req: Request, res: Response):
 export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "cadastrar os tokens dos webhooks de venda")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
-  const exists = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } }) : null;
+  const exists = clientId ? await prisma.client.findFirst({ where: { id: clientId, organizationId: orgIdOf(req) }, select: { id: true } }) : null;
   if (!exists) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -834,6 +842,6 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
     await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
     audit("webhook.tokens.updated", { userId: (req.user as any)?.id ?? null, clientId, platforms: Object.keys(data) });
   }
-  const cfg = await webhookConfigFor(clientId, false);
+  const cfg = await webhookConfigFor(clientId, orgIdOf(req), false);
   res.json({ success: true, ...cfg });
 }
