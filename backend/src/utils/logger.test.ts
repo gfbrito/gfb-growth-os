@@ -50,3 +50,17 @@ test("emailRef é estável, curto e não contém o e-mail", () => {
   assert.equal(emailRef("a@b.com").length, 12);
   assert.ok(!emailRef("a@b.com").includes("@"));
 });
+
+test("aviso de lead: objetos de status whatsapp/mail sobrevivem; só o número é mascarado", () => {
+  const out = capture({
+    clientId: "c1",
+    status: "RETRY",
+    app: true,
+    whatsapp: { sent: 0, failed: 1, skipped: null, error: "EvoGo 500", number: "5511999999999" },
+    mail: { sent: 0, failed: 1, skipped: null, error: "SMTP 535" },
+  });
+  assert.deepEqual(out.whatsapp, { sent: 0, failed: 1, skipped: null, error: "EvoGo 500" });
+  assert.deepEqual(out.mail, { sent: 0, failed: 1, skipped: null, error: "SMTP 535" });
+  // e-mail como texto continua removido
+  assert.ok(!("email" in capture({ email: "a@b.com" })));
+});

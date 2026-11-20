@@ -1156,12 +1156,16 @@ model EventRaw {
   capiResponse Json?    @map("capi_response")
   fbTraceId    String?  @map("fb_trace_id")
   matchScore   Int?     @map("match_score")
+  /// utm_* , gclid e fbclid da página (TRK-11)
+  utms         Json?
   createdAt    DateTime @default(now()) @map("created_at")
 
   pixel ClientPixel @relation(fields: [pixelKey], references: [pixelKey], onDelete: Cascade)
 
-  @@index([eventId, eventName, pixelKey])
+  /// Dedupe do beacon repetido (TRK-12). ip_address guarda hash, user_data só em/ph em hash (LGPD-3).
+  @@unique([pixelKey, eventId, eventName])
   @@index([capiStatus, createdAt])
+  @@index([createdAt])
   @@map("events_raw")
 }
 
@@ -1214,10 +1218,15 @@ model CheckoutIntent {
   leadPhone   String?  @map("lead_phone")
   leadEmail   String?  @map("lead_email")
   isConverted Boolean  @default(false) @map("is_converted")
+  /// utm_*, gclid e fbclid da landing (TRK-11)
+  utms        Json?
   createdAt   DateTime @default(now()) @map("created_at")
   expiresAt   DateTime @map("expires_at")
 
+  /// Retenção (tracking.retention.ts): IP vira hash depois de 7 dias; a linha some com 90 dias.
+  /// lead_phone/lead_email, se preenchidos, guardam só hash (LGPD-2, DB-4).
   @@index([fbc])
+  @@index([createdAt])
   @@map("checkout_intents")
 }
 
@@ -1541,8 +1550,12 @@ model AdsLead {
   saleCurrency     String?   @map("sale_currency")
   /// Contato do CRM (leads.id) ligado a este lead de anúncio (SA-4). Preenchido quando chega a VENDA.
   crmLeadId        String?   @map("crm_lead_id")
+  /// Preenchido quando a mudança de etapa precisa (re)ligar a venda ao CRM; limpo quando a ligação conclui.
+  /// Reprocessado por reprocessarCrmPendentes (traffic.pipeline.ts), fora da transação do funil.
+  crmSyncPendingAt DateTime? @map("crm_sync_pending_at")
 
   @@id([clientId, id])
+  @@index([crmSyncPendingAt])
   @@index([clientId, stage, createdTime(sort: Desc)])
   @@index([clientId, createdTime(sort: Desc)])
   @@index([clientId, adAccountId, createdTime(sort: Desc)])

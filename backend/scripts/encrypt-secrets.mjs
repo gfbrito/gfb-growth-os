@@ -2,7 +2,8 @@
  * Cifra os segredos que ainda estão em texto puro no banco (P1-14). Idempotente: valor já
  * cifrado ("enc:v1:") é pulado, e cada UPDATE só vale se o valor ainda for o lido (corrida segura).
  *
- * Campos: clients.meta_token · client_pixels.capi_token · launch_webhooks.secret ·
+ * Campos: clients.meta_token · clients.sales_webhook_secret · clients.kiwify_webhook_token ·
+ *         clients.hotmart_hottok · clients.eduzz_webhook_key · client_pixels.capi_token · launch_webhooks.secret ·
  *         app_settings.value → "token" (EvoGo) e "pass" (SMTP)
  *
  * Uso (dentro do container do backend, com APP_ENCRYPTION_KEY definida):
@@ -36,6 +37,10 @@ const stats = { cifrados: 0, jaCifrados: 0, falhasVerify: 0, corrida: 0 };
 async function columns() {
   const targets = [
     { model: prisma.client, idField: "id", col: "metaToken", label: "clients.meta_token" },
+    { model: prisma.client, idField: "id", col: "salesWebhookSecret", label: "clients.sales_webhook_secret" },
+    { model: prisma.client, idField: "id", col: "kiwifyWebhookToken", label: "clients.kiwify_webhook_token" },
+    { model: prisma.client, idField: "id", col: "hotmartHottok", label: "clients.hotmart_hottok" },
+    { model: prisma.client, idField: "id", col: "eduzzWebhookKey", label: "clients.eduzz_webhook_key" },
     { model: prisma.clientPixel, idField: "id", col: "capiToken", label: "client_pixels.capi_token" },
     { model: prisma.launchWebhook, idField: "id", col: "secret", label: "launch_webhooks.secret" },
   ];

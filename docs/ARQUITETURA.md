@@ -14,7 +14,8 @@ Instância única, sem fila externa, sem Redis, sem MinIO: os agendadores rodam 
 | `tasks` | em uso | Tarefas e rotinas da agência e dos clientes |
 | `users`, `auth`, `clients` | em uso | Usuários, sessão (cookie httpOnly, `session_version`), cadastro de clientes |
 | `ops` | em uso | Heartbeat dos agendadores, `/health/ready`, `alertOps`, resumo diário de tráfego, checagem de segredos no boot |
-| `dashboard`, `crm`, `launches`, `whatsapp`, `capi`, `conversions`, `tracking`, `webhooks`, `media` | dormentes | Sem dados em produção; escondidos do cliente e com rotas públicas fechadas por flag |
+| `dashboard`, `crm`, `launches`, `whatsapp`, `capi`, `conversions`, `tracking`, `webhooks` | prontos, sem dados | Abas visíveis por padrão; rotas públicas fechadas até a flag do grupo ser aberta (ordem abaixo) |
+| `media` | protótipo | Nunca liberado por `VITE_ENABLED_TABS` |
 
 Regra para código novo: fica em `modules/<domínio>/`, com função pura testável ao lado (`*.test.ts`).
 
@@ -26,6 +27,16 @@ Regra para código novo: fica em `modules/<domínio>/`, com função pura testá
 - **Aviso de lead** (`leadNotify.ts`, 1 min): lead novo em `ads_leads` → WhatsApp/e-mail/painel com estado
   (`notify_status`: PENDING → SENT/PARTIAL/RETRY/FAILED/SKIPPED) e reenvio manual na tela Leads.
 - **Leads→Meta** (`traffic.leadsMeta.ts`, 1 min): etapas do funil viram eventos na Conversions API, com backoff.
+- **Fila única da Meta** (`capi/capi.outbox.ts`, 1 min): vendas, eventos do site e conversões do WhatsApp gravam
+  em `capi_outbox` na mesma transação; o envio resolve dataset e token em `capi/metaTarget.ts`, com timeout,
+  reenvio (1, 5, 15, 60 min) e disjuntor por dataset.
+- **Rastreamento do site** (`tracking/`): `/s/<pixelKey>.js` (snippet), `POST /api/events` e
+  `POST /api/checkout-intent`. CORS próprio (qualquer origem, sem credenciais), corpo JSON ou `text/plain`
+  (beacon), allowlist de eventos do navegador (sem `Purchase`: a compra vem do webhook da plataforma), rate limit
+  por IP e por pixel, só `ClientPixel` ativo, dedupe por (pixel, event_id, evento). Em `events_raw` o IP e o
+  e-mail/telefone ficam só em hash; o IP em claro vai só na fila da Meta e no `checkout_intents` até 7 dias.
+  Retenção diária (`tracking.retention.ts`): apaga `events_raw` e `checkout_intents` com mais de 90 dias e
+  avisa (`alertOps`) pixel com código de teste ativo.
 - **Alertas ao operador** (`ops/`): agendador parado, token Meta inválido e aviso FAILED viram `alertOps`
   (1 por chave a cada 6 h); às 08:00 BRT sai o resumo dos alertas crítico/alto novos de tráfego.
 
@@ -40,21 +51,54 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 
 | Variável | Onde | Efeito |
 |---|---|---|
-| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `organic,traffic,tasks`) |
+| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `dashboard,organic,traffic,tasks,reports,crm,whatsapp`; `media` nunca) |
 | `PUBLIC_INGEST_ENABLED` | backend | Grupos de rotas públicas abertos (`sales_webhooks`, `tracking`, `launch_webhooks`, `whatsapp_inbound`); vazio = tudo fechado |
 | `META_GRAPH_API_VERSION` | backend | **Versão única da Graph API** (default `v22.0`), usada por tráfego e orgânico. Não fixe versão no código |
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
 | `HEALTH_TOKEN` | backend | Libera `/health/ready` para o monitor externo |
 | `OPS_ALERT_EMAIL`, `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
 | `TRAFFIC_SYNC_DISABLED`, `LEAD_NOTIFY_DISABLED`, `LEADS_META_SENDER_DISABLED`, `OPS_MONITOR_DISABLED`, `TRAFFIC_DIGEST_DISABLED` | backend | `1` desliga o agendador correspondente |
-| `TRUST_PROXY` | backend | Saltos de proxy (Traefik → nginx = 2) |
+| `TRUST_PROXY` | backend | Saltos de proxy (Traefik → nginx = 2). O IP do visitante enviado à Meta é `req.ip` |
+| `PUBLIC_BASE_URL` | backend | Domínio público do `/l/<slug>` e do snippet do site (vazio = `API_BASE_URL`) |
+| `TRACKING_RATE_IP_PER_MIN`, `TRACKING_RATE_PIXEL_PER_MIN` | backend | Rate limit da coleta do site (120 por IP, 3000 por pixel, por minuto) |
+| `CAPI_OUTBOX_DISABLED`, `TRACKING_RETENTION_DISABLED` | backend | `1` desliga o envio à Meta (fica PENDING) / a retenção diária |
+| `WHATSAPP_SENDS_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED` e `WHATSAPP_*` | backend | Freio global e executor dos envios de WhatsApp; tetos e intervalo |
+
+## Ordem de ativação por módulo
+
+Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo grupo em `PUBLIC_INGEST_ENABLED`.
+
+1. **Gateway de WhatsApp** (lançamentos, chat, conversões): OWNER cadastra o gateway (EvoGo ou Evolution) em
+   `/api/admin/whatsapp/gateway`; sem ele nada sai e a mensagem fica "não enviado". Teste com
+   `WHATSAPP_SENDS_DISABLED=1` (segura tudo), depois `0`. Freio por cliente: `clients.whatsapp_sends_paused_at`.
+   Entrada de mensagens e cliques: grupo `whatsapp_inbound`; webhook de participantes: `launch_webhooks`.
+2. **`ClientPixel`** (site): no cadastro do cliente, aba Integrações, cadastrar o pixel (dataset + token CAPI;
+   o token volta só mascarado), copiar o snippet para o `<head>` do site, testar com o código de teste e
+   **apagar o código** (enquanto existir, os eventos entram como teste; o alerta diário lembra).
+3. **`PUBLIC_INGEST_ENABLED=tracking`**: abre `/s/*.js`, `/api/events` e `/api/checkout-intent`. Conferir na
+   tela do pixel "Último evento" e "Últimas 24 h".
+4. **Tokens das plataformas de venda**: na tela do CRM (configuração de webhooks), gerar a URL com segredo e
+   cadastrar o token da Kiwify (HMAC sobre o corpo cru), o hottok da Hotmart e a chave da Eduzz (todos cifrados
+   em repouso); depois `PUBLIC_INGEST_ENABLED=tracking,sales_webhooks`. A venda vira `Order`, o Purchase sai
+   pela fila da Meta com IP/UA/landing do `checkout_intent` e o ROAS do CRM aparece na Visão geral do tráfego.
+5. **Conversões do WhatsApp em modo real**: `simulationMode=false` só por OWNER/ADMIN, só com alvo da Meta
+   resolvido, e cada troca fica em `conversion_config_audits`.
+
+## Decisões registradas
+
+- **Aviso de lead e freio por cliente**: `leadNotify` e o reenvio manual NÃO respeitam
+  `clients.whatsapp_sends_paused_at`. O freio é para WhatsApp de campanha (disparos aos contatos do cliente);
+  o aviso de lead vai para o próprio cliente/equipe e continua saindo com o cliente pausado. Para calar o aviso,
+  use `leadNotifyEnabled` do cliente ou `LEAD_NOTIFY_DISABLED=1`.
 
 ## Segredos em repouso
 
-`Client.metaToken`, `ClientPixel.capiToken`, `LaunchWebhook.secret` e, em `app_settings`, o token da EvoGo e a
-senha do SMTP são cifrados por uma extensão do Prisma Client (`services/prisma.secrets.ts`): o código lê e grava
+`Client.metaToken`, os segredos de venda do cliente (`sales_webhook_secret`, `kiwify_webhook_token`,
+`hotmart_hottok`, `eduzz_webhook_key`), `ClientPixel.capiToken`, `LaunchWebhook.secret` e, em `app_settings`, o
+token da EvoGo e a senha do SMTP são cifrados por uma extensão do Prisma Client (`services/prisma.secrets.ts`): o código lê e grava
 texto puro. Para migrar os existentes: definir a chave, deploy, `node scripts/encrypt-secrets.mjs`
-(depois `--verify`). Sem a chave, com valor cifrado no banco, o backend não sobe.
+(depois `--verify`). Sem a chave, com valor cifrado no banco, o backend não sobe. Os segredos de webhook são
+comparados só depois de decifrados, em tempo constante (`webhookAuth.safeEqual` com `timingSafeEqual`).
 
 ## Saúde e monitoramento
 

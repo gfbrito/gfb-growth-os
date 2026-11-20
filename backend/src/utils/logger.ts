@@ -30,7 +30,8 @@ const SENSITIVE_KEYS = [
   "email",
   "phone",
   "number",
-  "whatsapp",
+  // `whatsapp` e o objeto de status do aviso de lead ({sent, failed, skipped, error}) NAO sao PII:
+  // mascara so os valores de numero dentro dele (e `whatsapp` como texto, ver REDACT_PATHS)
   "recipientPhone",
   "cpf",
   "document",
@@ -39,6 +40,12 @@ const SENSITIVE_KEYS = [
 export const REDACT_PATHS = [
   ...SENSITIVE_KEYS,
   ...SENSITIVE_KEYS.map((k) => `*.${k}`),
+  "whatsapp.number",
+  "whatsapp.phone",
+  "whatsapp.to",
+  "*.whatsapp.number",
+  "*.whatsapp.phone",
+  "*.whatsapp.to",
   "req.headers.authorization",
   "req.headers.cookie",
   'res.headers["set-cookie"]',

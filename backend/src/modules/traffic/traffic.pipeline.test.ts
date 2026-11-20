@@ -213,3 +213,10 @@ test("jobLeads: upsert de ads_leads não toca etapa, motivo nem valor", () => {
   assert.match(bu, /const upd = cols\.filter\(/);
   assert.match(bu, /UPDATE SET \$\{upd\.join\(", "\)\}/);
 });
+
+test("precisaSincronizarCrm: só venda com valor ou saída de venda mexem no CRM", () => {
+  assert.equal(p.precisaSincronizarCrm({ from: "QUALIFICADO", to: "VENDA", correcao: false, value: 100 }), true);
+  assert.equal(p.precisaSincronizarCrm({ from: "QUALIFICADO", to: "VENDA", correcao: false, value: null }), false);
+  assert.equal(p.precisaSincronizarCrm({ from: "VENDA", to: "CONTATO", correcao: false, value: null }), true);
+  assert.equal(p.precisaSincronizarCrm({ from: "NOVO", to: "CONTATO", correcao: false, value: null }), false);
+});

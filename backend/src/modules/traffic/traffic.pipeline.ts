@@ -18,7 +18,8 @@ import { prisma } from "../../services/db.js";
 import { isDisqualifyReason, isLeadStage, LEAD_STAGES } from "./traffic.stages.js";
 import { planMetaEvent, kickLeadsMetaSender, holdPurchaseWithoutValue, MSG_SAIU_DA_VENDA, MSG_SUBSTITUIDO } from "./traffic.leadsMeta.js";
 import type { DisqualifyReason, LeadStage, MetaEnvioStatus, MetaEventName } from "./traffic.types.js";
-import { syncAdsLeadSaleTx } from "../crm/adsLeadLink.js";
+import { syncAdsLeadSaleTx, decideAdsLeadSale, changeFromLeadState } from "../crm/adsLeadLink.js";
+import { logger } from "../../utils/logger.js";
 
 export const NOTA_MAX = 300;
 export const VALOR_MAX = 1_000_000_000; // R$ 1 bilhão: acima disso é erro de digitação
@@ -213,7 +214,8 @@ export async function aplicarMudanca(
   pedido: EtapaPedido,
   ctx: { userId: string; userName: string | null; moeda: string; lote?: boolean }
 ): Promise<{ resultado: ResultadoMudanca; pendente: boolean }> {
-  return prisma.$transaction(async (tx) => {
+  let crmPendente = false;
+  const r = await prisma.$transaction(async (tx) => {
     const l = await tx.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } }, select: LEAD_ETAPA_SELECT });
     if (!l) return { resultado: "NAO_ENCONTRADO" as const, pendente: false };
     const agora = new Date();
@@ -245,7 +247,7 @@ export async function aplicarMudanca(
     } else if (!plano.correcao && meta.metaEvent === "Purchase" && (meta.metaStatus === "PENDENTE" || meta.metaStatus === "AGUARDANDO_VALOR")) {
       await tx.adsLeadStageEvent.updateMany({ where: aguardando, data: { metaStatus: "IGNORADO", metaError: MSG_SUBSTITUIDO } });
     }
-    const ev = await tx.adsLeadStageEvent.create({
+    await tx.adsLeadStageEvent.create({
       data: {
         clientId,
         leadId,
@@ -264,20 +266,74 @@ export async function aplicarMudanca(
         currency: plano.evento.currency,
       },
     });
-    // Venda do funil vira Order no CRM, ligado ao contato (SA-4; crm/adsLeadLink.ts)
-    await syncAdsLeadSaleTx(tx as Prisma.TransactionClient, {
-      clientId,
-      adsLeadId: leadId,
-      from: plano.from,
-      to: plano.to,
-      correcao: plano.correcao,
-      value: plano.evento.value,
-      currency: plano.evento.currency,
-      stageEventId: ev.id,
-      metaStatus: liberada ? "PENDENTE" : meta.metaStatus,
-    });
+    // Venda do funil vira Order no CRM (SA-4), mas FORA desta transação: aqui só marca pendente.
+    // A ligação roda logo depois do commit (sincronizarCrm) e, se falhar, é reprocessada em job leve.
+    if (precisaSincronizarCrm({ from: plano.from, to: plano.to, correcao: plano.correcao, value: plano.evento.value })) {
+      await tx.adsLead.updateMany({ where: { clientId, id: leadId }, data: { crmSyncPendingAt: agora } });
+      crmPendente = true;
+    }
     return { resultado: "ATUALIZADO" as const, pendente: meta.metaStatus === "PENDENTE" || liberada };
-  });
+  }, TX_FUNIL);
+  if (crmPendente) await sincronizarCrm(clientId, leadId); // nunca lança
+  return r;
+}
+
+/** Timeout explícito da transação da etapa (o padrão do Prisma é 5 s). */
+const TX_FUNIL = { timeout: 15_000, maxWait: 10_000 } as const;
+
+/** Pura: a mudança precisa (re)ligar a venda ao CRM? */
+export function precisaSincronizarCrm(ch: { from: string; to: string; correcao: boolean; value: number | null }): boolean {
+  return decideAdsLeadSale(ch) !== "NONE";
+}
+
+/**
+ * Liga a venda do lead ao CRM a partir do ESTADO ATUAL do lead (idempotente), em transação própria,
+ * e limpa crm_sync_pending_at (só se ninguém remarcou nesse meio tempo). NUNCA lança: em falha,
+ * registra e deixa o lead pendente para reprocessarCrmPendentes.
+ */
+export async function sincronizarCrm(clientId: string, leadId: string): Promise<boolean> {
+  try {
+    await prisma.$transaction(async (tx) => {
+      const l = await tx.adsLead.findUnique({
+        where: { clientId_id: { clientId, id: leadId } },
+        select: { stage: true, saleValue: true, saleCurrency: true, crmSyncPendingAt: true },
+      });
+      if (!l || !l.crmSyncPendingAt) return;
+      const ev = await tx.adsLeadStageEvent.findFirst({ where: { clientId, leadId }, orderBy: { createdAt: "desc" }, select: { id: true, metaStatus: true } });
+      if (ev) {
+        await syncAdsLeadSaleTx(
+          tx as Prisma.TransactionClient,
+          changeFromLeadState(
+            { stage: l.stage, saleValue: l.saleValue === null ? null : Number(String(l.saleValue)), saleCurrency: l.saleCurrency },
+            { clientId, adsLeadId: leadId, stageEventId: ev.id, metaStatus: ev.metaStatus }
+          )
+        );
+      }
+      await tx.adsLead.updateMany({ where: { clientId, id: leadId, crmSyncPendingAt: l.crmSyncPendingAt }, data: { crmSyncPendingAt: null } });
+    }, TX_FUNIL);
+    return true;
+  } catch (e) {
+    logger.warn({ clientId, leadId, err: e instanceof Error ? e.message.slice(0, 200) : "erro" }, "Funil: ligação com o CRM falhou; fica pendente para reprocessar");
+    return false;
+  }
+}
+
+/** Job leve (leadsTick): reprocessa leads pendentes há mais de 1 min. Nunca lança. */
+export async function reprocessarCrmPendentes(limit = 20): Promise<number> {
+  try {
+    const rows = await prisma.adsLead.findMany({
+      where: { crmSyncPendingAt: { not: null, lt: new Date(Date.now() - 60_000) } },
+      orderBy: { crmSyncPendingAt: "asc" },
+      take: limit,
+      select: { clientId: true, id: true },
+    });
+    let ok = 0;
+    for (const r of rows) if (await sincronizarCrm(r.clientId, r.id)) ok++;
+    return ok;
+  } catch (e) {
+    logger.warn({ err: e instanceof Error ? e.message.slice(0, 200) : "erro" }, "Funil: reprocesso do CRM falhou");
+    return 0;
+  }
 }
 
 /** Depois do commit: dispara o envio para a Meta sem segurar a resposta. Nunca lança. */

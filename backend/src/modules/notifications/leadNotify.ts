@@ -591,6 +591,16 @@ interface PendingLead {
 }
 interface ClientRow extends ClientCfg { organizationId: string; leadNotifyEnabled: boolean }
 
+/**
+ * Campos do log do aviso. O redact do logger remove qualquer chave `email` (PII); aqui `email` é o
+ * objeto de status do canal ({sent, failed, skipped, error}), sem PII. Vai como `mail` para não sumir.
+ * O `whatsapp` (também status) passa: o redact só mascara `whatsapp.number|phone|to`.
+ */
+export function avisoLogFields<T extends Record<string, unknown>>(base: T, r: NotifyResult): T & { app: boolean; whatsapp: NotifyResult["whatsapp"]; mail: NotifyResult["email"] } {
+  const { email, ...rest } = r;
+  return { ...base, ...rest, mail: email };
+}
+
 export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number }
 
 export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
@@ -678,7 +688,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
         { channels: { ...channels, app: channels.app && attempt === 1 }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
       );
       outcome = notifyOutcome(r, attempt);
-      const log = { clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status, ...r };
+      const log = avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status }, r);
       if (outcome.status === "RETRY" || outcome.status === "FAILED") logger.error(log, "Aviso de novo lead: falhou");
       else if (outcome.status === "PARTIAL") logger.warn(log, "Aviso de novo lead: parcial");
       else logger.info(log, "Aviso de novo lead");

@@ -39,3 +39,33 @@ export function rejectFormBodies(req: Request, res: Response, next: NextFunction
   }
   next();
 }
+
+/** Prefixo dos webhooks de venda cuja assinatura é calculada sobre o corpo cru (HMAC da Kiwify). */
+export const RAW_BODY_PREFIX = "/api/webhooks/";
+
+/**
+ * `verify` do express.json/urlencoded: guarda o corpo cru em `req.rawBody` só nas rotas
+ * /api/webhooks/* (o HMAC da Kiwify é conferido sobre os bytes recebidos, não sobre o JSON
+ * re-serializado). Nas outras rotas não guarda nada (memória). Usa originalUrl porque o
+ * app.use(caminho, ...) corta o prefixo de req.url.
+ */
+export function keepRawBodyForWebhooks(req: { originalUrl?: string; url?: string; rawBody?: Buffer }, _res: unknown, buf: Buffer): void {
+  const url = req.originalUrl ?? req.url ?? "";
+  if (url.startsWith(RAW_BODY_PREFIX) && buf?.length) req.rawBody = Buffer.from(buf);
+}
+
+/** Coleta do snippet: aceita JSON e também text/plain (sendBeacon sem preflight de CORS). */
+export const TRACKING_INGEST_PATHS = ["/api/events", "/api/checkout-intent"];
+
+/** Corpo de text/plain com JSON → objeto; qualquer outra coisa → objeto vazio. */
+export function parseBeaconBody(body: unknown): Record<string, any> {
+  if (typeof body === "string") {
+    try {
+      const v = JSON.parse(body);
+      return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    } catch {
+      return {};
+    }
+  }
+  return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, any>) : {};
+}

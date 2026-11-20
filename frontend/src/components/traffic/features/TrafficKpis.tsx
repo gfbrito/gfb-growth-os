@@ -7,8 +7,9 @@ import type { TrafficKpiId } from '../ui/glossary';
 import type { KpisDTO, MetasDTO, Metric, PeriodoDTO, ResultadoInfo } from '../traffic.types';
 import { fmtCount, fmtFreq, fmtRatioPct, fmtRoas, metricVar } from './fmt';
 
-type FunilKpiId = 'custo_qualificado' | 'taxa_qualificacao';
-const isFunilKpi = (id: string): id is FunilKpiId => id === 'custo_qualificado' || id === 'taxa_qualificacao';
+type FunilKpiId = 'custo_qualificado' | 'taxa_qualificacao' | 'vendas_crm' | 'custo_venda_crm' | 'receita_crm' | 'roas_crm';
+const FUNIL_IDS: readonly string[] = ['custo_qualificado', 'taxa_qualificacao', 'vendas_crm', 'custo_venda_crm', 'receita_crm', 'roas_crm'];
+const isFunilKpi = (id: string): id is FunilKpiId => FUNIL_IDS.includes(id);
 const FUNIL_INFO: Record<FunilKpiId, { label: string; tooltip: string }> = {
   custo_qualificado: {
     label: 'Custo por qualificado',
@@ -17,6 +18,22 @@ const FUNIL_INFO: Record<FunilKpiId, { label: string; tooltip: string }> = {
   taxa_qualificacao: {
     label: 'Taxa de qualificação',
     tooltip: 'Leads marcados como Qualificado ou Venda na aba Leads ÷ leads do formulário, pela data do lead, no mesmo período.',
+  },
+  vendas_crm: {
+    label: 'Vendas (CRM)',
+    tooltip: 'Pedidos confirmados no CRM, pela data do pedido, de contatos que vieram de leads de anúncio desta conta.',
+  },
+  custo_venda_crm: {
+    label: 'Custo por venda (CRM)',
+    tooltip: 'Investimento das campanhas de leads ÷ vendas confirmadas no CRM ligadas a leads de anúncio, no período.',
+  },
+  receita_crm: {
+    label: 'Faturamento (CRM)',
+    tooltip: 'Soma do valor bruto dos pedidos confirmados no CRM ligados a leads de anúncio, no período.',
+  },
+  roas_crm: {
+    label: 'ROAS (CRM)',
+    tooltip: 'Faturamento do CRM ligado a leads de anúncio ÷ investimento das campanhas de leads, no período.',
   },
 };
 
@@ -64,6 +81,12 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
   if (kpis.qualificados && kpis.custo_qualificado && kpis.taxa_qualificacao && (kpis.qualificados.valor ?? 0) > 0) {
     cards.push({ id: 'custo_qualificado', m: kpis.custo_qualificado, kind: 'money' });
     cards.push({ id: 'taxa_qualificacao', m: kpis.taxa_qualificacao, kind: 'ratio' });
+  }
+  if (kpis.vendas_crm && kpis.custo_venda_crm && kpis.receita_crm && kpis.roas_crm && (kpis.vendas_crm.valor ?? 0) > 0) {
+    cards.push({ id: 'vendas_crm', m: kpis.vendas_crm, kind: 'count' });
+    cards.push({ id: 'custo_venda_crm', m: kpis.custo_venda_crm, kind: 'money' });
+    cards.push({ id: 'receita_crm', m: kpis.receita_crm, kind: 'money' });
+    cards.push({ id: 'roas_crm', m: kpis.roas_crm, kind: 'roas' });
   }
   if (kpis.receita) cards.push({ id: 'receita', m: kpis.receita, kind: 'money' });
   if (kpis.roas) cards.push({ id: 'roas', m: kpis.roas, kind: 'roas' });
