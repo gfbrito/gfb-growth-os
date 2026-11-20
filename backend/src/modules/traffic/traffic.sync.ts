@@ -336,14 +336,23 @@ export function mergeRanges(ranges: Array<[string, string]>): Array<[string, str
 // ===========================================================================
 // Infra: running set, sync log, account state
 // ===========================================================================
-const running = new Set<string>();
+/** running syncs of this process: key → whether the run is a leads-only run */
+const running = new Map<string, { leadsOnly: boolean }>();
 const runKey = (c: string, a: string) => `${c}|${a}`;
 export function isAdsSyncRunning(clientId: string, adAccountId: string): boolean {
   return running.has(runKey(clientId, adAccountId));
 }
-/** true when any account is syncing (the scheduler runs one at a time). */
+/** true for a run made only of the (light) leads job. */
+export function isLeadsOnlyRun(jobs: AdsJob[] | undefined): boolean {
+  return !!jobs && jobs.length > 0 && jobs.every((j) => j === "leads");
+}
+/**
+ * true when any account runs a heavy sync (insights, backfill, criativos...): the scheduler runs
+ * those one at a time. Leads-only runs do not count: the leads cadence is independent (P1-05).
+ */
 export function isAnyAdsSyncRunning(): boolean {
-  return running.size > 0;
+  for (const r of running.values()) if (!r.leadsOnly) return true;
+  return false;
 }
 
 const errMsg = (e: unknown) => redactToken(String((e as Error)?.message || e)).slice(0, 500);
@@ -922,6 +931,20 @@ export async function accountPageIds(clientId: string, adAccountId: string): Pro
   return rows.map((r) => r.page_id).filter((x) => /^\d+$/.test(x));
 }
 
+/**
+ * Shortcut of the leads job: the form's lifetime counter did not change since the last
+ * SUCCESSFUL download (the stored counter is only written after it) → nothing new.
+ * The daily full pass never takes the shortcut: it is the safety net for a stale counter.
+ */
+export function canSkipLeadForm(
+  prev: { leadsCount: number | null; lastFetchedAt: Date | null } | undefined,
+  leadsCount: number | null,
+  full: boolean
+): boolean {
+  if (full) return false;
+  return !!prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount;
+}
+
 /** full = re-reads the last LEADS_FIRST_DAYS of every form (daily safety pass); otherwise only new leads. */
 async function jobLeads(clientId: string, adAccountId: string, full = false): Promise<{ rows: number; partial: string | null }> {
   const pageIds = await accountPageIds(clientId, adAccountId);
@@ -953,15 +976,16 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
       const formId = String(f.id);
       const leadsCount = Number.isFinite(Number(f.leads_count)) ? Number(f.leads_count) : null;
       const prev = known.get(formId);
+      // leadsCount is only stored together with lastFetchedAt, after a successful download:
+      // storing it before the fetch would make a transient failure hide the new leads (P0-2).
       await prisma.adsLeadForm.upsert({
         where: { clientId_id: { clientId, id: formId } },
-        create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount },
-        update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount },
+        create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount: null },
+        update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null },
       });
-      // unchanged lifetime counter since the last successful fetch → nothing new to download
-      if (prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount) continue;
+      if (canSkipLeadForm(prev, leadsCount, full)) continue;
       if (leadsCount === 0) {
-        await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date() } });
+        await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date(), leadsCount } });
         continue;
       }
       const last = await prisma.adsLead.findFirst({ where: { clientId, formId }, orderBy: { createdTime: "desc" }, select: { createdTime: true } });
@@ -993,7 +1017,7 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
           l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, now];
       });
       rows += await bulkUpsert("ads_leads", cols, data, ["client_id", "id"]);
-      await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now } });
+      await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
     }
   }
   await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastLeadsSyncAt: new Date() } });
@@ -1027,7 +1051,7 @@ export async function syncAdAccount(
   if (!/^act_\d+$/.test(adAccountId)) throw new Error("Conta de anúncios inválida");
   const key = runKey(clientId, adAccountId);
   if (running.has(key)) return { ok: false, jobs: [] };
-  running.add(key);
+  running.set(key, { leadsOnly: isLeadsOnlyRun(opts.jobs) });
   try {
     await ensureAccount(clientId, adAccountId);
     // multi-instance safety: transaction-scoped advisory lock held on one pooled connection
