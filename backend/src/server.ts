@@ -27,6 +27,7 @@ import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, JWT_ALGORITHMS, publicIngestStatus } from "./middlewares/auth.js";
 import { enforceAccess, canAccessClient } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
+import { parseTrustProxy } from "./middlewares/trustProxy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -45,8 +46,9 @@ process.on("uncaughtException", (err) => {
 };
 
 const app = express();
-// Atrás do Traefik (Easypanel): confia no X-Forwarded-* para IP real e cookie secure
-app.set("trust proxy", 1);
+// Atrás de Traefik (Easypanel) → nginx: confia no X-Forwarded-* para IP real e cookie secure.
+// TRUST_PROXY (padrão 2 saltos); o primeiro login após o boot loga req.ip para conferir.
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 // Rotas case-sensitive: "/API/..." não pode casar com "/api/..." por fora do portão de auth
 app.set("case sensitive routing", true);
 const server = http.createServer(app);

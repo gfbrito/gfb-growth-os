@@ -51,7 +51,8 @@ async function generateUniqueSlug(name: string, excludeId?: string): Promise<str
 export async function handleLaunchRedirect(req: Request, res: Response): Promise<void> {
   const slug = String(req.params.slug);
   const visitorId = (req.cookies && req.cookies.growth_visitor_id) || (req.headers["x-visitor-id"] as string);
-  const ipAddress = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip;
+  // req.ip já é o IP do cliente (trust proxy); o 1º item do X-Forwarded-For vem de quem chama
+  const ipAddress = req.ip;
   const userAgent = req.headers["user-agent"] || "";
 
   const utms: Record<string, string> = {

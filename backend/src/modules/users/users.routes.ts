@@ -242,6 +242,14 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
     res.status(400).json({ error: "Você não pode alterar o próprio perfil nem se desativar" });
     return;
   }
+  // A própria senha só muda em /api/auth/change-password, que exige a senha atual
+  if (isSelf && data.password !== undefined) {
+    res.status(400).json({
+      error: "Para trocar a sua senha, use \"Alterar senha\" (pede a senha atual)",
+      code: "USE_CHANGE_PASSWORD",
+    });
+    return;
+  }
 
   const newRole = (data.role as UserRole | undefined) ?? membership.role;
   if (data.role !== undefined && !allowed.includes(newRole)) {

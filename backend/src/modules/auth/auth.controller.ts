@@ -19,6 +19,8 @@ import {
   sessionVersionMatches,
   verifyRefreshToken,
 } from "./session.js";
+import { LoginThrottle } from "./loginThrottle.js";
+import { trackTimer } from "../../utils/shutdown.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -60,33 +62,31 @@ async function buildUserPayload(authUser: AuthenticatedUser) {
 }
 
 // ---------------------------------------------------------------------------
-// Limite de tentativas de login (em memória; suficiente para 1 réplica)
+// Limite de tentativas de login (loginThrottle.ts): por IP real e atraso por e-mail
 // ---------------------------------------------------------------------------
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_FAILURES = 10;
-const loginFailures = new Map<string, { count: number; firstAt: number }>();
+const throttle = new LoginThrottle();
+trackTimer(setInterval(() => throttle.prune(), 10 * 60 * 1000)).unref();
 
-function loginKey(req: Request, email: string): string {
-  return `${req.ip}|${email}`;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Hash fictício (mesmo custo 12 de users.routes): e-mail inexistente gasta o mesmo
+// tempo de bcrypt que um existente, então o tempo de resposta não revela contas.
+let dummyHash: Promise<string> | null = null;
+function getDummyHash(): Promise<string> {
+  dummyHash ??= bcrypt.hash("senha-ficticia-para-igualar-o-tempo", 12);
+  return dummyHash;
 }
 
-function isLoginBlocked(key: string): boolean {
-  const entry = loginFailures.get(key);
-  if (!entry) return false;
-  if (Date.now() - entry.firstAt > LOGIN_WINDOW_MS) {
-    loginFailures.delete(key);
-    return false;
-  }
-  return entry.count >= LOGIN_MAX_FAILURES;
-}
-
-function registerLoginFailure(key: string): void {
-  const entry = loginFailures.get(key);
-  if (!entry || Date.now() - entry.firstAt > LOGIN_WINDOW_MS) {
-    loginFailures.set(key, { count: 1, firstAt: Date.now() });
-  } else {
-    entry.count++;
-  }
+// Um log por boot com o IP visto pelo Express e o X-Forwarded-For bruto, para
+// conferir se TRUST_PROXY está certo (req.ip precisa ser o IP público do cliente).
+let loggedProxyCheck = false;
+function logProxyCheckOnce(req: Request): void {
+  if (loggedProxyCheck) return;
+  loggedProxyCheck = true;
+  logger.info(
+    { reqIp: req.ip, ips: req.ips, xForwardedFor: req.headers["x-forwarded-for"] ?? null, trustProxy: req.app.get("trust proxy") },
+    "Conferência de proxy (primeiro login após o boot)",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -95,9 +95,10 @@ export async function login(req: Request, res: Response): Promise<void> {
   try {
     const parsed = loginSchema.parse(req.body);
     const email = parsed.email.toLowerCase().trim();
-    const key = loginKey(req, email);
+    const ip = req.ip || "unknown";
+    logProxyCheckOnce(req);
 
-    if (isLoginBlocked(key)) {
+    if (throttle.isIpBlocked(ip)) {
       res.status(429).json({
         error: "Muitas tentativas de login. Tente novamente em alguns minutos.",
         code: "TOO_MANY_ATTEMPTS",
@@ -105,16 +106,20 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    // Atraso progressivo por e-mail (sem bloqueio: o dono da conta sempre consegue entrar)
+    const delay = throttle.emailDelayMs(email);
+    if (delay > 0) await sleep(delay);
+
     const user = await prisma.user.findUnique({ where: { email } });
-    const passwordMatch = user ? await bcrypt.compare(parsed.password, user.passwordHash) : false;
+    const passwordMatch = await bcrypt.compare(parsed.password, user ? user.passwordHash : await getDummyHash());
 
     if (!user || !user.isActive || !passwordMatch) {
-      registerLoginFailure(key);
+      throttle.registerFailure(ip, email);
       res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
       return;
     }
 
-    loginFailures.delete(key);
+    throttle.registerSuccess(email);
     const authUser = await loadAuthenticatedUser(user.id, requestedClientId(req));
     if (!authUser) {
       res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
