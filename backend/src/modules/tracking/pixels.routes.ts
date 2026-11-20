@@ -91,7 +91,7 @@ async function guard(req: Request, res: Response): Promise<{ id: string } | null
     return null;
   }
   const client = await prisma.client.findFirst({
-    where: { id: String(req.params.id), ...(req.user.organizationId ? { organizationId: req.user.organizationId } : {}) },
+    where: { id: String(req.params.id), organizationId: req.user.organizationId || "__none__" },
     select: { id: true },
   });
   if (!client) {
