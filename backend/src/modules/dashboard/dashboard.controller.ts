@@ -1,6 +1,8 @@
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
+import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, brtDayRangeIso } from "./dashboard.metrics.js";
+import { getClientRevenue, getRevenueByClient, REVENUE_STATUS } from "./dashboard.revenue.js";
 
 /** Escapa texto vindo do banco (nomes/e-mails de compradores) antes de montar HTML. */
 function escapeHtml(v: unknown): string {
@@ -55,22 +57,30 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
     }
   }
 
+  const now = new Date();
+  const b = brtDay(now);
+  const dim = daysInMonth(b.year, b.monthNumber);
+  const revenueByClient = await getRevenueByClient(dbClients, now);
+
   const clients = dbClients.map((c) => {
     const pendingTasks = pendingByClient.get(c.id) || 0;
-    const progressPct =
-      c.revenueGoalCents > BigInt(0) ? Number((c.currentRevenueCents * BigInt(100)) / c.revenueGoalCents) : 0;
+    const rev = revenueByClient.get(c.id) ?? { source: "none" as const, month: 0, today: 0 };
+    const revenueGoal = Number(c.revenueGoalCents) / 100;
+    const pace = computePace({ revenue: rev.month, goal: revenueGoal, dayOfMonth: b.day, daysInMonth: dim });
 
     return {
       id: c.id,
       name: c.name,
       slug: c.slug,
       status: c.status,
-      revenueGoal: Number(c.revenueGoalCents) / 100,
-      currentRevenue: Number(c.currentRevenueCents) / 100,
-      todayRevenue: Number(c.todayRevenueCents) / 100,
-      progressPct,
+      revenueGoal,
+      currentRevenue: rev.month,
+      todayRevenue: rev.today,
+      revenueSource: rev.source,
+      progressPct: pace.progressPct,
+      projectedClosing: pace.projectedClosing,
       pendingTasks,
-      healthStatus: progressPct >= 50 ? "HEALTHY" : "ATTENTION_NEEDED",
+      healthStatus: healthOf(pace),
       assignedGestor: (c.assignedGestorId && gestorName.get(c.assignedGestorId)) || "Não atribuído",
     };
   });
@@ -114,18 +124,13 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
     clients,
     tasksSummary,
     whatsappHealth,
-    capiReadiness: {
-      score: "9/9",
-      status: "PROTECTED",
-      emqAverage: 8.8,
-      deduplicationRatePct: 99.98,
-    },
   });
 }
 
 /**
  * Client Executive Dashboard
- * Foco: Certeza, Faturamento Real, Vendas e Meta do Mês
+ * Faturamento real (tabela Order, status CONFIRMED, mês/dia em BRT) + ritmo e projeção linear.
+ * Sem dado: devolve `revenue.source = "none"` e a tela mostra estado vazio.
  */
 export async function getClientDashboard(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
@@ -151,26 +156,33 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     return;
   }
 
-  const currentRevenue = Number(client.currentRevenueCents) / 100;
-  const todayRevenue = Number(client.todayRevenueCents) / 100;
+  const now = new Date();
+  const b = brtDay(now);
+  const revenue = await getClientRevenue(client, now);
   const revenueGoal = Number(client.revenueGoalCents) / 100;
-  const progressPct = safePct(currentRevenue, revenueGoal);
-
-  // Calculate required daily pace
-  const daysInMonth = 30;
-  const dayOfMonth = new Date().getDate() || 25;
-  const remainingDays = Math.max(1, daysInMonth - dayOfMonth);
-  const remainingAmount = Math.max(0, revenueGoal - currentRevenue);
-  const requiredDailyPace = Math.round(remainingAmount / remainingDays);
-  const currentDailyPace = Math.round(currentRevenue / dayOfMonth);
-  const pacePercentage = safePct(currentDailyPace, revenueGoal / daysInMonth);
+  const pace = computePace({
+    revenue: revenue.monthRevenue,
+    goal: revenueGoal,
+    dayOfMonth: b.day,
+    daysInMonth: daysInMonth(b.year, b.monthNumber),
+  });
 
   const [recentOrders, tempGroups] = await Promise.all([
-    prisma.order.findMany({ where: { clientId: client.id }, orderBy: { createdAt: "desc" }, take: 10 }),
+    prisma.order.findMany({
+      where: { clientId: client.id, status: REVENUE_STATUS },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    }),
     prisma.lead.groupBy({ by: ["temperature"], where: { clientId: client.id }, _count: { _all: true } }),
   ]);
-  const clientOrders = recentOrders.map((o) => ({
-    ...o,
+  const recentSales = recentOrders.map((o) => ({
+    id: o.id,
+    leadName: o.leadName,
+    productName: o.productName,
+    adCampaignName: o.adCampaignName,
+    platform: o.platform,
+    createdAt: o.createdAt,
+    capiStatus: o.capiStatus,
     grossAmount: Number(o.grossAmountCents) / 100,
   }));
 
@@ -182,26 +194,6 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     total: tempGroups.reduce((acc, g) => acc + g._count._all, 0),
   };
 
-  // 7.4 Projeção Preditiva de Faturamento com IA (Run-rate e curva de GMV)
-  const expectedClosingRevenue = Math.round(currentRevenue + (currentDailyPace * 1.12 * remainingDays));
-  const confidenceBandMin = Math.round(expectedClosingRevenue * 0.92);
-  const confidenceBandMax = Math.round(expectedClosingRevenue * 1.18);
-
-  const predictiveForecast = {
-    expectedClosingRevenue,
-    confidenceBandMin,
-    confidenceBandMax,
-    confidenceScorePct: 92,
-    runRateHourlyVelocity: Math.round((todayRevenue / 14) * 100) / 100,
-    launchDayProgress: "Dia 4 de 7 (Carrinho Aberto)",
-    projectedDeltaGoal: expectedClosingRevenue - revenueGoal,
-    isGoalAchievedProjected: expectedClosingRevenue >= revenueGoal,
-    aiRecommendation:
-      expectedClosingRevenue >= revenueGoal
-        ? `🔥 Projeção indica superação da meta em +${safePct(expectedClosingRevenue - revenueGoal, revenueGoal)}% (R$ ${expectedClosingRevenue.toLocaleString("pt-BR")}). Intensifique o remarketing no WhatsApp no último dia de carrinho para maximizar o ticket médio.`
-        : `⚠️ Ritmo abaixo da meta. Recomendamos aumentar o orçamento nos conjuntos de lookalike de compradores e ativar a régua de recuperação de PIX pendente para recuperar ~R$ 18.000.`,
-  };
-
   res.json({
     client: {
       id: client.id,
@@ -209,27 +201,26 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
       slug: client.slug,
       pixelKey: client.pixelKey,
     },
-    executiveSummary: {
-      currentRevenue,
-      todayRevenue,
-      revenueGoal,
-      progressPct,
-      requiredDailyPace,
-      currentDailyPace,
-      pacePercentage,
-      headline:
-        pacePercentage >= 100
-          ? `Operação em ritmo acelerado! Você está a ${pacePercentage}% da velocidade ideal para bater a meta.`
-          : `Atenção ao ritmo: faltam R$ ${remainingAmount.toLocaleString("pt-BR")} para a meta.`,
-    },
-    predictiveForecast,
+    period: { month: revenue.month, today: revenue.today, timezone: "America/Sao_Paulo" },
+    revenue,
+    goal: { amount: revenueGoal, defined: revenueGoal > 0 },
+    // Projeção linear simples: faturamento ÷ dias decorridos × dias do mês. Não é previsão estatística.
+    pace: { ...pace, method: "linear" },
     temperatureBreakdown,
-    recentSales: clientOrders.slice(0, 10),
+    recentSales,
   });
 }
 
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const PDF_ROW_LIMIT = 25;
+
+const fmtBRL = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const fmtDateBRT = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+
 /**
- * 7.5 Exportação de Relatórios Executivos em PDF/Excel/CSV
+ * Extrato de vendas do mês (CSV, Excel ou HTML para imprimir).
+ * Só pedidos CONFIRMED do mês em BRT (?mes=AAAA-MM, padrão o mês atual); faturamento e nº de vendas
+ * saem dessas mesmas linhas. Sem venda confirmada no mês: 409 em vez de um arquivo vazio.
  */
 export async function exportExecutiveReport(req: Request, res: Response): Promise<void> {
   // Usuário restrito exporta só o cliente-alvo
@@ -242,27 +233,47 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
     return;
   }
 
+  const mesRaw = typeof req.query.mes === "string" ? req.query.mes : "";
+  if (mesRaw && !MONTH_RE.test(mesRaw)) {
+    res.status(400).json({ error: "Mês inválido (use AAAA-MM)." });
+    return;
+  }
+  const month = mesRaw || brtDay(new Date()).month;
+  const range = brtMonthRangeIso(month);
   const clientOrders = await prisma.order.findMany({
-    where: { clientId: client.id },
+    where: { clientId: client.id, status: REVENUE_STATUS, createdAt: { gte: range.from, lt: range.to } },
     orderBy: { createdAt: "desc" },
   });
-  const totalRevenue = Number(client.currentRevenueCents) / 100;
+
+  if (clientOrders.length === 0) {
+    res.status(409).json({ error: `Sem vendas confirmadas em ${month.slice(5)}/${month.slice(0, 4)}.` });
+    return;
+  }
+
+  const totalRevenue = clientOrders.reduce((a, o) => a + Number(o.grossAmountCents), 0) / 100;
   const goal = Number(client.revenueGoalCents) / 100;
+  const periodLabel = `${month.slice(5)}/${month.slice(0, 4)}`;
+  const emitted = fmtDateBRT(new Date());
 
   if (format === "csv" || format === "excel") {
-    let csvContent = `RELATÓRIO EXECUTIVO DE FECHAMENTO — GFB GROWTH OS\n`;
+    let csvContent = `EXTRATO DE VENDAS CONFIRMADAS\n`;
     csvContent += `Cliente:;${csvField(client.name)}\n`;
-    csvContent += `Data de Emissão:;${new Date().toLocaleDateString("pt-BR")}\n`;
-    csvContent += `Faturamento Total:;R$ ${totalRevenue.toLocaleString("pt-BR")}\n`;
-    csvContent += `Meta do Lançamento:;R$ ${goal.toLocaleString("pt-BR")}\n`;
-    csvContent += `Atingimento:;${safePct(totalRevenue, goal)}%\n\n`;
+    csvContent += `Período:;${periodLabel}\n`;
+    csvContent += `Data de Emissão:;${emitted}\n`;
+    csvContent += `Faturamento confirmado:;${fmtBRL(totalRevenue)}\n`;
+    csvContent += `Vendas confirmadas:;${clientOrders.length}\n`;
+    if (goal > 0) {
+      csvContent += `Meta do mês:;${fmtBRL(goal)}\n`;
+      csvContent += `Atingimento:;${safePct(totalRevenue, goal)}%\n`;
+    }
+    csvContent += `\n`;
 
     csvContent += `ID Transação;Cliente;E-mail;Produto;Valor Bruto (R$);Status;Plataforma;Data\n`;
     for (const o of clientOrders) {
       csvContent += `${csvField(o.id)};${csvField(o.leadName)};${csvField(o.leadEmail)};${csvField(o.productName)};${(Number(o.grossAmountCents) / 100).toFixed(2)};${csvField(o.status)};${csvField(o.platform)};${csvField(o.createdAt)}\n`;
     }
 
-    const filename = `relatorio_executivo_${client.slug}_${Date.now()}.${format === "excel" ? "xls" : "csv"}`;
+    const filename = `vendas_${client.slug}_${month}.${format === "excel" ? "xls" : "csv"}`;
     res.setHeader("Content-Type", format === "excel" ? "application/vnd.ms-excel; charset=utf-8" : "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.send(csvContent);
@@ -270,53 +281,53 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
   }
 
   // Formato PDF (HTML formatado para impressão instantânea em PDF)
+  const shown = clientOrders.slice(0, PDF_ROW_LIMIT);
   const htmlReport = `
   <!DOCTYPE html>
   <html>
   <head>
     <meta charset="utf-8">
-    <title>Relatório Executivo — ${escapeHtml(client.name)}</title>
+    <title>Vendas de ${escapeHtml(periodLabel)} — ${escapeHtml(client.name)}</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 40px; color: #1e293b; }
       .header { border-bottom: 2px solid #059669; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; }
       .title { font-size: 24px; font-weight: bold; color: #0f172a; }
-      .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 30px; }
+      .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 30px; }
       .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 16px; border-radius: 8px; }
       .kpi-val { font-size: 22px; font-weight: bold; color: #059669; margin-top: 4px; }
       table { width: 100%; border-collapse: collapse; margin-top: 20px; }
       th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; font-size: 13px; }
       th { background: #f1f5f9; font-weight: bold; }
+      .note { margin-top: 12px; font-size: 12px; color: #475569; }
     </style>
   </head>
   <body>
     <div class="header">
       <div>
-        <div class="title">GFB Growth OS — Relatório Executivo</div>
-        <div>Cliente: <strong>${escapeHtml(client.name)}</strong> • Campanha: <strong>Lançamento MTC 2026</strong></div>
+        <div class="title">Vendas confirmadas — ${escapeHtml(periodLabel)}</div>
+        <div>Cliente: <strong>${escapeHtml(client.name)}</strong></div>
       </div>
-      <div>Data: ${new Date().toLocaleDateString("pt-BR")}</div>
+      <div>Emitido em ${escapeHtml(emitted)} (horário de Brasília)</div>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div>Faturamento Total</div>
-        <div class="kpi-val">R$ ${totalRevenue.toLocaleString("pt-BR")}</div>
+        <div>Faturamento confirmado</div>
+        <div class="kpi-val">${escapeHtml(fmtBRL(totalRevenue))}</div>
       </div>
       <div class="kpi-card">
-        <div>Meta Estipulada</div>
-        <div class="kpi-val">R$ ${goal.toLocaleString("pt-BR")}</div>
-      </div>
-      <div class="kpi-card">
-        <div>Progresso da Meta</div>
-        <div class="kpi-val">${safePct(totalRevenue, goal)}%</div>
-      </div>
-      <div class="kpi-card">
-        <div>Total de Vendas</div>
+        <div>Vendas confirmadas</div>
         <div class="kpi-val">${clientOrders.length}</div>
       </div>
+      ${
+        goal > 0
+          ? `<div class="kpi-card"><div>Meta do mês</div><div class="kpi-val">${escapeHtml(fmtBRL(goal))}</div></div>
+      <div class="kpi-card"><div>Atingimento da meta</div><div class="kpi-val">${safePct(totalRevenue, goal)}%</div></div>`
+          : ""
+      }
     </div>
 
-    <h3>Extrato Consolidado das Transações</h3>
+    <h3>Extrato das vendas</h3>
     <table>
       <thead>
         <tr>
@@ -330,8 +341,7 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
         </tr>
       </thead>
       <tbody>
-        ${clientOrders
-          .slice(0, 25)
+        ${shown
           .map(
             (o) => `
           <tr>
@@ -339,15 +349,16 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
             <td>${escapeHtml(o.leadName)}</td>
             <td>${escapeHtml(o.leadEmail)}</td>
             <td>${escapeHtml(o.productName)}</td>
-            <td>R$ ${(Number(o.grossAmountCents) / 100).toFixed(2)}</td>
+            <td>${escapeHtml(fmtBRL(Number(o.grossAmountCents) / 100))}</td>
             <td>${escapeHtml(o.status)}</td>
-            <td>${escapeHtml(String(o.createdAt).slice(0, 10))}</td>
+            <td>${escapeHtml(fmtDateBRT(new Date(o.createdAt)))}</td>
           </tr>
         `
           )
           .join("")}
       </tbody>
     </table>
+    ${clientOrders.length > shown.length ? `<p class="note">Mostrando ${shown.length} de ${clientOrders.length} vendas. O CSV traz todas.</p>` : ""}
     <script>window.onload = function() { window.print(); }</script>
   </body>
   </html>
@@ -356,4 +367,3 @@ export async function exportExecutiveReport(req: Request, res: Response): Promis
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.send(htmlReport);
 }
-
