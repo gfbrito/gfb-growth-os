@@ -493,8 +493,11 @@ model Order {
   capiStatus        String  @default("PENDING") @map("capi_status")
   // ---- Campos de integração (webhooks Kiwify/Hotmart/Eduzz) ----
   leadId            String? @map("lead_id")
-  platformOrderId   String? @map("platform_order_id")
+  /// Id do pedido na plataforma (manual/CSV: id próprio). Obrigatório: é a chave de idempotência (DB-11)
+  platformOrderId   String  @map("platform_order_id")
+  /// Líquido do produtor (bruto fica em grossAmountCents)
   netAmountCents    BigInt? @map("net_amount_cents")
+  currency          String  @default("BRL")
   paymentMethod     String? @map("payment_method")
   capiIdxMatched    String? @map("capi_idx_matched")
   capiFbTraceId     String? @map("capi_fb_trace_id")

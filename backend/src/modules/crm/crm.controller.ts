@@ -7,6 +7,11 @@ import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
+import { reaisToCents } from "../../utils/money.js";
+
+/** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
+const MANUAL_SALE_STATUSES = ["CONFIRMED", "PENDING"];
+const MANUAL_SALE_PLATFORMS = ["GENERIC", "KIWIFY", "HOTMART", "EDUZZ", "MANUAL"];
 
 /**
  * Usuário restrito (CLIENT, COLLABORATOR e GESTOR com clientes atribuídos) fica
@@ -276,9 +281,21 @@ export async function createSale(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Nome, e-mail, produto e valor são obrigatórios" });
       return;
     }
+    const amountCents = reaisToCents(amount);
+    if (amountCents === null || amountCents <= 0n) {
+      res.status(422).json({ error: "Valor da venda inválido" });
+      return;
+    }
+    if (!MANUAL_SALE_STATUSES.includes(status)) {
+      res.status(400).json({ error: "Status inválido" });
+      return;
+    }
+    if (!MANUAL_SALE_PLATFORMS.includes(platform)) {
+      res.status(400).json({ error: "Plataforma inválida" });
+      return;
+    }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const amountCents = BigInt(Math.round(Number(amount) * 100));
     const isConfirmed = status === "CONFIRMED";
 
     const order = await prisma.$transaction(async (tx) => {
@@ -311,7 +328,7 @@ export async function createSale(req: Request, res: Response): Promise<void> {
               clientId,
               name: leadName,
               email: String(leadEmail).toLowerCase(),
-              phone: leadPhone || "+5511999999999",
+              phone: leadPhone || "",
               temperature: "HOT",
               stage: isConfirmed ? "BUYER" : "LEAD",
               rfmPoints: isConfirmed ? 100 : 30,
@@ -327,9 +344,11 @@ export async function createSale(req: Request, res: Response): Promise<void> {
           })
         ).id;
 
+      const orderId = genId("ord");
       return tx.order.create({
         data: {
-          id: genId("ord"),
+          id: orderId,
+          platformOrderId: orderId,
           clientId,
           leadId,
           leadName,

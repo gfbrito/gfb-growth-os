@@ -4,8 +4,34 @@
  * (Kiwify, Hotmart, Eduzz, ActiveCampaign, etc.), sanitização E.164 e merge no Identity Graph.
  */
 
+import { createHash } from "node:crypto";
 import { prisma, nowIso, genId } from "./db.js";
 import { identityService } from "./identityService.js";
+import { parseBRL } from "../utils/money.js";
+import { parsePlatformDate } from "../modules/webhooks/platforms.js";
+
+/** Data da planilha: "dd/mm/aaaa[ hh:mm[:ss]]" (horário de Brasília) ou ISO. Inválida → null. */
+export function parseCsvDate(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const t = raw.trim();
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    const [, d, mo, y, h = "12", mi = "00", se = "00"] = m;
+    const iso = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}T${h.padStart(2, "0")}:${mi}:${se}-03:00`;
+    const dt = new Date(iso);
+    return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
+  }
+  return parsePlatformDate(t);
+}
+
+/**
+ * Id estável do pedido importado: reimportar a mesma planilha não duplica pedido nem LTV (TEST-5).
+ * Mesma pessoa + produto + valor + data = mesmo pedido.
+ */
+export function csvOrderKey(contact: string, product: string, amountCents: bigint, date: string): string {
+  const h = createHash("sha256").update(`${contact.toLowerCase()}|${product.toLowerCase()}|${amountCents}|${date}`).digest("hex").slice(0, 32);
+  return `csv_${h}`;
+}
 
 export interface CsvImportRow {
   name?: string;
@@ -144,13 +170,9 @@ export class CsvImporterService {
       "total",
     ]);
 
-    let amount: number | undefined;
-    if (amountRaw) {
-      // Normaliza R$ 1.997,00 ou 1997.00
-      const sanitizedNum = amountRaw.replace("R$", "").replace(/\./g, "").replace(",", ".").trim();
-      const parsed = parseFloat(sanitizedNum);
-      if (!isNaN(parsed)) amount = parsed;
-    }
+    // "R$ 1.997,00", "1997.00", "97,5": parser BRL único (antes "97.00" virava R$ 9.700)
+    const parsedAmount = amountRaw ? parseBRL(amountRaw) : null;
+    const amount = parsedAmount !== null && parsedAmount > 0 ? parsedAmount : undefined;
 
     const date = getVal([
       "data",
@@ -169,7 +191,7 @@ export class CsvImporterService {
       phone: this.sanitizeE164(rawPhone),
       product,
       amount,
-      date: date || new Date().toISOString(),
+      date: parseCsvDate(date) || undefined,
       status,
       raw: row,
     };
@@ -229,9 +251,17 @@ export class CsvImporterService {
             sourceTag: `Importação CSV (${detectedPlatform})`,
           });
 
-          // Se houver dados de compra/produto na linha, cria o pedido
-          if (item.product || item.amount) {
-            const amountCents = item.amount ? BigInt(Math.round(item.amount * 100)) : BigInt(9700);
+          // Pedido só com valor válido: sem valor a linha vira só contato (nada de valor/produto inventado)
+          if (item.amount) {
+            const amountCents = BigInt(Math.round(item.amount * 100));
+            const productName = item.product || "Produto não informado";
+            const createdAt = item.date || nowIso();
+            const platformOrderId = csvOrderKey(item.email || item.phone || "", productName, amountCents, createdAt);
+            const existing = await tx.order.findUnique({
+              where: { clientId_platform_platformOrderId: { clientId, platform: detectedPlatform, platformOrderId } },
+              select: { id: true },
+            });
+            if (existing) return { lead: resolved.lead, created: resolved.created, hasOrder: false };
             await tx.order.create({
               data: {
                 id: genId("ord_csv"),
@@ -239,13 +269,15 @@ export class CsvImporterService {
                 leadId: resolved.lead.id,
                 leadName: resolved.lead.name,
                 leadEmail: resolved.lead.email,
-                productName: item.product || "Curso MTC Avançado",
+                productName,
                 grossAmountCents: amountCents,
                 status: "CONFIRMED",
                 platform: detectedPlatform,
+                platformOrderId,
                 isAttributedToAds: false,
-                createdAt: item.date || nowIso(),
-                capiStatus: "SENT",
+                createdAt,
+                // Importação não vai para a Meta (venda antiga, fora do prazo de 7 dias)
+                capiStatus: "NOT_SENT",
               },
             });
 

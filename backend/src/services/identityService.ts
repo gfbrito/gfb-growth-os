@@ -302,7 +302,14 @@ class IdentityService {
     customerPhone: string;
     customerCpf?: string;
     productName: string;
+    /** Valor bruto pago pelo comprador */
     amountCents: bigint;
+    /** Líquido do produtor, quando a plataforma informa */
+    netAmountCents?: bigint | null;
+    currency?: string;
+    /** Data da aprovação (ISO UTC); sem ela, a hora do recebimento */
+    approvedAt?: string | null;
+    paymentMethod?: string | null;
     platform: "KIWIFY" | "HOTMART" | "EDUZZ";
     externalOrderId: string;
     fbp?: string;
@@ -383,12 +390,17 @@ class IdentityService {
           leadEmail: updatedLead.email,
           productName: params.productName,
           grossAmountCents: params.amountCents,
+          netAmountCents: params.netAmountCents ?? null,
+          currency: params.currency || "BRL",
+          paymentMethod: params.paymentMethod ?? null,
           status: "CONFIRMED",
           platform: params.platform,
           platformOrderId: externalOrderId,
-          isAttributedToAds: !!(params.fbp || params.fbc || params.utms?.utm_campaign),
-          adCampaignName: params.utms?.utm_campaign || "[CBO] Escala Geral",
-          createdAt: now,
+          // Atribuição só com sinal explícito (UTM de campanha ou click id); sem UTM, sem campanha
+          isAttributedToAds: !!(params.fbc || params.utms?.utm_campaign),
+          adCampaignName: params.utms?.utm_campaign || null,
+          // Data do pedido = aprovação do pagamento (receita do dia/mês certo); ISO UTC
+          createdAt: params.approvedAt || now,
           capiStatus: "SENT",
           capiIdxMatched: intent ? intent.capiIdx : null,
         },
