@@ -14,6 +14,7 @@ import { useLaunchGroups } from './whatsapp/useLaunchGroups';
 import { useChats, useChatTarget, useChatMessages } from './whatsapp/useChats';
 import { useLeads } from './whatsapp/useLeads';
 import { useInstances } from './whatsapp/useInstances';
+import { findConversationByPhone } from './whatsapp/helpers';
 import { useChipActions } from './whatsapp/useChipActions';
 import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
 import { useLeadRadar } from './whatsapp/useLeadRadar';
@@ -85,7 +86,7 @@ export function ClientWhatsApp({
 
   const openChatWithPhone = (phone: string) => {
     setWaSubTab('chat');
-    const found = chat.conversations.find((c) => c.phone === phone);
+    const found = findConversationByPhone(chat.conversations, phone);
     if (found) {
       chat.setActiveChatId(found.id);
     }
