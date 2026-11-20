@@ -19,6 +19,7 @@ import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
 import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
 import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
+import { startCapiOutboxSender } from "./modules/capi/capi.outbox.js";
 import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
@@ -215,6 +216,7 @@ server.listen(PORT, () => {
   startOrganicSyncScheduler();
   startTrafficSyncScheduler();
   startLeadsMetaSender();
+  startCapiOutboxSender();
   startLeadNotifier();
 });
 

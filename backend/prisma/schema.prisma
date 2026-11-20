@@ -1069,6 +1069,41 @@ model EventRaw {
   @@map("events_raw")
 }
 
+/// Fila única de envio à API de Conversões da Meta (SA-1): vendas, eventos do site e conversões do
+/// WhatsApp. Mesmo padrão de ads_lead_stage_events (status, tentativas, próximo horário, aluguel).
+/// O token não é gravado: é resolvido no envio (modules/capi/metaTarget.ts).
+model CapiOutbox {
+  id          String    @id @default(cuid())
+  clientId    String    @map("client_id")
+  /// web | waba (alvo resolvido por resolveMetaTarget)
+  kind        String
+  /// ORDER | EVENT_RAW | CONVERSION (quem recebe o resultado do envio)
+  source      String
+  sourceId    String    @map("source_id")
+  /// event_id enviado à Meta (deduplicação lá): estável entre reenvios
+  eventId     String    @map("event_id")
+  eventName   String    @map("event_name")
+  /// Evento pronto (user_data já em hash), sem token
+  payload     Json
+  /// Dataset fixo (ex.: pixel do snippet); null = o do cliente para o `kind`
+  datasetId   String?   @map("dataset_id")
+  /// PENDING | SENT | ERROR (com nextAt = vai tentar de novo; sem nextAt = final)
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  nextAt      DateTime? @map("next_at") @db.Timestamptz(3)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  error       String?
+  traceId     String?   @map("trace_id")
+  /// Hora do evento (event_time); a Meta recusa mais de 7 dias
+  eventTime   DateTime  @map("event_time") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([clientId, eventId])
+  @@index([status, nextAt])
+  @@index([source, sourceId])
+  @@map("capi_outbox")
+}
+
 model CheckoutIntent {
   id          String   @id @default(cuid())
   capiIdx     String   @unique @map("capi_idx")

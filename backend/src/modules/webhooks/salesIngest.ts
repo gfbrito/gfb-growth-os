@@ -14,6 +14,8 @@ import { prisma, genId, nowIso } from "../../services/db.js";
 import { identityService, matchCheckoutIntentTx } from "../../services/identityService.js";
 import { applyLeadDelta, planOrderTransition, type OrderStatus } from "../crm/orderStatus.js";
 import type { SaleEvent } from "./platforms.js";
+import { enqueueCapiEventTx, kickCapiSender } from "../capi/capi.outbox.js";
+import { buildUserData } from "../capi/capi.userData.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -76,10 +78,13 @@ async function openPendingPaymentRecovery(tx: Tx, clientId: string, lead: Lead, 
 }
 
 export interface IngestOptions {
-  /** Status gravado no lugar do status do evento (simulação grava TEST, que nunca conta). */
+  /** Status gravado no lugar do status do evento (simulação grava TEST, que nunca conta nem vai à Meta). */
   forceStatus?: "TEST";
-  /** Depois do commit (envio à Meta, item 5). Recebe o pedido quando ele acabou de ser confirmado. */
-  onConfirmedTx?: (tx: Tx, order: Order, ev: SaleEvent, extra: { fbp: string | null; fbc: string | null; ip: string | null; userAgent: string | null; externalId: string | null }) => Promise<void>;
+}
+
+/** event_id estável do Purchase de uma venda (a Meta deduplica reenvios). */
+export function purchaseEventId(platform: string, platformOrderId: string): string {
+  return `pur_${platform.toLowerCase()}_${platformOrderId}`;
 }
 
 /** Grava o evento. Lança em erro de banco (o webhook responde 5xx e a plataforma reenvia). */
@@ -103,7 +108,7 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
   const nextStatus: OrderStatus = ev.status;
   const externalOrderId = ev.externalOrderId!;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Eventos do mesmo pedido chegam em paralelo (pix gerado + aprovado): um de cada vez.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`order|${clientId}|${ev.platform}|${externalOrderId}`}))`;
     const existing = await tx.order.findUnique({
@@ -185,8 +190,39 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
     if (nextStatus === "CONFIRMED") recoveryClosed = await closeOpenRecoveries(tx, clientId, lead);
     else if (nextStatus === "PENDING" && !existing) await openPendingPaymentRecovery(tx, clientId, lead, ev, gross);
 
-    if (nextStatus === "CONFIRMED" && status === "CONFIRMED" && opts.onConfirmedTx) {
-      await opts.onConfirmedTx(tx, order, ev, { fbp, fbc, ip: intent?.ipAddress ?? null, userAgent: intent?.userAgent ?? null, externalId: intent?.externalId ?? null });
+    // Primeira confirmação: Purchase na fila da Meta, na mesma transação do pedido (SA-1 passo 4)
+    let queued = false;
+    if (nextStatus === "CONFIRMED" && status === "CONFIRMED") {
+      queued = await enqueueCapiEventTx(tx, {
+        clientId,
+        kind: "web",
+        source: "ORDER",
+        sourceId: order.id,
+        eventId: purchaseEventId(order.platform, order.platformOrderId),
+        eventName: "Purchase",
+        eventTime: new Date(order.createdAt),
+        event: {
+          action_source: "website",
+          ...(intent?.landingUrl ? { event_source_url: intent.landingUrl } : {}),
+          user_data: buildUserData({
+            email: lead.email,
+            phone: lead.phone,
+            name: lead.name,
+            fbp,
+            fbc,
+            ip: intent?.ipAddress,
+            userAgent: intent?.userAgent,
+            externalId: intent?.externalId,
+          }),
+          custom_data: {
+            currency: order.currency,
+            value: Number(order.grossAmountCents) / 100,
+            order_id: order.platformOrderId,
+            content_name: order.productName,
+          },
+        },
+      });
+      if (queued && order.capiStatus !== "PENDING") order = await tx.order.update({ where: { id: order.id }, data: { capiStatus: "PENDING" } });
     }
 
     return {
@@ -198,4 +234,6 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
       recoveryClosed,
     };
   });
+  if (result.action === "ORDER_CREATED" || result.action === "ORDER_UPDATED") kickCapiSender(clientId);
+  return result;
 }

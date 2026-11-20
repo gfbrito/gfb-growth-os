@@ -360,7 +360,7 @@ export async function createSale(req: Request, res: Response): Promise<void> {
           isAttributedToAds: Boolean(isAttributedToAds),
           adCampaignName: adCampaignName ?? null,
           createdAt: now,
-          capiStatus: "SENT",
+          capiStatus: "NOT_SENT",
         },
       });
     });
