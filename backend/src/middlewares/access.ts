@@ -138,6 +138,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/tasks\/[^/]+\/end-series\/?$/i, modules: [] },
   { pattern: /^\/api\/tasks(\/|$)/i, modules: ["tasks"] },
   { pattern: /^\/api\/reports(\/|$)/i, modules: ["reports"] },
+  // Relatórios mostra "Vendas e faturamento": leitura liberada também para quem só tem Relatórios.
+  { pattern: /^\/api\/dashboard\/client\/[^/]+\/?$/i, modules: ["dashboard", "reports"], methods: ["GET"] },
   { pattern: /^\/api\/dashboard\/client(\/|$)/i, modules: ["dashboard"] },
   // A inbox do WhatsApp consulta leads do CRM
   { pattern: /^\/api\/crm\/leads(\/|$)/i, modules: ["crm", "whatsapp"], methods: ["GET"] },
