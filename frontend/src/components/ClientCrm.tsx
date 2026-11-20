@@ -137,7 +137,12 @@ function ClientCrmInner({
         <ClientWhatsApp
           subTab="chat"
           clientId={clientId}
-          onNavigateToCrmLead={(leadId, targetSub) => onChangeSubTab?.(targetSub as any)}
+          onNavigateToCrmLead={(leadId, targetSub) => {
+            // Com leadId, abre a ficha do lead (a sub-aba padrão passa a ser a base de leads)
+            if (leadId) handleOpenLeadById(leadId);
+            const dest = targetSub || (leadId ? 'leads' : undefined);
+            if (dest) onChangeSubTab?.(dest as any);
+          }}
         />
       )}
 
