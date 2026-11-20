@@ -119,8 +119,8 @@ async function resolveAccess(
 
 /**
  * Preset de módulos de um usuário de cliente novo (CS-7, IAM-9): só o que está pronto para o
- * cliente ver. Mídia, Visão geral e Relatórios (fictícios) e CRM/WhatsApp (dormentes) ficam de
- * fora; liberar é marcar na tela de Usuários. COLLABORATOR (atendente) não recebe Tarefas, que o
+ * cliente ver. Visão geral e Relatórios (fictícios), CRM/WhatsApp (dormentes) e Mídia (biblioteca real,
+ * mas ocupa disco: liberação caso a caso) ficam de fora; liberar é marcar na tela de Usuários. COLLABORATOR (atendente) não recebe Tarefas, que o
  * backend sempre nega para ele (IAM-11). Mesmo default do schema (client_members.modules).
  */
 export const CLIENT_DEFAULT_MODULES: AccessKey[] = ["organic", "traffic", "tasks"];

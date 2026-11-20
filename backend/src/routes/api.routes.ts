@@ -114,17 +114,7 @@ import {
   exportLeadData,
   offboardClientData,
 } from "../modules/crm/crm.controller.js";
-import {
-  listMediaJobs,
-  createCaptionJob,
-  listSpeakers,
-  addSpeaker,
-  exportJobMarkdown,
-  initChunkUpload,
-  receiveChunk,
-  completeChunkUpload,
-  getChunkUploadStatus,
-} from "../modules/media/media.controller.js";
+import { mediaRoutes } from "../modules/media/media.routes.js";
 import {
   handleKiwifyWebhook,
   handleHotmartWebhook,
@@ -353,16 +343,8 @@ router.post("/api/webhooks/hotmart", handleHotmartWebhook);
 router.post("/api/webhooks/eduzz", handleEduzzWebhook);
 router.post("/api/webhooks/simulate", simulateWebhook);
 
-// Media & Video AI Routes
-router.get("/api/media/jobs", listMediaJobs);
-router.post("/api/media/caption", createCaptionJob);
-router.get("/api/media/speakers", listSpeakers);
-router.post("/api/media/speakers", addSpeaker);
-router.get("/api/media/jobs/:id/export", exportJobMarkdown);
-router.post("/api/media/upload/init", initChunkUpload);
-router.post("/api/media/upload/chunk", receiveChunk);
-router.post("/api/media/upload/complete", completeChunkUpload);
-router.get("/api/media/upload/:uploadId", getChunkUploadStatus);
+// Biblioteca de mídia por cliente (upload em partes, download autenticado)
+router.use(mediaRoutes);
 
 export const apiRoutes = router;
 

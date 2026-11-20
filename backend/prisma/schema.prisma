@@ -1101,6 +1101,7 @@ model OrganicComment {
   @@map("organic_comments")
 }
 
+/// Legado do protótipo de mídia (jobs simulados). Sem uso no código; tabela mantida (migrations aditivas).
 model MediaJob {
   id               String  @id @default(cuid())
   clientId         String? @map("client_id")
@@ -1114,6 +1115,50 @@ model MediaJob {
   createdAt        String  @map("created_at")
 
   @@map("media_jobs")
+}
+
+/// Biblioteca de mídia do cliente. Arquivo em STORAGE_LOCAL_PATH/<storagePath> (media/<clientId>/<id>.<ext>);
+/// o nome no disco nunca vem do usuário. Download só pela rota autenticada /api/media/files/:id/raw.
+model MediaAsset {
+  id              String   @id
+  clientId        String   @map("client_id")
+  uploadedById    String?  @map("uploaded_by_id")
+  originalName    String   @map("original_name")
+  storagePath     String   @unique @map("storage_path")
+  mimeType        String   @map("mime_type") // detectado pelo conteúdo (magic bytes)
+  kind            String // IMAGE | VIDEO | AUDIO | PDF
+  sizeBytes       BigInt   @map("size_bytes")
+  width           Int?
+  height          Int?
+  durationSeconds Float?   @map("duration_seconds")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([clientId, createdAt])
+  @@map("media_assets")
+}
+
+/// Sessão de upload em partes (sequenciais). Arquivo parcial em STORAGE_LOCAL_PATH/media/.tmp/<id>.part;
+/// expira em 24 h e a limpeza diária apaga o que sobrou.
+model MediaUpload {
+  id            String   @id @default(cuid())
+  clientId      String   @map("client_id")
+  userId        String   @map("user_id")
+  originalName  String   @map("original_name")
+  totalBytes    BigInt   @map("total_bytes")
+  chunkBytes    Int      @map("chunk_bytes")
+  totalChunks   Int      @map("total_chunks")
+  nextChunk     Int      @default(0) @map("next_chunk")
+  receivedBytes BigInt   @default(0) @map("received_bytes")
+  mimeType      String?  @map("mime_type") // detectado no 1º pedaço
+  status        String   @default("UPLOADING") // UPLOADING | COMPLETED | ABORTED | EXPIRED | FAILED
+  assetId       String?  @map("asset_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  expiresAt     DateTime @map("expires_at")
+
+  @@index([userId, status])
+  @@index([clientId, status])
+  @@index([status, expiresAt])
+  @@map("media_uploads")
 }
 
 // -----------------------------------------------------------------------------

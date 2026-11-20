@@ -12,6 +12,7 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { trackingRoutes } from "./modules/tracking/tracking.routes.js";
 import { pixelRoutes } from "./modules/tracking/pixels.routes.js";
 import { startTrackingRetention } from "./modules/tracking/tracking.retention.js";
+import { startMediaCleanup } from "./modules/media/media.cleanup.js";
 import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
@@ -212,6 +213,7 @@ server.listen(PORT, () => {
   startOpsMonitor();
   startWhatsAppExecutor();
   startTrackingRetention();
+  startMediaCleanup();
 });
 
 // Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):

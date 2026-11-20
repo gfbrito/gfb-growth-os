@@ -20,7 +20,6 @@ const envSchema = z.object({
   // Orgânico: maior janela (dias) pedida à Meta para alcance único. A Meta recusa mais de 30.
   ORGANIC_MAX_WINDOW_DAYS: z.string().default("30").transform(Number).pipe(z.number().int().min(1).max(366)),
   STORAGE_LOCAL_PATH: z.string().default("./data/uploads"),
-  MEDIA_SERVICE_URL: z.string().url().default("http://localhost:8000"),
 });
 
 const parsed = envSchema.safeParse(process.env);
