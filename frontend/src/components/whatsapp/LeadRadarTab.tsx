@@ -1,6 +1,7 @@
 import { Search, Star, MapPin, UserPlus, Check, CheckCircle2 } from 'lucide-react';
 import type { LeadRadarState } from './useLeadRadar';
 import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 interface LeadRadarTabProps {
   radar: LeadRadarState;
@@ -21,43 +22,25 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
-          <div>
-            <label htmlFor="clientwhat-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
+          <Field label="Nicho / Especialidade">
             <input id="clientwhat-2"
               type="text"
               value={radar.radarNiche}
               onChange={(e) => radar.setRadarNiche(e.target.value)}
               placeholder="Ex: Acupuntura, Fisioterapia, Nutrologia"
-              style={{
-                width: '100%',
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-              }}
+              className="gfb-input"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="clientwhat-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
+          <Field label="Cidade / Região">
             <input id="clientwhat-3"
               type="text"
               value={radar.radarLocation}
               onChange={(e) => radar.setRadarLocation(e.target.value)}
               placeholder="Ex: São Paulo, Curitiba, Belo Horizonte"
-              style={{
-                width: '100%',
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-              }}
+              className="gfb-input"
             />
-          </div>
+          </Field>
 
           <div style={{ display: 'flex', gap: '8px' }}>
             <Button

@@ -137,7 +137,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-          <label htmlFor="clientwhat-sim-chip" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+          <label htmlFor="clientwhat-sim-chip" className="gfb-field__label">
             Chip usado na simulação:
           </label>
           <select
@@ -145,14 +145,6 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
             value={spintax.simInstanceKey}
             onChange={(e) => spintax.setSimInstanceKey(e.target.value)}
             disabled={instances.length === 0}
-            style={{
-              background: 'rgba(0,0,0,0.5)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--white)',
-              borderRadius: '6px',
-              padding: '6px 8px',
-              fontSize: '0.78rem',
-            }}
           >
             {instances.length === 0 && <option value="">Nenhum chip cadastrado</option>}
             {instances.map((inst) => (
@@ -161,23 +153,14 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
               </option>
             ))}
           </select>
-          <label htmlFor="clientwhat-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+          <label htmlFor="clientwhat-1" className="gfb-field__label">
             Template com Spintax aninhado e variáveis:
           </label>
           <textarea id="clientwhat-1"
             value={spintax.spintaxInput}
             onChange={(e) => spintax.setSpintaxInput(e.target.value)}
             rows={2}
-            style={{
-              width: '100%',
-              background: 'rgba(255, 255, 255, 0.04)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '10px 12px',
-              color: 'var(--white)',
-              fontSize: '0.82rem',
-              fontFamily: 'monospace',
-            }}
+            className="gfb-input" style={{ fontFamily: 'monospace' }}
           />
         </div>
 

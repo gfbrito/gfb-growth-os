@@ -1,6 +1,7 @@
 import { Modal } from '../organic/ui/Modal';
 import type { ChipActions } from './useChipActions';
 import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 interface ChipModalsProps {
   chips: ChipActions;
@@ -51,8 +52,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
       >
 
             <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label htmlFor="wa-new-instance-name" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
+              <Field label="Nome do Chip / Instância">
                 <input
                   id="wa-new-instance-name"
                   type="text"
@@ -60,37 +60,20 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
                   value={chips.newInstanceName}
                   onChange={(e) => chips.setNewInstanceName(e.target.value)}
                   required
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="wa-new-instance-phone" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
+              <Field label="Telefone Internacional (E.164)">
                 <input
                   id="wa-new-instance-phone"
                   type="tel"
                   placeholder="+55 11 98888-0003"
                   value={chips.newInstancePhone}
                   onChange={(e) => chips.setNewInstancePhone(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
               <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
                 <Button type="button" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>

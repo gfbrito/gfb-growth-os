@@ -84,15 +84,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               placeholder="Buscar conversa ou telefone..."
               value={chatSearch}
               onChange={(e) => setChatSearch(e.target.value)}
-              style={{
-                width: '100%',
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '8px 10px 8px 32px',
-                color: 'var(--white)',
-                fontSize: '0.8rem',
-              }}
+              className="gfb-input" style={{ paddingLeft: '32px' }}
             />
           </div>
           <div style={{ display: 'flex', gap: '6px' }}>
@@ -205,15 +197,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               placeholder="Digite uma mensagem com SendGate Anti-Ban..."
               value={messageInput}
               onChange={(e) => setMessageInput(e.target.value)}
-              style={{
-                flex: 1,
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '10px',
-                padding: '10px 14px',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-              }}
+              style={{ flex: 1 }}
             />
             <Button type="submit" variant="primary" size="sm">
               <Send size={16} />
@@ -326,14 +310,6 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                     const leadId = e.target.value;
                     if (!leadId) return;
                     handleLinkLead(leadId);
-                  }}
-                  style={{
-                    background: 'rgba(0,0,0,0.5)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--white)',
-                    borderRadius: '6px',
-                    padding: '6px 8px',
-                    fontSize: '0.78rem',
                   }}
                 >
                   <option value="">Selecione um lead...</option>
