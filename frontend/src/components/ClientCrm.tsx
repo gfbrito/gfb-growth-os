@@ -27,7 +27,6 @@ import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { useCrmNotifications } from './crm/useCrmNotifications';
 import { useCrmSettings } from './crm/useCrmSettings';
 import type { ClientCrmProps, CrmDataScope } from './crm/types';
-import { getJson } from './crm/api';
 
 /**
  * Troca de cliente remonta o CRM inteiro (zera listas, ficha aberta e formulários do cliente anterior; FE-2).
@@ -70,9 +69,9 @@ function ClientCrmInner({
   const settingsData = useCrmSettings(scope, isAttendant);
   const importData = useCsvImport(clientId, reloadCrmData);
   const profile = useLeadProfile(onClearInitialLeadId);
-  const { handleOpenLeadProfile } = profile;
+  const { handleOpenLeadById } = profile;
   const leadsData = useLeads(scope, reloadCrmData, profile);
-  const { leads, isLeadModalOpen, setIsLeadModalOpen, editingLead, setEditingLead, handleSaveLead } = leadsData;
+  const { isLeadModalOpen, setIsLeadModalOpen, editingLead, setEditingLead, handleSaveLead } = leadsData;
   const simulator = useWebhookSimulator(clientId, reloadCrmData, profile);
   const { handleRunSimulation } = simulator;
 
@@ -82,19 +81,10 @@ function ClientCrmInner({
     setLoadError(null);
   }, [clientId, currentTab, reloadKey]);
 
+  // Lead vindo do chat: busca a ficha direto por id (não depende de o lead estar na página carregada da lista)
   useEffect(() => {
     if (!initialSelectedLeadId) return;
-    const found = leads.find((l) => l.id === initialSelectedLeadId);
-    if (found) {
-      handleOpenLeadProfile(found);
-      return;
-    }
-    // Lead fora da página atual: busca a ficha direto
-    const ctrl = new AbortController();
-    getJson(`/api/crm/leads/${encodeURIComponent(initialSelectedLeadId)}/timeline`, ctrl.signal)
-      .then((d) => d.lead && handleOpenLeadProfile(d.lead))
-      .catch(() => undefined);
-    return () => ctrl.abort();
+    handleOpenLeadById(initialSelectedLeadId);
   }, [initialSelectedLeadId]);
 
   return (
