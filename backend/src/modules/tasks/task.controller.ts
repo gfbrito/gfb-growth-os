@@ -532,12 +532,12 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       if (history.length > 0) await tx.taskHistoryEvent.createMany({ data: history });
 
       if (endWholeSeries) {
-        const endedAt = nowIso();
+        const endedAt = new Date();
         await tx.task.updateMany({
           where: { seriesId: original.seriesId!, deletedAt: null },
           data: { seriesEndedAt: endedAt },
         });
-        next.seriesEndedAt = endedAt;
+        next.seriesEndedAt = endedAt.toISOString();
       }
 
       // Regra 1 e 2: Criar próxima ocorrência da série recorrente

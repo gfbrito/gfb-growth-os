@@ -321,7 +321,7 @@ export class LeadOriginCaptureService {
         utmContent: lead.utmContent ?? null,
         utmTerm: lead.utmTerm ?? null,
         attributionSource: lead.attributionSource ?? null,
-        updatedAt: new Date().toISOString(),
+        updatedAt: new Date(),
       },
     });
   }
