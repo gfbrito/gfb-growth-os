@@ -1,28 +1,7 @@
 /*
  * Classes do módulo Lançamentos que nunca tinham sido definidas (UI-1).
- * Os modais usam o Modal compartilhado (organic/ui/Modal.tsx); aqui ficam campos e botões de ícone.
+ * Os modais usam o Modal compartilhado (organic/ui/Modal.tsx). .input-field agora é um apelido do campo único do index.css.
  */
-.input-field {
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--bg-surface-elevated);
-  color: var(--text-main);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  padding: 8px 12px;
-  font: inherit;
-  font-size: 0.85rem;
-  line-height: 1.4;
-}
-.input-field::placeholder { color: var(--text-dim); }
-.input-field:hover { border-color: var(--border-highlight); }
-.input-field:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 1px;
-  border-color: var(--border-focus);
-}
-.input-field:disabled { opacity: 0.6; cursor: not-allowed; }
-
 .btn-icon {
   display: inline-flex;
   align-items: center;
