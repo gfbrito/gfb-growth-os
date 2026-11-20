@@ -40,7 +40,7 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 
 | Variável | Onde | Efeito |
 |---|---|---|
-| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `organic,traffic,tasks`) |
+| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `dashboard,organic,traffic,tasks,reports,crm,whatsapp`; `media` nunca) |
 | `PUBLIC_INGEST_ENABLED` | backend | Grupos de rotas públicas abertos (`sales_webhooks`, `tracking`, `launch_webhooks`, `whatsapp_inbound`); vazio = tudo fechado |
 | `META_GRAPH_API_VERSION` | backend | **Versão única da Graph API** (default `v22.0`), usada por tráfego e orgânico. Não fixe versão no código |
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
