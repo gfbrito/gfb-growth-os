@@ -2,16 +2,16 @@
  * Abas do portal do cliente liberadas neste build.
  *
  * VITE_ENABLED_TABS (separadas por vírgula) filtra as abas do cliente e a sidebar.
- * Default: dashboard, organic, traffic, tasks, reports, crm e whatsapp (CRM e WhatsApp religados depois
- * da auditoria; o acesso de cada usuário continua recortado por client_members.modules).
- * "media" nunca é liberada por aqui.
+ * Default: dashboard, organic, traffic, tasks, reports, crm, whatsapp e media (CRM e WhatsApp religados depois
+ * da auditoria; Mídia virou biblioteca real de arquivos). O acesso de cada usuário continua recortado por
+ * client_members.modules.
  */
-export type EnableableTab = 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'reports' | 'crm' | 'whatsapp';
+export type EnableableTab = 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'reports' | 'crm' | 'whatsapp' | 'media';
 
 /** Ordem de exibição na sidebar. */
-const KNOWN_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp'];
+const KNOWN_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
 
-export const DEFAULT_ENABLED_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp'];
+export const DEFAULT_ENABLED_TABS: readonly EnableableTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
 
 /** Interpreta o valor da variável; valor vazio ou sem nenhuma aba válida cai no default. */
 export function parseEnabledTabs(raw: string | undefined | null): EnableableTab[] {
