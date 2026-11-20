@@ -83,7 +83,7 @@ export function PeriodoLinha({ periodo }: { periodo: PeriodoInfo | null | undefi
   if (!periodo) return null;
   const parcial = periodo.cobertura.diasComDados < periodo.cobertura.diasNoPeriodo;
   return (
-    <p className="o-muted" style={{ margin: 0, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+    <p className="o-muted" style={{ margin: 0, display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
       <span>
         <strong style={{ color: 'var(--o-text)' }}>{periodo.label}</strong>
         {periodo.comparacao ? <> · comparado com {periodo.comparacao.label}</> : null}
@@ -161,7 +161,7 @@ export function OrganicContents() {
         title="Conteúdos do período"
         subtitle={data ? <PeriodoLinha periodo={data.periodo} /> : undefined}
         actions={
-          <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="no-print" style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
             {canEditPreferences && (
               <button type="button" className="o-btn o-btn--ghost" onClick={() => setEditorTemas(true)}>
                 <Settings2 size={14} aria-hidden="true" />
@@ -175,8 +175,8 @@ export function OrganicContents() {
           </div>
         }
       >
-        <div role="search" aria-label="Filtrar conteúdos" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <div role="search" aria-label="Filtrar conteúdos" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
             <span className="o-label">Formato</span>
             <ChipGroup<FiltroFormato>
               ariaLabel="Formato"
@@ -186,8 +186,8 @@ export function OrganicContents() {
               onChange={setFormato}
             />
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 200px', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'flex-end' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '1 1 200px', minWidth: 0 }}>
               <label htmlFor={buscaId} className="o-label">Buscar na legenda</label>
               <input
                 id={buscaId}
@@ -199,7 +199,7 @@ export function OrganicContents() {
               />
             </div>
             {temas.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '0 1 200px', minWidth: 0 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '0 1 200px', minWidth: 0 }}>
                 <label htmlFor={temaId} className="o-label">Tema</label>
                 <select id={temaId} value={tema} onChange={(e) => setTema(e.target.value)} style={inputStyle}>
                   <option value={TEMA_TODOS}>Todos os temas</option>
@@ -209,7 +209,7 @@ export function OrganicContents() {
                 </select>
               </div>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '0 1 240px', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '0 1 240px', minWidth: 0 }}>
               <label htmlFor={ordemId} className="o-label">Ordenar por</label>
               <select id={ordemId} value={ordem} onChange={(e) => setOrdem(e.target.value as Ordenacao)} style={inputStyle}>
                 {ORDENACOES.map((o) => (
@@ -253,7 +253,7 @@ export function OrganicContents() {
             />
           ) : (
             <section aria-label="Publicações" aria-busy={state.stale || undefined} style={{ opacity: state.stale ? 0.6 : 1 }}>
-              <p className="o-muted" style={{ margin: '0 0 8px' }} aria-live="polite">
+              <p className="o-muted" style={{ margin: '0 0 var(--space-2)' }} aria-live="polite">
                 {fmtInt(filtrados.length)} de {fmtInt(d.total)} publicações
               </p>
               <div className="o-grid">
@@ -281,7 +281,7 @@ export function OrganicContents() {
 function Metrica({ label, valor, tip }: { label: string; valor: string; tip?: string }) {
   return (
     <div className="o-kpi" style={{ minWidth: 0 }}>
-      <div className="o-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <div className="o-label" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
         {label}
         {tip && <InfoTip text={tip} />}
       </div>
@@ -298,14 +298,14 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
 
   return (
     <Modal open onClose={onClose} title={titulo} size="lg">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <PostThumb src={p.thumbnailUrl} alt={p.legenda ? `Miniatura: ${p.legenda.slice(0, 80)}` : 'Miniatura da publicação'} size={96} />
-          <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
             <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'var(--o-text-2)' }}>
               {p.legenda || 'Sem legenda'}
             </p>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
               {p.maturando && <span className="o-badge o-badge--info">Em maturação</span>}
               {p.tema && <span className="o-badge">{p.tema}</span>}
               {p.impulsionado === true && <span className="o-badge o-badge--warn">Impulsionado</span>}
@@ -320,7 +320,7 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
         </div>
 
         {p.avisosPtPt.length > 0 && (
-          <div role="note" className="o-state" style={{ padding: 12 }}>
+          <div role="note" className="o-state" style={{ padding: 'var(--space-3)' }}>
             <strong>Revise a legenda (português de Portugal):</strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               {p.avisosPtPt.map((a, i) => (
@@ -330,7 +330,7 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 130px), 1fr))', gap: 'var(--space-3)' }}>
           <Metrica label="Alcance" valor={fmtInt(p.reach)} />
           <Metrica label="Visualizações" valor={fmtInt(p.views)} />
           <Metrica label="Curtidas" valor={fmtInt(p.likes)} />
@@ -349,7 +349,7 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
           )}
         </div>
 
-        <section aria-labelledby="detalhe-comentarios-titulo" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <section aria-labelledby="detalhe-comentarios-titulo" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <h3 id="detalhe-comentarios-titulo" className="o-card-title" style={{ margin: 0 }}>Comentários desta publicação</h3>
           {state.loading && !state.data ? (
             <LoadingState variant="list" label="Carregando comentários…" />
@@ -358,15 +358,15 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
           ) : !state.data || state.data.comentarios.length === 0 ? (
             <EmptyState title="Sem comentários" description="Nenhum comentário armazenado para esta publicação." />
           ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
               {state.data.comentarios.map((c) => (
-                <li key={c.id} style={{ borderBottom: '1px solid var(--o-border)', paddingBottom: 8, marginLeft: c.parentId ? 16 : 0 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
+                <li key={c.id} style={{ borderBottom: '1px solid var(--o-border)', paddingBottom: 'var(--space-2)', marginLeft: c.parentId ? 16 : 0 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
                     <strong style={{ color: 'var(--o-text)' }}>@{c.usuario}</strong>
                     <span className="o-muted">{fmtDateTimeBRT(c.timestamp)}</span>
                     {c.doPerfil ? <span className="o-badge o-badge--info">Resposta do perfil</span> : <span className="o-badge">{CATEGORY_LABELS[c.categoria]}</span>}
                   </div>
-                  <p style={{ margin: '4px 0 0', overflowWrap: 'anywhere', color: 'var(--o-text-2)' }}>{c.texto ?? ''}</p>
+                  <p style={{ margin: 'var(--space-1) 0 0', overflowWrap: 'anywhere', color: 'var(--o-text-2)' }}>{c.texto ?? ''}</p>
                 </li>
               ))}
             </ul>
@@ -444,7 +444,7 @@ function TemasEditorModal({ onClose }: { onClose: () => void }) {
       description="Cada publicação recebe o primeiro tema cuja palavra-chave aparece na legenda ou nas hashtags."
       size="md"
       footer={
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button type="button" className="o-btn o-btn--ghost" onClick={onClose}>Cancelar</button>
           <button type="button" className="o-btn o-btn--primary" onClick={salvar} disabled={salvando || rascunho === null}>
             {salvando ? 'Salvando…' : 'Salvar temas'}
@@ -457,11 +457,11 @@ function TemasEditorModal({ onClose }: { onClose: () => void }) {
       ) : rascunho === null ? (
         <LoadingState variant="list" label="Carregando temas…" />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {rascunho.length === 0 && <p className="o-muted" style={{ margin: 0 }}>Nenhum tema configurado.</p>}
           {rascunho.map((t, i) => (
-            <fieldset key={i} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card, 10px)', padding: 12, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <legend className="o-label" style={{ padding: '0 4px' }}>Tema {i + 1}</legend>
+            <fieldset key={i} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card, 10px)', padding: 'var(--space-3)', margin: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              <legend className="o-label" style={{ padding: '0 var(--space-1)' }}>Tema {i + 1}</legend>
               <label htmlFor={`${baseId}-nome-${i}`} className="o-label">Nome</label>
               <input id={`${baseId}-nome-${i}`} value={t.nome} maxLength={40} onChange={(e) => atualizar(i, 'nome', e.target.value)} style={inputStyle} />
               <label htmlFor={`${baseId}-pal-${i}`} className="o-label">Palavras-chave (separadas por vírgula)</label>

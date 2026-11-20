@@ -214,7 +214,7 @@ function Funil(p: {
                 {e === 'VENDA' && <span className="o-xs o-muted o-num">Total: {c.valor_total === null ? DASH : fmtMoney(c.valor_total, moeda)}</span>}
               </header>
               {c.leads.length === 0 ? (
-                <p className="o-small o-muted" style={{ margin: 0, padding: 12 }}>Nenhum lead nesta etapa.</p>
+                <p className="o-small o-muted" style={{ margin: 0, padding: 'var(--space-3)' }}>Nenhum lead nesta etapa.</p>
               ) : (
                 <ul className="t-funil-list" aria-label={`Leads em ${STAGE_LABEL[e]}`}>
                   {c.leads.map((l) => (
@@ -228,7 +228,7 @@ function Funil(p: {
                 </ul>
               )}
               {c.proximo && (
-                <div style={{ padding: '0 8px 8px' }}>
+                <div style={{ padding: '0 var(--space-2) var(--space-2)' }}>
                   <button type="button" className="o-btn" style={{ width: '100%' }} disabled={more !== null} onClick={() => void carregarMais(e)}>
                     {more === e ? 'Carregando…' : `Carregar mais (${fmtInt(c.total - c.leads.length)})`}
                   </button>

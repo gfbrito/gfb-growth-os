@@ -38,7 +38,7 @@ function MetaCell({ feito, meta, emAndamento }: { feito: number | null; meta: nu
     : { color: 'var(--o-warn)', Icon: AlertTriangle, texto: `faltaram ${fmtInt(faltam)}` };
   return (
     <div style={{ minWidth: 92 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--o-text)', fontWeight: 600 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--o-text)', fontWeight: 600 }}>
         <ui.Icon size={12} color={ui.color} aria-hidden="true" />
         {fmtInt(feito)} / {fmtDec(meta, Number.isInteger(meta) ? 0 : 1)}
       </div>
@@ -144,7 +144,7 @@ export function OrganicPerformance() {
                         </tbody>
                       </table>
                     </ScrollTable>
-                    <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-sm)' }}>
+                    <p className="o-muted" style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-sm)' }}>
                       {completas > 0
                         ? `${cumpridas} de ${completas} ${plural(completas, 'semana completa', 'semanas completas')} no alvo.`
                         : 'Nenhuma semana completa no histórico ainda.'}

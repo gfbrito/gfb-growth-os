@@ -90,7 +90,7 @@ function Heatmap(p: { d: MelhorHorarioResponse; formato: Formato }) {
   const cols = `56px repeat(${faixas.length}, minmax(48px, 1fr))`;
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       {more && <div className="o-scroll-hint" aria-hidden="true">Deslize para ver mais horários →</div>}
       <div className="o-scroll-fade" data-more={more}>
       <div ref={wrapRef} className="o-table-wrap" role="region" aria-label="Mapa de calor: dia da semana por faixa de horário" tabIndex={0}>
@@ -140,13 +140,13 @@ function Heatmap(p: { d: MelhorHorarioResponse; formato: Formato }) {
 
       <div className="o-legend" aria-hidden="true">
         <span>Alcance vs. normal</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           <span className="o-xs">0,5×</span>
           <span style={{ width: 120, height: 10, borderRadius: 3, background: `linear-gradient(90deg, ${STOPS[0]}, ${STOPS[1]}, ${STOPS[2]})` }} />
           <span className="o-xs">2×</span>
         </span>
         <span className="o-xs">1,0× = normal</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           <span className="o-hatch" style={{ width: 16, height: 12, borderRadius: 3, border: '1px solid var(--o-border)' }} />
           <span className="o-xs">poucos dados (menos de 3 posts)</span>
         </span>

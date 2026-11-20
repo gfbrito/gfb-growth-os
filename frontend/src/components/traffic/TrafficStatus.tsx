@@ -60,7 +60,7 @@ function Progress(p: { pct: number | null; label: string; tone?: 'ok' | 'warn' |
 function Dado(p: { label: string; tip?: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <dt className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <dt className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
         {p.label}
         {p.tip && <InfoTip text={p.tip} label={`O que é ${p.label}?`} />}
       </dt>
@@ -86,7 +86,7 @@ function ContaCard({ d }: { d: StatusResponse }) {
             {ativa ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
             {c.status_label}
           </span>
-          {c.motivo_bloqueio && <div className="o-small o-muted" style={{ marginTop: 4 }}>Motivo: {c.motivo_bloqueio}</div>}
+          {c.motivo_bloqueio && <div className="o-small o-muted" style={{ marginTop: 'var(--space-1)' }}>Motivo: {c.motivo_bloqueio}</div>}
         </Dado>
         <Dado label="Moeda">{c.moeda ?? DASH}</Dado>
         <Dado label="Gasto total" tip="Quanto a conta já gastou desde a criação ou desde o último reinício do limite de gasto, segundo a Meta.">
@@ -97,7 +97,7 @@ function ContaCard({ d }: { d: StatusResponse }) {
         </Dado>
       </dl>
       {c.limite_gasto !== null && (
-        <div className="o-stack" style={{ gap: 6 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
           <div className="o-row" style={{ justifyContent: 'space-between' }}>
             <span className="o-small">Uso do limite de gasto</span>
             <span className="o-small o-num">
@@ -145,8 +145,8 @@ function TokenCard({ d }: { d: StatusResponse }) {
       {t.mensagem && <p className="o-small o-muted" style={{ margin: 0 }}>{t.mensagem}</p>}
       {!t.valido && <p className="o-small" style={{ margin: 0 }}>Gere um novo token e atualize no cadastro do cliente.</p>}
       {d.uso_api && (
-        <div className="o-stack" style={{ gap: 6 }}>
-          <span className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
+          <span className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             Uso da API
             <InfoTip label="O que é o uso da API?" text="Quanto da cota de chamadas da Meta já foi usada, segundo os cabeçalhos da última resposta. Acima de 85% o painel pausa e tenta de novo mais tarde." />
           </span>

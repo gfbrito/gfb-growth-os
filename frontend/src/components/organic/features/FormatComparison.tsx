@@ -156,17 +156,17 @@ function MedianBars(p: { title: string; tooltip: string; formatos: FormatoCompar
   const vals = p.formatos.map((f) => p.get(f).mediana).filter((v): v is number => v !== null);
   const max = Math.max(0, ...vals);
   return (
-    <div className="o-stack" style={{ gap: 6 }}>
-      <div className="o-row" style={{ gap: 4 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
+      <div className="o-row" style={{ gap: 'var(--space-1)' }}>
         <span className="o-label">{p.title}</span>
         <InfoTip text={p.tooltip} />
       </div>
-      <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
         {p.formatos.map((f) => {
           const e = p.get(f);
           const pct = e.mediana !== null && max > 0 ? (e.mediana / max) * 100 : 0;
           return (
-            <li key={f.tipo} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 92px) 1fr auto', gap: 8, alignItems: 'center' }}>
+            <li key={f.tipo} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 92px) 1fr auto', gap: 'var(--space-2)', alignItems: 'center' }}>
               <span className="o-xs" style={{ color: f.amostraPequena ? 'var(--o-text-3)' : 'var(--o-text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {rotulo(f)}
               </span>
@@ -213,7 +213,7 @@ export function FormatComparison(p: { defaultJanela?: Janela }) {
             ? 'Sem posts.'
             : comDados.map((f) => `${rotulo(f)}: mediana ${fmtInt(f.alcance.mediana)} contas alcançadas (n=${f.n}${f.amostraPequena ? ', amostra pequena' : ''})`).join('; ') + '.';
           return (
-            <div className="o-stack" style={{ gap: 16 }}>
+            <div className="o-stack" style={{ gap: 'var(--space-4)' }}>
               <div>
                 <div className="o-label" style={{ marginBottom: 6 }}>Alcance por post</div>
                 <ChartFrame

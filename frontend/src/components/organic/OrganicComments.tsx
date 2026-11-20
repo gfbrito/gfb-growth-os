@@ -109,11 +109,11 @@ function Sinais({ c }: { c: ComentarioDTO }) {
 function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c: ComentarioDTO) => void }) {
   const link = safeUrl(c.midiaPermalink);
   return (
-    <li className="o-card" style={{ padding: 'var(--o-s3, 12px)', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
+    <li className="o-card" style={{ padding: 'var(--o-s3, 12px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start', minWidth: 0 }}>
         <PostThumb src={c.midiaThumbnail} alt={c.midiaLegenda ? `Publicação: ${c.midiaLegenda}` : 'Publicação comentada'} size={44} />
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--fs-sm)', overflowWrap: 'anywhere', minWidth: 0 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center', fontSize: 'var(--fs-sm)', overflowWrap: 'anywhere', minWidth: 0 }}>
             <strong style={{ color: 'var(--o-text)' }}>@{c.usuario}</strong>
             <span className="o-muted">{fmtDateTimeBRT(c.timestamp)}</span>
             <span className="o-badge">{CATEGORY_LABELS[c.categoria]}</span>
@@ -138,7 +138,7 @@ function ComentarioLinha({ c, podeResponder, onChanged }: { c: ComentarioDTO; po
             )}
           </div>
           <p style={{ margin: 0, overflowWrap: 'anywhere', color: 'var(--o-text)' }}>{c.texto ?? ''}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--fs-sm)', overflowWrap: 'anywhere', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center', fontSize: 'var(--fs-sm)', overflowWrap: 'anywhere', minWidth: 0 }}>
             <Sinais c={c} />
             {c.likeCount > 0 && <span className="o-muted">{fmtInt(c.likeCount)} curtidas</span>}
           </div>
@@ -270,8 +270,8 @@ export function OrganicComments() {
           </button>
         }
       >
-        <div role="search" aria-label="Filtrar comentários" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <div role="search" aria-label="Filtrar comentários" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
             <span className="o-label">Categoria</span>
             <ChipGroup<FiltroCategoria>
               ariaLabel="Categoria"
@@ -281,11 +281,11 @@ export function OrganicComments() {
               onChange={setCategoria}
             />
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
             <span className="o-label">Status</span>
             <ChipGroup<FiltroStatus> ariaLabel="Status" size="sm" options={STATUS_OPCOES} value={status} onChange={setStatus} />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 340, width: '100%' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', maxWidth: 340, width: '100%' }}>
             <label htmlFor={buscaId} className="o-label">Buscar</label>
             <input
               id={buscaId}
@@ -314,12 +314,12 @@ export function OrganicComments() {
           }
         >
           {(d) => (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, opacity: state.stale ? 0.6 : 1 }} aria-busy={state.stale || undefined}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', opacity: state.stale ? 0.6 : 1 }} aria-busy={state.stale || undefined}>
               <p className="o-muted" style={{ margin: 0 }} aria-live="polite">
                 Mostrando {fmtInt(lista.length)} de {fmtInt(d.total)}
                 {!d.podeResponderPeloPainel && ' · respostas são feitas no Instagram e marcadas aqui'}
               </p>
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 {lista.map((c) => (
                   <ComentarioLinha key={c.id} c={c} podeResponder={d.podeResponderPeloPainel} onChanged={onChanged} />
                 ))}

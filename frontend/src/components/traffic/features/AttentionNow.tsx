@@ -42,7 +42,7 @@ function AlertItem({ a, dest }: { a: AlertaDTO; dest: Destino }) {
     <li className="t-alert">
       <span className={`t-alert-sev t-alert-sev--${a.gravidade}`} aria-hidden="true" />
       <div className="t-alert-body">
-        <div className="o-row" style={{ gap: 6 }}>
+        <div className="o-row" style={{ gap: 'var(--space-2)' }}>
           <span className={`o-badge ${GRAVIDADE_BADGE[a.gravidade]}`}>
             {a.gravidade === 'critico' && <AlertTriangle size={11} aria-hidden="true" />}
             {GRAVIDADE_LABEL[a.gravidade]}
@@ -102,7 +102,7 @@ export function AttentionNow() {
                 {shown.map((a) => <AlertItem key={a.id} a={a} dest={destino(a, ctx)} />)}
               </ul>
               {alertas.length > VISIBLE && (
-                <button type="button" className="o-btn o-btn--ghost" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+                <button type="button" className="o-btn o-btn--ghost" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} style={{ alignSelf: 'flex-start', marginTop: 'var(--space-1)' }}>
                   {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
                   {expanded ? 'Mostrar menos' : `Mostrar mais ${alertas.length - VISIBLE}`}
                 </button>
@@ -110,9 +110,9 @@ export function AttentionNow() {
             </>
           )}
           {d.regras_puladas.length > 0 && (
-            <details className="o-chart-data" style={{ marginTop: 8 }}>
+            <details className="o-chart-data" style={{ marginTop: 'var(--space-2)' }}>
               <summary>Regras não avaliadas ({d.regras_puladas.length})</summary>
-              <ul className="t-marcos" style={{ paddingLeft: 16, listStyle: 'disc' }}>
+              <ul className="t-marcos" style={{ paddingLeft: 'var(--space-4)', listStyle: 'disc' }}>
                 {d.regras_puladas.map((r) => <li key={r.tipo}>{r.motivo}</li>)}
               </ul>
             </details>

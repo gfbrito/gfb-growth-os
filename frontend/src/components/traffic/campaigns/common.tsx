@@ -95,7 +95,7 @@ export function StatusPill(p: { status: EntityStatus; statusMeta?: string | null
   const cls = m.tone === 'none' ? 'o-badge' : `o-badge o-badge--${m.tone}`;
   const title = p.statusMeta ? `Status na Meta: ${p.statusMeta}` : undefined;
   return (
-    <span className="o-row" style={{ gap: 4, display: 'inline-flex' }}>
+    <span className="o-row" style={{ gap: 'var(--space-1)', display: 'inline-flex' }}>
       <span className={cls} title={title}>
         <CircleDot size={10} aria-hidden="true" />
         {m.label}

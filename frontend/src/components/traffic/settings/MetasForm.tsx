@@ -39,8 +39,8 @@ function Campo(p: { id: string; label: string; tip: string; erro?: string | null
   const errId = `${p.id}-err`;
   const hintId = `${p.id}-hint`;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: 0 }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
         <label htmlFor={p.id} className="o-label">{p.label}</label>
         <InfoTip text={p.tip} label={`Sobre ${p.label}`} />
       </span>
@@ -158,7 +158,7 @@ function MetasEditor({ metas, onSaved }: { metas: MetasDTO; onSaved: (m: MetasDT
           </button>
         )}
         {msg && (
-          <span role={msg.ok ? 'status' : 'alert'} className="o-small" style={{ color: msg.ok ? 'var(--o-pos)' : 'var(--o-neg)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span role={msg.ok ? 'status' : 'alert'} className="o-small" style={{ color: msg.ok ? 'var(--o-pos)' : 'var(--o-neg)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             {msg.ok && <CheckCircle2 size={14} aria-hidden="true" />}
             {msg.texto}
           </span>

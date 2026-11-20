@@ -435,7 +435,7 @@ function SyncBar(p: {
             </span>
           )}
           {p.actionMsg && (
-            <div role="alert" style={{ color: p.actionMsg.tone === 'erro' ? 'var(--o-warn)' : 'var(--o-pos)', marginTop: 4 }}>{p.actionMsg.text}</div>
+            <div role="alert" style={{ color: p.actionMsg.tone === 'erro' ? 'var(--o-warn)' : 'var(--o-pos)', marginTop: 'var(--space-1)' }}>{p.actionMsg.text}</div>
           )}
         </div>
       </div>

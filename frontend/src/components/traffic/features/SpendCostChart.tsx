@@ -290,7 +290,7 @@ export function SpendCostChart(p: {
   const temFaixa = showBand && pontos.some((q) => q.faixa);
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <ChartFrame
         title={p.title}
         summary={summary}

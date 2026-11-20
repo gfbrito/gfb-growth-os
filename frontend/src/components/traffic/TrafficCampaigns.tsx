@@ -89,7 +89,7 @@ export function TrafficCampaigns() {
                   {mixed ? ' · cada campanha mostra o próprio tipo de resultado (leads, mensagens, compras…).' : ` · resultado: ${ctx.comum?.label.toLowerCase()}.`}
                 </p>
                 {narrow && (
-                  <label className="o-row o-small" style={{ gap: 6 }}>
+                  <label className="o-row o-small" style={{ gap: 'var(--space-2)' }}>
                     <span className="o-label">Ordenar por</span>
                     <select
                       className="tf-select"

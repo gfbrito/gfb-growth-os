@@ -41,9 +41,9 @@ function GeneroBar({ fatias }: { fatias: DemografiaFatia[] }) {
           ) : null,
         )}
       </div>
-      <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'flex', flexWrap: 'wrap', gap: '8px 16px' }}>
+      <ul style={{ listStyle: 'none', padding: 0, margin: 'var(--space-3) 0 0', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2) var(--space-4)' }}>
         {fatias.map((f, i) => (
-          <li key={f.chave} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--fs-md)' }}>
+          <li key={f.chave} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)' }}>
             <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: generoCor(f.chave, i), flexShrink: 0 }} />
             <span style={{ color: 'var(--o-text)' }}>{f.rotulo}</span>
             <strong style={{ color: 'var(--o-text)' }}>{fmtPct(f.pct, 1)}</strong>
@@ -59,10 +59,10 @@ function BarList({ fatias, cor, vazio }: { fatias: DemografiaFatia[]; cor: strin
   if (fatias.length === 0) return <EmptyState title={vazio} />;
   const max = Math.max(...fatias.map((f) => f.valor), 0);
   return (
-    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       {fatias.map((f) => (
         <li key={f.chave}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-md)', marginBottom: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', marginBottom: 'var(--space-1)' }}>
             <span style={{ color: 'var(--o-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={f.rotulo}>
               {f.rotulo}
             </span>
@@ -95,7 +95,7 @@ function OnlineChart({ online }: { online: NonNullable<PublicoResponse['online']
 
   return (
     <div>
-      <p style={{ margin: '0 0 8px', fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }} aria-live="polite">
+      <p style={{ margin: '0 0 var(--space-2)', fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }} aria-live="polite">
         {selItem
           ? <>Às <strong style={{ color: 'var(--o-text)' }}>{faixaHora(selItem.hora)}</strong>: {fmtInt(selItem.valor)} seguidores online</>
           : picoItem
@@ -143,7 +143,7 @@ function OnlineChart({ online }: { online: NonNullable<PublicoResponse['online']
       </div>
       <div
         aria-hidden="true"
-        style={{ display: 'grid', gridTemplateColumns: `repeat(${horas.length}, minmax(0, 1fr))`, gap: 2, marginTop: 4, borderTop: `1px solid ${CHART_COLORS.grid}` }}
+        style={{ display: 'grid', gridTemplateColumns: `repeat(${horas.length}, minmax(0, 1fr))`, gap: 2, marginTop: 'var(--space-1)', borderTop: `1px solid ${CHART_COLORS.grid}` }}
       >
         {horas.map((h) => (
           <span key={h.hora} style={{ fontSize: 'var(--fs-xs)', color: 'var(--o-text-3)', textAlign: 'center', overflow: 'visible', whiteSpace: 'nowrap' }}>
@@ -151,7 +151,7 @@ function OnlineChart({ online }: { online: NonNullable<PublicoResponse['online']
           </span>
         ))}
       </div>
-      <details style={{ marginTop: 8 }}>
+      <details style={{ marginTop: 'var(--space-2)' }}>
         <summary style={{ fontSize: 'var(--fs-sm)', color: 'var(--o-text-2)', cursor: 'pointer' }}>Ver dados</summary>
         <div className="o-table-wrap" role="region" aria-label="Tabela de seguidores online por hora" tabIndex={0}>
           <table className="o-table">
@@ -227,7 +227,7 @@ export function OrganicAudience() {
               />
             )}
             {d.online && d.online.horas.length > 0 && d.online.horaPico == null && (
-              <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-sm)' }}>Pico: {DASH}</p>
+              <p className="o-muted" style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-sm)' }}>Pico: {DASH}</p>
             )}
           </Card>
         </div>

@@ -17,21 +17,21 @@ import { fmtMesCurto, fmtMesLongo, midSentence } from './features/fmt';
 function PeriodHeader(p: { d: VisaoGeralResponse }) {
   const { periodo, resultado } = p.d;
   return (
-    <div className="o-row" style={{ justifyContent: 'space-between', gap: '6px 16px' }}>
-      <div className="o-row" style={{ gap: '4px 10px' }}>
+    <div className="o-row" style={{ justifyContent: 'space-between', gap: 'var(--space-2) var(--space-4)' }}>
+      <div className="o-row" style={{ gap: 'var(--space-1) var(--space-3)' }}>
         <span style={{ fontWeight: 700, color: 'var(--o-text)' }}>{periodo.label}</span>
         <span className="o-muted o-small">
           {periodo.inicio === periodo.fim ? fmtDateBR(periodo.inicio) : `${fmtDateBR(periodo.inicio)} a ${fmtDateBR(periodo.fim)}`}
           {periodo.comparacao ? ` · comparado com ${periodo.comparacao.label}` : ' · sem comparação'}
         </span>
       </div>
-      <div className="o-row" style={{ gap: '4px 10px' }}>
+      <div className="o-row" style={{ gap: 'var(--space-1) var(--space-3)' }}>
         <span className="o-badge o-badge--info" style={{ whiteSpace: 'normal' }}>
           Resultado: {resultado.label}{resultado.auto ? ' (automático)' : ''}
         </span>
         {resultado.motivo && <InfoTip text={resultado.motivo} label="Por que este resultado?" />}
         {p.d.ao_vivo_em && periodo.inclui_hoje && (
-          <span className="o-small o-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span className="o-small o-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             <Radio size={12} aria-hidden="true" /> hoje ao vivo às {fmtTimeBRT(p.d.ao_vivo_em)}
           </span>
         )}
@@ -90,7 +90,7 @@ function DailyCard(p: { d: VisaoGeralResponse; moeda: string }) {
       {diario.length === 0 || !temGasto ? (
         <EmptyState title="Sem investimento no período" description="Nenhum anúncio gastou nos dias escolhidos. Tente um período maior." />
       ) : diario.length < 2 ? (
-        <div className="o-stack" style={{ gap: 6 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
           <p className="o-small o-muted" style={{ margin: 0 }}>O gráfico precisa de 2 dias ou mais. Escolha “7 dias” ou maior para ver a evolução.</p>
           <ul className="t-marcos">
             {pontos.map((q) => (

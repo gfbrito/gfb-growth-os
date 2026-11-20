@@ -32,7 +32,7 @@ export function TokenBanner(): React.JSX.Element | null {
   // Cliente não executa a reconexão (é a agência): sem jargão, sem diagnóstico técnico
   if (ctx.userRole !== 'MASTER_AGENCY') {
     return (
-      <div role="status" className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 'var(--o-r-card)', border: `1px solid ${s.border}`, background: s.bg }}>
+      <div role="status" className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--o-r-card)', border: `1px solid ${s.border}`, background: s.bg }}>
         <Info size={18} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--fs-md)' }}>Estamos ajustando a conexão com o seu Instagram</div>
@@ -47,7 +47,7 @@ export function TokenBanner(): React.JSX.Element | null {
       role={nivel === 'critico' ? 'alert' : 'status'}
       className="no-print"
       style={{
-        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12,
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-3)',
         padding: '10px 14px', borderRadius: 'var(--o-r-card)',
         border: `1px solid ${s.border}`, background: s.bg,
       }}
@@ -85,7 +85,7 @@ export function TokenStatusDetails(p: { token: TokenStatusDTO }) {
     ['Verificado em', t.verificadoEm ? fmtDateTimeBRT(t.verificadoEm) : 'Nunca'],
   ];
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       {t.mensagem && (
         <p className="o-small" style={{ color: t.nivel === 'critico' ? 'var(--o-neg)' : t.nivel === 'ok' ? 'var(--o-text)' : 'var(--o-warn)' }}>
           {t.mensagem}

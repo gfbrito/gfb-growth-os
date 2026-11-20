@@ -59,7 +59,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--o-s3)', flexWrap: 'wrap', borderBottom: '1px solid var(--o-border)', paddingBottom: 'var(--o-s3)' }}>
         <div style={{ minWidth: 0 }}>
           <div className="o-label">Boletim mensal do Instagram</div>
-          <h3 style={{ margin: '4px 0 0', fontSize: 'var(--fs-xl)', color: 'var(--o-text)' }}>{capitalizarPrimeira(b.rotuloMes)}</h3>
+          <h3 style={{ margin: 'var(--space-1) 0 0', fontSize: 'var(--fs-xl)', color: 'var(--o-text)' }}>{capitalizarPrimeira(b.rotuloMes)}</h3>
           <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
             {clientName ? `${clientName} · ` : ''}@{b.perfil}
           </div>
@@ -87,7 +87,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
       )}
 
       <section aria-labelledby="bol-kpis">
-        <h4 id="bol-kpis" className="o-label" style={{ margin: '0 0 8px' }}>Resultados do mês</h4>
+        <h4 id="bol-kpis" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Resultados do mês</h4>
         <div className="o-grid">
           <KpiCard
             label={seg.label}
@@ -122,8 +122,8 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
       </section>
 
       <section aria-labelledby="bol-top3">
-        <h4 id="bol-top3" className="o-label" style={{ margin: '0 0 8px' }}>Melhores publicações do mês</h4>
-        <p className="o-muted" style={{ margin: '0 0 8px', fontSize: 'var(--fs-sm)' }}>
+        <h4 id="bol-top3" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Melhores publicações do mês</h4>
+        <p className="o-muted" style={{ margin: '0 0 var(--space-2)', fontSize: 'var(--fs-sm)' }}>
           Por salvos + compartilhamentos por mil contas alcançadas, entre posts fora da maturação.
         </p>
         {b.top3.length === 0 ? (
@@ -136,7 +136,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
       </section>
 
       <section aria-labelledby="bol-extras">
-        <h4 id="bol-extras" className="o-label" style={{ margin: '0 0 8px' }}>Reels, Stories e melhor horário</h4>
+        <h4 id="bol-extras" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Reels, Stories e melhor horário</h4>
         <div className="o-grid">
           <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
             <div className="o-label">Reels</div>
@@ -167,7 +167,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
         </div>
         {b.extras.topAlcance.length > 0 && (
           <>
-            <p className="o-muted" style={{ margin: '12px 0 8px', fontSize: 'var(--fs-sm)' }}>Publicações com maior alcance no mês.</p>
+            <p className="o-muted" style={{ margin: 'var(--space-3) 0 var(--space-2)', fontSize: 'var(--fs-sm)' }}>Publicações com maior alcance no mês.</p>
             <div className="o-grid">
               {b.extras.topAlcance.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="alcance" compact />)}
             </div>
@@ -177,7 +177,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
 
       <div className="o-grid">
         <section aria-labelledby="bol-tema" className="o-card" style={{ padding: 'var(--o-s4)' }}>
-          <h4 id="bol-tema" className="o-label" style={{ margin: '0 0 8px' }}>Tema com melhor alcance mediano</h4>
+          <h4 id="bol-tema" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Tema com melhor alcance mediano</h4>
           {b.temaCampeao ? (
             <>
               <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>{b.temaCampeao.tema}</div>
@@ -190,7 +190,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
           )}
         </section>
         <section aria-labelledby="bol-semanas" className="o-card" style={{ padding: 'var(--o-s4)' }}>
-          <h4 id="bol-semanas" className="o-label" style={{ margin: '0 0 8px' }}>Metas semanais de publicação</h4>
+          <h4 id="bol-semanas" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Metas semanais de publicação</h4>
           {s.completas > 0 ? (
             <>
               <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>
@@ -238,12 +238,12 @@ export function OrganicReportModal({ open, onClose }: { open: boolean; onClose: 
       footer={footer}
     >
       <div className="no-print" style={{ marginBottom: 'var(--o-s4)' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-md)', color: 'var(--o-text-2)', flexWrap: 'wrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: 'var(--o-text-2)', flexWrap: 'wrap' }}>
           Mês
           <select
             value={mesSel ?? ''}
             onChange={(e) => setMes(e.target.value)}
-            style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: '4px 8px', maxWidth: '100%' }}
+            style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: 'var(--space-1) var(--space-2)', maxWidth: '100%' }}
           >
             {meses.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>

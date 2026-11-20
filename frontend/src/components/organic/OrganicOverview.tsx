@@ -166,14 +166,14 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
         comparadoCom={comparadoCom} motivo={motivo}
         sub={
           <div style={subStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
               <span>
                 {mediana.label}: {fmtInt(a.medianaPorPost)} ({fmtInt(a.nPosts)} {a.nPosts === 1 ? 'post' : 'posts'})
               </span>
               <InfoTip text={mediana.tooltip} label={`O que é ${mediana.label.toLowerCase()}?`} />
             </div>
             {conc && (
-              <div style={{ marginTop: 4 }}>
+              <div style={{ marginTop: 'var(--space-1)' }}>
                 1 publicação gerou {fmtPct(conc.pct, 1)} do alcance somado dos posts ({fmtInt(conc.nPosts)} publicações)
                 {concUrl && (
                   <>

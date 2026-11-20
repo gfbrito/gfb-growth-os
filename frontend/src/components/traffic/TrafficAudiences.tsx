@@ -58,10 +58,10 @@ function Eficiencia({ l }: { l: PublicoLinha }) {
 
 function BarList({ linhas, r, max }: { linhas: PublicoLinha[]; r: ResultadoInfo; max: number }) {
   return (
-    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       {linhas.map((l) => (
         <li key={l.chave}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)', flexWrap: 'wrap', marginBottom: 'var(--space-1)' }}>
             <span style={{ color: 'var(--o-text)', fontWeight: 600 }}>{l.label}</span>
             <Eficiencia l={l} />
           </div>
@@ -167,8 +167,8 @@ function IdadeGenero({ d, moeda, max }: { d: PublicosResponse; moeda: string; ma
         {grupos.map((g) => {
           const s = subtotal(g.itens);
           return (
-            <li key={g.idade} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card)', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <li key={g.idade} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)' }}>
                 <strong>{g.idade}</strong>
                 <span className="o-xs o-muted o-num">{fmtMoney(s.investimento, moeda)} · {fmtInt(s.resultados)} {r.label.toLowerCase()}</span>
               </div>

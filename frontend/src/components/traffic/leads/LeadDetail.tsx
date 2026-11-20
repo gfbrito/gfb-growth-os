@@ -90,7 +90,7 @@ function Historico({ itens }: { itens: LeadEtapaEventoDTO[] }) {
   const ord = [...itens].sort((a, b) => b.em.localeCompare(a.em));
   return (
     <section aria-labelledby="lead-hist-t">
-      <h3 id="lead-hist-t" className="o-card-title" style={{ marginBottom: 8 }}>Histórico</h3>
+      <h3 id="lead-hist-t" className="o-card-title" style={{ marginBottom: 'var(--space-2)' }}>Histórico</h3>
       {ord.length === 0 ? (
         <p className="o-muted" style={{ margin: 0 }}>Este lead ainda não mudou de etapa.</p>
       ) : (
@@ -133,7 +133,7 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void; onCh
           const l = d.lead;
           return (
             <div className="o-stack" style={{ gap: 'var(--o-s4)' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
                 <span className="o-label">Etapa</span>
                 <StageChanger
                   lead={l}
@@ -166,7 +166,7 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void; onCh
               </dl>
 
               <section aria-labelledby="lead-campos-t">
-                <h3 id="lead-campos-t" className="o-card-title" style={{ marginBottom: 8 }}>Respostas do formulário</h3>
+                <h3 id="lead-campos-t" className="o-card-title" style={{ marginBottom: 'var(--space-2)' }}>Respostas do formulário</h3>
                 {l.campos.length === 0 ? (
                   <p className="o-muted" style={{ margin: 0 }}>A Meta não enviou campos para este lead.</p>
                 ) : (
@@ -189,14 +189,14 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void; onCh
               <Historico itens={d.historico ?? []} />
 
               <section aria-labelledby="lead-tl-t">
-                <h3 id="lead-tl-t" className="o-card-title" style={{ marginBottom: 8 }}>Linha do tempo</h3>
+                <h3 id="lead-tl-t" className="o-card-title" style={{ marginBottom: 'var(--space-2)' }}>Linha do tempo</h3>
                 {d.linha_tempo.length === 0 ? (
                   <p className="o-muted" style={{ margin: 0 }}>Sem eventos registrados.</p>
                 ) : (
                   <ol style={{ listStyle: 'none', margin: 0, padding: 0, borderLeft: '2px solid var(--o-border-strong)' }}>
                     {[...d.linha_tempo].sort((a, b) => a.em.localeCompare(b.em)).map((e, i) => (
-                      <li key={`${e.em}-${i}`} style={{ position: 'relative', padding: '0 0 12px 16px' }}>
-                        <span aria-hidden="true" style={{ position: 'absolute', left: -6, top: 4, width: 10, height: 10, borderRadius: 5, background: 'var(--o-info)' }} />
+                      <li key={`${e.em}-${i}`} style={{ position: 'relative', padding: '0 0 var(--space-3) var(--space-4)' }}>
+                        <span aria-hidden="true" style={{ position: 'absolute', left: -6, top: 4, width: 10, height: 10, borderRadius: 'var(--radius-sm)', background: 'var(--o-info)' }} />
                         <div className="o-xs o-muted o-num">{fmtDateTimeBRT(e.em)}</div>
                         <div>{e.texto}</div>
                       </li>

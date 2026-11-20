@@ -86,7 +86,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
           <div
             role={syncMsg.tone === 'erro' ? 'alert' : 'status'}
             className={`o-badge ${syncMsg.tone === 'erro' ? 'o-badge--warn' : 'o-badge--info'}`}
-            style={{ display: 'block', padding: '8px 12px', whiteSpace: 'normal', fontSize: 'var(--fs-md)' }}
+            style={{ display: 'block', padding: 'var(--space-2) var(--space-3)', whiteSpace: 'normal', fontSize: 'var(--fs-md)' }}
           >
             {syncMsg.text}
           </div>
@@ -98,8 +98,8 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
               <>
                 <div
                   style={{
-                    padding: '12px 16px', borderRadius: 'var(--o-r-card)', background: g.bg,
-                    border: '1px solid var(--o-border)', display: 'flex', alignItems: 'flex-start', gap: 10,
+                    padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--o-r-card)', background: g.bg,
+                    border: '1px solid var(--o-border)', display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)',
                   }}
                 >
                   <g.Icon size={20} color={g.color} aria-hidden="true" style={{ flexShrink: 0 }} />
@@ -118,11 +118,11 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                 </div>
 
                 <section aria-labelledby="diag-etapas">
-                  <h3 id="diag-etapas" className="o-label" style={{ margin: '0 0 8px' }}>Etapas da última sincronização</h3>
+                  <h3 id="diag-etapas" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Etapas da última sincronização</h3>
                   {d.etapas.length === 0 ? (
                     <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhuma etapa registrada ainda.</p>
                   ) : (
-                    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                       {d.etapas.map((ep, idx) => {
                         const ui = ETAPA_UI[ep.status] ?? ETAPA_UI.PARCIAL;
                         return (
@@ -130,7 +130,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                             key={`${ep.nome}-${idx}`}
                             style={{
                               background: 'var(--o-card-inset)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)',
-                              padding: '10px 14px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+                              padding: '10px 14px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-3)', flexWrap: 'wrap',
                             }}
                           >
                             <div style={{ minWidth: 0, flex: '1 1 200px' }}>
@@ -141,7 +141,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                             </div>
                             <span
                               style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-sm)', fontWeight: 700,
+                                display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-sm)', fontWeight: 700,
                                 color: ui.color, background: ui.bg, padding: '2px 8px', borderRadius: 'var(--o-r-chip)', whiteSpace: 'nowrap',
                               }}
                             >
@@ -155,7 +155,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                 </section>
 
                 <section aria-labelledby="diag-token">
-                  <h3 id="diag-token" className="o-label" style={{ margin: '0 0 8px' }}>Token de acesso</h3>
+                  <h3 id="diag-token" className="o-label" style={{ margin: '0 0 var(--space-2)' }}>Token de acesso</h3>
                   <TokenStatusDetails token={d.token} />
                 </section>
               </>

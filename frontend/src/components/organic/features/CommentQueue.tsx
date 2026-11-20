@@ -27,8 +27,8 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
   const sla = c.sla ? SLA[c.sla] : null;
   const link = safeUrl(c.midiaPermalink);
   return (
-    <li className="o-post" style={{ flexDirection: 'column', gap: 10 }}>
-      <div className="o-row" style={{ gap: 6 }}>
+    <li className="o-post" style={{ flexDirection: 'column', gap: 'var(--space-3)' }}>
+      <div className="o-row" style={{ gap: 'var(--space-2)' }}>
         {sla && (
           <span className={`o-badge ${sla.cls}`}>
             <sla.Icon size={12} aria-hidden="true" />
@@ -40,13 +40,13 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
         {c.sinais.lead && c.categoria !== 'possivel_lead' && <span className="o-badge o-badge--pos">Sinal de lead</span>}
         <span className="o-xs o-muted o-num">{fmtRelative(c.timestamp)} · {fmtDateTimeBRT(c.timestamp)}</span>
       </div>
-      <div style={{ display: 'flex', gap: 12, minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 'var(--space-3)', minWidth: 0 }}>
         <PostThumb src={c.midiaThumbnail} alt={c.midiaLegenda || 'Publicação comentada'} size={48} />
-        <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
           <div className="o-small" style={{ fontWeight: 700 }}>
             @{c.usuario}
             {c.likeCount > 0 && (
-              <span className="o-xs o-muted" style={{ fontWeight: 500, marginLeft: 8 }}>
+              <span className="o-xs o-muted" style={{ fontWeight: 500, marginLeft: 'var(--space-2)' }}>
                 <Heart size={11} aria-hidden="true" style={{ verticalAlign: -1 }} /> {fmtInt(c.likeCount)} <span className="o-sr-only">curtidas</span>
               </span>
             )}
@@ -123,7 +123,7 @@ export function CommentQueue(p: { onChanged?: () => void; maxItems?: number }) {
                   Resposta direta pelo painel indisponível (falta a permissão de comentários no token). Responda no Instagram e marque aqui.
                 </p>
               )}
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10 }} aria-label="Comentários pendentes">
+              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-label="Comentários pendentes">
                 {visiveis.map((c) => (
                   <QueueItem key={c.id} c={c} podeResponder={f.podeResponderPeloPainel} onChanged={handleChanged} />
                 ))}

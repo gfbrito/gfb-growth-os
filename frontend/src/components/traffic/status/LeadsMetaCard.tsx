@@ -51,7 +51,7 @@ export function LeadsMetaCard() {
             {d.ultimos_erros.length > 0 && (
               <div>
                 <span className="o-label">Últimos erros</span>
-                <ul className="o-small" style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <ul className="o-small" style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                   {d.ultimos_erros.map((x, i) => (
                     <li key={`${x.lead_id}-${x.em}-${i}`} style={{ overflowWrap: 'anywhere' }}>
                       <strong>{x.lead_nome ?? 'Lead sem nome'}</strong> ({META_EVENT_LABEL[x.evento]}): {x.erro}{' '}
