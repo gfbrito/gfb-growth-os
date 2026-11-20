@@ -63,6 +63,8 @@ import { CrmSettingsTab } from './crm/CrmSettingsTab';
 import { CrmSubscriptionsTab } from './crm/CrmSubscriptionsTab';
 import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
+import { CrmImportTab } from './crm/CrmImportTab';
+import { useCsvImport } from './crm/useCsvImport';
 import { useCrmNotifications } from './crm/useCrmNotifications';
 import { useCrmSettings } from './crm/useCrmSettings';
 import type { ClientCrmProps, CrmDataScope } from './crm/types';
@@ -106,6 +108,7 @@ function ClientCrmInner({
   const subscriptionsData = useCrmSubscriptions(scope);
   const notificationsData = useCrmNotifications(scope);
   const settingsData = useCrmSettings(scope, isAttendant);
+  const importData = useCsvImport(clientId, reloadCrmData);
 
   // -------------------------------------------------------------
   // STATE: LEADS
@@ -167,24 +170,6 @@ function ClientCrmInner({
   const [editIsActive, setEditIsActive] = useState<boolean>(true);
   const [automationSaveFeedback, setAutomationSaveFeedback] = useState<string | null>(null);
   const [isSavingAutomation, setIsSavingAutomation] = useState(false);
-
-  // -------------------------------------------------------------
-  // STATE: CSV IMPORT WIZARD (4 Steps)
-  // -------------------------------------------------------------
-  const [importStep, setImportStep] = useState<1 | 2 | 3 | 4>(1);
-  const [csvRawText, setCsvRawText] = useState('');
-  const [parsedRows, setParsedRows] = useState<any[]>([]);
-  const [columnMapping, setColumnMapping] = useState({
-    name: 'Nome',
-    email: 'Email',
-    phone: 'WhatsApp',
-    product: 'Produto',
-    amount: 'Valor',
-    date: 'Data',
-  });
-  const [importSuccessResult, setImportSuccessResult] = useState<any>(null);
-  // Base legal dos contatos da planilha (LGPD-10): obrigatória para importar
-  const [importLegalBasis, setImportLegalBasis] = useState<'' | 'CONTRATO' | 'CONSENTIMENTO' | 'LEGITIMO_INTERESSE'>('');
 
   // -------------------------------------------------------------
   // LOAD DATA
@@ -678,70 +663,6 @@ function ClientCrmInner({
           setSimulationStatus(null);
         }, 5000);
       });
-  };
-
-  // -------------------------------------------------------------
-  // HANDLERS: IMPORT CSV
-  // -------------------------------------------------------------
-  const handleParseCsv = () => {
-    if (!csvRawText.trim()) return;
-    const lines = csvRawText.trim().split('\n');
-    if (lines.length < 2) return;
-    const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-    const rows = lines.slice(1).map((line) => {
-      const vals = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
-      const obj: any = {};
-      headers.forEach((h, idx) => {
-        obj[h] = vals[idx] || '';
-      });
-      return obj;
-    });
-    setParsedRows(rows);
-    setImportStep(2);
-  };
-
-  const handleExecuteImport = () => {
-    setImportStep(3);
-    const mapped = parsedRows.map((r) => ({
-      name: r[columnMapping.name] || '',
-      email: r[columnMapping.email] || '',
-      phone: r[columnMapping.phone] || '',
-      product: r[columnMapping.product] || '',
-      amount: r[columnMapping.amount] || '',
-      date: r[columnMapping.date] || '',
-    }));
-
-    // Em lotes de 500 linhas por requisição (PERF-2); falha mostra a causa e o que já entrou (UX-11)
-    (async () => {
-      const BATCH = 500;
-      const total = { totalProcessed: 0, createdCount: 0, mergedCount: 0, ordersCreatedCount: 0, skippedCount: 0, executionTimeMs: 0, sampleLeads: [] as any[], detectedPlatform: 'GENERIC' };
-      try {
-        for (let i = 0; i < mapped.length; i += BATCH) {
-          const res = await fetch('/api/crm/import-csv', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientId, rows: mapped.slice(i, i + BATCH), legalBasis: importLegalBasis }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(`${data.error || 'Falha na importação'}${i > 0 ? ` (as primeiras ${i} linhas já foram importadas)` : ''}`);
-          total.totalProcessed += data.totalProcessed || 0;
-          total.createdCount += data.createdCount || 0;
-          total.mergedCount += data.mergedCount || 0;
-          total.ordersCreatedCount += data.ordersCreatedCount || 0;
-          total.skippedCount += data.skippedCount || 0;
-          total.executionTimeMs += data.executionTimeMs || 0;
-          if (total.sampleLeads.length < 5) total.sampleLeads.push(...(data.sampleLeads || []).slice(0, 5 - total.sampleLeads.length));
-          total.detectedPlatform = data.detectedPlatform || total.detectedPlatform;
-        }
-        setImportSuccessResult(total);
-        setImportStep(4);
-        reloadCrmData();
-      } catch (err: any) {
-        toast.error(err.message || 'Erro ao processar importação.');
-        setImportStep(2);
-        reloadCrmData();
-      }
-    })();
   };
 
   // -------------------------------------------------------------
@@ -2453,178 +2374,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 8: IMPORTADOR CSV INTELIGENTE */}
       {/* ======================================================== */}
-      {currentTab === 'import' && isAttendant && (
-        <div className="glass-panel" style={{ padding: '22px', fontSize: '0.85rem', color: 'var(--text-dim)' }}>A importação de leads é feita pela agência ou pelo dono da conta.</div>
-      )}
-      {currentTab === 'import' && !isAttendant && (
-        <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '14px' }}>
-            {[
-              { num: 1, title: 'Upload CSV' },
-              { num: 2, title: 'Mapeamento de Colunas' },
-              { num: 3, title: 'Processando' },
-              { num: 4, title: 'Concluído' },
-            ].map((st) => (
-              <div
-                key={st.num}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  color: importStep === st.num ? 'var(--accent-cyan)' : importStep > st.num ? 'var(--accent-green)' : 'var(--text-dim)',
-                  fontWeight: importStep === st.num ? 700 : 500,
-                  fontSize: '0.85rem',
-                }}
-              >
-                <div
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    background: importStep === st.num ? 'var(--accent-cyan)' : importStep > st.num ? 'var(--accent-green)' : 'rgba(255,255,255,0.1)',
-                    color: 'var(--white)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '0.75rem',
-                  }}
-                >
-                  {importStep > st.num ? <Check size={14} /> : st.num}
-                </div>
-                {st.title}
-              </div>
-            ))}
-          </div>
-
-          {importStep === 1 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <label htmlFor="clientcrm-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
-                Cole o conteúdo CSV bruto ou selecione as linhas exportadas da sua plataforma (Hotmart, Kiwify, Eduzz):
-              </label>
-              <textarea id="clientcrm-5"
-                rows={8}
-                value={csvRawText}
-                onChange={(e) => setCsvRawText(e.target.value)}
-                placeholder={'Nome,Email,WhatsApp,Produto,Valor,Data\nMaria Silva,maria@gmail.com,11999998888,Curso MTC,497.00,2026-09-25\nJoao Souza,joao@gmail.com,21988887777,Mentoria VIP,997.00,2026-09-24'}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '10px',
-                  padding: '12px',
-                  color: 'var(--white)',
-                  fontFamily: 'monospace',
-                  fontSize: '0.8rem',
-                }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  disabled={!csvRawText.trim()}
-                  onClick={handleParseCsv}
-                  className="btn btn-primary"
-                  style={{ padding: '8px 20px', fontSize: '0.85rem' }}
-                >
-                  Avançar para Mapeamento →
-                </button>
-              </div>
-            </div>
-          )}
-
-          {importStep === 2 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Identificamos <strong>{parsedRows.length} linhas</strong>. Mapeie as colunas detectadas para os campos do GFB Growth OS:
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-                {Object.keys(columnMapping).map((key) => (
-                  <div key={key}>
-                    <label htmlFor="clientcrm-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px', textTransform: 'capitalize' }}>
-                      Campo {key}
-                    </label>
-                    <select id="clientcrm-6"
-                      value={(columnMapping as any)[key]}
-                      onChange={(e) => setColumnMapping({ ...columnMapping, [key]: e.target.value })}
-                      style={{
-                        width: '100%',
-                        background: 'rgba(255,255,255,0.06)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '8px',
-                        padding: '6px 10px',
-                        color: 'var(--white)',
-                        fontSize: '0.8rem',
-                      }}
-                    >
-                      {Object.keys(parsedRows[0] || {}).map((col) => (
-                        <option key={col} value={col}>
-                          {col}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-
-              <div>
-                <label htmlFor="import-legal-basis" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Base legal destes contatos (LGPD) *
-                </label>
-                <select
-                  id="import-legal-basis"
-                  value={importLegalBasis}
-                  onChange={(e) => setImportLegalBasis(e.target.value as any)}
-                  style={{ width: '100%', maxWidth: '420px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 10px', color: 'var(--white)', fontSize: '0.8rem' }}
-                >
-                  <option value="">Escolha...</option>
-                  <option value="CONTRATO">Compradores (execução de contrato)</option>
-                  <option value="CONSENTIMENTO">Consentimento (cadastro/opt-in)</option>
-                  <option value="LEGITIMO_INTERESSE">Legítimo interesse</option>
-                </select>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px' }}>
-                <button onClick={() => setImportStep(1)} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.82rem' }}>
-                  ← Voltar
-                </button>
-                <button onClick={handleExecuteImport} disabled={!importLegalBasis} className="btn btn-primary" style={{ padding: '8px 24px', fontSize: '0.85rem' }}>
-                  Iniciar Importação Segura
-                </button>
-              </div>
-            </div>
-          )}
-
-          {importStep === 3 && (
-            <div style={{ padding: '40px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-              <div className="spinning" style={{ width: '32px', height: '32px', border: '3px solid rgba(6,182,212,0.2)', borderTopColor: 'var(--accent-cyan)', borderRadius: '50%' }} />
-              <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--white)' }}>Cruzando Identity Graph e Processando Leads...</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Normalizando telefones E.164, e gravando contatos e pedidos.</div>
-            </div>
-          )}
-
-          {importStep === 4 && (
-            <div style={{ padding: '30px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px' }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
-                <Check size={28} />
-              </div>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)' }}>Importação Concluída com Sucesso!</h3>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Foram processados <strong>{importSuccessResult?.importedLeads || 0} leads</strong> e vinculados com sucesso à base do cliente.
-              </p>
-              <button
-                onClick={() => {
-                  setImportStep(1);
-                  setCsvRawText('');
-                  onChangeSubTab?.('leads');
-                }}
-                className="btn btn-primary"
-                style={{ padding: '8px 24px', fontSize: '0.85rem' }}
-              >
-                Ver Leads Atualizados no CRM →
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {currentTab === 'import' && <CrmImportTab isAttendant={isAttendant} csvImport={importData} onChangeSubTab={onChangeSubTab} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 9: ASSINATURAS & RECORRÊNCIA */}
