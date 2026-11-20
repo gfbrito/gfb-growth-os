@@ -8,6 +8,7 @@ import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import { authenticateSalesWebhook } from "./webhookAuth.js";
+import { logger } from "../../utils/logger.js";
 
 /** Simulação (usuário logado): cliente só pela URL (?clientId=), nunca pelo corpo. */
 function resolveSimulationClientId(req: Request): string {
@@ -47,6 +48,7 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
         platform: "KIWIFY",
         externalOrderId: orderId,
         utms,
+        capiIdx: tracking.s2 || tracking.src || tracking.capi_idx || null,
       });
 
       return res.status(200).json({
@@ -105,8 +107,9 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, status: "IGNORED_OR_ACKNOWLEDGED" });
   } catch (error: any) {
-    console.error("Erro no webhook Kiwify:", error);
-    return res.status(500).json({ success: false, error: error.message });
+    logger.error({ err: error?.message }, "Erro no webhook Kiwify");
+    // 5xx: a plataforma reenvia; a idempotência por (cliente, plataforma, id do pedido) protege o reenvio
+    return res.status(500).json({ success: false, error: "Erro ao processar a venda; tente de novo." });
   }
 };
 
@@ -172,8 +175,8 @@ export const handleHotmartWebhook = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, event: "ACK" });
   } catch (error: any) {
-    console.error("Erro no webhook Hotmart:", error);
-    return res.status(500).json({ success: false, error: error.message });
+    logger.error({ err: error?.message }, "Erro no webhook Hotmart");
+    return res.status(500).json({ success: false, error: "Erro ao processar a venda; tente de novo." });
   }
 };
 
@@ -209,8 +212,8 @@ export const handleEduzzWebhook = async (req: Request, res: Response) => {
 
     return res.status(200).json({ success: true, event: "ACK" });
   } catch (error: any) {
-    console.error("Erro no webhook Eduzz:", error);
-    return res.status(500).json({ success: false, error: error.message });
+    logger.error({ err: error?.message }, "Erro no webhook Eduzz");
+    return res.status(500).json({ success: false, error: "Erro ao processar a venda; tente de novo." });
   }
 };
 

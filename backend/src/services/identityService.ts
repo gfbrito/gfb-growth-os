@@ -67,6 +67,22 @@ export interface ResolveLeadParams {
   sourceTag?: string;
 }
 
+/**
+ * Acha o CheckoutIntent do capiIdx, só se o pixel dele for do mesmo cliente (um capiIdx de outro
+ * cliente não empresta fbp/fbc), e o marca como convertido. Sem capiIdx ou sem intent → null.
+ */
+export async function matchCheckoutIntentTx(tx: Tx, clientId: string, capiIdx: string | null | undefined) {
+  if (!capiIdx || typeof capiIdx !== "string" || capiIdx.length > 200) return null;
+  const intent = await tx.checkoutIntent.findUnique({ where: { capiIdx } });
+  if (!intent) return null;
+  const owner =
+    (await tx.clientPixel.findFirst({ where: { pixelKey: intent.pixelKey, clientId }, select: { id: true } })) ??
+    (await tx.client.findFirst({ where: { id: clientId, pixelKey: intent.pixelKey }, select: { id: true } }));
+  if (!owner) return null;
+  if (!intent.isConverted) await tx.checkoutIntent.update({ where: { capiIdx }, data: { isConverted: true } });
+  return intent;
+}
+
 class IdentityService {
   // Timeline 360° em memória (sem model no banco ainda). Perde-se em restart.
   private timelineStore: Map<string, LeadTimelineEvent[]> = new Map();
@@ -294,10 +310,24 @@ class IdentityService {
     ip?: string;
     userAgent?: string;
     utms?: Record<string, string>;
+    /** Id do checkout (s2/src da Kiwify) gravado pelo snippet em /api/checkout-intent: recupera fbp/fbc/IP/UA. */
+    capiIdx?: string | null;
   }) {
     const externalOrderId = params.externalOrderId || genId("ord");
 
     const { lead, order, closedRecoveryItem, duplicate } = await prisma.$transaction(async (tx) => {
+      // 0. Casamento com o CheckoutIntent (porta da antiga rota /api/webhook/kiwify/:pixel_key, SA-2)
+      const intent = await matchCheckoutIntentTx(tx, params.clientId, params.capiIdx);
+      if (intent) {
+        params = {
+          ...params,
+          fbp: params.fbp || intent.fbp || undefined,
+          fbc: params.fbc || intent.fbc || undefined,
+          ip: params.ip || intent.ipAddress || undefined,
+          userAgent: params.userAgent || intent.userAgent || undefined,
+        };
+      }
+
       // 1. Resolver o Lead
       const { lead: resolved } = await this.resolveOrCreateLeadTx(tx, {
         clientId: params.clientId,
@@ -360,6 +390,7 @@ class IdentityService {
           adCampaignName: params.utms?.utm_campaign || "[CBO] Escala Geral",
           createdAt: now,
           capiStatus: "SENT",
+          capiIdxMatched: intent ? intent.capiIdx : null,
         },
       });
 
