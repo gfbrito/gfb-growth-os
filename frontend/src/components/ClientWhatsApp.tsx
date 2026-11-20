@@ -10,10 +10,10 @@ import { ChatTab } from './whatsapp/ChatTab';
 import { ChipsTab } from './whatsapp/ChipsTab';
 import { ChipModals } from './whatsapp/ChipModals';
 import { LeadRadarTab } from './whatsapp/LeadRadarTab';
-import { useLaunchGroups } from './whatsapp/useLaunchGroups';
 import { useChats, useChatTarget, useChatMessages } from './whatsapp/useChats';
 import { useLeads } from './whatsapp/useLeads';
 import { useInstances } from './whatsapp/useInstances';
+import { findConversationByPhone } from './whatsapp/helpers';
 import { useChipActions } from './whatsapp/useChipActions';
 import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
 import { useLeadRadar } from './whatsapp/useLeadRadar';
@@ -52,14 +52,12 @@ export function ClientWhatsApp({
   };
 
   // Dados e estado de cada sub-aba
-  const { reloadGroups } = useLaunchGroups(clientId);
-  const chat = useChats();
-  const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances();
-  const spintax = useSpintaxPreview(activeInstanceKey);
+  const chat = useChats(clientId);
+  const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances(clientId);
+  const spintax = useSpintaxPreview(instances);
   const radar = useLeadRadar(clientId);
 
   const loadData = () => {
-    reloadGroups();
     chat.reloadChats();
     reloadInstances();
   };
@@ -69,7 +67,7 @@ export function ClientWhatsApp({
   // O LeadRadar só busca quando o usuário clica em Buscar (nada de chamada no carregamento da tela)
   useEffect(() => {
     loadData();
-  }, []);
+  }, [clientId]);
 
   const allLeads = useLeads(clientId);
 
@@ -85,7 +83,7 @@ export function ClientWhatsApp({
 
   const openChatWithPhone = (phone: string) => {
     setWaSubTab('chat');
-    const found = chat.conversations.find((c) => c.phone === phone);
+    const found = findConversationByPhone(chat.conversations, phone);
     if (found) {
       chat.setActiveChatId(found.id);
     }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from '../ui/Toast';
 import type { RadarResult } from './types';
 
 // Estado e ações do LeadRadar. Fica no contêiner (não na aba) para que a busca
@@ -66,7 +67,7 @@ export function useLeadRadar(clientId: string) {
         setRadarFeedback(`${data.importedCount} leads importados para o CRM com sucesso!`);
         setTimeout(() => setRadarFeedback(null), 3500);
       })
-      .catch((err) => console.error(err));
+      .catch((err) => toast.error(err?.message || 'Falha ao importar os leads do LeadRadar'));
   };
 
   return {

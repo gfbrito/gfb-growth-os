@@ -143,6 +143,30 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+          <label htmlFor="clientwhat-sim-chip" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+            Chip usado na simulação:
+          </label>
+          <select
+            id="clientwhat-sim-chip"
+            value={spintax.simInstanceKey}
+            onChange={(e) => spintax.setSimInstanceKey(e.target.value)}
+            disabled={instances.length === 0}
+            style={{
+              background: 'rgba(0,0,0,0.5)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--white)',
+              borderRadius: '6px',
+              padding: '6px 8px',
+              fontSize: '0.78rem',
+            }}
+          >
+            {instances.length === 0 && <option value="">Nenhum chip cadastrado</option>}
+            {instances.map((inst) => (
+              <option key={inst.instanceKey} value={inst.instanceKey}>
+                {inst.name} ({inst.instanceKey})
+              </option>
+            ))}
+          </select>
           <label htmlFor="clientwhat-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
             Template com Spintax aninhado e variáveis:
           </label>

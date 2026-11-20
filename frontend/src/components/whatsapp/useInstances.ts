@@ -3,13 +3,13 @@ import type { WhatsAppInstance } from './types';
 
 // Lista de chips (instâncias) do cliente. Sem efeito próprio: o contêiner
 // chama reloadInstances() junto com as outras cargas, na mesma ordem de antes.
-export function useInstances() {
+export function useInstances(clientId: string) {
   const [instances, setInstances] = useState<WhatsAppInstance[]>([]);
   // Chip usado pelo teste de SendGate e mostrado no modal de QR Code
   const [activeInstanceKey, setActiveInstanceKey] = useState<string>('');
 
   const reloadInstances = () => {
-    fetch('/api/whatsapp/instances')
+    fetch(`/api/whatsapp/instances?clientId=${encodeURIComponent(clientId)}`)
       .then((res) => res.json())
       .then((data) => {
         const list = data.instances || [];

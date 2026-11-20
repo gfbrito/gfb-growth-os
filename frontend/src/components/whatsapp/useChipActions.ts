@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type React from 'react';
+import { toast } from '../ui/Toast';
 
 interface ChipActionsDeps {
-  /** Recarrega grupos, conversas e chips (o loadData do contêiner). */
+  /** Recarrega conversas e chips (o loadData do contêiner). */
   reloadAll: () => void;
   setActiveInstanceKey: (key: string) => void;
 }
@@ -61,16 +62,17 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
 
   // Fallback manual (só quando o gateway não informa o status do chip): Connected <-> Disconnected
   const handleToggleInstanceStatus = (instanceKey: string) => {
-    fetch(`/api/whatsapp/instances/${instanceKey}`, {
+    fetch(`/api/whatsapp/instances/${encodeURIComponent(instanceKey)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não foi possível alterar o status do chip');
         reloadAll();
       })
-      .catch((err) => console.error(err));
+      .catch((err) => toast.error(err?.message || 'Não foi possível alterar o status do chip'));
   };
 
   // Create Instance
@@ -86,14 +88,15 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
         phone: newInstancePhone || undefined,
       }),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não foi possível criar a instância');
         setShowAddInstanceModal(false);
         setNewInstanceName('');
         setNewInstancePhone('');
         reloadAll();
       })
-      .catch((err) => console.error(err));
+      .catch((err) => toast.error(err?.message || 'Não foi possível criar a instância'));
   };
 
   return {

@@ -3,7 +3,7 @@ import { sendStatusLabel } from '../launches/shared/sendStatus';
 import { activateOnKey } from '../ui/clickable';
 import type { CrmLead } from './types';
 import type { ChatState } from './useChats';
-import { findLinkedLead } from './helpers';
+import { countUnread, filterConversations, findLinkedLead } from './helpers';
 
 interface ChatTabProps {
   chat: ChatState;
@@ -16,7 +16,6 @@ interface ChatTabProps {
 export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
   const {
     conversations,
-    activeChatId,
     setActiveChatId,
     activeConversation,
     chatMessages,
@@ -32,10 +31,13 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
     isLinkingOpen,
     setIsLinkingOpen,
     handleSendMessage,
+    handleLinkLead,
     handleSuggestAiReply,
   } = chat;
 
   const linkedLead = findLinkedLead(activeConversation, allLeads);
+  const unreadCount = countUnread(conversations);
+  const visibleConversations = filterConversations(conversations, chatFilter, chatSearch);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -105,14 +107,19 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               className={chatFilter === 'UNREAD' ? 'btn btn-primary' : 'btn btn-secondary'}
               style={{ flex: 1, padding: '4px 8px', fontSize: '0.72rem' }}
             >
-              Não Lidas (1)
+              Não Lidas ({unreadCount})
             </button>
           </div>
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto' }}>
-          {conversations.map((conv) => {
-            const isSelected = conv.id === activeChatId;
+          {visibleConversations.length === 0 && (
+            <div style={{ padding: '20px 14px', fontSize: '0.78rem', color: 'var(--text-dim)', textAlign: 'center' }}>
+              Nenhuma conversa encontrada.
+            </div>
+          )}
+          {visibleConversations.map((conv) => {
+            const isSelected = conv.id === activeConversation?.id;
             return (
               <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                 key={conv.id}
@@ -318,10 +325,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                   onChange={(e) => {
                     const leadId = e.target.value;
                     if (!leadId) return;
-                    if (activeConversation) {
-                      activeConversation.leadId = leadId;
-                    }
-                    setIsLinkingOpen(false);
+                    handleLinkLead(leadId);
                   }}
                   style={{
                     background: 'rgba(0,0,0,0.5)',

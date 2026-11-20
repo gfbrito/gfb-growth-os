@@ -2,7 +2,6 @@
 // As respostas da API ainda chegam sem tipo (eram `any` no componente original);
 // os aliases abaixo dão nome a cada forma sem mudar o que o TypeScript aceita.
 
-export type LaunchGroup = any;
 export type Conversation = any;
 export type ChatMessage = any;
 export type WhatsAppInstance = any;

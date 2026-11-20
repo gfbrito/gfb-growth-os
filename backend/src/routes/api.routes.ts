@@ -87,6 +87,7 @@ import {
   searchLeadRadar,
   importLeadRadar,
   listChatMessages,
+  linkChatLead,
 } from "../modules/whatsapp/whatsapp.controller.js";
 import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
 import { requireRole } from "../middlewares/scope.js";
@@ -284,6 +285,7 @@ router.post("/api/whatsapp/sendgate/preview", previewSendGate);
 router.get("/api/whatsapp/leadradar", searchLeadRadar);
 router.post("/api/whatsapp/leadradar/import", importLeadRadar);
 router.get("/api/whatsapp/chats/:id/messages", listChatMessages);
+router.patch("/api/whatsapp/chats/:id", linkChatLead);
 router.get("/api/whatsapp/status", getWhatsAppStatus);
 router.put("/api/whatsapp/clients/:clientId/pause", setClientSendsPaused);
 router.get("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), getGatewaySettings);

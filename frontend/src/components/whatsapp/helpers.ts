@@ -1,5 +1,5 @@
 import type { WhatsAppSubTab } from '../../types/crm';
-import type { Conversation, CrmLead } from './types';
+import type { ChatFilter, Conversation, CrmLead } from './types';
 
 /** Só os dígitos de um telefone ('' quando vazio). */
 export function onlyDigits(value: string | null | undefined): string {
@@ -48,3 +48,21 @@ export const SUBTAB_TITLE: Partial<Record<WhatsAppSubTab, string>> = {
   heater: 'Chips & Limites de Envio',
   radar: 'LeadRadar B2B — Radar de Prospecção',
 };
+
+/** Quantas conversas têm mensagens não lidas (campo unreadCount da API). */
+export function countUnread(conversations: Conversation[]): number {
+  return conversations.filter((c) => Number(c.unreadCount) > 0).length;
+}
+
+/** Aplica o filtro Todas/Não Lidas e a busca por nome, telefone ou última mensagem. */
+export function filterConversations(conversations: Conversation[], filter: ChatFilter, search: string): Conversation[] {
+  const term = search.trim().toLowerCase();
+  const termDigits = onlyDigits(term);
+  return conversations.filter((c) => {
+    if (filter === 'UNREAD' && !(Number(c.unreadCount) > 0)) return false;
+    if (!term) return true;
+    if (String(c.contactName || '').toLowerCase().includes(term)) return true;
+    if (String(c.lastMessage || '').toLowerCase().includes(term)) return true;
+    return termDigits.length > 0 && conversationPhone(c).includes(termDigits);
+  });
+}
