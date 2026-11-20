@@ -509,7 +509,7 @@ function UserFormModal({
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <label style={labelStyle}>
           Nome
-          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} style={inputStyle} autoFocus />
+          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} style={inputStyle} />
         </label>
         <label style={labelStyle}>
           E-mail (login)
@@ -830,7 +830,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <label style={labelStyle}>
             Senha atual
-            <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" style={inputStyle} autoFocus />
+            <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" style={inputStyle} />
           </label>
           <PasswordField label="Nova senha" value={next} onChange={setNext} required />
           <ErrorBox message={error} />
