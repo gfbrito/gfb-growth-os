@@ -12,18 +12,8 @@ import {
   Bell,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
-import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
-import { LeadNotifyAdmin } from './components/LeadNotifyAdmin';
-import { ClientRegistration } from './components/ClientRegistration';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
-import { ClientDashboard } from './components/ClientDashboard';
-import { ClientReports } from './components/ClientReports';
-import { ClientCrm } from './components/ClientCrm';
-import { ClientWhatsApp } from './components/ClientWhatsApp';
-import { ClientMedia } from './components/ClientMedia';
-import { ClientMiniClickUp } from './components/ClientMiniClickUp';
-import { TaskBoard } from './components/tasks/TaskBoard';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
@@ -62,6 +52,27 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
+
+const UsersAdmin = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.UsersAdmin })));
+const ChangePasswordModal = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.ChangePasswordModal })));
+const LeadNotifyAdmin = lazyWithReload(() => import('./components/LeadNotifyAdmin').then(m => ({ default: m.LeadNotifyAdmin })));
+const ClientRegistration = lazyWithReload(() => import('./components/ClientRegistration').then(m => ({ default: m.ClientRegistration })));
+const ClientDashboard = lazyWithReload(() => import('./components/ClientDashboard').then(m => ({ default: m.ClientDashboard })));
+const ClientReports = lazyWithReload(() => import('./components/ClientReports').then(m => ({ default: m.ClientReports })));
+const ClientCrm = lazyWithReload(() => import('./components/ClientCrm').then(m => ({ default: m.ClientCrm })));
+const ClientWhatsApp = lazyWithReload(() => import('./components/ClientWhatsApp').then(m => ({ default: m.ClientWhatsApp })));
+const ClientMedia = lazyWithReload(() => import('./components/ClientMedia').then(m => ({ default: m.ClientMedia })));
+const ClientMiniClickUp = lazyWithReload(() => import('./components/ClientMiniClickUp').then(m => ({ default: m.ClientMiniClickUp })));
+const TaskBoard = lazyWithReload(() => import('./components/tasks/TaskBoard').then(m => ({ default: m.TaskBoard })));
+
+/** Fallback único das telas carregadas sob demanda. */
+function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
+  return (
+    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+      {label}
+    </div>
+  );
+}
 
 type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'new-client' | 'edit-client' | 'client-portal';
 
@@ -666,6 +677,7 @@ export function App({ user }: { user: AuthUser }) {
                   <TrafficPanel key={activeClient.id} client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
                 </Suspense>
               )}
+              <Suspense fallback={<ScreenFallback />}>
               {shownTab === 'dashboard' && (
                 <ClientDashboard
                   key={activeClient.id}
@@ -715,6 +727,7 @@ export function App({ user }: { user: AuthUser }) {
                   canManageRoutines={!restricted}
                 />
               )}
+              </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
                   <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>Nenhuma área liberada</h2>
@@ -729,6 +742,7 @@ export function App({ user }: { user: AuthUser }) {
       ) : (
         <main className="app-main app-main--agency" style={{ flex: 1, minWidth: 0, padding: '32px 28px' }}>
           <ErrorBoundary key={agencyView}>
+            <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
                 <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
@@ -783,10 +797,15 @@ export function App({ user }: { user: AuthUser }) {
                 }}
               />
             )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       )}
-      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+      {showChangePassword && (
+        <Suspense fallback={null}>
+          <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }
