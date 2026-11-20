@@ -37,6 +37,7 @@ import {
 } from './taskApi';
 import { toast } from '../ui/Toast';
 import { confirmDialog } from '../ui/ConfirmDialog';
+import { Modal } from '../organic/ui/Modal';
 
 /** Valor do seletor de destino que representa a própria agência (rotinas internas). */
 const AGENCY_TARGET = '__agency__';
@@ -337,84 +338,7 @@ export function TaskRoutinesModal({
   ];
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9999,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '860px',
-          maxHeight: '90vh',
-          background: '#0B0F19',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            background: 'rgba(255, 255, 255, 0.02)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                background: 'rgba(56, 189, 248, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-blue)',
-              }}
-            >
-              <Layers size={20} />
-            </div>
-            <div>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', margin: 0 }}>
-                Rotinas por Serviço
-              </h2>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Pacotes de tarefas recorrentes padronizadas para clientes
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '8px',
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Rotinas por Serviço" description="Pacotes de tarefas recorrentes padronizadas para clientes" size="xl">
         {/* Banner Alert */}
         {bannerMessage && (
           <div
@@ -1234,7 +1158,6 @@ export function TaskRoutinesModal({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

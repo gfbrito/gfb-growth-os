@@ -57,6 +57,7 @@ import { ConversionRulesView } from './ConversionRulesView';
 import { toast } from './ui/Toast';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { activateOnKey } from './ui/clickable';
+import { DialogBehavior } from './ui/DialogBehavior';
 
 interface ClientCrmProps {
   subTab?: CrmSubTab;
@@ -2070,7 +2071,13 @@ function ClientCrmInner({
               }}
               onClick={() => setSelectedAutomation(null)}
             >
+              <DialogBehavior targetId="dlg-automation" onClose={() => setSelectedAutomation(null)} />
               <div
+                id="dlg-automation"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Detalhes da automação"
+                tabIndex={-1}
                 className="glass-panel"
                 style={{
                   width: '100%',
@@ -3094,7 +3101,13 @@ function ClientCrmInner({
           }}
           onClick={handleCloseLeadProfile}
         >
+          <DialogBehavior targetId="dlg-lead" onClose={handleCloseLeadProfile} />
           <div
+            id="dlg-lead"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Ficha do lead ${selectedLead.name}`}
+            tabIndex={-1}
             style={{
               width: '540px',
               maxWidth: '95vw',

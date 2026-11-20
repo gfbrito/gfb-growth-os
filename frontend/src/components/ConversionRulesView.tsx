@@ -24,6 +24,8 @@ import {
   Lock,
 } from 'lucide-react';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { toast } from './ui/Toast';
+import { Modal } from './organic/ui/Modal';
 
 interface ConversionRulesViewProps {
   clientId?: string;
@@ -58,7 +60,6 @@ export function ConversionRulesView({
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [railFilter, setRailFilter] = useState<string>('ALL');
   const [isLoading, setIsLoading] = useState(false);
-  const [messageToast, setMessageToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Modal de Criação / Edição de Regra
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -92,8 +93,7 @@ export function ConversionRulesView({
   }, [clientId]);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
-    setMessageToast({ type, text });
-    setTimeout(() => setMessageToast(null), 4000);
+    toast(text, type);
   };
 
   const loadData = async () => {
@@ -330,30 +330,6 @@ export function ConversionRulesView({
 
   return (
     <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Toast Notification */}
-      {messageToast && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '24px',
-            right: '24px',
-            zIndex: 9999,
-            padding: '12px 20px',
-            borderRadius: '10px',
-            background: messageToast.type === 'success' ? '#059669' : '#dc2626',
-            color: '#fff',
-            fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          {messageToast.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-          {messageToast.text}
-        </div>
-      )}
-
       {/* HEADER: Tipo de Negócio & Controles Globais */}
       <div
         style={{
@@ -1099,38 +1075,7 @@ export function ConversionRulesView({
       )}
 
       {/* MODAL DE CRIAÇÃO / EDIÇÃO DE REGRA */}
-      {isModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              background: '#0f172a',
-              border: '1px solid rgba(255, 255, 255, 0.15)',
-              borderRadius: '16px',
-              padding: '24px',
-              width: '100%',
-              maxWidth: '560px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-            }}
-          >
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: '#f8fafc' }}>
-              {editingRule ? 'Editar Regra de Conversão' : 'Nova Regra de Conversão WhatsApp'}
-            </h3>
-
+      <Modal open={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingRule ? 'Editar Regra de Conversão' : 'Nova Regra de Conversão WhatsApp'} size="lg">
             <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label htmlFor="conversion-4" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Nome da Regra</label>
@@ -1266,9 +1211,7 @@ export function ConversionRulesView({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

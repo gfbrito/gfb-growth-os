@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
 import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, type ModuleKey, type TabModule } from '../auth';
 import { toast } from './ui/Toast';
+import { Modal as SharedModal } from './organic/ui/Modal';
 import { confirmDialog } from './ui/ConfirmDialog';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
@@ -380,33 +381,8 @@ async function readError(r: Response): Promise<string> {
 }
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      style={{
-        position: 'fixed', inset: 0, background: 'rgba(2, 6, 15, 0.7)', zIndex: 100,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
-      }}
-    >
-      <div className="glass-panel" style={{ width: '100%', maxWidth: wide ? '580px' : '460px', padding: '24px', maxHeight: '90vh', overflowY: 'auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>{title}</h3>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="btn btn-secondary" style={{ padding: '4px 6px' }}>
-            <X size={14} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+  // Modal compartilhado: role=dialog, foco preso, Esc, devolve o foco
+  return <SharedModal open onClose={onClose} title={title} size={wide ? 'lg' : 'md'}>{children}</SharedModal>;
 }
 
 function ErrorBox({ message }: { message: string | null }) {

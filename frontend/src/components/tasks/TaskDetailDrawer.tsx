@@ -52,6 +52,7 @@ import {
 } from './taskApi';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { activateOnKey } from '../ui/clickable';
+import { DialogBehavior } from '../ui/DialogBehavior';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -547,7 +548,13 @@ export function TaskDetailDrawer({
       }}
       onClick={onClose}
     >
+      <DialogBehavior targetId="dlg-task" onClose={onClose} />
       <div
+        id="dlg-task"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Tarefa: ${task.title}`}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
