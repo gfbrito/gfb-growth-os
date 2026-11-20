@@ -51,10 +51,12 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 
 ## Segredos em repouso
 
-`Client.metaToken`, `ClientPixel.capiToken`, `LaunchWebhook.secret` e, em `app_settings`, o token da EvoGo e a
-senha do SMTP são cifrados por uma extensão do Prisma Client (`services/prisma.secrets.ts`): o código lê e grava
+`Client.metaToken`, os segredos de venda do cliente (`sales_webhook_secret`, `kiwify_webhook_token`,
+`hotmart_hottok`, `eduzz_webhook_key`), `ClientPixel.capiToken`, `LaunchWebhook.secret` e, em `app_settings`, o
+token da EvoGo e a senha do SMTP são cifrados por uma extensão do Prisma Client (`services/prisma.secrets.ts`): o código lê e grava
 texto puro. Para migrar os existentes: definir a chave, deploy, `node scripts/encrypt-secrets.mjs`
-(depois `--verify`). Sem a chave, com valor cifrado no banco, o backend não sobe.
+(depois `--verify`). Sem a chave, com valor cifrado no banco, o backend não sobe. Os segredos de webhook são
+comparados só depois de decifrados, em tempo constante (`webhookAuth.safeEqual` com `timingSafeEqual`).
 
 ## Saúde e monitoramento
 
