@@ -13,7 +13,7 @@ const row = {
   classification: "WARM",
   engagementScore: 50,
   groupIds: ["grp_1"],
-  joinedAt: "2026-11-20T23:30:00.000Z",
+  joinedAt: new Date("2026-11-20T23:30:00.000Z"),
   leftAt: null,
 };
 

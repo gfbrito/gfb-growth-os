@@ -1,5 +1,5 @@
 import { Prisma, Launch, LaunchGroup, LaunchParticipant } from "@prisma/client";
-import { prisma, nowIso, genId } from "./db.js";
+import { prisma, genId } from "./db.js";
 import { logger } from "../utils/logger.js";
 
 export type RouteResultType = "NOT_FOUND" | "PAUSED" | "REDIRECT";
@@ -47,7 +47,7 @@ export async function enqueueGroupCreationIfIdle(launchId: string): Promise<bool
         launchId,
         groupNumber: groupsCount + 1,
         status: "PENDING",
-        createdAt: nowIso(),
+        createdAt: new Date(),
       },
     });
     return true;
@@ -173,7 +173,7 @@ class LaunchRouterService {
           utmMedium: params.utms?.utm_medium || null,
           utmCampaign: params.utms?.utm_campaign || null,
           assignedGroupId: targetGroup.id,
-          createdAt: nowIso(),
+          createdAt: new Date(),
         },
       });
     } catch (err) {
@@ -206,7 +206,7 @@ class LaunchRouterService {
     action: "JOIN" | "LEAVE";
   }): Promise<void> {
     const { launchId, groupId, participantPhone, action } = params;
-    const now = nowIso();
+    const now = new Date();
 
     const launch = await prisma.launch.findUnique({ where: { id: launchId } });
 

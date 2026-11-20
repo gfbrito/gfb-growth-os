@@ -220,7 +220,7 @@ export async function recordInstanceResult(instanceKey: string, ok: boolean): Pr
   if (ok) {
     await prisma.whatsAppInstance.updateMany({
       where: { instanceKey },
-      data: { consecutiveFailures: 0, lastActive: new Date().toISOString() },
+      data: { consecutiveFailures: 0, lastActive: new Date() },
     });
     return { quarantined: false };
   }

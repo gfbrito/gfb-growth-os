@@ -135,7 +135,7 @@ function postPinned(url: URL, ip: string, headers: Record<string, string>, body:
 }
 
 /** O que o usuário vê de uma entrega: só entregue/falhou (sem status HTTP nem erro de rede). */
-export function deliveryView(d: { id: string; webhookId: string; launchId: string; event: string; status: number; occurredAt: string; payload: unknown }) {
+export function deliveryView(d: { id: string; webhookId: string; launchId: string; event: string; status: number; occurredAt: Date; payload: unknown }) {
   const payload = d.payload && typeof d.payload === "object" ? { ...(d.payload as Record<string, unknown>) } : d.payload;
   if (payload && typeof payload === "object") delete (payload as Record<string, unknown>).deliveryError;
   return {
@@ -144,7 +144,7 @@ export function deliveryView(d: { id: string; webhookId: string; launchId: strin
     launchId: d.launchId,
     event: d.event,
     ok: d.status >= 200 && d.status < 300,
-    occurredAt: d.occurredAt,
+    occurredAt: d.occurredAt.toISOString(),
     payload,
   };
 }
@@ -191,7 +191,7 @@ export async function deliverWebhook(w: WebhookRow, event: WebhookEvent, data: R
       launchId: w.launchId,
       event,
       status,
-      occurredAt: nowIso(),
+      occurredAt: new Date(),
       payload: toJson({ ...payload, ...(error ? { deliveryError: error } : {}) }),
     },
   });

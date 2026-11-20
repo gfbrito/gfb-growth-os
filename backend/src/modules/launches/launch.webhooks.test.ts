@@ -76,10 +76,12 @@ test("conexão usa só o IP validado (sem nova resolução) e recusa privado na 
 });
 
 test("usuário vê só entregue/falhou, sem status HTTP nem erro de rede", () => {
-  const base = { id: "d", webhookId: "w", launchId: "l", event: "test", occurredAt: "t" };
+  const base = { id: "d", webhookId: "w", launchId: "l", event: "test", occurredAt: new Date("2026-11-20T12:00:00.000Z") };
   const fail = deliveryView({ ...base, status: 502, payload: { event: "test", deliveryError: "connect ECONNREFUSED 10.0.0.5:5432" } });
   assert.equal(fail.ok, false);
   assert.ok(!("status" in fail));
+  // Contrato da API: occurredAt sai em ISO mesmo com a coluna em timestamptz (DB-10)
+  assert.equal(fail.occurredAt, "2026-11-20T12:00:00.000Z");
   assert.ok(!JSON.stringify(fail).includes("ECONNREFUSED"));
   assert.equal(deliveryView({ ...base, status: 204, payload: {} }).ok, true);
 });

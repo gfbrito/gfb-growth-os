@@ -601,7 +601,7 @@ model WhatsAppInstance {
   dailySendCap   Int     @default(50) @map("daily_send_cap")
   sentTodayCount Int     @default(0) @map("sent_today_count")
   proxy          String?
-  lastActive     String? @map("last_active")
+  lastActive     DateTime? @map("last_active") @db.Timestamptz(3)
   /// Dia (YYYY-MM-DD, BRT) a que sent_today_count se refere; outro dia = contador zerado na próxima reserva
   sentCountDay   String?   @map("sent_count_day")
   /// Próximo envio permitido neste chip (intervalo mínimo entre envios, aplicado no banco)
@@ -718,8 +718,8 @@ model Launch {
   groupCount                 Int     @default(0) @map("group_count")
   totalLeads                 Int     @default(0) @map("total_leads")
   conversionRatePct          Float   @default(0) @map("conversion_rate_pct")
-  createdAt                  String  @map("created_at")
-  updatedAt                  String? @map("updated_at")
+  createdAt                  DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime? @map("updated_at") @db.Timestamptz(3)
 
   @@index([clientId])
   @@map("launches")
@@ -736,7 +736,7 @@ model LaunchGroup {
   inviteUrl       String @map("invite_url")
   whatsappGroupId String @map("whatsapp_group_id")
   position        Int
-  createdAt       String @map("created_at")
+  createdAt       DateTime @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_groups")
@@ -752,8 +752,8 @@ model LaunchParticipant {
   status          String   @default("ACTIVE") // ACTIVE | LEFT | BLOCKED
   engagementScore Int      @default(0) @map("engagement_score")
   classification  String   @default("COLD") // HOT | WARM | COOL | COLD
-  joinedAt        String   @map("joined_at")
-  leftAt          String?  @map("left_at")
+  joinedAt        DateTime   @map("joined_at") @db.Timestamptz(3)
+  leftAt          DateTime?  @map("left_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@index([launchId, phone])
@@ -768,7 +768,7 @@ model LaunchClick {
   utmMedium       String? @map("utm_medium")
   utmCampaign     String? @map("utm_campaign")
   assignedGroupId String? @map("assigned_group_id")
-  createdAt       String  @map("created_at")
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_clicks")
@@ -780,8 +780,8 @@ model LaunchQueueItem {
   groupNumber Int     @map("group_number")
   status      String  @default("PENDING") // PENDING | CREATING | DONE | FAILED
   error       String?
-  createdAt   String  @map("created_at")
-  processedAt String? @map("processed_at")
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
   attempts        Int       @default(0)
   nextAttemptAt   DateTime? @map("next_attempt_at") @db.Timestamptz(3)
   createdByUserId String?   @map("created_by_user_id")
@@ -799,7 +799,7 @@ model LaunchMessage {
   mediaUrl         String?  @map("media_url")
   pollOptions      String[] @default([]) @map("poll_options")
   pollMaxAnswers   Int?     @map("poll_max_answers")
-  scheduledAt      String?  @map("scheduled_at")
+  scheduledAt      DateTime?  @map("scheduled_at") @db.Timestamptz(3)
   /// SCHEDULED | SENDING | SENT | PARTIAL | FAILED | NOT_SENT | CANCELED (SENT só com resposta do gateway)
   status           String   @default("SCHEDULED")
   statusReason     String?  @map("status_reason")
@@ -812,8 +812,8 @@ model LaunchMessage {
   delayMaxSeconds  Int      @default(8) @map("delay_max_seconds")
   /// MockLaunchMessageDelivery[]
   deliveries       Json     @default("[]")
-  createdAt        String   @map("created_at")
-  updatedAt        String?  @map("updated_at")
+  createdAt        DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime?  @map("updated_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_messages")
@@ -824,7 +824,7 @@ model LaunchScheduledGroupAction {
   launchId         String   @map("launch_id")
   type             String
   payload          String
-  scheduledAt      String   @map("scheduled_at")
+  scheduledAt      DateTime   @map("scheduled_at") @db.Timestamptz(3)
   applyToFuture    Boolean  @default(false) @map("apply_to_future")
   applyToAllGroups Boolean  @default(true) @map("apply_to_all_groups")
   selectedGroupIds String[] @default([]) @map("selected_group_ids")
@@ -832,10 +832,10 @@ model LaunchScheduledGroupAction {
   statusReason     String?  @map("status_reason")
   attempts         Int      @default(0)
   createdByUserId  String?  @map("created_by_user_id")
-  executedAt       String?  @map("executed_at")
+  executedAt       DateTime?  @map("executed_at") @db.Timestamptz(3)
   /// Array<{ groupId, status, error? }>
   results          Json?
-  createdAt        String   @map("created_at")
+  createdAt        DateTime   @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_scheduled_actions")
@@ -856,8 +856,8 @@ model LaunchInboxMessage {
   confidencePercent Int?     @map("confidence_percent")
   isAutoReplied     Boolean? @map("is_auto_replied")
   replyText         String?  @map("reply_text")
-  receivedAt        String   @map("received_at")
-  repliedAt         String?  @map("replied_at")
+  receivedAt        DateTime   @map("received_at") @db.Timestamptz(3)
+  repliedAt         DateTime?  @map("replied_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_inbox_messages")
@@ -871,7 +871,7 @@ model LaunchWebhook {
   events    String[] @default([])
   secret    String
   enabled   Boolean  @default(true)
-  createdAt String   @map("created_at")
+  createdAt DateTime   @map("created_at") @db.Timestamptz(3)
 
   @@index([launchId])
   @@map("launch_webhooks")
@@ -883,7 +883,7 @@ model LaunchWebhookDelivery {
   launchId   String @map("launch_id")
   event      String
   status     Int
-  occurredAt String @map("occurred_at")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
   payload    Json
 
   @@index([webhookId])
