@@ -10,6 +10,7 @@
  * Today's numbers are never stored: they come live from Meta when a screen asks (cached LIVE_CACHE_MINUTES).
  * Disabled when NODE_ENV=test or TRAFFIC_SYNC_DISABLED=1.
  */
+import { reprocessarCrmPendentes } from "./traffic.pipeline.js";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { pauseRemainingMs, redactToken } from "./traffic.graph.js";
@@ -196,6 +197,7 @@ async function leadsTick(): Promise<void> {
         logger.error({ clientId, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador de leads");
       }
     }
+    await reprocessarCrmPendentes();
     beatOk("meta-ads-leads");
   } catch (err) {
     beatFail("meta-ads-leads", redactToken(String((err as Error)?.message || err)));

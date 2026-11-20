@@ -1,7 +1,8 @@
 /**
  * Ligação lead de anúncio (AdsLead, funil do tráfego) ↔ contato do CRM (Lead) ↔ venda (Order) (SA-4, WF-13).
  *
- * Chamado por traffic.pipeline.aplicarMudanca, na MESMA transação que grava a etapa:
+ * Chamado por traffic.pipeline (sincronizarCrm), DEPOIS do commit da mudança de etapa, em transação própria
+ * (falha aqui não derruba o funil: o lead fica com crm_sync_pending_at e é reprocessado):
  * - chegou a VENDA com valor (ou a correção trouxe o valor): resolve o contato do CRM pelo
  *   identityService, grava ads_leads.crm_lead_id e cria um Order CONFIRMED (platform META_LEADS);
  * - correção do valor com a venda já registrada: ajusta o valor do pedido e o LTV;
@@ -44,6 +45,28 @@ export function decideAdsLeadSale(ch: Pick<AdsLeadStageChange, "from" | "to" | "
   if (ch.to === "VENDA" && ch.value !== null && ch.value > 0) return "CREATE_OR_UPDATE";
   if (!ch.correcao && ch.from === "VENDA" && ch.to !== "VENDA") return "REFUND";
   return "NONE";
+}
+
+/**
+ * Mudança equivalente ao ESTADO ATUAL do lead, para (re)ligar o CRM depois do commit. Pura (testada).
+ * VENDA com valor > 0 → cria/atualiza o pedido; qualquer outra etapa → estorno (no-op se não há pedido).
+ */
+export function changeFromLeadState(
+  lead: { stage: string; saleValue: number | null; saleCurrency: string | null },
+  ctx: { clientId: string; adsLeadId: string; stageEventId: string; metaStatus: string }
+): AdsLeadStageChange {
+  const emVenda = lead.stage === "VENDA";
+  return {
+    clientId: ctx.clientId,
+    adsLeadId: ctx.adsLeadId,
+    from: "VENDA",
+    to: lead.stage,
+    correcao: emVenda,
+    value: emVenda ? lead.saleValue : null,
+    currency: emVenda ? lead.saleCurrency : null,
+    stageEventId: ctx.stageEventId,
+    metaStatus: ctx.metaStatus,
+  };
 }
 
 export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise<void> {
