@@ -8,7 +8,7 @@ import { participantsCsv } from "./launch.csv.js";
 import { participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
 import { WEBHOOK_EVENTS, deliverWebhook, deliveryView, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
   acquireTxLock,
@@ -215,6 +215,7 @@ export async function listLaunches(req: Request, res: Response): Promise<void> {
 }
 
 export async function createLaunch(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "criar lançamentos")) return;
   const user = req.user as any;
   const {
     name,
@@ -360,6 +361,7 @@ export async function getLaunchById(req: Request, res: Response): Promise<void> 
 }
 
 export async function updateLaunch(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "alterar a configuração do lançamento")) return;
   const id = String(req.params.id);
 
   const launch = await findScopedLaunch(req, id);
@@ -442,6 +444,7 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
 }
 
 export async function deleteLaunch(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "excluir lançamentos")) return;
   const id = String(req.params.id);
   const confirmationName = String(req.body?.confirmationName || req.query?.confirmationName || "");
 
@@ -745,6 +748,7 @@ export async function updateGroup(req: Request, res: Response): Promise<void> {
 }
 
 export async function removeGroup(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "remover grupos do lançamento")) return;
   const id = String(req.params.id);
   const groupId = String(req.params.groupId);
   const deleted = await prisma.launchGroup.deleteMany({ where: { launchId: id, id: groupId } });
@@ -860,6 +864,7 @@ export async function enrichLeads(req: Request, res: Response): Promise<void> {
 }
 
 export async function exportLeadsCsv(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "exportar os participantes")) return;
   const id = String(req.params.id);
   // Escopo do cliente aqui também (não só no middleware): o CSV leva telefone e nome de todos os participantes
   const launch = await findScopedLaunch(req, id);
@@ -1333,6 +1338,7 @@ export async function listWebhooks(req: Request, res: Response): Promise<void> {
 }
 
 export async function createWebhook(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "criar webhooks de saída")) return;
   const launch = await findScopedLaunch(req, String(req.params.id));
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
@@ -1377,6 +1383,7 @@ export async function createWebhook(req: Request, res: Response): Promise<void> 
 }
 
 export async function testWebhook(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "testar webhooks de saída")) return;
   const id = String(req.params.id);
   const webhookId = String(req.params.webhookId);
   const webhook = await prisma.launchWebhook.findFirst({ where: { launchId: id, id: webhookId } });

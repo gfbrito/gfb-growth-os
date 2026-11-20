@@ -6,7 +6,7 @@ import { loadGatewayConfig } from "./gateway.js";
 import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from "./sendGate.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
 
 /**
  * Chips visíveis ao usuário: irrestrito vê todos; restrito (cliente ou GESTOR) vê
@@ -49,6 +49,7 @@ export async function listInstances(req: Request, res: Response): Promise<void> 
 }
 
 export async function createInstance(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "cadastrar chips")) return;
   const { name, phone, instanceKey } = req.body;
 
   const key = String(instanceKey || "").trim() || `inst_${Date.now().toString(36)}`;
@@ -97,6 +98,7 @@ export async function createInstance(req: Request, res: Response): Promise<void>
 }
 
 export async function toggleInstanceStatus(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "alterar chips")) return;
   const instanceKey = String(req.params.instanceKey);
   const { status } = req.body;
 
@@ -133,6 +135,7 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
 }
 
 export async function connectInstance(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "conectar chips")) return;
   if (isScopedUser(req.user)) {
     // Restrito precisa informar o chip, e ele tem que ser do próprio cliente-alvo
     const inst = req.params.instanceKey

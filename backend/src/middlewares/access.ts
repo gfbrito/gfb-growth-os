@@ -328,3 +328,14 @@ export function enforceAccess(req: Request, res: Response, next: NextFunction): 
   }
   next();
 }
+
+/**
+ * Papéis dentro do módulo (IAM-2): o atendente (COLLABORATOR → CLIENT_ATTENDANT)
+ * opera, mas não exclui, não exporta e não configura. Responde 403 e devolve true
+ * quando recusou (mesmo padrão do CRM).
+ */
+export function denyAttendant(req: Request, res: Response, what: string): boolean {
+  if ((req.user as any)?.growthRole !== "CLIENT_ATTENDANT") return false;
+  res.status(403).json({ error: `Atendentes não podem ${what}.`, code: "ATTENDANT_DENIED" });
+  return true;
+}
