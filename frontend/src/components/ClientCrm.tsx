@@ -73,8 +73,8 @@ interface ClientCrmProps {
 
 const subTabTitles: Record<CrmSubTab, { title: string; desc: string; tag: string }> = {
   leads: {
-    title: 'Base de Leads & RFM',
-    desc: 'Gestão de contatos qualificados, temperatura da base, pontuação RFM e histórico 360°.',
+    title: 'Base de Leads',
+    desc: 'Gestão de contatos, temperatura da base, pontos de engajamento e histórico 360°.',
     tag: 'Base de Contatos',
   },
   products: {
@@ -129,12 +129,27 @@ const subTabTitles: Record<CrmSubTab, { title: string; desc: string; tag: string
   },
   settings: {
     title: 'Configurações do CRM',
-    desc: 'Regras de pontuação RFM, limites de temperatura, mapeamento de webhooks e campos customizados.',
+    desc: 'Webhooks de venda (Kiwify, Hotmart, Eduzz) e campos customizados.',
     tag: 'Configurações',
   },
 };
 
-export function ClientCrm({
+/**
+ * Troca de cliente remonta o CRM inteiro (zera listas, ficha aberta e formulários do cliente anterior; FE-2).
+ */
+export function ClientCrm(props: ClientCrmProps) {
+  return <ClientCrmInner key={props.clientId || 'none'} {...props} />;
+}
+
+/** fetch que lança em resposta não-ok (o corpo {error} não vira lista vazia; FE-4, UX-3). */
+async function getJson<T = any>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data && (data.error || data.message)) || `Erro ${res.status}`);
+  return data as T;
+}
+
+function ClientCrmInner({
   subTab = 'leads',
   onChangeSubTab,
   userRole = 'MASTER_AGENCY',
@@ -157,7 +172,12 @@ export function ClientCrm({
   const [filterStage, setFilterStage] = useState<string>('ALL');
   const [filterOrigin, setFilterOrigin] = useState<string>('ALL');
   const [leadPage, setLeadPage] = useState(1);
-  const leadsPerPage = 10;
+  const leadsPerPage = 25;
+  const [leadsTotal, setLeadsTotal] = useState(0);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  // Erro de carregamento visível (em vez de lista vazia) e gatilho de recarga
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadProfileData, setLeadProfileData] = useState<any>(null);
@@ -181,7 +201,7 @@ export function ClientCrm({
   // STATE: SALES
   // -------------------------------------------------------------
   const [salesList, setSalesList] = useState<SaleOrder[]>([]);
-  const [salesMetrics, setSalesMetrics] = useState({ totalRevenue: 0, totalCount: 0, averageTicket: 0, approvalRatePct: 0 });
+  const [salesMetrics, setSalesMetrics] = useState<{ totalRevenue: number; totalCount: number; averageTicket: number; approvalRatePct: number | null; ordersInPeriod?: number }>({ totalRevenue: 0, totalCount: 0, averageTicket: 0, approvalRatePct: null });
   const [salePeriod, setSalePeriod] = useState<string>('ALL');
   const [saleStatusFilter, setSaleStatusFilter] = useState<string>('ALL');
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
@@ -258,70 +278,97 @@ export function ClientCrm({
   // -------------------------------------------------------------
   // LOAD DATA
   // -------------------------------------------------------------
-  const reloadCrmData = () => {
-    fetch(`/api/crm/leads?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => setLeads(data.leads || []))
-      .catch((err) => console.error(err));
+  // Cada subaba carrega só os próprios dados (FE-3); troca rápida de filtro cancela a busca anterior.
+  const reloadCrmData = () => setReloadKey((k) => k + 1);
+  const enc = encodeURIComponent(clientId);
+  const onLoadError = (err: any) => {
+    if (err?.name === 'AbortError') return;
+    setLoadError(err?.message || 'Não foi possível carregar os dados.');
+  };
 
-    fetch(`/api/crm/sales?clientId=${clientId}&status=${saleStatusFilter}&period=${salePeriod}`)
-      .then((res) => res.json())
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchLead.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchLead]);
+
+  useEffect(() => {
+    if (!clientId || (currentTab !== 'leads' && currentTab !== 'broadcasts')) return;
+    const ctrl = new AbortController();
+    const params = new URLSearchParams({ clientId });
+    if (currentTab === 'leads') {
+      if (filterTemp !== 'ALL') params.set('temperature', filterTemp);
+      if (filterStage !== 'ALL') params.set('stage', filterStage);
+      if (filterOrigin !== 'ALL') params.set('origin', filterOrigin);
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      params.set('limit', String(leadsPerPage));
+      params.set('offset', String((leadPage - 1) * leadsPerPage));
+    } else {
+      params.set('limit', '200');
+    }
+    setLoadError(null);
+    getJson(`/api/crm/leads?${params.toString()}`, ctrl.signal)
+      .then((data) => {
+        setLeads(data.leads || []);
+        setLeadsTotal(Number(data.total) || 0);
+      })
+      .catch(onLoadError);
+    return () => ctrl.abort();
+  }, [clientId, currentTab, filterTemp, filterStage, filterOrigin, debouncedSearch, leadPage, reloadKey]);
+
+  useEffect(() => {
+    if (!clientId || currentTab !== 'sales') return;
+    const ctrl = new AbortController();
+    setLoadError(null);
+    getJson(`/api/crm/sales?clientId=${enc}&status=${saleStatusFilter}&period=${salePeriod}`, ctrl.signal)
       .then((data) => {
         setSalesList(data.sales || []);
         if (data.metrics) setSalesMetrics(data.metrics);
       })
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/products?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => setProducts(data.products || []))
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/recovery?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => setRecoveryItems(data.recoveryItems || []))
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/automations?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setAutomationsList(data.automations || []);
-        setIsWhatsAppConnected(Boolean(data.isWhatsAppConnected));
-        setConnectedChip(data.connectedChip || null);
-      })
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/subscriptions?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setSubscriptionsList(data.subscriptions || []);
-        if (data.metrics) setSubMetrics(data.metrics);
-      })
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/notifications?clientId=${clientId}`)
-      .then((res) => res.json())
-      .then((data) => setNotificationsList(data.notifications || []))
-      .catch((err) => console.error(err));
-
-    fetch(`/api/crm/settings`)
-      .then((res) => res.json())
-      .then((data) => setCrmSettings(data.settings || null))
-      .catch((err) => console.error(err));
-  };
+      .catch(onLoadError);
+    return () => ctrl.abort();
+  }, [clientId, currentTab, salePeriod, saleStatusFilter, reloadKey]);
 
   useEffect(() => {
-    reloadCrmData();
-  }, [clientId, salePeriod, saleStatusFilter]);
+    if (!clientId) return;
+    const ctrl = new AbortController();
+    const sig = ctrl.signal;
+    setLoadError(null);
+    if (currentTab === 'products') getJson(`/api/crm/products?clientId=${enc}`, sig).then((d) => setProducts(d.products || [])).catch(onLoadError);
+    if (currentTab === 'recovery') getJson(`/api/crm/recovery?clientId=${enc}`, sig).then((d) => setRecoveryItems(d.recoveryItems || [])).catch(onLoadError);
+    if (currentTab === 'automations')
+      getJson(`/api/crm/automations?clientId=${enc}`, sig)
+        .then((d) => {
+          setAutomationsList(d.automations || []);
+          setIsWhatsAppConnected(Boolean(d.isWhatsAppConnected));
+          setConnectedChip(d.connectedChip || null);
+        })
+        .catch(onLoadError);
+    if (currentTab === 'subscriptions')
+      getJson(`/api/crm/subscriptions?clientId=${enc}`, sig)
+        .then((d) => {
+          setSubscriptionsList(d.subscriptions || []);
+          if (d.metrics) setSubMetrics(d.metrics);
+        })
+        .catch(onLoadError);
+    if (currentTab === 'notifications') getJson(`/api/crm/notifications?clientId=${enc}`, sig).then((d) => setNotificationsList(d.notifications || [])).catch(onLoadError);
+    if (currentTab === 'settings' && !isAttendant) getJson(`/api/crm/settings?clientId=${enc}`, sig).then((d) => setCrmSettings(d.settings || null)).catch(onLoadError);
+    return () => ctrl.abort();
+  }, [clientId, currentTab, reloadKey]);
 
   useEffect(() => {
-    if (initialSelectedLeadId && leads.length > 0) {
-      const found = leads.find((l) => l.id === initialSelectedLeadId);
-      if (found) {
-        handleOpenLeadProfile(found);
-      }
+    if (!initialSelectedLeadId) return;
+    const found = leads.find((l) => l.id === initialSelectedLeadId);
+    if (found) {
+      handleOpenLeadProfile(found);
+      return;
     }
-  }, [initialSelectedLeadId, leads]);
+    // Lead fora da página atual: busca a ficha direto
+    const ctrl = new AbortController();
+    getJson(`/api/crm/leads/${encodeURIComponent(initialSelectedLeadId)}/timeline`, ctrl.signal)
+      .then((d) => d.lead && handleOpenLeadProfile(d.lead))
+      .catch(() => undefined);
+    return () => ctrl.abort();
+  }, [initialSelectedLeadId]);
 
   // -------------------------------------------------------------
   // HANDLERS: LEADS & FICHA 360°
@@ -331,7 +378,7 @@ export function ClientCrm({
     setIsProfileLoading(true);
     fetch(`/api/crm/leads/${lead.id}/timeline`)
       .then((res) => res.json())
-      .then((data) => setLeadProfileData(data.profile || null))
+      .then((data) => setLeadProfileData(data && data.success ? data : null))
       .catch((err) => console.error(err))
       .finally(() => setIsProfileLoading(false));
   };
@@ -402,32 +449,53 @@ export function ClientCrm({
     }
   };
 
-  const handleExportLeadsCsv = () => {
-    const headers = ['ID', 'Nome', 'Email', 'Telefone', 'CPF', 'Nascimento', 'Temperatura', 'Estágio', 'RFM', 'Gasto Total (R$)', 'Origem', 'Tags'];
-    const rows = filteredLeads.map((l) => [
-      l.id,
-      `"${l.name.replace(/"/g, '""')}"`,
-      `"${l.email}"`,
-      `"${l.phone}"`,
-      `"${l.cpf || ''}"`,
-      `"${l.birthDate || ''}"`,
-      l.temperature,
-      l.stage,
-      l.rfmPoints,
-      (Number(l.totalSpentCents) / 100).toFixed(2),
-      l.origin || 'MANUAL',
-      `"${(l.tags || []).join(', ')}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `leads_export_${clientId}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  /** Exporta todos os leads do filtro atual (busca as páginas no servidor). Célula com fórmula vira texto. */
+  const handleExportLeadsCsv = async () => {
+    const cell = (v: unknown) => {
+      let t = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+      return `"${t.replace(/"/g, '""')}"`;
+    };
+    try {
+      const all: Lead[] = [];
+      const params = new URLSearchParams({ clientId, limit: '200' });
+      if (filterTemp !== 'ALL') params.set('temperature', filterTemp);
+      if (filterStage !== 'ALL') params.set('stage', filterStage);
+      if (filterOrigin !== 'ALL') params.set('origin', filterOrigin);
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      for (let offset = 0; offset < 50000; offset += 200) {
+        params.set('offset', String(offset));
+        const d = await getJson(`/api/crm/leads?${params.toString()}`);
+        all.push(...(d.leads || []));
+        if (!d.leads || d.leads.length < 200) break;
+      }
+      const headers = ['ID', 'Nome', 'Email', 'Telefone', 'CPF', 'Nascimento', 'Temperatura', 'Estágio', 'Pontos de engajamento', 'Gasto Total (R$)', 'Origem', 'Tags'];
+      const rows = all.map((l) => [
+        l.id,
+        l.name,
+        l.email,
+        l.phone,
+        l.cpf || '',
+        l.birthDate || '',
+        l.temperature,
+        l.stage,
+        l.rfmPoints,
+        (Number(l.totalSpentCents) / 100).toFixed(2),
+        l.origin || 'MANUAL',
+        (l.tags || []).join(', '),
+      ].map(cell).join(','));
+      const blob = new Blob(['\ufeff' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `leads_export_${clientId}_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err.message || 'Não foi possível exportar os leads.');
+    }
   };
+
 
   // -------------------------------------------------------------
   // HANDLERS: VENDAS
@@ -450,11 +518,16 @@ export function ClientCrm({
   // -------------------------------------------------------------
   const handleToggleAutomation = async (id: string, currentVal: boolean) => {
     try {
-      await fetch(`/api/crm/automations/${id}`, {
+      const res = await fetch(`/api/crm/automations/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isActive: !currentVal }),
       });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || 'Não foi possível alterar a automação.');
+        return;
+      }
       setAutomationsList(
         automationsList.map((a) => (a.id === id ? { ...a, isActive: !currentVal } : a))
       );
@@ -678,7 +751,8 @@ export function ClientCrm({
   // -------------------------------------------------------------
   const handleMarkNotificationRead = async (id: string) => {
     try {
-      await fetch(`/api/crm/notifications/${id}/read`, { method: 'PATCH' });
+      const res = await fetch(`/api/crm/notifications/${id}/read`, { method: 'PATCH' });
+      if (!res.ok) return;
       setNotificationsList(
         notificationsList.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
@@ -717,13 +791,16 @@ export function ClientCrm({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: newStatus }),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          throw new Error(d.error || 'Não foi possível atualizar o item.');
+        }
         setRecoveryItems(
           recoveryItems.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
         );
       })
-      .catch((err) => console.error(err));
+      .catch((err) => alert(err.message));
   };
 
   // -------------------------------------------------------------
@@ -798,43 +875,46 @@ export function ClientCrm({
       date: r[columnMapping.date] || '',
     }));
 
-    fetch('/api/crm/import-csv', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientId, rows: mapped, legalBasis: importLegalBasis }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        setImportSuccessResult(data);
+    // Em lotes de 500 linhas por requisição (PERF-2); falha mostra a causa e o que já entrou (UX-11)
+    (async () => {
+      const BATCH = 500;
+      const total = { totalProcessed: 0, createdCount: 0, mergedCount: 0, ordersCreatedCount: 0, skippedCount: 0, executionTimeMs: 0, sampleLeads: [] as any[], detectedPlatform: 'GENERIC' };
+      try {
+        for (let i = 0; i < mapped.length; i += BATCH) {
+          const res = await fetch('/api/crm/import-csv', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId, rows: mapped.slice(i, i + BATCH), legalBasis: importLegalBasis }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(`${data.error || 'Falha na importação'}${i > 0 ? ` (as primeiras ${i} linhas já foram importadas)` : ''}`);
+          total.totalProcessed += data.totalProcessed || 0;
+          total.createdCount += data.createdCount || 0;
+          total.mergedCount += data.mergedCount || 0;
+          total.ordersCreatedCount += data.ordersCreatedCount || 0;
+          total.skippedCount += data.skippedCount || 0;
+          total.executionTimeMs += data.executionTimeMs || 0;
+          if (total.sampleLeads.length < 5) total.sampleLeads.push(...(data.sampleLeads || []).slice(0, 5 - total.sampleLeads.length));
+          total.detectedPlatform = data.detectedPlatform || total.detectedPlatform;
+        }
+        setImportSuccessResult(total);
         setImportStep(4);
         reloadCrmData();
-      })
-      .catch((err) => {
-        console.error(err);
-        alert('Erro ao processar importação.');
+      } catch (err: any) {
+        alert(err.message || 'Erro ao processar importação.');
         setImportStep(2);
-      });
+        reloadCrmData();
+      }
+    })();
   };
 
   // -------------------------------------------------------------
   // COMPUTED: LEADS FILTERING & PAGINATION
   // -------------------------------------------------------------
-  const filteredLeads = leads.filter((l) => {
-    const matchTemp = filterTemp === 'ALL' || l.temperature === filterTemp;
-    const matchStage = filterStage === 'ALL' || l.stage === filterStage;
-    const matchOrigin = filterOrigin === 'ALL' || (l.origin || 'MANUAL') === filterOrigin;
-    const q = searchLead.toLowerCase();
-    const matchSearch =
-      !searchLead ||
-      l.name.toLowerCase().includes(q) ||
-      l.email.toLowerCase().includes(q) ||
-      l.phone.includes(q) ||
-      (l.cpf && l.cpf.includes(q));
-    return matchTemp && matchStage && matchOrigin && matchSearch;
-  });
-
-  const totalPages = Math.ceil(filteredLeads.length / leadsPerPage) || 1;
-  const paginatedLeads = filteredLeads.slice((leadPage - 1) * leadsPerPage, leadPage * leadsPerPage);
+  // Filtros, busca e paginação no servidor (DB-2, PERF-3)
+  const filteredLeads = leads;
+  const totalPages = Math.ceil(leadsTotal / leadsPerPage) || 1;
+  const paginatedLeads = leads;
 
   const broadcastTargetLeads = leads.filter((l) => {
     if (l.whatsappOptOut) return false;
@@ -850,6 +930,15 @@ export function ClientCrm({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {loadError && (
+        <div role="alert" style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#F87171', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span>Não foi possível carregar os dados: {loadError}</span>
+          <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }} onClick={() => { setLoadError(null); reloadCrmData(); }}>
+            Tentar de novo
+          </button>
+        </div>
+      )}
+
       {/* Sub-Screen Header */}
       <div
         className="glass-panel"
@@ -1010,7 +1099,7 @@ export function ClientCrm({
                   className="btn btn-secondary"
                   style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '7px 14px' }}
                 >
-                  <Download size={14} /> Exportar CSV ({filteredLeads.length})
+                  <Download size={14} /> Exportar CSV ({leadsTotal})
                 </button>
                 )}
                 <button
@@ -1119,8 +1208,8 @@ export function ClientCrm({
           </div>
 
           {/* Leads Table */}
-          <div className="glass-panel" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <div className="glass-panel" style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
                   <th style={{ padding: '12px 16px' }}>CLIENTE</th>
@@ -1128,7 +1217,7 @@ export function ClientCrm({
                   <th style={{ padding: '12px 16px' }}>TEMPERATURA</th>
                   <th style={{ padding: '12px 16px' }}>ESTÁGIO</th>
                   <th style={{ padding: '12px 16px' }}>ORIGEM</th>
-                  <th style={{ padding: '12px 16px' }}>PONTOS RFM</th>
+                  <th style={{ padding: '12px 16px' }} title="Soma de pontos por evento (compra, cadastro). Não é um score RFM calculado.">PONTOS DE ENGAJAMENTO</th>
                   <th style={{ padding: '12px 16px' }}>TOTAL GASTO</th>
                   <th style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÕES</th>
                 </tr>
@@ -1262,7 +1351,7 @@ export function ClientCrm({
                 }}
               >
                 <span>
-                  Mostrando {(leadPage - 1) * leadsPerPage + 1} a {Math.min(leadPage * leadsPerPage, filteredLeads.length)} de {filteredLeads.length} leads
+                  Mostrando {(leadPage - 1) * leadsPerPage + 1} a {Math.min(leadPage * leadsPerPage, leadsTotal)} de {leadsTotal} leads
                 </span>
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                   <button
@@ -1361,22 +1450,22 @@ export function ClientCrm({
             </div>
 
             <div className="glass-panel" style={{ padding: '18px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Total de Pedidos</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Pedidos no período</div>
               <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff' }}>
-                {salesList.length}
+                {(salesMetrics as any).ordersInPeriod ?? salesList.length}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Todas as plataformas
+                Aprovados, pendentes, reembolsados e cancelados
               </div>
             </div>
 
             <div className="glass-panel" style={{ padding: '18px' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Taxa de Aprovação</div>
               <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-amber)' }}>
-                {salesMetrics.approvalRatePct}%
+                {salesMetrics.approvalRatePct === null ? '—' : `${salesMetrics.approvalRatePct}%`}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Conversão de checkout
+                Pedidos aprovados ÷ pedidos criados no período (não muda com o filtro de status)
               </div>
             </div>
           </div>
@@ -1452,8 +1541,8 @@ export function ClientCrm({
           </div>
 
           {/* Sales Table */}
-          <div className="glass-panel" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <div className="glass-panel" style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
                   <th style={{ padding: '12px 16px' }}>DATA</th>
@@ -1543,8 +1632,8 @@ export function ClientCrm({
             </div>
           </div>
 
-          <div className="glass-panel" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <div className="glass-panel" style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
                   <th style={{ padding: '12px 16px' }}>CLIENTE</th>
@@ -1781,7 +1870,7 @@ export function ClientCrm({
           )}
 
           {/* Automations Comprehensive Table */}
-          <div className="glass-panel" style={{ padding: '0', overflow: 'hidden' }}>
+          <div className="glass-panel" style={{ padding: '0', overflowX: 'auto' }}>
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', margin: 0 }}>
@@ -2780,7 +2869,7 @@ export function ClientCrm({
             <div style={{ padding: '40px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
               <div className="spinning" style={{ width: '32px', height: '32px', border: '3px solid rgba(6,182,212,0.2)', borderTopColor: 'var(--accent-cyan)', borderRadius: '50%' }} />
               <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>Cruzando Identity Graph e Processando Leads...</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Normalizando telefones E.164, calculando RFM e disparando eventos.</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Normalizando telefones E.164, e gravando contatos e pedidos.</div>
             </div>
           )}
 
@@ -2858,8 +2947,8 @@ export function ClientCrm({
           </div>
 
           {/* Subscriptions Table */}
-          <div className="glass-panel" style={{ overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <div className="glass-panel" style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
                   <th style={{ padding: '12px 16px' }}>CLIENTE</th>
@@ -3007,98 +3096,13 @@ export function ClientCrm({
             </div>
           )}
 
-          {/* Section 1: RFM Weights */}
-          <div className="glass-panel" style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-              1. Pesos da Pontuação RFM (Recência, Frequência e Valor)
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Peso da Recência (%)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.rfmWeights.recency}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, rfmWeights: { ...crmSettings.rfmWeights, recency: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Peso da Frequência (%)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.rfmWeights.frequency}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, rfmWeights: { ...crmSettings.rfmWeights, frequency: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Peso do Valor Monetário (%)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.rfmWeights.monetary}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, rfmWeights: { ...crmSettings.rfmWeights, monetary: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Temperature Days */}
-          <div className="glass-panel" style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--accent-amber)' }}>
-              2. Critérios de Temperatura da Base (Dias sem Interação)
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Limite Morno (dias)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.temperatureDays.warmDays}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, temperatureDays: { ...crmSettings.temperatureDays, warmDays: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Limite Frio (dias)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.temperatureDays.coldDays}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, temperatureDays: { ...crmSettings.temperatureDays, coldDays: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Limite Inativo (dias)
-                </label>
-                <input
-                  type="number"
-                  value={crmSettings.temperatureDays.inactiveDays}
-                  onChange={(e) => setCrmSettings({ ...crmSettings, temperatureDays: { ...crmSettings.temperatureDays, inactiveDays: parseInt(e.target.value) || 0 } })}
-                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px', color: '#fff', fontSize: '0.85rem' }}
-                />
-              </div>
-            </div>
+          {/* Pesos de RFM e dias de temperatura saíram da tela: nenhum cálculo do sistema os usava (KPI-7, DRIFT-9). */}
+          <div className="glass-panel" style={{ padding: '16px 22px', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+            A coluna "Pontos de engajamento" soma pontos por evento (ex.: +50 por compra, −50 no reembolso). A temperatura muda por evento (compra = quente). Não há cálculo automático de RFM nem esfriamento por tempo.
           </div>
 
           {/* Section 3: Webhook Endpoints (URL com segredo do cliente + token oficial de cada plataforma) */}
           {clientId && <SalesWebhooksPanel clientId={clientId} />}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-primary" style={{ padding: '8px 24px', fontSize: '0.85rem' }}>
-              Salvar Todas as Configurações
-            </button>
-          </div>
         </form>
       )}
 
@@ -3182,7 +3186,7 @@ export function ClientCrm({
             {/* Lead Stats Card */}
             <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '16px', borderRadius: '10px', border: '1px solid var(--border-subtle)', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', textAlign: 'center' }}>
               <div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>RFM Score</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Pontos de engajamento</div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent-green)' }}>{selectedLead.rfmPoints} pts</div>
               </div>
               <div>
@@ -3289,25 +3293,26 @@ export function ClientCrm({
             {/* Bloco 2: Eventos de Conversão CAPI */}
             <div style={{ background: 'rgba(30, 41, 59, 0.5)', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>
               <div style={{ fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Zap size={15} color="#eab308" /> Eventos de Conversão Disparados (Meta CAPI)
+                <Zap size={15} color="#eab308" /> Compras enviadas à Meta (API de Conversões)
               </div>
+              {/* Status real de envio de cada pedido (fila capi_outbox), sem eventos fixos */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '6px' }}>
-                  <div>
-                    <strong style={{ color: '#38bdf8' }}>LeadSubmitted</strong>
-                    <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Disparado na 1ª mensagem recebida</div>
-                  </div>
-                  <span style={{ fontSize: '0.7rem', color: '#4ade80', fontWeight: 700 }}>ENTREGUE (Business Messaging)</span>
-                </div>
-                {selectedLead.purchaseCount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '6px' }}>
+                {(leadProfileData?.orders || []).length === 0 && (
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{isProfileLoading ? 'Carregando...' : 'Nenhum pedido deste contato.'}</div>
+                )}
+                {(leadProfileData?.orders || []).map((o: any) => (
+                  <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '6px', gap: '8px' }}>
                     <div>
                       <strong style={{ color: '#34d399' }}>Purchase</strong>
-                      <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Venda confirmada no WhatsApp</div>
+                      <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+                        {o.productName} · {(Number(o.grossAmountCents) / 100).toLocaleString('pt-BR', { style: 'currency', currency: o.currency || 'BRL' })} · {o.status}
+                      </div>
                     </div>
-                    <span style={{ fontSize: '0.7rem', color: '#4ade80', fontWeight: 700 }}>ENTREGUE (CAPI)</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: o.capiStatus === 'SENT' ? '#4ade80' : o.capiStatus === 'PENDING' ? '#facc15' : '#f87171' }}>
+                      {o.capiStatus === 'SENT' ? 'ENVIADO À META' : o.capiStatus === 'PENDING' ? 'NA FILA' : o.capiStatus === 'FAILED' ? 'FALHOU' : 'NÃO ENVIADO'}
+                    </span>
                   </div>
-                )}
+                ))}
               </div>
             </div>
 
@@ -3318,8 +3323,8 @@ export function ClientCrm({
               </h4>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {leadProfileData?.events?.length > 0 ? (
-                  leadProfileData.events.map((event: any) => (
+                {leadProfileData?.timeline?.length > 0 ? (
+                  leadProfileData.timeline.map((event: any) => (
                     <div
                       key={event.id}
                       style={{

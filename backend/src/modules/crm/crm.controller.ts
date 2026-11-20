@@ -12,6 +12,9 @@ import { reaisToCents } from "../../utils/money.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
 import { identityService } from "../../services/identityService.js";
 import { recordSaleTx } from "./sales.service.js";
+import { brtMonthDay, salesPeriodStart } from "./salesPeriod.js";
+
+const CSV_MAX_ROWS_PER_REQUEST = 1000;
 
 export const LEGAL_BASES = ["CONTRATO", "CONSENTIMENTO", "LEGITIMO_INTERESSE"] as const;
 type LegalBasis = (typeof LEGAL_BASES)[number];
@@ -94,16 +97,16 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
     ];
   }
 
-  let leads = await prisma.lead.findMany({
-    where,
-    orderBy: { createdAt: { sort: "desc", nulls: "last" } },
-  });
+  // Tag no banco (antes era filtrada em memória)
+  if (tag) where.tags = { has: String(tag).trim() };
 
-  // Tag: busca parcial case-insensitive dentro do array (feita em memória)
-  if (tag) {
-    const t = String(tag).toLowerCase();
-    leads = leads.filter((l) => l.tags && l.tags.some((lt) => lt.toLowerCase().includes(t)));
-  }
+  // Paginação (DB-2, PERF-3): no máximo 200 por página; total por count
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const [leads, total] = await Promise.all([
+    prisma.lead.findMany({ where, orderBy: [{ createdAt: { sort: "desc", nulls: "last" } }, { id: "desc" }], take: limit, skip: offset }),
+    prisma.lead.count({ where }),
+  ]);
 
   // LGPD-5: CPF mascarado para quem não é agência irrestrita; nascimento, endereço e campos extras só
   // para quem opera o CRM (atendente e quem entra só pelo módulo WhatsApp não recebem).
@@ -116,7 +119,7 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
     totalSpent: Number(l.totalSpentCents) / 100,
   }));
 
-  res.json({ leads: enriched, total: enriched.length });
+  res.json({ leads: enriched, total, limit, offset });
 }
 
 export async function createLead(req: Request, res: Response): Promise<void> {
@@ -329,50 +332,40 @@ export async function listSales(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
   const { status, period } = req.query;
 
-  const where: Prisma.OrderWhereInput = {};
-  if (clientId) where.clientId = clientId;
-  if (status && status !== "ALL") where.status = String(status);
+  // Período em dias de calendário de Brasília (DB-1, KPI-8); simulações (TEST) fora de tudo
+  const base: Prisma.OrderWhereInput = { status: { not: "TEST" } };
+  if (clientId) base.clientId = clientId;
+  const since = salesPeriodStart(period);
+  if (since) base.createdAt = { gte: since };
 
-  const now = new Date();
-  const daysAgoIso = (days: number) => new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
+  const listWhere: Prisma.OrderWhereInput = { ...base };
+  if (status && status !== "ALL") listWhere.status = String(status);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
 
-  // Pré-filtro no banco (createdAt é ISO → comparação lexicográfica);
-  // TODAY / THIS_MONTH usam data local, refinados em memória abaixo.
-  if (period === "7D") where.createdAt = { gte: daysAgoIso(7) };
-  else if (period === "30D") where.createdAt = { gte: daysAgoIso(30) };
-  else if (period === "TODAY") where.createdAt = { gte: daysAgoIso(2) };
-  else if (period === "THIS_MONTH") where.createdAt = { gte: daysAgoIso(32) };
+  const [orders, totalListed, confirmed, allInPeriod] = await Promise.all([
+    prisma.order.findMany({ where: listWhere, orderBy: { createdAt: "desc" }, take: limit, skip: offset }),
+    prisma.order.count({ where: listWhere }),
+    prisma.order.aggregate({ where: { ...base, status: "CONFIRMED" }, _sum: { grossAmountCents: true }, _count: { _all: true } }),
+    // Taxa de aprovação sobre todos os pedidos do período, independente do filtro de status (KPI-9)
+    prisma.order.count({ where: base }),
+  ]);
 
-  let orders = await prisma.order.findMany({ where, orderBy: { createdAt: "desc" } });
-
-  if (period === "TODAY") {
-    orders = orders.filter((o) => new Date(o.createdAt).toDateString() === now.toDateString());
-  } else if (period === "THIS_MONTH") {
-    orders = orders.filter((o) => {
-      const orderDate = new Date(o.createdAt);
-      return orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear();
-    });
-  }
-
-  const enriched = orders.map((o) => ({
-    ...o,
-    grossAmount: Number(o.grossAmountCents) / 100,
-  }));
-
-  const confirmedOrders = enriched.filter((o) => o.status === "CONFIRMED");
-  const totalRevenue = confirmedOrders.reduce((acc, curr) => acc + curr.grossAmount, 0);
-  const averageTicket = confirmedOrders.length > 0 ? totalRevenue / confirmedOrders.length : 0;
-  // Simulações (TEST) não entram em nenhuma métrica
-  orders = orders.filter((o) => o.status !== "TEST");
-  const approvalRatePct = orders.length > 0 ? Math.round((confirmedOrders.length / orders.length) * 100) : 0;
-
+  const enriched = orders.map((o) => ({ ...o, grossAmount: Number(o.grossAmountCents) / 100 }));
+  const totalRevenue = Number(confirmed._sum.grossAmountCents ?? 0n) / 100;
+  const totalCount = confirmed._count._all;
   res.json({
     sales: enriched,
+    total: totalListed,
+    limit,
+    offset,
     metrics: {
       totalRevenue,
-      totalCount: confirmedOrders.length,
-      averageTicket,
-      approvalRatePct,
+      totalCount,
+      averageTicket: totalCount > 0 ? totalRevenue / totalCount : 0,
+      /** pedidos aprovados / pedidos criados no período (aprovados + pendentes + reembolsados + cancelados) */
+      approvalRatePct: allInPeriod > 0 ? Math.round((totalCount / allInPeriod) * 100) : null,
+      ordersInPeriod: allInPeriod,
     },
   });
 }
@@ -497,6 +490,11 @@ export async function importCsv(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Nenhuma linha enviada para importação" });
       return;
     }
+    // Lotes pequenos por requisição (PERF-2): a tela manda a planilha em partes de até 500 linhas
+    if (rows.length > CSV_MAX_ROWS_PER_REQUEST) {
+      res.status(413).json({ error: `Envie no máximo ${CSV_MAX_ROWS_PER_REQUEST} linhas por vez.` });
+      return;
+    }
 
     const clientId = getWriteClientId(req, bodyClientId);
     const summary = await csvImporterService.processStreamBatch(rows, clientId, legalBasis);
@@ -560,10 +558,8 @@ export async function updateAutomation(req: Request, res: Response): Promise<voi
 export async function checkBirthdayLeads(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = String(now.getMonth() + 1).padStart(2, "0");
-  const currentDay = String(now.getDate()).padStart(2, "0");
+  // Dia de hoje em Brasília (o container roda em UTC; DB-1)
+  const { year: currentYear, month: currentMonth, day: currentDay } = brtMonthDay();
 
   const isLeapYear = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const currentIsLeap = isLeapYear(currentYear);
@@ -687,6 +683,10 @@ function defaultCrmSettings(clientId: string): MockCrmSettings {
 
 export async function getCrmSettings(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
+  if (!clientId) {
+    res.status(400).json({ error: "Informe o cliente (?clientId=...)" });
+    return;
+  }
   const row = await prisma.crmSettings.findUnique({ where: { clientId } });
   // URLs antigas (?clientId=, sem segredo) não são mais devolvidas: a tela usa /api/crm/webhooks.
   res.json({ settings: { ...(row ?? defaultCrmSettings(clientId)), webhookEndpoints: { kiwify: "", hotmart: "", eduzz: "" } } });
@@ -694,7 +694,11 @@ export async function getCrmSettings(req: Request, res: Response): Promise<void>
 
 export async function updateCrmSettings(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "alterar as configurações do CRM")) return;
-  const clientId = getEffectiveClientId(req);
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  if (!clientId) {
+    res.status(400).json({ error: "Informe o cliente" });
+    return;
+  }
   const { rfmWeights, temperatureDays, customFieldKeys } = req.body;
 
   const patch: Prisma.CrmSettingsUpdateInput = {};
