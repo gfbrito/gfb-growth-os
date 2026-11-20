@@ -223,6 +223,14 @@ model Client {
   wabaDatasetId             String?  @map("waba_dataset_id")
   stages                    String[] @default([])
 
+  // ---- Webhooks de venda (Kiwify/Hotmart/Eduzz): /api/webhooks/<plataforma>?client=<id>&key=<segredo> ----
+  /// Segredo do cliente que vai na URL do webhook (gerado/regenerado na tela do CRM)
+  salesWebhookSecret        String?  @unique @map("sales_webhook_secret")
+  /// Verificação oficial de cada plataforma: token da Kiwify (assinatura HMAC), hottok da Hotmart, chave da Eduzz
+  kiwifyWebhookToken        String?  @map("kiwify_webhook_token")
+  hotmartHottok             String?  @map("hotmart_hottok")
+  eduzzWebhookKey           String?  @map("eduzz_webhook_key")
+
   isActive  Boolean @default(true) @map("is_active")
   createdAt String  @map("created_at")
   updatedAt String  @map("updated_at")

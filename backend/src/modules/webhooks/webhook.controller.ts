@@ -7,26 +7,18 @@
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
 import { isScopedUser } from "../../middlewares/access.js";
+import { authenticateSalesWebhook } from "./webhookAuth.js";
 
-/**
- * Cliente dono do webhook. Os endpoints legados não carregam o cliente na URL,
- * então aceitamos ?clientId=... (ou header x-client-id) e caímos no cliente
- * padrão histórico — agora responde 400 quando nada é informado.
- */
-function resolveWebhookClientId(req: Request): string {
-  return (
-    (req.query.clientId as string) ||
-    (req.headers["x-client-id"] as string) ||
-    (req.body && typeof req.body.clientId === "string" ? req.body.clientId : "")
-  );
+/** Simulação (usuário logado): cliente só pela URL (?clientId=), nunca pelo corpo. */
+function resolveSimulationClientId(req: Request): string {
+  return typeof req.query.clientId === "string" ? req.query.clientId : "";
 }
 
 export const handleKiwifyWebhook = async (req: Request, res: Response) => {
   try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
+    const auth = await authenticateSalesWebhook(req, "KIWIFY");
+    if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+    const clientId = auth.clientId;
     const payload = req.body || {};
     const status = payload.order_status || payload.event;
     const customer = payload.Customer || payload.customer || {};
@@ -120,10 +112,9 @@ export const handleKiwifyWebhook = async (req: Request, res: Response) => {
 
 export const handleHotmartWebhook = async (req: Request, res: Response) => {
   try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
+    const auth = await authenticateSalesWebhook(req, "HOTMART");
+    if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+    const clientId = auth.clientId;
     const payload = req.body || {};
     const event = payload.event;
     const data = payload.data || {};
@@ -188,10 +179,9 @@ export const handleHotmartWebhook = async (req: Request, res: Response) => {
 
 export const handleEduzzWebhook = async (req: Request, res: Response) => {
   try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
+    const auth = await authenticateSalesWebhook(req, "EDUZZ");
+    if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+    const clientId = auth.clientId;
     const payload = req.body || {};
     const status = payload.trans_status; // "3" = Pago
     const amountCents = BigInt(Math.round((parseFloat(payload.val_liquid || "97") || 97) * 100));
@@ -230,9 +220,9 @@ export const handleEduzzWebhook = async (req: Request, res: Response) => {
 export const simulateWebhook = async (req: Request, res: Response) => {
   try {
     // Usuário restrito só simula no cliente-alvo (ignora header/body)
-    const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : resolveWebhookClientId(req);
+    const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : resolveSimulationClientId(req);
     if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+      return res.status(400).json({ error: "Informe o cliente (?clientId=...)" });
     }
     const {
       type = "PURCHASE",

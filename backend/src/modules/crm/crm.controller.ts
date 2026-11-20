@@ -6,6 +6,7 @@ import { csvImporterService } from "../../services/csvImporterService.js";
 import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
 import { isScopedUser } from "../../middlewares/access.js";
+import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
 
 /**
  * Usuário restrito (CLIENT, COLLABORATOR e GESTOR com clientes atribuídos) fica
@@ -585,19 +586,16 @@ export async function markNotificationRead(req: Request, res: Response): Promise
 // SUBTAB 12: SETTINGS (uma linha de CrmSettings por cliente)
 // ----------------------------------------------------------------------
 
-/** Padrões equivalentes ao antigo mockDb.crmSettings (sem os campos customizados de demo). */
+/**
+ * Padrões da configuração do CRM. As URLs de webhook não moram mais aqui: vêm de
+ * GET /api/crm/webhooks (com o segredo do cliente). O campo fica vazio por compatibilidade.
+ */
 function defaultCrmSettings(clientId: string): MockCrmSettings {
-  const base = env.API_BASE_URL.replace(/\/+$/, "");
-  const q = `?clientId=${encodeURIComponent(clientId)}`;
   return {
     clientId,
     rfmWeights: { recency: 40, frequency: 30, monetary: 30 },
     temperatureDays: { warmDays: 14, coldDays: 45, inactiveDays: 90 },
-    webhookEndpoints: {
-      kiwify: `${base}/api/webhooks/kiwify${q}`,
-      hotmart: `${base}/api/webhooks/hotmart${q}`,
-      eduzz: `${base}/api/webhooks/eduzz${q}`,
-    },
+    webhookEndpoints: { kiwify: "", hotmart: "", eduzz: "" },
     customFieldKeys: [],
   };
 }
@@ -605,17 +603,17 @@ function defaultCrmSettings(clientId: string): MockCrmSettings {
 export async function getCrmSettings(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
   const row = await prisma.crmSettings.findUnique({ where: { clientId } });
-  res.json({ settings: row ?? defaultCrmSettings(clientId) });
+  // URLs antigas (?clientId=, sem segredo) não são mais devolvidas: a tela usa /api/crm/webhooks.
+  res.json({ settings: { ...(row ?? defaultCrmSettings(clientId)), webhookEndpoints: { kiwify: "", hotmart: "", eduzz: "" } } });
 }
 
 export async function updateCrmSettings(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
-  const { rfmWeights, temperatureDays, webhookEndpoints, customFieldKeys } = req.body;
+  const { rfmWeights, temperatureDays, customFieldKeys } = req.body;
 
   const patch: Prisma.CrmSettingsUpdateInput = {};
   if (rfmWeights) patch.rfmWeights = toJson(rfmWeights);
   if (temperatureDays) patch.temperatureDays = toJson(temperatureDays);
-  if (webhookEndpoints) patch.webhookEndpoints = toJson(webhookEndpoints);
   if (customFieldKeys) patch.customFieldKeys = toJson(customFieldKeys);
 
   const defaults = defaultCrmSettings(clientId);
@@ -626,10 +624,123 @@ export async function updateCrmSettings(req: Request, res: Response): Promise<vo
       clientId,
       rfmWeights: toJson(rfmWeights || defaults.rfmWeights),
       temperatureDays: toJson(temperatureDays || defaults.temperatureDays),
-      webhookEndpoints: toJson(webhookEndpoints || defaults.webhookEndpoints),
+      webhookEndpoints: toJson(defaults.webhookEndpoints),
       customFieldKeys: toJson(customFieldKeys || defaults.customFieldKeys),
     },
   });
 
   res.json({ success: true, settings });
+}
+
+// ----------------------------------------------------------------------
+// WEBHOOKS DE VENDA: URLs com segredo do cliente + tokens oficiais das plataformas
+// ----------------------------------------------------------------------
+
+/** Atendente (COLLABORATOR) não configura integrações. */
+function isAttendant(req: Request): boolean {
+  return (req.user as any)?.growthRole === "CLIENT_ATTENDANT";
+}
+
+/** Só os 4 últimos caracteres do token, para a tela mostrar que está cadastrado. */
+function maskSecret(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return v.length <= 4 ? "••••" : `••••${v.slice(-4)}`;
+}
+
+export function salesWebhookUrls(clientId: string, secret: string): { kiwify: string; hotmart: string; eduzz: string } {
+  const base = env.API_BASE_URL.replace(/\/+$/, "");
+  const q = `?client=${encodeURIComponent(clientId)}&key=${encodeURIComponent(secret)}`;
+  return {
+    kiwify: `${base}/api/webhooks/kiwify${q}`,
+    hotmart: `${base}/api/webhooks/hotmart${q}`,
+    eduzz: `${base}/api/webhooks/eduzz${q}`,
+  };
+}
+
+async function webhookConfigFor(clientId: string, regenerate: boolean) {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { id: true, salesWebhookSecret: true, kiwifyWebhookToken: true, hotmartHottok: true, eduzzWebhookKey: true },
+  });
+  if (!client) return null;
+  let secret = client.salesWebhookSecret;
+  if (!secret || regenerate) {
+    secret = generateWebhookSecret();
+    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: nowIso() } });
+  }
+  return {
+    urls: salesWebhookUrls(clientId, secret),
+    platformTokens: {
+      kiwify: maskSecret(client.kiwifyWebhookToken),
+      hotmart: maskSecret(client.hotmartHottok),
+      eduzz: maskSecret(client.eduzzWebhookKey),
+    },
+  };
+}
+
+/** GET /api/crm/webhooks?clientId= — URLs (gera o segredo na primeira vez) e quais tokens estão cadastrados. */
+export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
+  if (isAttendant(req)) {
+    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
+    return;
+  }
+  const clientId = getEffectiveClientId(req);
+  const cfg = clientId ? await webhookConfigFor(clientId, false) : null;
+  if (!cfg) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  res.json(cfg);
+}
+
+/** POST /api/crm/webhooks/regenerate — troca o segredo; as URLs antigas param de funcionar na hora. */
+export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
+  if (isAttendant(req)) {
+    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
+    return;
+  }
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  const cfg = clientId ? await webhookConfigFor(clientId, true) : null;
+  if (!cfg) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  res.json({ success: true, ...cfg });
+}
+
+/** PATCH /api/crm/webhooks — grava os tokens oficiais (texto vazio apaga). Nunca devolve o token. */
+export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
+  if (isAttendant(req)) {
+    res.status(403).json({ error: "Atendentes não acessam a configuração de webhooks." });
+    return;
+  }
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  const exists = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } }) : null;
+  if (!exists) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  const data: Prisma.ClientUpdateInput = {};
+  const fields = [
+    ["kiwify", "kiwifyWebhookToken"],
+    ["hotmart", "hotmartHottok"],
+    ["eduzz", "eduzzWebhookKey"],
+  ] as const;
+  for (const [key, col] of fields) {
+    const v = req.body?.[key];
+    if (v === undefined) continue;
+    if (v !== null && typeof v !== "string") {
+      res.status(400).json({ error: `Token da plataforma ${key} inválido` });
+      return;
+    }
+    const t = (v ?? "").trim();
+    if (t.length > 300) {
+      res.status(400).json({ error: `Token da plataforma ${key} muito longo` });
+      return;
+    }
+    data[col] = t || null;
+  }
+  if (Object.keys(data).length > 0) await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+  const cfg = await webhookConfigFor(clientId, false);
+  res.json({ success: true, ...cfg });
 }

@@ -103,6 +103,9 @@ import {
   markNotificationRead,
   getCrmSettings,
   updateCrmSettings,
+  getSalesWebhooks,
+  regenerateSalesWebhookSecret,
+  updateSalesWebhookTokens,
 } from "../modules/crm/crm.controller.js";
 import {
   listMediaJobs,
@@ -307,6 +310,10 @@ router.patch("/api/crm/notifications/:id/read", markNotificationRead);
 // Settings Routes
 router.get("/api/crm/settings", getCrmSettings);
 router.patch("/api/crm/settings", updateCrmSettings);
+// Webhooks de venda: URLs com segredo do cliente e tokens oficiais das plataformas
+router.get("/api/crm/webhooks", getSalesWebhooks);
+router.post("/api/crm/webhooks/regenerate", regenerateSalesWebhookSecret);
+router.patch("/api/crm/webhooks", updateSalesWebhookTokens);
 
 // Conversions & WhatsApp Triggers Routes (Negócios Locais)
 router.get("/api/crm/conversions/rules", listConversionRules);
