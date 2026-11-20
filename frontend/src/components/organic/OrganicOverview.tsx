@@ -28,6 +28,7 @@ import { GLOSSARY, kpiLabel } from './ui/glossary';
 import { Card } from './ui/Card';
 import { DataGate, EmptyState, ErrorState, PartialBadge } from './ui/StateViews';
 import { KpiCard } from './ui/KpiCard';
+import { downloadCsv } from './ui/csv';
 import { InfoTip } from './ui/InfoTip';
 import { PostCard } from './ui/PostCard';
 import { CHART_COLORS, ChartFrame, ChartLive, ChartTooltip, FORMAT_COLORS, linearScale, niceTicks, useElementWidth } from './ui/charts';
@@ -115,12 +116,14 @@ function ActionsSection({ state, onNavigateTab, onOpenDiagnostic }: {
 // 2. KPIs
 // ---------------------------------------------------------------------------
 
-function periodSubtitle(p: PeriodoInfo): string {
-  return p.comparacao ? `${p.label} · comparado com ${p.comparacao.label}` : `${p.label} · sem comparação`;
+function periodSubtitle(p: PeriodoInfo, motivo?: string | null): string {
+  return p.comparacao ? `${p.label} · comparado com ${p.comparacao.label}` : `${p.label} · sem comparação${motivo ? ` (${motivo})` : ''}`;
 }
 
 function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo }) {
   const comparadoCom = periodo.comparacao?.label ?? null;
+  const motivo = kpis.motivoSemComparacao?.texto ?? null;
+  const pg = kpis.pago;
   const s = kpis.seguidores;
   const a = kpis.alcance;
   const lAlc = kpiLabel('alcance', a.metodo);
@@ -144,7 +147,7 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
         tooltip={lSeg.tooltip}
         value={fmtInt(s.total)}
         variacao={s.variacao}
-        comparadoCom={comparadoCom}
+        comparadoCom={comparadoCom} motivo={motivo}
         sub={
           <div style={subStyle}>
             <div>
@@ -160,7 +163,7 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
         tooltip={lAlc.tooltip}
         value={fmtInt(a.valor)}
         variacao={a.variacao}
-        comparadoCom={comparadoCom}
+        comparadoCom={comparadoCom} motivo={motivo}
         sub={
           <div style={subStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -186,12 +189,43 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
           </div>
         }
       />
-      <KpiCard label={lEng.label} tooltip={lEng.tooltip} value={fmtInt(kpis.contasEngajadas.valor)} variacao={kpis.contasEngajadas.variacao} comparadoCom={comparadoCom} />
-      <KpiCard label={lViews.label} tooltip={lViews.tooltip} value={fmtInt(kpis.views.valor)} variacao={kpis.views.variacao} comparadoCom={comparadoCom} />
-      <KpiCard label={lInter.label} tooltip={lInter.tooltip} value={fmtInt(kpis.interacoes.valor)} variacao={kpis.interacoes.variacao} comparadoCom={comparadoCom} />
-      <KpiCard label={lTaxa.label} tooltip={lTaxa.tooltip} value={fmtPct(kpis.taxaEngajamento.valor, 2)} variacao={kpis.taxaEngajamento.variacao} comparadoCom={comparadoCom} />
-      <KpiCard label={lFora.label} tooltip={lFora.tooltip} value={fmtPct(kpis.foraDaBolhaPct.valor, 1)} variacao={kpis.foraDaBolhaPct.variacao} comparadoCom={comparadoCom} />
-      <KpiCard label={lToques.label} tooltip={lToques.tooltip} value={fmtInt(kpis.toquesPerfil.valor)} variacao={kpis.toquesPerfil.variacao} comparadoCom={comparadoCom} />
+      <KpiCard label={lEng.label} tooltip={lEng.tooltip} value={fmtInt(kpis.contasEngajadas.valor)} variacao={kpis.contasEngajadas.variacao} comparadoCom={comparadoCom} motivo={motivo} />
+      <KpiCard label={lViews.label} tooltip={lViews.tooltip} value={fmtInt(kpis.views.valor)} variacao={kpis.views.variacao} comparadoCom={comparadoCom} motivo={motivo} />
+      <KpiCard label={lInter.label} tooltip={lInter.tooltip} value={fmtInt(kpis.interacoes.valor)} variacao={kpis.interacoes.variacao} comparadoCom={comparadoCom} motivo={motivo} />
+      <KpiCard label={lTaxa.label} tooltip={lTaxa.tooltip} value={fmtPct(kpis.taxaEngajamento.valor, 2)} variacao={kpis.taxaEngajamento.variacao} comparadoCom={comparadoCom} motivo={motivo} />
+      <KpiCard label={lFora.label} tooltip={lFora.tooltip} value={fmtPct(kpis.foraDaBolhaPct.valor, 1)} variacao={kpis.foraDaBolhaPct.variacao} comparadoCom={comparadoCom} motivo={motivo} />
+      <KpiCard
+        label="Engajamento por seguidores"
+        tooltip="Interações ÷ média de seguidores no período. É a taxa usada como referência de mercado (benchmarks de 1% a 3%); a taxa de engajamento acima divide pelo alcance e por isso é maior."
+        value={fmtPct(kpis.taxaPorSeguidores.valor, 2)}
+        variacao={kpis.taxaPorSeguidores.variacao}
+        comparadoCom={comparadoCom}
+        motivo={motivo}
+        sub={kpis.taxaPorSeguidores.baseSeguidores != null ? `Base: ${fmtInt(kpis.taxaPorSeguidores.baseSeguidores)} seguidores` : undefined}
+      />
+      {pg && (
+        <KpiCard
+          label="Alcance orgânico (sem anúncios)"
+          tooltip="Alcance da conta menos a parcela atribuída a anúncios (media_product_type = AD). Com alcance diário somado, vale a mesma ressalva do alcance total."
+          value={fmtInt(pg.alcanceOrganico)}
+          variacao={pg.variacaoAlcanceOrganico}
+          comparadoCom={comparadoCom}
+          motivo={motivo}
+          sub={`Pago: ${fmtInt(pg.alcancePago)}`}
+        />
+      )}
+      {pg && (
+        <KpiCard
+          label="Views orgânicas (sem anúncios)"
+          tooltip="Visualizações da conta menos as de anúncios (media_product_type = AD)."
+          value={fmtInt(pg.viewsOrganico)}
+          variacao={pg.variacaoViewsOrganico}
+          comparadoCom={comparadoCom}
+          motivo={motivo}
+          sub={`Pago: ${fmtInt(pg.viewsPago)}`}
+        />
+      )}
+      <KpiCard label={lToques.label} tooltip={lToques.tooltip} value={fmtInt(kpis.toquesPerfil.valor)} variacao={kpis.toquesPerfil.variacao} comparadoCom={comparadoCom} motivo={motivo} />
     </div>
   );
 }
@@ -202,7 +236,7 @@ function KpiSection({ state }: { state: ApiState }) {
   return (
     <Card
       title="Resumo do período"
-      subtitle={p ? periodSubtitle(p) : undefined}
+      subtitle={p ? periodSubtitle(p, state.data?.kpis.motivoSemComparacao?.codigo === 'periodo_sem_comparacao' ? state.data.kpis.motivoSemComparacao.texto : null) : undefined}
       badge={
         p && (parcial || p.incluiProvisorios) ? (
           <span style={{ display: 'inline-flex', gap: 'var(--o-s2)', flexWrap: 'wrap' }}>
@@ -220,6 +254,33 @@ function KpiSection({ state }: { state: ApiState }) {
         {(d) => (
           <>
             <KpiGrid kpis={d.kpis} periodo={d.periodo} />
+            <div style={{ marginTop: 'var(--o-s3)' }}>
+              <button
+                type="button"
+                className="o-btn o-btn--ghost no-print"
+                disabled={d.serieDiaria.length === 0}
+                onClick={() =>
+                  downloadCsv<SerieDiariaItem>(`serie-diaria-${d.periodo.de}-a-${d.periodo.ate}.csv`, d.serieDiaria, [
+                    { header: 'Data', value: (r) => r.data },
+                    { header: 'Alcance (diário)', value: (r) => r.alcance },
+                    { header: 'Views', value: (r) => r.views },
+                    { header: 'Interações', value: (r) => r.interacoes },
+                    { header: 'Contas engajadas', value: (r) => r.contasEngajadas },
+                    { header: 'Toques no perfil', value: (r) => r.toquesPerfil },
+                    { header: 'Alcance fora dos seguidores (%)', value: (r) => r.foraDaBolhaPct },
+                    { header: 'Alcance pago', value: (r) => r.alcancePago },
+                    { header: 'Views pagas', value: (r) => r.viewsPago },
+                    { header: 'Total de seguidores', value: (r) => r.seguidoresTotal },
+                    { header: 'Novos seguidores', value: (r) => r.novosSeguidores },
+                    { header: 'Deixaram de seguir', value: (r) => r.perdidos },
+                    { header: 'Saldo', value: (r) => r.saldo },
+                    { header: 'Provisório', value: (r) => (r.provisorio ? 'sim' : 'não') },
+                  ])
+                }
+              >
+                Exportar CSV da série diária
+              </button>
+            </div>
             {d.periodo.incluiProvisorios && (
               <p className="o-muted" style={{ margin: 'var(--o-s3) 0 0', fontSize: 'var(--o-fs-sm)' }}>
                 Os 2 dias mais recentes podem mudar (até 48 h).

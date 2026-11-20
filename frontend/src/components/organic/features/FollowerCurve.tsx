@@ -225,6 +225,18 @@ export function FollowerCurve() {
               ) : (
                 <>
                   {validos.length <= 1 && <p className="o-small o-muted">Mais dias necessários para desenhar a curva do total; abaixo, o saldo diário.</p>}
+                  {(() => {
+                    const tot = validos.map((q) => q.total as number);
+                    if (tot.length < 2) return null;
+                    const lo = Math.min(...tot);
+                    const hi = Math.max(...tot);
+                    const range = hi - lo;
+                    const pad = range > 0 ? range * 0.05 : Math.max(1, Math.abs(hi) * 0.01);
+                    const eixoMin = Math.ceil(lo - pad);
+                    return eixoMin > 0 ? (
+                      <p className="o-xs o-muted">Atenção: o eixo do total de seguidores começa em {fmtInt(eixoMin)}, não em zero. Uma variação pequena parece maior no desenho do que é de fato ({fmtSigned(range)} seguidores entre o menor e o maior valor).</p>
+                    ) : null;
+                  })()}
                   {saldoTodoZero && <p className="o-small o-muted">Sem variação de seguidores no período.</p>}
                   {(() => { const ult = d.pontos.filter((q) => q.saldo !== null).pop(); const fim = d.pontos[d.pontos.length - 1]; return ult && fim && ult.data < fim.data ? <p className="o-xs o-muted">Novos e deixaram de seguir vão até {fmtDateBR(ult.data)}: a Meta entrega esses números com até 48 h de atraso. O total de seguidores é lido a cada 15 min.</p> : null; })()}
                   <ChartFrame

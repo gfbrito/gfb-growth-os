@@ -13,12 +13,13 @@ import { logger } from "../../utils/logger.js";
 import type { TokenStatusRow } from "./organic.domain.js";
 import { getTokenStatus } from "./organic.repo.js";
 
-export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION || "v20.0";
+/** Configurable via META_GRAPH_API_VERSION (default v22.0; see config/env.ts). */
+export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION || "v22.0";
 const GRAPH_HOST = "graph.facebook.com";
 const GRAPH_BASE = `https://${GRAPH_HOST}/${GRAPH_API_VERSION}`;
 const CALL_TIMEOUT_MS = 30_000;
 
-export type GraphErrorKind = "token" | "rate_limit" | "permission" | "not_found" | "other";
+export type GraphErrorKind = "token" | "rate_limit" | "permission" | "not_found" | "transient" | "other";
 
 export class GraphError extends Error {
   code?: number;
@@ -49,6 +50,8 @@ export function classifyGraphError(code: number | undefined, subcode: number | u
   if (code === 10 || (code !== undefined && code >= 200 && code <= 299)) return "permission";
   if (code === 100 && /does not exist/i.test(message)) return "not_found";
   if (httpStatus === 429) return "rate_limit";
+  // Temporary failures on Meta's side: "An unknown error occurred" (code 1), "service temporarily unavailable" (code 2), HTTP 5xx.
+  if (code === 1 || code === 2 || (httpStatus !== undefined && httpStatus >= 500)) return "transient";
   void subcode;
   return "other";
 }
@@ -61,6 +64,16 @@ const SLOW_GAP_MS = 2_000;
 const MAX_PAUSE_MS = 5 * 60_000;
 const USAGE_STALE_MS = 5 * 60_000;
 const RATE_LIMIT_BACKOFF_MS = [5_000, 20_000, 60_000];
+/** Transient errors (5xx, code 1/2, network, timeout): 2 retries, 2 s and 6 s. Only for GET (a repeated POST could duplicate). */
+export const TRANSIENT_BACKOFF_MS = [2_000, 6_000];
+
+/** Delay before the next attempt (0-based `attempt` = retries already done), or null to give up. Pure. */
+export function retryDelayMs(err: unknown, method: "GET" | "POST", attempt: number): number | null {
+  if (!(err instanceof GraphError)) return null;
+  if (err.kind === "rate_limit") return RATE_LIMIT_BACKOFF_MS[attempt] ?? null;
+  if (err.kind === "transient" && method === "GET") return TRANSIENT_BACKOFF_MS[attempt] ?? null;
+  return null;
+}
 
 const throttle = { lastCallAt: 0, usagePct: 0, usageAt: 0, pauseUntil: 0 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -164,7 +177,7 @@ async function requestOnce<T>(method: "GET" | "POST", path: string, token: strin
   } catch (err) {
     const e = err as Error;
     const msg = e?.name === "TimeoutError" ? "Tempo esgotado ao chamar a Meta (30 s)" : `Falha de rede ao chamar a Meta: ${e?.message || String(err)}`;
-    throw new GraphError(msg, "other");
+    throw new GraphError(msg, "transient");
   }
   applyUsage(res.headers);
   const text = await res.text().catch(() => "");
@@ -193,9 +206,12 @@ async function request<T>(method: "GET" | "POST", path: string, token: string, p
     try {
       return await requestOnce<T>(method, path, token, params);
     } catch (err) {
-      if (err instanceof GraphError && err.kind === "rate_limit" && attempt < RATE_LIMIT_BACKOFF_MS.length) {
-        const ms = RATE_LIMIT_BACKOFF_MS[attempt];
-        logger.warn({ code: err.code, retryInS: ms / 1000, err: err.message }, "Graph API: limite de chamadas, tentando de novo");
+      const ms = retryDelayMs(err, method, attempt);
+      if (ms !== null && err instanceof GraphError) {
+        logger.warn(
+          { code: err.code, kind: err.kind, retryInS: ms / 1000, err: err.message },
+          err.kind === "rate_limit" ? "Graph API: limite de chamadas, tentando de novo" : "Graph API: erro temporário, tentando de novo"
+        );
         await sleep(ms);
         continue;
       }

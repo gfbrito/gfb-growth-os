@@ -28,6 +28,13 @@ export interface PeriodoInfo {
 export interface KpiNum { valor: number | null; variacao: Variacao | null; }
 export interface KpiUnico extends KpiNum { metodo: MetodoAlcance; }
 export interface ConcentracaoDTO { pct: number; postId: string; permalink: string | null; nPosts: number; }
+export type MotivoSemComparacaoCodigo = 'periodo_sem_comparacao' | 'cobertura_baixa' | 'metodo_diferente';
+export interface MotivoSemComparacao { codigo: MotivoSemComparacaoCodigo; texto: string; }
+export interface KpiPagoDTO {
+  metodo: MetodoAlcance;
+  alcancePago: number | null; alcanceOrganico: number | null; variacaoAlcanceOrganico: Variacao | null;
+  viewsPago: number | null; viewsOrganico: number | null; variacaoViewsOrganico: Variacao | null;
+}
 export interface OrganicKpisDTO {
   seguidores: { total: number | null; totalEm: string | null; ganhos: number | null; perdidos: number | null; saldo: number | null; variacao: Variacao | null };
   alcance: KpiUnico & { medianaPorPost: number | null; nPosts: number; concentracao: ConcentracaoDTO | null };
@@ -37,6 +44,9 @@ export interface OrganicKpisDTO {
   taxaEngajamento: KpiUnico;               // %, 2 decimals
   foraDaBolhaPct: KpiUnico;                // %, 1 decimal
   toquesPerfil: KpiNum;
+  taxaPorSeguidores: KpiNum & { baseSeguidores: number | null };
+  pago: KpiPagoDTO | null;                 // only with ORGANIC_SPLIT_PAID=1 on the server
+  motivoSemComparacao: MotivoSemComparacao | null;
 }
 
 export interface PerfilDTO { username: string; followersCount: number | null; mediaCount: number | null; }
@@ -55,6 +65,7 @@ export interface SerieDiariaItem {
   data: string;
   alcance: number | null; views: number | null; interacoes: number | null; contasEngajadas: number | null;
   toquesPerfil: number | null; foraDaBolhaPct: number | null;
+  alcancePago: number | null; viewsPago: number | null; seguidoresTotal: number | null;
   novosSeguidores: number | null; perdidos: number | null; saldo: number | null;
   provisorio: boolean;
 }
@@ -216,6 +227,14 @@ export interface DesempenhoResponse {
   resumoSemanas: { cumpridas: number; completas: number };
 }
 
+export interface BoletimExtras {
+  topAlcance: PostDTO[];
+  reels: { n: number; viewsTotal: number | null; tempoMedioAssistidoS: number | null; maisViews: PostDTO | null } | null;
+  stories: { n: number; alcanceMedio: number | null; saidaPct: number | null } | null;
+  melhorHorario: { descricao: string; n: number } | null;
+  avisos: string[];
+}
+
 export interface BoletimResponse {
   mes: string;                                     // "2026-10"
   rotuloMes: string;                               // "outubro de 2026"
@@ -226,6 +245,7 @@ export interface BoletimResponse {
   temaCampeao: { tema: string; medianaAlcance: number; n: number } | null;
   motivoSemTema: string | null;
   semanas: { cumpridas: number; completas: number };   // ISO weeks fully inside the month
+  extras: BoletimExtras;
   emitidoEm: string;                               // ISO
 }
 

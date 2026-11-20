@@ -18,6 +18,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { env } from "../../config/env.js";
 import {
   GraphError,
   TOKEN_INVALID_MESSAGE,
@@ -116,7 +117,7 @@ function addCheck(ctx: Ctx, nome: string, status: SyncCheck["status"], detalhes:
 }
 
 function kindLabel(k: string): string {
-  return k === "rate_limit" ? "limite de chamadas" : k === "permission" ? "sem permissão" : k === "not_found" ? "não encontrado" : k === "token" ? "token" : "outros";
+  return k === "rate_limit" ? "limite de chamadas" : k === "permission" ? "sem permissão" : k === "not_found" ? "não encontrado" : k === "token" ? "token" : k === "transient" ? "erro temporário da Meta" : "outros";
 }
 function summarizeKinds(m: Map<string, number>): string {
   return [...m.entries()].map(([k, n]) => `${n} ${kindLabel(k)}`).join(", ");
@@ -166,6 +167,16 @@ async function insightsWithFallback(
     }
   }
   throw lastErr;
+}
+
+/**
+ * Paid slice (media_product_type = AD) of a total_value breakdown result.
+ * null = Meta returned no breakdown rows (unknown, not zero); 0 = rows exist but none is AD.
+ */
+export function paidSlice(metric: any): number | null {
+  const res = breakdownResults(metric);
+  if (!Object.keys(res).length) return null;
+  return res.AD ?? 0;
 }
 
 /** Results of a total_value breakdown: { DIMENSION: value }. */
@@ -750,6 +761,8 @@ async function stageDaily(ctx: Ctx, recentOnly = false): Promise<void> {
         reachNonFollower?: number | null;
         newFollowers?: number | null;
         lostFollowers?: number | null;
+        reachPaid?: number | null;
+        viewsPaid?: number | null;
       } = {};
       let anyOk = false;
 
@@ -785,6 +798,18 @@ async function stageDaily(ctx: Ctx, recentOnly = false): Promise<void> {
         await rethrowFatal(ctx, err);
         bump(failures, err);
       }
+      if (env.ORGANIC_SPLIT_PAID) {
+        // Optional: a refusal or error leaves reach_paid/views_paid null (current behaviour, nothing is counted as failure).
+        try {
+          const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "reach,views", breakdown: "media_product_type", ...janela });
+          const byName = new Map<string, any>((r.data || []).map((m: any) => [String(m?.name), m]));
+          v.reachPaid = paidSlice(byName.get("reach"));
+          v.viewsPaid = paidSlice(byName.get("views"));
+        } catch (err) {
+          await rethrowFatal(ctx, err);
+          logger.warn({ clientId: ctx.clientId, dia, err: errMsg(err) }, "Orgânico: breakdown media_product_type indisponível, mantendo só o total");
+        }
+      }
       let followsOk = false;
       try {
         const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "follows_and_unfollows", breakdown: "follow_type", ...janela });
@@ -817,6 +842,8 @@ async function stageDaily(ctx: Ctx, recentOnly = false): Promise<void> {
         reachNonFollower: null,
         newFollowers: null,
         lostFollowers: null,
+        reachPaid: null,
+        viewsPaid: null,
         ...v,
       };
       if (!followsOk) {
@@ -854,7 +881,8 @@ async function stageDaily(ctx: Ctx, recentOnly = false): Promise<void> {
 // ---------------------------------------------------------------------------
 // Stage: unique-account totals per period window (data.totaisPeriodo)
 // ---------------------------------------------------------------------------
-const MAX_WINDOW_DAYS = 30;
+/** Meta refuses unique-reach windows above 30 days ("There cannot be more than 30 days"); ORGANIC_MAX_WINDOW_DAYS lets ops raise it after testing. */
+const MAX_WINDOW_DAYS = env.ORGANIC_MAX_WINDOW_DAYS;
 const TOTAIS_KEEP_DAYS = 120;
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS) + 1;
@@ -864,13 +892,13 @@ function isFullMonth(from: string, to: string): boolean {
 }
 
 /** Windows of every PeriodKey ≠ todo (current and comparison), ≤30 days, deduplicated. */
-export function periodWindows(today: string): Array<{ from: string; to: string }> {
+export function periodWindows(today: string, maxDays: number = MAX_WINDOW_DAYS): Array<{ from: string; to: string }> {
   const out = new Map<string, { from: string; to: string }>();
   for (const key of PERIOD_KEYS) {
     if (key === "todo") continue;
     const r = resolvePeriod(key, null, today);
     for (const w of [{ from: r.from, to: r.to }, r.prev]) {
-      if (!w || daysBetween(w.from, w.to) > MAX_WINDOW_DAYS) continue;
+      if (!w || daysBetween(w.from, w.to) > maxDays) continue;
       out.set(`${w.from}|${w.to}`, w);
     }
   }
@@ -890,7 +918,7 @@ async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void
       guard(ctx);
       const k = `${w.from}|${w.to}`;
       const prev = stored[k];
-      if (prev && w.to < addDays(today, -2) && prev.collectedAt > brtDayStart(addDays(w.to, 3)).toISOString()) {
+      if (prev && (!env.ORGANIC_SPLIT_PAID || prev.reachPaid != null) && w.to < addDays(today, -2) && prev.collectedAt > brtDayStart(addDays(w.to, 3)).toISOString()) {
         finais++;
         continue;
       }
@@ -902,6 +930,7 @@ async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void
         reachFollower: null,
         reachNonFollower: null,
         reachUnknown: null,
+        ...(env.ORGANIC_SPLIT_PAID ? { reachPaid: null } : {}),
         accountsEngaged: null,
         collectedAt: new Date().toISOString(),
       };
@@ -920,6 +949,15 @@ async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void
         await rethrowFatal(ctx, err);
         bump(failures, err);
       }
+      if (env.ORGANIC_SPLIT_PAID) {
+        try {
+          const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "reach", breakdown: "media_product_type", ...janela });
+          t.reachPaid = paidSlice((r.data || [])[0]);
+        } catch (err) {
+          await rethrowFatal(ctx, err);
+          logger.warn({ clientId: ctx.clientId, janela: k, err: errMsg(err) }, "Orgânico: alcance pago da janela indisponível");
+        }
+      }
       try {
         const r = await graphGet(`${ctx.igUserId}/insights`, ctx.token, { metric: "accounts_engaged", ...janela });
         t.accountsEngaged = num((r.data || [])[0]?.total_value?.value);
@@ -931,8 +969,8 @@ async function stagePeriodTotals(ctx: Ctx, data: OrganicStoreData): Promise<void
       if (!anyOk) continue;
       // Keep the values of a previous successful collection when one of the calls failed now
       if (prev) {
-        for (const f of ["reach", "reachFollower", "reachNonFollower", "reachUnknown", "accountsEngaged"] as const) {
-          if (t[f] === null && prev[f] !== null) t[f] = prev[f];
+        for (const f of ["reach", "reachFollower", "reachNonFollower", "reachUnknown", "reachPaid", "accountsEngaged"] as const) {
+          if (t[f] == null && prev[f] != null) t[f] = prev[f];
         }
       }
       stored[k] = t;

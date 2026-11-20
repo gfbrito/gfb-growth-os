@@ -55,6 +55,8 @@ import {
   formatosTotais,
   melhorHorario,
   descreverMelhor,
+  resumoReels,
+  resumoStories,
   compararFormatos,
   curvaSeguidores,
   metasDTO,
@@ -92,6 +94,7 @@ import type {
   StatusComentarioResponse,
   DesempenhoResponse,
   BoletimResponse,
+  BoletimExtras,
   DiagnosticoResponse,
   TokenStatusDTO,
   SyncStatusResponse,
@@ -347,6 +350,9 @@ router.get(`${BASE}/visao-geral`, asyncHandler(async (req, res) => {
       contasEngajadas: r?.engagedAccounts ?? null,
       toquesPerfil: r?.profileLinksTaps ?? null,
       foraDaBolhaPct: r && r.reach != null && r.reach > 0 && r.reachNonFollower != null ? round((r.reachNonFollower / r.reach) * 100, 1) : null,
+      alcancePago: r?.reachPaid ?? null,
+      viewsPago: r?.viewsPaid ?? null,
+      seguidoresTotal: r?.followersCount ?? null,
       novosSeguidores: novos,
       perdidos,
       saldo: novos != null && perdidos != null ? novos - perdidos : null,
@@ -874,12 +880,34 @@ router.get(`${BASE}/boletim/:mes`, asyncHandler(async (req, res) => {
   const [y, m] = mes.split("-").map(Number);
   const rotuloMes = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 15)));
 
+  const stMes = st.stories.filter((s) => brtDate(s.postedAt) >= de && brtDate(s.postedAt) <= ate);
+  const { posts: p90, janela: j90 } = posts90(p);
+  const mh = melhorHorario(p90, "TODOS", j90);
+  const kp = kpisDe(p);
+  const avisos: string[] = [];
+  if (kp.alcance.metodo === "soma_diaria" && range.days > 30) {
+    avisos.push(
+      `Mês de ${range.days} dias: a Meta só calcula alcance único em janelas de até 30 dias. O alcance mostrado é a soma dos alcances diários (a mesma pessoa conta mais de uma vez) e não é comparado com o mês anterior. Para o resultado do mês, use as visualizações.`
+    );
+  }
+  if (kp.pago) avisos.push("Alcance e visualizações da conta incluem anúncios; veja a divisão entre orgânico e pago nos indicadores.");
+  const extras: BoletimExtras = {
+    topAlcance: p.postsPeriodo
+      .filter((x) => x.reach != null && x.reach > 0)
+      .sort((a, c) => (c.reach ?? 0) - (a.reach ?? 0))
+      .slice(0, 3),
+    reels: resumoReels(p.postsPeriodo),
+    stories: resumoStories(stMes),
+    melhorHorario: mh.melhor ? { descricao: descreverMelhor(mh.melhor), n: mh.melhor.n } : null,
+    avisos,
+  };
+
   const body: BoletimResponse = {
     mes,
     rotuloMes,
     perfil: p.data?.username || p.ctx.igUsername,
     periodo: p.periodo,
-    kpis: kpisDe(p),
+    kpis: kp,
     top3,
     temaCampeao: campeao,
     motivoSemTema: campeao
@@ -888,6 +916,7 @@ router.get(`${BASE}/boletim/:mes`, asyncHandler(async (req, res) => {
         ? "Nenhum tema configurado para este perfil."
         : "Nenhum tema teve 3 ou mais posts no mês.",
     semanas: resumoSemanas(semanasMes),
+    extras,
     emitidoEm: new Date().toISOString(),
   };
   res.json(body);

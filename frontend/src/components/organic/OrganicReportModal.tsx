@@ -7,7 +7,7 @@ import { DataGate, PartialBadge } from './ui/StateViews';
 import { KpiCard } from './ui/KpiCard';
 import { PostCard } from './ui/PostCard';
 import { kpiLabel } from './ui/glossary';
-import { TZ, fmtInt, fmtPct, fmtSigned, fmtDateTimeBRT, DASH } from './ui/format';
+import { TZ, fmtDec, fmtInt, fmtPct, fmtSigned, fmtDateTimeBRT, DASH } from './ui/format';
 
 interface MesOpcao { value: string; label: string; }
 
@@ -66,7 +66,7 @@ function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string
         </div>
         <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text-2)', textAlign: 'right' }}>
           <div>Período: {b.periodo.label}</div>
-          <div>Comparado com: {comp ?? 'sem comparação'}</div>
+          <div>Comparado com: {comp ?? `sem comparação${k.motivoSemComparacao ? ` (${k.motivoSemComparacao.texto})` : ''}`}</div>
           <div>Emitido em {fmtDateTimeBRT(b.emitidoEm)} (horário de Brasília)</div>
         </div>
       </header>
@@ -77,6 +77,12 @@ function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string
             <PartialBadge tone="warn">Dados em {cob.diasComDados} de {cob.diasNoPeriodo} dias do mês</PartialBadge>
           )}
           {b.periodo.incluiProvisorios && <PartialBadge tone="info">Inclui dias com números provisórios</PartialBadge>}
+        </div>
+      )}
+
+      {b.extras.avisos.length > 0 && (
+        <div className="o-stack">
+          {b.extras.avisos.map((a) => <PartialBadge key={a} tone="warn">{a}</PartialBadge>)}
         </div>
       )}
 
@@ -101,6 +107,13 @@ function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string
           />
           <KpiCard label={ce.label} tooltip={ce.tooltip} value={fmtInt(k.contasEngajadas.valor)} variacao={k.contasEngajadas.variacao} comparadoCom={comp} />
           <KpiCard label={inter.label} tooltip={inter.tooltip} value={fmtInt(k.interacoes.valor)} variacao={k.interacoes.variacao} comparadoCom={comp} />
+          <KpiCard
+            label="Engajamento por seguidores"
+            tooltip="Interações ÷ média de seguidores no período; referência de mercado de 1% a 3%."
+            value={fmtPct(k.taxaPorSeguidores.valor, 2)}
+            variacao={k.taxaPorSeguidores.variacao}
+            comparadoCom={comp}
+          />
           <KpiCard label={taxa.label} tooltip={taxa.tooltip} value={fmtPct(k.taxaEngajamento.valor, 2)} variacao={k.taxaEngajamento.variacao} comparadoCom={comp} />
           <KpiCard label={fora.label} tooltip={fora.tooltip} value={fmtPct(k.foraDaBolhaPct.valor, 1)} variacao={k.foraDaBolhaPct.variacao} comparadoCom={comp} />
           <KpiCard label={views.label} tooltip={views.tooltip} value={fmtInt(k.views.valor)} variacao={k.views.variacao} comparadoCom={comp} />
@@ -119,6 +132,45 @@ function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName: string
           <div className="o-grid">
             {b.top3.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="intencao" compact />)}
           </div>
+        )}
+      </section>
+
+      <section aria-labelledby="bol-extras">
+        <h4 id="bol-extras" className="o-label" style={{ margin: '0 0 8px' }}>Reels, Stories e melhor horário</h4>
+        <div className="o-grid">
+          <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
+            <div className="o-label">Reels</div>
+            {b.extras.reels ? (
+              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+                {fmtInt(b.extras.reels.n)} {plural(b.extras.reels.n, 'Reel', 'Reels')} · {fmtInt(b.extras.reels.viewsTotal)} views
+                {b.extras.reels.tempoMedioAssistidoS != null ? ` · tempo médio assistido ${fmtDec(b.extras.reels.tempoMedioAssistidoS, 1)} s` : ''}
+                {b.extras.reels.maisViews ? ` · mais visto: ${fmtInt(b.extras.reels.maisViews.views)} views` : ''}
+              </div>
+            ) : <div className="o-muted">Nenhum Reel no mês.</div>}
+          </div>
+          <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
+            <div className="o-label">Stories</div>
+            {b.extras.stories ? (
+              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+                {fmtInt(b.extras.stories.n)} {plural(b.extras.stories.n, 'Story', 'Stories')} · alcance médio {fmtInt(b.extras.stories.alcanceMedio)}
+                {b.extras.stories.saidaPct != null ? ` · taxa de saída ${fmtPct(b.extras.stories.saidaPct, 1)}` : ''}
+              </div>
+            ) : <div className="o-muted">Sem Stories guardados no mês.</div>}
+          </div>
+          <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
+            <div className="o-label">Melhor horário (últimos 90 dias)</div>
+            {b.extras.melhorHorario ? (
+              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>{b.extras.melhorHorario.descricao} (correlação, não causa)</div>
+            ) : <div className="o-muted">Amostra pequena demais para indicar um horário.</div>}
+          </div>
+        </div>
+        {b.extras.topAlcance.length > 0 && (
+          <>
+            <p className="o-muted" style={{ margin: '12px 0 8px', fontSize: 'var(--o-fs-sm)' }}>Publicações com maior alcance no mês.</p>
+            <div className="o-grid">
+              {b.extras.topAlcance.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="alcance" compact />)}
+            </div>
+          </>
         )}
       </section>
 

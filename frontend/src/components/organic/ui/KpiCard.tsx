@@ -4,7 +4,7 @@ import { fmtVariacao } from './format';
 import { InfoTip } from './InfoTip';
 
 /** Arrow + sign + text, never color-only. */
-export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean; neutral?: boolean; comparadoCom?: string | null }) {
+export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean; neutral?: boolean; comparadoCom?: string | null; motivo?: string | null }) {
   const { texto, direcao } = fmtVariacao(p.variacao);
   const positiveIsGood = p.positiveIsGood ?? true;
   if (direcao === 'none') {
@@ -12,6 +12,7 @@ export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean;
       <span className="o-var o-var--none">
         <Minus size={12} aria-hidden="true" />
         {texto}
+        {p.motivo && <span className="o-var-cmp" style={{ whiteSpace: 'normal' }} title={p.motivo}>: {p.motivo}</span>}
       </span>
     );
   }
@@ -34,7 +35,7 @@ export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean;
 
 export function KpiCard(p: {
   label: string; tooltip: string; value: string; variacao?: Variacao | null; positiveIsGood?: boolean;
-  neutral?: boolean; comparadoCom?: string | null; sub?: React.ReactNode; badge?: React.ReactNode;
+  neutral?: boolean; comparadoCom?: string | null; motivo?: string | null; sub?: React.ReactNode; badge?: React.ReactNode;
 }) {
   return (
     <div className="o-kpi">
@@ -44,7 +45,7 @@ export function KpiCard(p: {
       </div>
       <div className="o-kpi-value">{p.value}</div>
       {p.variacao !== undefined && (
-        <VarTag variacao={p.variacao} positiveIsGood={p.positiveIsGood} neutral={p.neutral} comparadoCom={p.comparadoCom} />
+        <VarTag variacao={p.variacao} positiveIsGood={p.positiveIsGood} neutral={p.neutral} comparadoCom={p.comparadoCom} motivo={p.motivo} />
       )}
       {p.sub !== undefined && <div className="o-kpi-sub">{p.sub}</div>}
       {p.badge !== undefined && <div className="o-row">{p.badge}</div>}

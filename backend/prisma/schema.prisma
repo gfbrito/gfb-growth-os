@@ -905,6 +905,9 @@ model OrganicDailyMetric {
   profileLinksTaps Int?      @map("profile_links_taps")
   newFollowers     Int?      @map("new_followers")
   lostFollowers    Int?      @map("lost_followers")
+  /// Parcela paga (media_product_type=AD) do alcance/views do dia; só preenchida com ORGANIC_SPLIT_PAID=1
+  reachPaid        Int?      @map("reach_paid")
+  viewsPaid        Int?      @map("views_paid")
   /// Snapshot de followers_count no dia (última sync do dia vence)
   followersCount   Int?      @map("followers_count")
   followersCountAt DateTime? @map("followers_count_at") @db.Timestamptz(3)

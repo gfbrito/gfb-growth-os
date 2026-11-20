@@ -62,6 +62,7 @@ export interface PeriodUniqueTotals {
   reachFollower: number | null;       // breakdown follow_type FOLLOWER
   reachNonFollower: number | null;    // breakdown follow_type NON_FOLLOWER
   reachUnknown: number | null;        // breakdown follow_type UNKNOWN (if returned)
+  reachPaid?: number | null;          // reach with breakdown media_product_type, slice AD (ORGANIC_SPLIT_PAID=1 only)
   accountsEngaged: number | null;     // accounts_engaged, total_value, same window
   collectedAt: string;                // ISO
 }
@@ -76,6 +77,8 @@ export interface DailyMetricRow {
   profileLinksTaps: number | null;    // null when Meta returned no value
   newFollowers: number | null;        // follows_and_unfollows FOLLOWER; null if call failed
   lostFollowers: number | null;       // follows_and_unfollows NON_FOLLOWER; null if call failed
+  reachPaid: number | null;           // slice AD of reach (media_product_type); null when the split is off or the call failed
+  viewsPaid: number | null;           // slice AD of views
   followersCount: number | null;      // snapshot of followers_count taken on that BRT day (last sync of the day wins)
   followersCountAt: string | null;    // ISO time of that snapshot
   isProvisional: boolean;             // date >= today-2 (Meta may still adjust)
