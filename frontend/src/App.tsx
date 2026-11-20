@@ -12,22 +12,13 @@ import {
   Bell,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
-import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
-import { LeadNotifyAdmin } from './components/LeadNotifyAdmin';
-import { ClientRegistration } from './components/ClientRegistration';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
-import { ClientDashboard } from './components/ClientDashboard';
-import { ClientReports } from './components/ClientReports';
-import { ClientCrm } from './components/ClientCrm';
-import { ClientWhatsApp } from './components/ClientWhatsApp';
-import { ClientMedia } from './components/ClientMedia';
-import { ClientMiniClickUp } from './components/ClientMiniClickUp';
-import { TaskBoard } from './components/tasks/TaskBoard';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
 import { readStored, writeStored } from './storage';
+import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
 import {
   type AuthUser,
@@ -39,6 +30,7 @@ import {
   writeActiveClientCookie,
   logout,
 } from './auth';
+import { activateOnKey } from './components/ui/clickable';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -62,6 +54,27 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
+
+const UsersAdmin = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.UsersAdmin })));
+const ChangePasswordModal = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.ChangePasswordModal })));
+const LeadNotifyAdmin = lazyWithReload(() => import('./components/LeadNotifyAdmin').then(m => ({ default: m.LeadNotifyAdmin })));
+const ClientRegistration = lazyWithReload(() => import('./components/ClientRegistration').then(m => ({ default: m.ClientRegistration })));
+const ClientDashboard = lazyWithReload(() => import('./components/ClientDashboard').then(m => ({ default: m.ClientDashboard })));
+const ClientReports = lazyWithReload(() => import('./components/ClientReports').then(m => ({ default: m.ClientReports })));
+const ClientCrm = lazyWithReload(() => import('./components/ClientCrm').then(m => ({ default: m.ClientCrm })));
+const ClientWhatsApp = lazyWithReload(() => import('./components/ClientWhatsApp').then(m => ({ default: m.ClientWhatsApp })));
+const ClientMedia = lazyWithReload(() => import('./components/ClientMedia').then(m => ({ default: m.ClientMedia })));
+const ClientMiniClickUp = lazyWithReload(() => import('./components/ClientMiniClickUp').then(m => ({ default: m.ClientMiniClickUp })));
+const TaskBoard = lazyWithReload(() => import('./components/tasks/TaskBoard').then(m => ({ default: m.TaskBoard })));
+
+/** Fallback único das telas carregadas sob demanda. */
+function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
+  return (
+    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+      {label}
+    </div>
+  );
+}
 
 type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'new-client' | 'edit-client' | 'client-portal';
 
@@ -203,6 +216,42 @@ export function App({ user }: { user: AuthUser }) {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleTabsKey],
+  );
+
+  // "Conversar no chat" do CRM: abre (ou cria) a conversa no backend e leva para WhatsApp > Chat
+  const [chatTarget, setChatTarget] = useState<{
+    leadId?: string; conversationId?: string; name?: string; phone?: string; returnTo?: { crmSubTab: string; leadId?: string };
+  } | null>(null);
+  const handleOpenChat = useCallback(
+    async (p: { leadId?: string; name: string; phone: string; prefillText?: string; returnTo?: { crmSubTab: CrmSubTab; leadId?: string } }) => {
+      if (!activeClient?.id) return;
+      if (!visibleTabs.includes('whatsapp')) {
+        toast.error('Seu acesso não inclui a área de WhatsApp.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/whatsapp/chats/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: activeClient.id, leadId: p.leadId, phone: p.phone, contactName: p.name }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(
+            data.error === 'NO_CONNECTED_INSTANCE'
+              ? 'Nenhum chip conectado. Conecte um chip no menu WhatsApp antes de iniciar conversas.'
+              : data.message || (typeof data.error === 'string' ? data.error : 'Não foi possível abrir a conversa.'),
+          );
+          return;
+        }
+        setChatTarget({ ...p, conversationId: data.conversation?.id });
+        goToTab('whatsapp', 'chat');
+      } catch {
+        toast.error('Sem conexão com o servidor. Tente de novo.');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeClient?.id, visibleTabsKey, goToTab],
   );
 
   // "Abrir onde resolver" das tarefas: o drawer dispara 'growth_navigate' com o link.
@@ -384,7 +433,7 @@ export function App({ user }: { user: AuthUser }) {
           >
             <TrendingUp size={20} color="var(--accent-green)" />
           </div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>Olá, {user.name}</h1>
+          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
           </p>
@@ -399,6 +448,18 @@ export function App({ user }: { user: AuthUser }) {
 
   return (
     <div className="app-root" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+      {agencyView === 'client-portal' && activeClient && (
+        <a
+          className="skip-link"
+          href="#client-main"
+          onClick={(e) => {
+            e.preventDefault();
+            document.getElementById('client-main')?.focus();
+          }}
+        >
+          Pular para o conteúdo
+        </a>
+      )}
       {/* Global Top Navbar (Dark GFB Theme) */}
       <header
         className={`app-header${agencyView === 'client-portal' && activeClient ? ' app-header--portal' : ''}`}
@@ -431,7 +492,7 @@ export function App({ user }: { user: AuthUser }) {
             </button>
           )}
           {/* Logo Mark */}
-          <div
+          <div tabIndex={0} onKeyDown={activateOnKey} role="button"
             className="app-header__brand"
             onClick={goToAgency}
             style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
@@ -453,7 +514,7 @@ export function App({ user }: { user: AuthUser }) {
             </div>
             <div className="app-header__wordmark">
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: '#fff' }}>
+                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
                 <span className="badge app-header__version" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
@@ -666,6 +727,7 @@ export function App({ user }: { user: AuthUser }) {
                   <TrafficPanel key={activeClient.id} client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
                 </Suspense>
               )}
+              <Suspense fallback={<ScreenFallback />}>
               {shownTab === 'dashboard' && (
                 <ClientDashboard
                   key={activeClient.id}
@@ -693,6 +755,7 @@ export function App({ user }: { user: AuthUser }) {
                   userRole={userRole}
                   subTab={crmSubTab}
                   onChangeSubTab={setCrmSubTab}
+                  onOpenChat={handleOpenChat}
                 />
               )}
               {shownTab === 'whatsapp' && (
@@ -701,6 +764,9 @@ export function App({ user }: { user: AuthUser }) {
                   clientId={activeClient.id}
                   subTab={whatsappSubTab}
                   onChangeSubTab={setWhatsappSubTab}
+                  chatTarget={chatTarget}
+                  onChatTargetConsumed={() => setChatTarget(null)}
+                  onNavigateToCrmLead={(_leadId, sub) => goToTab('crm', sub)}
                 />
               )}
               {shownTab === 'media' && (
@@ -715,9 +781,10 @@ export function App({ user }: { user: AuthUser }) {
                   canManageRoutines={!restricted}
                 />
               )}
+              </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>Nenhuma área liberada</h2>
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                     Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
                   </p>
@@ -729,9 +796,10 @@ export function App({ user }: { user: AuthUser }) {
       ) : (
         <main className="app-main app-main--agency" style={{ flex: 1, minWidth: 0, padding: '32px 28px' }}>
           <ErrorBoundary key={agencyView}>
+            <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
                 </h2>
                 {!user.clientId && (
@@ -783,10 +851,15 @@ export function App({ user }: { user: AuthUser }) {
                 }}
               />
             )}
+            </Suspense>
           </ErrorBoundary>
         </main>
       )}
-      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+      {showChangePassword && (
+        <Suspense fallback={null}>
+          <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

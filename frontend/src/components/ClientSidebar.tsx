@@ -214,10 +214,9 @@ export function ClientSidebar({
     },
     {
       id: 'media' as ClientNavTab,
-      label: 'ESTÚDIO DE MÍDIA',
-      desc: 'Legenda 9:16 & Transcrição',
+      label: 'MÍDIA',
+      desc: 'Arquivos do cliente',
       icon: Video,
-      badge: 'FFmpeg',
     },
   ];
 
@@ -297,7 +296,7 @@ export function ClientSidebar({
             style={{ width: '42px', height: '42px', borderRadius: '12px', border: '2px solid var(--accent-cyan)' }}
           />
           <div style={{ overflow: 'hidden', minWidth: 0, flex: 1 }}>
-            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {clientName}
             </div>
           </div>
@@ -334,7 +333,7 @@ export function ClientSidebar({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   cursor: 'pointer',
-                  color: isActive ? '#fff' : 'var(--text-muted)',
+                  color: isActive ? 'var(--white)' : 'var(--text-muted)',
                   textAlign: 'left',
                   transition: 'all 0.12s ease',
                 }}
@@ -355,7 +354,7 @@ export function ClientSidebar({
                     <Icon size={15} strokeWidth={isActive ? 2 : 1.75} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: isActive ? 700 : 600, color: isActive ? '#fff' : 'inherit' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: isActive ? 700 : 600, color: isActive ? 'var(--white)' : 'inherit' }}>
                       {item.label}
                     </div>
                     <div style={{ fontSize: '0.67rem', color: 'var(--text-dim)' }}>{item.desc}</div>
@@ -429,7 +428,7 @@ export function ClientSidebar({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           cursor: 'pointer',
-                          color: isSubActive ? '#fff' : 'var(--text-muted)',
+                          color: isSubActive ? 'var(--white)' : 'var(--text-muted)',
                           textAlign: 'left',
                           transition: 'all 0.15s ease',
                           fontSize: '0.78rem',
@@ -438,7 +437,7 @@ export function ClientSidebar({
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <SubIcon size={14} color={isSubActive ? 'var(--accent-cyan)' : 'currentColor'} />
-                          <span style={{ color: isSubActive ? '#fff' : 'inherit' }}>{sub.label}</span>
+                          <span style={{ color: isSubActive ? 'var(--white)' : 'inherit' }}>{sub.label}</span>
                         </div>
                         {displayBadge && (
                           <span
@@ -492,7 +491,7 @@ export function ClientSidebar({
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           cursor: 'pointer',
-                          color: isSubActive ? '#fff' : 'var(--text-muted)',
+                          color: isSubActive ? 'var(--white)' : 'var(--text-muted)',
                           textAlign: 'left',
                           transition: 'all 0.15s ease',
                           fontSize: '0.78rem',
@@ -501,7 +500,7 @@ export function ClientSidebar({
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <SubIcon size={14} color={isSubActive ? 'var(--accent-green)' : 'currentColor'} />
-                          <span style={{ color: isSubActive ? '#fff' : 'inherit' }}>{sub.label}</span>
+                          <span style={{ color: isSubActive ? 'var(--white)' : 'inherit' }}>{sub.label}</span>
                         </div>
                         {sub.badge && (
                           <span
@@ -562,7 +561,7 @@ export function ClientSidebar({
             />
             <div style={{ minWidth: 0 }}>
               {currentUserName && (
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {currentUserName}
                 </div>
               )}

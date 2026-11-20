@@ -3,6 +3,7 @@ import './launches.css';
 import type { Launch } from './launchTypes';
 import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';
+import { useCapabilities, ATTENDANT_HINT } from '../../auth';
 import { LaunchCreateModal } from './modals/LaunchCreateModal';
 import {
   Rocket,
@@ -17,6 +18,7 @@ import {
   Percent,
   Sparkles,
 } from 'lucide-react';
+import { activateOnKey } from '../ui/clickable';
 
 interface LaunchListProps {
   clientId: string;
@@ -31,6 +33,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { canManage } = useCapabilities();
 
   const loadLaunches = async () => {
     try {
@@ -94,7 +97,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             <Rocket size={24} />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
               Lançamentos & Grupos VIP
             </h3>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -105,6 +108,8 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
 
         <button
           onClick={() => setIsCreateOpen(true)}
+          disabled={!canManage}
+          title={canManage ? undefined : `Criar lançamentos: ${ATTENDANT_HINT}`}
           className="btn btn-primary"
           style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
         >
@@ -151,7 +156,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 fontSize: '0.78rem',
                 border: 'none',
                 background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
-                color: statusFilter === tab.id ? '#fff' : 'var(--text-dim)',
+                color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
                 fontWeight: statusFilter === tab.id ? 700 : 500,
                 cursor: 'pointer',
               }}
@@ -180,7 +185,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             const pct = maxMembers > 0 ? Math.round((currentMembers / maxMembers) * 100) : 0;
 
             return (
-              <div
+              <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                 key={l.id}
                 onClick={() => onSelectLaunch(l.id)}
                 className="glass-panel"
@@ -205,7 +210,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 {/* Top: Name & Status */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', margin: 0, lineHeight: 1.3 }}>
+                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
                       {l.name}
                     </h4>
                     <span
@@ -282,7 +287,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 >
                   <div>
                     <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>GRUPOS</div>
-                    <strong style={{ color: '#fff', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
+                    <strong style={{ color: 'var(--white)', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
                   </div>
                   <div>
                     <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>LEADS</div>

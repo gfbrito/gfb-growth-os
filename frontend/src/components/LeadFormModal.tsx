@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { X, User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check } from 'lucide-react';
+import { Modal } from './organic/ui/Modal';
 import type { Lead } from '../types/crm';
 
 interface LeadFormModalProps {
@@ -45,6 +46,12 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // O erro (ex.: 409 de lead duplicado) fica no topo do formulário: rola até ele para não ficar fora da área visível
+  useEffect(() => {
+    if (errorMessage) errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [errorMessage]);
 
   useEffect(() => {
     if (lead) {
@@ -175,71 +182,12 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(10px)',
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-    >
-      <div
-        className="glass-panel"
-        style={{
-          width: '100%',
-          maxWidth: '780px',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          borderRadius: '16px',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-          overflow: 'hidden',
-          background: 'rgba(15, 23, 42, 0.95)',
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            padding: '20px 24px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff' }}>
-              {isEditing ? 'Editar Lead' : 'Novo Lead do CRM'}
-            </h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              {isEditing ? `Atualizando informações de ${lead?.name}` : 'Cadastre um novo contato na esteira de qualificação e vendas'}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--text-dim)',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '8px',
-            }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Form Body */}
+    <Modal open={isOpen} onClose={onClose} title={isEditing ? 'Editar Lead' : 'Novo Lead do CRM'} description={isEditing ? `Atualizando informações de ${lead?.name}` : 'Cadastre um novo contato na esteira de qualificação e vendas'} size="xl">
         <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {errorMessage && (
             <div
+              role="alert"
+              ref={errorRef}
               style={{
                 background: 'rgba(239, 68, 68, 0.1)',
                 border: '1px solid rgba(239, 68, 68, 0.3)',
@@ -260,10 +208,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-1" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Nome Completo *
                 </label>
-                <input
+                <input id="leadformmo-1"
                   type="text"
                   required
                   value={name}
@@ -275,17 +223,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   E-mail Principal *
                 </label>
-                <input
+                <input id="leadformmo-2"
                   type="email"
                   required
                   value={email}
@@ -297,17 +245,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   WhatsApp E.164 *
                 </label>
-                <input
+                <input id="leadformmo-3"
                   type="text"
                   required
                   value={phone}
@@ -319,17 +267,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   CPF
                 </label>
-                <input
+                <input id="leadformmo-4"
                   type="text"
                   value={cpf}
                   onChange={(e) => setCpf(e.target.value)}
@@ -340,17 +288,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-5" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Data de Nascimento (YYYY-MM-DD)
                 </label>
-                <input
+                <input id="leadformmo-5"
                   type="date"
                   value={birthDate}
                   onChange={(e) => setBirthDate(e.target.value)}
@@ -360,17 +308,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Origem do Contato
                 </label>
-                <select
+                <select id="leadformmo-6"
                   value={origin}
                   onChange={(e) => setOrigin(e.target.value as any)}
                   style={{
@@ -379,7 +327,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -409,7 +357,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -433,7 +381,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     <button
                       type="button"
                       onClick={() => handleRemoveSecondaryEmail(em)}
-                      style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 0 }}
+                      style={{ background: 'none', border: 'none', color: 'var(--white)', cursor: 'pointer', padding: 0 }}
                     >
                       ×
                     </button>
@@ -450,10 +398,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-7" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Temperatura
                 </label>
-                <select
+                <select id="leadformmo-7"
                   value={temperature}
                   onChange={(e) => setTemperature(e.target.value as any)}
                   style={{
@@ -462,7 +410,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -474,10 +422,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-8" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Estágio
                 </label>
-                <select
+                <select id="leadformmo-8"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as any)}
                   style={{
@@ -486,7 +434,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 >
@@ -534,7 +482,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -558,7 +506,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     <button
                       type="button"
                       onClick={() => handleRemoveTag(t)}
-                      style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 0 }}
+                      style={{ background: 'none', border: 'none', color: 'var(--white)', cursor: 'pointer', padding: 0 }}
                     >
                       ×
                     </button>
@@ -575,10 +523,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-9" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   CEP
                 </label>
-                <input
+                <input id="leadformmo-9"
                   type="text"
                   value={zipCode}
                   onChange={(e) => setZipCode(e.target.value)}
@@ -589,17 +537,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div style={{ gridColumn: 'span 2' }}>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-10" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Logradouro / Rua
                 </label>
-                <input
+                <input id="leadformmo-10"
                   type="text"
                   value={street}
                   onChange={(e) => setStreet(e.target.value)}
@@ -610,17 +558,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-11" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Número
                 </label>
-                <input
+                <input id="leadformmo-11"
                   type="text"
                   value={number}
                   onChange={(e) => setNumber(e.target.value)}
@@ -631,17 +579,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-12" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Complemento
                 </label>
-                <input
+                <input id="leadformmo-12"
                   type="text"
                   value={complement}
                   onChange={(e) => setComplement(e.target.value)}
@@ -652,17 +600,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-13" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Bairro
                 </label>
-                <input
+                <input id="leadformmo-13"
                   type="text"
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
@@ -673,17 +621,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-14" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Cidade
                 </label>
-                <input
+                <input id="leadformmo-14"
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
@@ -694,17 +642,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-15" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   UF (Estado 2 Letras)
                 </label>
-                <input
+                <input id="leadformmo-15"
                   type="text"
                   maxLength={2}
                   value={state}
@@ -716,7 +664,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -731,10 +679,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-16" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Instagram (@)
                 </label>
-                <input
+                <input id="leadformmo-16"
                   type="text"
                   value={instagram}
                   onChange={(e) => setInstagram(e.target.value)}
@@ -745,17 +693,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-17" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Especialidade / Nicho
                 </label>
-                <input
+                <input id="leadformmo-17"
                   type="text"
                   value={nicho}
                   onChange={(e) => setNicho(e.target.value)}
@@ -766,17 +714,17 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-18" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Faturamento Estimado
                 </label>
-                <input
+                <input id="leadformmo-18"
                   type="text"
                   value={faturamento}
                   onChange={(e) => setFaturamento(e.target.value)}
@@ -787,7 +735,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '6px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -819,7 +767,6 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

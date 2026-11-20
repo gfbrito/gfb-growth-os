@@ -16,6 +16,8 @@ import {
   XCircle,
   Trash2,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
+import { confirmDialog } from '../../ui/ConfirmDialog';
 
 interface ActionsTabProps {
   launch: Launch;
@@ -48,12 +50,12 @@ export function ActionsTab({ launch }: ActionsTabProps) {
   }, [launch.id]);
 
   const handleCancel = async (actionId: string) => {
-    if (confirm('Deseja realmente cancelar este agendamento?')) {
+    if (await confirmDialog({ title: 'Cancelar agendamento?', message: 'Deseja realmente cancelar este agendamento?', confirmLabel: 'Cancelar agendamento', cancelLabel: 'Manter', tone: 'danger' })) {
       try {
         await cancelLaunchAction(launch.id, actionId);
         loadData();
       } catch (e: any) {
-        alert(e.message || 'Erro ao cancelar ação');
+        toast.error(e.message || 'Erro ao cancelar ação');
       }
     }
   };
@@ -103,7 +105,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Ações Agendadas nos Grupos</h3>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Ações Agendadas nos Grupos</h3>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
             Automações sincronizadas: abrir/fechar grupos, alterar links ou descrições no momento exato do lançamento.
           </p>
@@ -163,7 +165,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
 
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 750, color: '#fff' }}>
+                      <span style={{ fontSize: '0.92rem', fontWeight: 750, color: 'var(--white)' }}>
                         {getActionLabel(act.type)}
                       </span>
                       <span className={st.className} style={{ fontSize: '0.68rem' }}>
@@ -193,7 +195,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.78rem', color: '#fff', fontWeight: 600 }}>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--white)', fontWeight: 600 }}>
                       {new Date(act.scheduledAt).toLocaleDateString('pt-BR')}{' '}
                       {new Date(act.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                     </div>

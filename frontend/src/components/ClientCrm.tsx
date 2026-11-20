@@ -49,10 +49,15 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { CrmSubTab, Lead, SaleOrder, AutomationRule, SubscriptionItem, OperationalNotification } from '../types/crm';
+import { useCapabilities, ATTENDANT_HINT } from '../auth';
 import { LeadFormModal } from './LeadFormModal';
 import { SaleModal } from './SaleModal';
 import { ClientWhatsApp } from './ClientWhatsApp';
 import { ConversionRulesView } from './ConversionRulesView';
+import { toast } from './ui/Toast';
+import { confirmDialog } from './ui/ConfirmDialog';
+import { activateOnKey } from './ui/clickable';
+import { DialogBehavior } from './ui/DialogBehavior';
 
 interface ClientCrmProps {
   subTab?: CrmSubTab;
@@ -162,6 +167,7 @@ function ClientCrmInner({
   const currentTab = subTab;
   // Atendente opera leads e vendas, mas não exclui, exporta, importa nem configura (IAM-2)
   const isAttendant = userRole === 'CLIENT_ATTENDANT';
+  const { isFullAccess } = useCapabilities();
 
   // -------------------------------------------------------------
   // STATE: LEADS
@@ -233,11 +239,6 @@ function ClientCrmInner({
   const [broadcastTargetTemp, setBroadcastTargetTemp] = useState<string>('ALL');
   const [broadcastTargetStage, setBroadcastTargetStage] = useState<string>('ALL');
   const [broadcastMessage, setBroadcastMessage] = useState('{Olá|Oi|Tudo bem}, {primeiro_nome}! Temos uma condição exclusiva para você concluir o seu acesso.');
-  const [broadcastFeedback, setBroadcastFeedback] = useState<string | null>(null);
-  const [broadcastHistory, setBroadcastHistory] = useState([
-    { id: 'bc_1', date: '2026-09-24 14:30', name: 'Oferta Relâmpago PPP VIP', segment: 'Quentes (Score > 80)', audience: 42, delivered: 42, converted: 12 },
-    { id: 'bc_2', date: '2026-09-20 10:00', name: 'Lembrete de Abertura de Vagas', segment: 'Todos os Leads', audience: 180, delivered: 178, converted: 34 },
-  ]);
 
   // -------------------------------------------------------------
   // STATE: SUBSCRIPTIONS
@@ -417,7 +418,7 @@ function ClientCrmInner({
   const handleDeleteLead = async (id: string) => {
     const lead = leads.find((l) => l.id === id);
     const label = lead ? `${lead.name} (${lead.email || lead.phone})` : 'este lead';
-    if (!confirm(`Excluir ${label}?\n\nIsso apaga o contato, conversas, recuperação e anonimiza os pedidos dele. Não dá para desfazer.`)) return;
+    if (!(await confirmDialog({ title: `Excluir ${label}?`, message: 'Isso apaga o contato, conversas, recuperação e anonimiza os pedidos dele. Não dá para desfazer.', confirmLabel: 'Excluir lead', tone: 'danger' }))) return;
     try {
       const res = await fetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
@@ -425,7 +426,7 @@ function ClientCrmInner({
       if (selectedLead?.id === id) handleCloseLeadProfile();
       reloadCrmData();
     } catch (err: any) {
-      alert(err.message || 'Não foi possível excluir o lead.');
+      toast.error(err.message || 'Não foi possível excluir o lead.');
     }
   };
 
@@ -445,7 +446,7 @@ function ClientCrmInner({
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -492,7 +493,7 @@ function ClientCrmInner({
       link.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(err.message || 'Não foi possível exportar os leads.');
+      toast.error(err.message || 'Não foi possível exportar os leads.');
     }
   };
 
@@ -525,7 +526,7 @@ function ClientCrmInner({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        alert(d.error || 'Não foi possível alterar a automação.');
+        toast.error(d.error || 'Não foi possível alterar a automação.');
         return;
       }
       setAutomationsList(
@@ -543,7 +544,7 @@ function ClientCrmInner({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ delayMinutes, templateMessage }),
       });
-      alert('Automação atualizada com sucesso!');
+      toast('Automação atualizada com sucesso!');
       reloadCrmData();
     } catch (err) {
       console.error(err);
@@ -628,7 +629,7 @@ function ClientCrmInner({
         }
         const raw = match[0];
         if (raw.startsWith('*') && raw.endsWith('*')) {
-          parts.push(<strong key={match.index} style={{ fontWeight: 700, color: '#fff' }}>{raw.slice(1, -1)}</strong>);
+          parts.push(<strong key={match.index} style={{ fontWeight: 700, color: 'var(--white)' }}>{raw.slice(1, -1)}</strong>);
         } else if (raw.startsWith('_') && raw.endsWith('_')) {
           parts.push(<em key={match.index} style={{ fontStyle: 'italic', color: '#e9edef' }}>{raw.slice(1, -1)}</em>);
         } else if (raw.startsWith('~') && raw.endsWith('~')) {
@@ -673,7 +674,7 @@ function ClientCrmInner({
         return {
           label: 'Pix / Boleto Pendente',
           desc: 'Disparado para lembrar o cliente antes do vencimento do código Pix ou boleto',
-          badgeColor: '#06B6D4',
+          badgeColor: 'var(--cyan-500)',
           bg: 'rgba(6, 182, 212, 0.15)',
           border: 'rgba(6, 182, 212, 0.3)',
           icon: Clock,
@@ -730,21 +731,7 @@ function ClientCrmInner({
   // -------------------------------------------------------------
   // HANDLERS: BROADCASTS
   // -------------------------------------------------------------
-  const handleSendBroadcast = () => {
-    if (!broadcastMessage.trim()) return;
-    setBroadcastFeedback('Disparo iniciado com sucesso através do SendGate Anti-Ban com atraso gaussiano.');
-    const newHistory = {
-      id: `bc_${Date.now()}`,
-      date: new Date().toLocaleString('pt-BR'),
-      name: `Campanha Segmentada (${broadcastTargetTemp}/${broadcastTargetStage})`,
-      segment: `${broadcastTargetTemp} · ${broadcastTargetStage}`,
-      audience: broadcastTargetLeads.length,
-      delivered: broadcastTargetLeads.length,
-      converted: 0,
-    };
-    setBroadcastHistory([newHistory, ...broadcastHistory]);
-    setTimeout(() => setBroadcastFeedback(null), 5000);
-  };
+  // Disparo em massa ainda não existe no backend (nada enfileira na whatsapp_outbox): o botão fica desabilitado.
 
   // -------------------------------------------------------------
   // HANDLERS: NOTIFICAÇÕES
@@ -800,7 +787,7 @@ function ClientCrmInner({
           recoveryItems.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
         );
       })
-      .catch((err) => alert(err.message));
+      .catch((err) => toast.error(err.message));
   };
 
   // -------------------------------------------------------------
@@ -901,7 +888,7 @@ function ClientCrmInner({
         setImportStep(4);
         reloadCrmData();
       } catch (err: any) {
-        alert(err.message || 'Erro ao processar importação.');
+        toast.error(err.message || 'Erro ao processar importação.');
         setImportStep(2);
         reloadCrmData();
       }
@@ -953,7 +940,7 @@ function ClientCrmInner({
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
               {subTabTitles[currentTab]?.title || 'CRM'}
             </h2>
             <span className="badge badge-cyan" style={{ fontSize: '0.68rem', fontWeight: 700 }}>
@@ -1014,7 +1001,7 @@ function ClientCrmInner({
                     <Zap size={20} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                       Simulador de Webhooks & Cruzamento de Leads em Tempo Real
                       <span className="badge badge-cyan" style={{ fontSize: '0.62rem' }}>Identity Graph Ativo</span>
                     </div>
@@ -1049,7 +1036,7 @@ function ClientCrmInner({
                   style={{
                     background: 'rgba(6, 182, 212, 0.1)',
                     border: '1px solid rgba(6, 182, 212, 0.3)',
-                    color: '#fff',
+                    color: 'var(--white)',
                     padding: '8px 14px',
                     borderRadius: '8px',
                     fontSize: '0.78rem',
@@ -1085,7 +1072,7 @@ function ClientCrmInner({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px 8px 36px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.82rem',
                   }}
                 />
@@ -1130,7 +1117,7 @@ function ClientCrmInner({
                     style={{
                       background: filterTemp === temp ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
                       border: filterTemp === temp ? '1px solid var(--border-highlight)' : '1px solid transparent',
-                      color: filterTemp === temp ? '#fff' : 'var(--text-dim)',
+                      color: filterTemp === temp ? 'var(--white)' : 'var(--text-dim)',
                       borderRadius: '6px',
                       padding: '3px 8px',
                       fontSize: '0.72rem',
@@ -1210,21 +1197,22 @@ function ClientCrmInner({
           {/* Leads Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Base de leads</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>WHATSAPP</th>
-                  <th style={{ padding: '12px 16px' }}>TEMPERATURA</th>
-                  <th style={{ padding: '12px 16px' }}>ESTÁGIO</th>
-                  <th style={{ padding: '12px 16px' }}>ORIGEM</th>
-                  <th style={{ padding: '12px 16px' }} title="Soma de pontos por evento (compra, cadastro). Não é um score RFM calculado.">PONTOS DE ENGAJAMENTO</th>
-                  <th style={{ padding: '12px 16px' }}>TOTAL GASTO</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÕES</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>WHATSAPP</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TEMPERATURA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ESTÁGIO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ORIGEM</th>
+                  <th scope="col" style={{ padding: '12px 16px' }} title="Soma de pontos por evento (compra, cadastro). Não é um score RFM calculado.">PONTOS DE ENGAJAMENTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TOTAL GASTO</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÕES</th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedLeads.map((lead) => (
-                  <tr
+                  <tr tabIndex={0} onKeyDown={activateOnKey}
                     key={lead.id}
                     onClick={() => handleOpenLeadProfile(lead)}
                     style={{
@@ -1234,7 +1222,7 @@ function ClientCrmInner({
                     }}
                   >
                     <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{lead.name}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{lead.email}</div>
                     </td>
                     <td style={{ padding: '14px 16px' }}>
@@ -1292,7 +1280,7 @@ function ClientCrmInner({
                       <span style={{ fontWeight: 800, color: 'var(--accent-green)' }}>{lead.rfmPoints} pts</span>
                     </td>
                     <td style={{ padding: '14px 16px' }}>
-                      <span style={{ fontWeight: 700, color: '#fff' }}>
+                      <span style={{ fontWeight: 700, color: 'var(--white)' }}>
                         R$ {Number(Number(lead.totalSpentCents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                       </span>
                     </td>
@@ -1362,7 +1350,7 @@ function ClientCrmInner({
                   >
                     <ChevronLeft size={14} /> Anterior
                   </button>
-                  <span style={{ padding: '0 8px', color: '#fff', fontWeight: 600 }}>
+                  <span style={{ padding: '0 8px', color: 'var(--white)', fontWeight: 600 }}>
                     {leadPage} / {totalPages}
                   </span>
                   <button
@@ -1391,7 +1379,7 @@ function ClientCrmInner({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div>
                     <span className="badge badge-purple" style={{ marginBottom: '6px' }}>{prod.type}</span>
-                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff' }}>{prod.name}</h3>
+                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>{prod.name}</h3>
                   </div>
                   <span className={prod.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}>
                     {prod.status === 'ACTIVE' ? 'Ativo' : 'Inativo'}
@@ -1407,7 +1395,7 @@ function ClientCrmInner({
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Vendas Registradas</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>{prod.salesCount} un</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)' }}>{prod.salesCount} un</div>
                   </div>
                 </div>
 
@@ -1451,7 +1439,7 @@ function ClientCrmInner({
 
             <div className="glass-panel" style={{ padding: '18px' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Pedidos no período</div>
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#fff' }}>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--white)' }}>
                 {(salesMetrics as any).ordersInPeriod ?? salesList.length}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -1489,7 +1477,7 @@ function ClientCrmInner({
                     style={{
                       background: salePeriod === p.id ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
                       border: salePeriod === p.id ? '1px solid var(--border-highlight)' : '1px solid transparent',
-                      color: salePeriod === p.id ? '#fff' : 'var(--text-dim)',
+                      color: salePeriod === p.id ? 'var(--white)' : 'var(--text-dim)',
                       borderRadius: '6px',
                       padding: '4px 10px',
                       fontSize: '0.72rem',
@@ -1543,15 +1531,16 @@ function ClientCrmInner({
           {/* Sales Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Vendas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>DATA</th>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>PLATAFORMA</th>
-                  <th style={{ padding: '12px 16px' }}>ATRIBUIÇÃO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>DATA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PLATAFORMA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ATRIBUIÇÃO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
                 </tr>
               </thead>
               <tbody>
@@ -1561,7 +1550,7 @@ function ClientCrmInner({
                       {new Date(order.createdAt).toLocaleDateString('pt-BR')} {new Date(order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{order.leadName}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{order.leadName}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{order.leadEmail}</div>
                     </td>
                     <td style={{ padding: '14px 16px', fontWeight: 600 }}>{order.productName}</td>
@@ -1634,21 +1623,22 @@ function ClientCrmInner({
 
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Recuperação de vendas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>TIPO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>ABORDAGEM</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TIPO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>ABORDAGEM</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRecovery.map((item) => (
                   <tr key={item.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
                     <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{item.customerName}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{item.customerName}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{item.customerPhone}</div>
                     </td>
                     <td style={{ padding: '14px 16px', fontWeight: 600 }}>{item.productName}</td>
@@ -1667,7 +1657,7 @@ function ClientCrmInner({
                         onChange={(e) => handleUpdateRecovery(item.id, e.target.value)}
                         style={{
                           background: 'rgba(255, 255, 255, 0.08)',
-                          color: '#fff',
+                          color: 'var(--white)',
                           border: '1px solid var(--border-subtle)',
                           borderRadius: '6px',
                           padding: '4px 8px',
@@ -1711,7 +1701,7 @@ function ClientCrmInner({
                         style={{
                           padding: '4px 10px',
                           fontSize: '0.72rem',
-                          color: item.customerPhone ? '#10B981' : 'var(--text-dim)',
+                          color: item.customerPhone ? 'var(--accent-green)' : 'var(--text-dim)',
                           borderColor: item.customerPhone ? 'rgba(16, 185, 129, 0.3)' : 'rgba(255,255,255,0.1)',
                           cursor: item.customerPhone ? 'pointer' : 'not-allowed',
                           opacity: item.customerPhone ? 1 : 0.6,
@@ -1743,7 +1733,7 @@ function ClientCrmInner({
               <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Réguas Configuradas
               </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
                 {automationsList.filter((a) => a.isActive).length}{' '}
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-dim)', fontWeight: 500 }}>
                   / {automationsList.length} Ativas
@@ -1824,7 +1814,7 @@ function ClientCrmInner({
                 }}
               />
               <div>
-                <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#fff' }}>
+                <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--white)' }}>
                   {isWhatsAppConnected ? 'Motor de Disparos Conectado' : 'Atenção: Nenhum Chip Conectado'}
                 </span>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginLeft: '8px' }}>
@@ -1873,7 +1863,7 @@ function ClientCrmInner({
           <div className="glass-panel" style={{ padding: '0', overflowX: 'auto' }}>
             <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                   Lista de Automações & Réguas de Disparo
                 </h3>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-dim)', margin: '2px 0 0 0' }}>
@@ -1887,16 +1877,17 @@ function ClientCrmInner({
 
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+<caption className="sr-only">Automações</caption>
                 <thead>
                   <tr style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    <th style={{ padding: '12px 18px', fontWeight: 700 }}>Automação</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Gatilho</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Criação</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Delay</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Disparos / Conv.</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Taxa Conv.</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Status</th>
-                    <th style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Ação</th>
+                    <th scope="col" style={{ padding: '12px 18px', fontWeight: 700 }}>Automação</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Gatilho</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Criação</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Delay</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Disparos / Conv.</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Taxa Conv.</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Status</th>
+                    <th scope="col" style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Ação</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1906,7 +1897,7 @@ function ClientCrmInner({
                     const convRate = auto.sentCount > 0 ? ((auto.convertedCount / auto.sentCount) * 100).toFixed(1) : '0.0';
 
                     return (
-                      <tr
+                      <tr tabIndex={0} onKeyDown={activateOnKey}
                         key={auto.id}
                         onClick={() => handleOpenAutomationDetail(auto)}
                         style={{
@@ -1937,7 +1928,7 @@ function ClientCrmInner({
                               <TriggerIcon size={16} />
                             </div>
                             <div>
-                              <div style={{ fontWeight: 700, color: '#fff', fontSize: '0.85rem' }}>
+                              <div style={{ fontWeight: 700, color: 'var(--white)', fontSize: '0.85rem' }}>
                                 {auto.title}
                               </div>
                               <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', maxWidth: '340px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -1990,7 +1981,7 @@ function ClientCrmInner({
 
                         {/* Sent / Converted */}
                         <td style={{ padding: '14px 14px', whiteSpace: 'nowrap' }}>
-                          <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#fff' }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)' }}>
                             {auto.sentCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>envios</span>
                           </div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', fontWeight: 600 }}>
@@ -2013,6 +2004,7 @@ function ClientCrmInner({
                           <button
                             type="button"
                             disabled={isAttendant}
+                            title={isAttendant ? `Configurar automações: ${ATTENDANT_HINT}` : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleAutomation(auto.id, auto.isActive);
@@ -2079,7 +2071,13 @@ function ClientCrmInner({
               }}
               onClick={() => setSelectedAutomation(null)}
             >
+              <DialogBehavior targetId="dlg-automation" onClose={() => setSelectedAutomation(null)} />
               <div
+                id="dlg-automation"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Detalhes da automação"
+                tabIndex={-1}
                 className="glass-panel"
                 style={{
                   width: '100%',
@@ -2130,7 +2128,7 @@ function ClientCrmInner({
                     })()}
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                           {selectedAutomation.title}
                         </h3>
                         <span
@@ -2182,7 +2180,7 @@ function ClientCrmInner({
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
                       <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '12px' }}>
                         <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Enviados</div>
-                        <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', marginTop: '2px' }}>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)', marginTop: '2px' }}>
                           {selectedAutomation.sentCount}
                         </div>
                       </div>
@@ -2237,10 +2235,10 @@ function ClientCrmInner({
                     {/* Delay & Status Setting */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div>
-                        <label style={{ fontSize: '0.74rem', color: 'var(--text-dim)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                        <label htmlFor="clientcrm-1" style={{ fontSize: '0.74rem', color: 'var(--text-dim)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
                           Delay de Disparo (Minutos)
                         </label>
-                        <input
+                        <input id="clientcrm-1"
                           type="number"
                           min="0"
                           value={editDelay}
@@ -2251,7 +2249,7 @@ function ClientCrmInner({
                             border: '1px solid var(--border-subtle)',
                             borderRadius: '8px',
                             padding: '9px 12px',
-                            color: '#fff',
+                            color: 'var(--white)',
                             fontSize: '0.85rem',
                           }}
                         />
@@ -2338,7 +2336,7 @@ function ClientCrmInner({
                           border: '1px solid var(--border-subtle)',
                           borderRadius: '8px',
                           padding: '10px 12px',
-                          color: '#fff',
+                          color: 'var(--white)',
                           fontSize: '0.82rem',
                           lineHeight: '1.45',
                           resize: 'vertical',
@@ -2376,6 +2374,7 @@ function ClientCrmInner({
                       <button
                         onClick={handleSaveAutomationDetail}
                         disabled={isSavingAutomation || isAttendant}
+                        title={isAttendant ? `Configurar automações: ${ATTENDANT_HINT}` : undefined}
                         className="btn btn-primary"
                         style={{
                           flex: 1,
@@ -2444,8 +2443,8 @@ function ClientCrmInner({
                             <div style={{ color: '#E9EDEF', fontSize: '0.82rem', fontWeight: 700, lineHeight: '1.2' }}>
                               {clientName || 'Atendimento Oficial'}
                             </div>
-                            <div style={{ color: '#10B981', fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981' }} />
+                            <div style={{ color: 'var(--accent-green)', fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--accent-green)' }} />
                               online
                             </div>
                           </div>
@@ -2567,7 +2566,7 @@ function ClientCrmInner({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: '#fff',
+                            color: 'var(--white)',
                           }}
                         >
                           <Mic size={16} />
@@ -2610,20 +2609,20 @@ function ClientCrmInner({
       {currentTab === 'broadcasts' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>
               Nova Campanha de Mensagens em Massa
             </h3>
 
             {/* Segmentação */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="clientcrm-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Temperatura Alvo
                 </label>
-                <select
+                <select id="clientcrm-2"
                   value={broadcastTargetTemp}
                   onChange={(e) => setBroadcastTargetTemp(e.target.value)}
-                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
                 >
                   <option value="ALL">Todas as Temperaturas</option>
                   <option value="HOT">🔥 Somente Quentes (Score alto)</option>
@@ -2633,13 +2632,13 @@ function ClientCrmInner({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="clientcrm-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Estágio no Funil
                 </label>
-                <select
+                <select id="clientcrm-3"
                   value={broadcastTargetStage}
                   onChange={(e) => setBroadcastTargetStage(e.target.value)}
-                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
+                  style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
                 >
                   <option value="ALL">Todos os Estágios</option>
                   <option value="LEAD">Leads (Ainda não compraram)</option>
@@ -2651,7 +2650,7 @@ function ClientCrmInner({
 
             {/* Audience counter */}
             <div style={{ background: 'rgba(6, 182, 212, 0.08)', border: '1px solid rgba(6, 182, 212, 0.25)', padding: '12px 16px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.85rem', color: '#fff' }}>
+              <span style={{ fontSize: '0.85rem', color: 'var(--white)' }}>
                 🎯 Audiência Selecionada: <strong>{broadcastTargetLeads.length} leads qualificados</strong> (Opt-out excluídos)
               </span>
               <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)' }}>
@@ -2661,30 +2660,28 @@ function ClientCrmInner({
 
             {/* Message editor */}
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="clientcrm-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 Mensagem com Spintax Anti-Ban & Variáveis
               </label>
-              <textarea
+              <textarea id="clientcrm-4"
                 rows={3}
                 value={broadcastMessage}
                 onChange={(e) => setBroadcastMessage(e.target.value)}
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '10px 14px', color: '#fff', fontSize: '0.85rem' }}
+                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '10px 14px', color: 'var(--white)', fontSize: '0.85rem' }}
               />
               <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
                 Suporta spintax: <code>{'{Olá|Oi|Tudo bem}'}</code> e tags: <code>{'{primeiro_nome}'}</code>, <code>{'{email}'}</code>.
               </div>
             </div>
 
-            {broadcastFeedback && (
-              <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#10B981', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
-                {broadcastFeedback}
-              </div>
-            )}
-
+            <p id="broadcast-unavailable" role="note" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-amber)' }}>
+              Disparo em massa ainda não disponível. Nada é enviado por esta tela; use o chat ou os lançamentos para falar com os contatos.
+            </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
-                disabled={broadcastTargetLeads.length === 0}
-                onClick={handleSendBroadcast}
+                type="button"
+                disabled
+                aria-describedby="broadcast-unavailable"
                 className="btn btn-primary"
                 style={{ padding: '8px 22px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
@@ -2693,31 +2690,10 @@ function ClientCrmInner({
             </div>
           </div>
 
-          {/* Broadcast History */}
+          {/* Histórico: só existirá quando o disparo em massa existir (nada de campanha inventada) */}
           <div className="glass-panel" style={{ padding: '20px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '14px' }}>Histórico de Campanhas Anteriores</h4>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)' }}>
-                  <th style={{ padding: '8px 12px' }}>DATA</th>
-                  <th style={{ padding: '8px 12px' }}>CAMPANHA</th>
-                  <th style={{ padding: '8px 12px' }}>SEGMENTAÇÃO</th>
-                  <th style={{ padding: '8px 12px' }}>ENVIADOS</th>
-                  <th style={{ padding: '8px 12px' }}>CONVERTIDOS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {broadcastHistory.map((bh) => (
-                  <tr key={bh.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                    <td style={{ padding: '10px 12px', color: 'var(--text-dim)' }}>{bh.date}</td>
-                    <td style={{ padding: '10px 12px', fontWeight: 700, color: '#fff' }}>{bh.name}</td>
-                    <td style={{ padding: '10px 12px' }}><span className="badge badge-cyan">{bh.segment}</span></td>
-                    <td style={{ padding: '10px 12px' }}>{bh.delivered} / {bh.audience}</td>
-                    <td style={{ padding: '10px 12px', color: 'var(--accent-green)', fontWeight: 700 }}>{bh.converted} vendas</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '8px' }}>Histórico de campanhas</h4>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma campanha enviada por aqui.</p>
           </div>
         </div>
       )}
@@ -2754,7 +2730,7 @@ function ClientCrmInner({
                     height: '24px',
                     borderRadius: '50%',
                     background: importStep === st.num ? 'var(--accent-cyan)' : importStep > st.num ? 'var(--accent-green)' : 'rgba(255,255,255,0.1)',
-                    color: '#fff',
+                    color: 'var(--white)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -2770,10 +2746,10 @@ function ClientCrmInner({
 
           {importStep === 1 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+              <label htmlFor="clientcrm-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
                 Cole o conteúdo CSV bruto ou selecione as linhas exportadas da sua plataforma (Hotmart, Kiwify, Eduzz):
               </label>
-              <textarea
+              <textarea id="clientcrm-5"
                 rows={8}
                 value={csvRawText}
                 onChange={(e) => setCsvRawText(e.target.value)}
@@ -2784,7 +2760,7 @@ function ClientCrmInner({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '10px',
                   padding: '12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontFamily: 'monospace',
                   fontSize: '0.8rem',
                 }}
@@ -2811,10 +2787,10 @@ function ClientCrmInner({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
                 {Object.keys(columnMapping).map((key) => (
                   <div key={key}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px', textTransform: 'capitalize' }}>
+                    <label htmlFor="clientcrm-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px', textTransform: 'capitalize' }}>
                       Campo {key}
                     </label>
-                    <select
+                    <select id="clientcrm-6"
                       value={(columnMapping as any)[key]}
                       onChange={(e) => setColumnMapping({ ...columnMapping, [key]: e.target.value })}
                       style={{
@@ -2823,7 +2799,7 @@ function ClientCrmInner({
                         border: '1px solid var(--border-subtle)',
                         borderRadius: '8px',
                         padding: '6px 10px',
-                        color: '#fff',
+                        color: 'var(--white)',
                         fontSize: '0.8rem',
                       }}
                     >
@@ -2845,7 +2821,7 @@ function ClientCrmInner({
                   id="import-legal-basis"
                   value={importLegalBasis}
                   onChange={(e) => setImportLegalBasis(e.target.value as any)}
-                  style={{ width: '100%', maxWidth: '420px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 10px', color: '#fff', fontSize: '0.8rem' }}
+                  style={{ width: '100%', maxWidth: '420px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 10px', color: 'var(--white)', fontSize: '0.8rem' }}
                 >
                   <option value="">Escolha...</option>
                   <option value="CONTRATO">Compradores (execução de contrato)</option>
@@ -2868,7 +2844,7 @@ function ClientCrmInner({
           {importStep === 3 && (
             <div style={{ padding: '40px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
               <div className="spinning" style={{ width: '32px', height: '32px', border: '3px solid rgba(6,182,212,0.2)', borderTopColor: 'var(--accent-cyan)', borderRadius: '50%' }} />
-              <div style={{ fontWeight: 800, fontSize: '1rem', color: '#fff' }}>Cruzando Identity Graph e Processando Leads...</div>
+              <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--white)' }}>Cruzando Identity Graph e Processando Leads...</div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Normalizando telefones E.164, e gravando contatos e pedidos.</div>
             </div>
           )}
@@ -2878,7 +2854,7 @@ function ClientCrmInner({
               <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
                 <Check size={28} />
               </div>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff' }}>Importação Concluída com Sucesso!</h3>
+              <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)' }}>Importação Concluída com Sucesso!</h3>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                 Foram processados <strong>{importSuccessResult?.importedLeads || 0} leads</strong> e vinculados com sucesso à base do cliente.
               </p>
@@ -2949,21 +2925,22 @@ function ClientCrmInner({
           {/* Subscriptions Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Assinaturas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PLANO / PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>TÉRMINO DO PERÍODO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÃO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PLANO / PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TÉRMINO DO PERÍODO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÃO</th>
                 </tr>
               </thead>
               <tbody>
                 {subscriptionsList.map((sub) => (
                   <tr key={sub.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
                     <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{sub.customerName}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{sub.customerName}</div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{sub.customerPhone}</div>
                     </td>
                     <td style={{ padding: '14px 16px', fontWeight: 600 }}>{sub.planName}</td>
@@ -3049,7 +3026,7 @@ function ClientCrmInner({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <Bell size={18} color={n.severity === 'WARNING' ? 'var(--accent-amber)' : 'var(--accent-cyan)'} />
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ fontWeight: 800, fontSize: '0.88rem', color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                         {n.title}
                         {!n.isRead && <span className="badge badge-rose" style={{ fontSize: '0.62rem' }}>Nova</span>}
                       </div>
@@ -3091,7 +3068,7 @@ function ClientCrmInner({
       {currentTab === 'settings' && crmSettings && !isAttendant && (
         <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {settingsFeedback && (
-            <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#10B981', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
+            <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: 'var(--accent-green)', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
               {settingsFeedback}
             </div>
           )}
@@ -3102,7 +3079,11 @@ function ClientCrmInner({
           </div>
 
           {/* Section 3: Webhook Endpoints (URL com segredo do cliente + token oficial de cada plataforma) */}
-          {clientId && <SalesWebhooksPanel clientId={clientId} />}
+          {clientId && (isFullAccess
+            ? <SalesWebhooksPanel clientId={clientId} />
+            : <div className="glass-panel" style={{ padding: '18px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Os webhooks de venda (URL com segredo e tokens das plataformas) são configurados pelo dono ou por um administrador da agência.
+              </div>)}
         </form>
       )}
 
@@ -3120,7 +3101,13 @@ function ClientCrmInner({
           }}
           onClick={handleCloseLeadProfile}
         >
+          <DialogBehavior targetId="dlg-lead" onClose={handleCloseLeadProfile} />
           <div
+            id="dlg-lead"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Ficha do lead ${selectedLead.name}`}
+            tabIndex={-1}
             style={{
               width: '540px',
               maxWidth: '95vw',
@@ -3147,7 +3134,7 @@ function ClientCrmInner({
                   </span>
                   <span className="badge badge-purple">{selectedLead.stage}</span>
                 </div>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fff' }}>{selectedLead.name}</h3>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)' }}>{selectedLead.name}</h3>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>{selectedLead.email}</div>
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>
@@ -3191,7 +3178,7 @@ function ClientCrmInner({
               </div>
               <div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Total Gasto</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fff' }}>
+                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)' }}>
                   R$ {(Number(selectedLead.totalSpentCents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </div>
               </div>
@@ -3336,7 +3323,7 @@ function ClientCrmInner({
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '4px' }}>
-                        <span style={{ fontWeight: 700, color: '#fff' }}>{event.title}</span>
+                        <span style={{ fontWeight: 700, color: 'var(--white)' }}>{event.title}</span>
                         <span className="badge badge-cyan" style={{ fontSize: '0.62rem' }}>{event.type}</span>
                       </div>
                       <div style={{ color: 'var(--text-muted)' }}>{event.description}</div>
@@ -3459,7 +3446,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
   }, [clientId]);
 
   const regenerate = async () => {
-    if (!confirm('Gerar um novo segredo? As URLs atuais param de funcionar na hora e precisam ser trocadas nas plataformas.')) return;
+    if (!(await confirmDialog({ title: 'Gerar um novo segredo?', message: 'As URLs atuais param de funcionar na hora e precisam ser trocadas nas plataformas.', confirmLabel: 'Gerar novo segredo', tone: 'danger' }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -3506,7 +3493,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
   };
 
   const clearToken = async (key: 'kiwify' | 'hotmart' | 'eduzz') => {
-    if (!confirm('Remover este token? O webhook dessa plataforma passa a ser recusado até um novo token ser cadastrado.')) return;
+    if (!(await confirmDialog({ title: 'Remover este token?', message: 'O webhook dessa plataforma passa a ser recusado até um novo token ser cadastrado.', confirmLabel: 'Remover token', tone: 'danger' }))) return;
     setBusy(true);
     try {
       const res = await fetch('/api/crm/webhooks', {
@@ -3554,13 +3541,13 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
           {error} <button type="button" className="btn btn-secondary" style={{ padding: '2px 8px', fontSize: '0.72rem', marginLeft: '8px' }} onClick={() => load()}>Tentar de novo</button>
         </div>
       )}
-      {feedback && <div style={{ color: '#10B981', fontSize: '0.8rem' }}>{feedback}</div>}
+      {feedback && <div style={{ color: 'var(--accent-green)', fontSize: '0.8rem' }}>{feedback}</div>}
       {cfg &&
         WEBHOOK_PLATFORMS.map((p) => (
           <div key={p.key} style={{ background: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#fff' }}>{p.name}</div>
+                <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--white)' }}>{p.name}</div>
                 <code style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', wordBreak: 'break-all' }}>{cfg.urls[p.key]}</code>
               </div>
               <button type="button" onClick={() => copy(cfg.urls[p.key], p.key)} className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -3570,7 +3557,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
             </div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }} htmlFor={`wh-token-${p.key}`}>
-                {p.tokenLabel}: {cfg.platformTokens[p.key] ? <strong style={{ color: '#10B981' }}>cadastrado ({cfg.platformTokens[p.key]})</strong> : <strong style={{ color: '#F59E0B' }}>não cadastrado (vendas recusadas)</strong>}
+                {p.tokenLabel}: {cfg.platformTokens[p.key] ? <strong style={{ color: 'var(--accent-green)' }}>cadastrado ({cfg.platformTokens[p.key]})</strong> : <strong style={{ color: '#F59E0B' }}>não cadastrado (vendas recusadas)</strong>}
               </label>
               <input
                 id={`wh-token-${p.key}`}
@@ -3579,7 +3566,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
                 placeholder={cfg.platformTokens[p.key] ? 'Trocar token' : 'Colar token'}
                 value={tokens[p.key]}
                 onChange={(e) => setTokens({ ...tokens, [p.key]: e.target.value })}
-                style={{ flex: 1, minWidth: '160px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 8px', color: '#fff', fontSize: '0.8rem' }}
+                style={{ flex: 1, minWidth: '160px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 8px', color: 'var(--white)', fontSize: '0.8rem' }}
               />
               {cfg.platformTokens[p.key] && (
                 <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => clearToken(p.key)} style={{ padding: '4px 8px', fontSize: '0.72rem' }}>

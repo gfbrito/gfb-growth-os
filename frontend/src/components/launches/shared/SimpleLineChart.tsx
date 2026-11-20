@@ -12,14 +12,17 @@ interface SimpleLineChartProps {
   fillColor?: string;
   height?: number;
   valueSuffix?: string;
+  /** Nome do gráfico, lido por leitor de tela */
+  title?: string;
 }
 
 export function SimpleLineChart({
   data,
-  strokeColor = '#06B6D4',
+  strokeColor = 'var(--cyan-500)',
   fillColor = 'rgba(6, 182, 212, 0.15)',
   height = 140,
   valueSuffix = '',
+  title = 'Série diária',
 }: SimpleLineChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -60,13 +63,14 @@ export function SimpleLineChart({
     .filter((seg) => seg.length > 1)
     .map((seg) => `${seg.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')} L ${seg[seg.length - 1].x} ${height - paddingY} L ${seg[0].x} ${height - paddingY} Z`)
     .join(' ');
+  const lastValue = [...data].reverse().find((d) => d.value != null)?.value ?? null;
   const fmt = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}${valueSuffix}`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', position: 'relative' }}>
       <svg
         role="img"
-        aria-label={`Série de ${data.length} dias; máximo ${fmt(maxValue)}`}
+        aria-label={`${title}: ${data.length} dias, de ${data[0].label} a ${data[data.length - 1].label}; máximo ${fmt(maxValue)}${lastValue != null ? `; último valor ${fmt(lastValue)}` : ''}`}
         viewBox={`0 0 ${width} ${height}`}
         style={{ width: '100%', height: `${height}px`, overflow: 'visible' }}
       >
@@ -99,7 +103,7 @@ export function SimpleLineChart({
               cx={pt.x}
               cy={pt.y}
               r={hoveredIdx === idx ? 5 : 3}
-              fill={hoveredIdx === idx ? '#fff' : strokeColor}
+              fill={hoveredIdx === idx ? 'var(--white)' : strokeColor}
               stroke="#0f172a"
               strokeWidth="2"
               onMouseEnter={() => setHoveredIdx(idx)}
@@ -122,7 +126,7 @@ export function SimpleLineChart({
             padding: '4px 10px',
             borderRadius: '6px',
             fontSize: '0.72rem',
-            color: '#fff',
+            color: 'var(--white)',
             display: 'flex',
             gap: '6px',
           }}

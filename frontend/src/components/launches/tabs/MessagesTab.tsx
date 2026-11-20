@@ -17,6 +17,8 @@ import {
   FileCheck,
   BarChart2,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
+import { confirmDialog } from '../../ui/ConfirmDialog';
 
 interface MessagesTabProps {
   launch: Launch;
@@ -49,12 +51,12 @@ export function MessagesTab({ launch }: MessagesTabProps) {
   }, [launch.id]);
 
   const handleCancel = async (msgId: string) => {
-    if (confirm('Cancelar o envio desta mensagem?')) {
+    if (await confirmDialog({ title: 'Cancelar envio?', message: 'Cancelar o envio desta mensagem?', confirmLabel: 'Cancelar envio', cancelLabel: 'Manter', tone: 'danger' })) {
       try {
         await cancelLaunchMessage(launch.id, msgId);
         loadData();
       } catch (e: any) {
-        alert(e.message || 'Erro ao cancelar mensagem');
+        toast.error(e.message || 'Erro ao cancelar mensagem');
       }
     }
   };
@@ -85,7 +87,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>Mensagens para os Grupos</h3>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Mensagens para os Grupos</h3>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
             Envios em massa e agendamentos com intervalo anti-ban SendGate ({messages.length} mensagens no histórico).
           </p>
@@ -174,7 +176,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.78rem', color: '#fff', fontWeight: 600 }}>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--white)', fontWeight: 600 }}>
                       {msg.scheduledAt
                         ? new Date(msg.scheduledAt).toLocaleDateString('pt-BR') + ' ' + new Date(msg.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
                         : new Date(msg.createdAt).toLocaleDateString('pt-BR')}

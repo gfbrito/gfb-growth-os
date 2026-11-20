@@ -3,6 +3,8 @@ import { Download, FileText, Printer } from 'lucide-react';
 // Carregado sob demanda: o relatório reaproveita componentes do painel orgânico (pesados) e só a aba Relatórios precisa deles.
 const MonthlyReport = lazy(() => import('./reports/MonthlyReport').then((m) => ({ default: m.MonthlyReport })));
 import { buildCsv, monthOptions } from './reports/reportModel';
+import { toast } from './ui/Toast';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 interface ClientReportsProps {
   clientId?: string;
@@ -15,12 +17,12 @@ interface ClientReportsProps {
 
 /**
  * Relatório do mês: tráfego pago (APIs de traffic), boletim orgânico e tarefas entregues.
- * Só mostra o que existe de verdade; seção sem dado explica o motivo. O mês pode ser o atual ou o anterior
+ * Só mostra o que existe de verdade; seção sem dado explica o motivo. Abre no mês atual; o mês pode ser o atual ou o anterior
  * (a API de tráfego só oferece esses dois recortes de mês).
  */
 export function ClientReports({ clientId = '', clientName = '', igAccounts = [], canManageTasks = false }: ClientReportsProps = {}) {
   const months = useMemo(() => monthOptions(), []);
-  const [monthKey, setMonthKey] = useState<string>(months[1]?.value ?? months[0].value);
+  const [monthKey, setMonthKey] = useState<string>(months[0].value);
   const month = months.find((m) => m.value === monthKey) ?? months[0];
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
           String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')),
       );
       const reportTask = open[0];
-      if (reportTask && window.confirm(`Marcar a tarefa '${reportTask.title}' como concluída?`)) {
+      if (reportTask && (await confirmDialog({ title: 'Concluir tarefa?', message: `Marcar a tarefa '${reportTask.title}' como concluída?`, confirmLabel: 'Concluir' }))) {
         const res = await fetch(`/api/tasks/${reportTask.id}/status`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -56,7 +58,7 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
         });
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
-          window.alert(body.error || 'Não foi possível concluir a tarefa.');
+          toast.error(body.error || 'Não foi possível concluir a tarefa.');
         }
       }
     } catch (e) {

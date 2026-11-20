@@ -98,6 +98,8 @@ export interface LaunchMessage {
   type: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'POLL';
   content: string;
   mediaUrl?: string | null;
+  /** image | video | document | audio (só com mediaUrl https público) */
+  mediaType?: 'image' | 'video' | 'document' | 'audio';
   caption?: string | null;
   pollOptions?: string[] | null;
   status: 'SCHEDULED' | 'SENDING' | 'SENT' | 'PARTIAL' | 'FAILED' | 'NOT_SENT' | 'CANCELED';

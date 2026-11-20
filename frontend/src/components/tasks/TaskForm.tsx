@@ -15,6 +15,7 @@ import {
   todaySaoPaulo,
 } from './taskTypes';
 import { fetchAssignableUsers } from './taskApi';
+import { Modal } from '../organic/ui/Modal';
 
 interface TaskFormProps {
   isOpen: boolean;
@@ -203,68 +204,13 @@ export function TaskForm({
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 100,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title={isEditing ? 'Editar Tarefa' : 'Nova Tarefa'}
+      description={scope.kind === 'client' ? `Conta: ${scope.clientName}` : 'Gestão de Tarefas da Agência'}
+      size="lg"
     >
-      <div
-        className="glass-panel"
-        style={{
-          width: '100%',
-          maxWidth: '560px',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          background: '#0B1120',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: '16px',
-          overflow: 'hidden',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            padding: '18px 24px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
-              {isEditing ? 'Editar Tarefa' : 'Nova Tarefa'}
-            </h3>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '2px' }}>
-              {scope.kind === 'client' ? `Conta: ${scope.clientName}` : 'Gestão de Tarefas da Agência'}
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--text-dim)',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '8px',
-            }}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Modal Form Body */}
         <form onSubmit={handleSubmit} style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {error && (
             <div
@@ -287,10 +233,10 @@ export function TaskForm({
 
           {/* Title Input */}
           <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+            <label htmlFor="taskform-1" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
               Título da Tarefa * ({title.length}/140)
             </label>
-            <input
+            <input id="taskform-1"
               type="text"
               value={title}
               maxLength={140}
@@ -303,7 +249,7 @@ export function TaskForm({
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '10px 14px',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.88rem',
                 outline: 'none',
               }}
@@ -313,10 +259,10 @@ export function TaskForm({
           {/* Client Select (Agency Scope only) */}
           {isAgencyScope && (
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-2" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Cliente Vinculado
               </label>
-              <select
+              <select id="taskform-2"
                 value={clientId || ''}
                 onChange={(e) => setClientId(e.target.value ? e.target.value : null)}
                 style={{
@@ -325,7 +271,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -344,10 +290,10 @@ export function TaskForm({
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                <label htmlFor="taskform-3" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                   Responsável
                 </label>
-                <select
+                <select id="taskform-3"
                   value={assignedUserId || ''}
                   onChange={(e) => setAssignedUserId(e.target.value ? e.target.value : null)}
                   style={{
@@ -356,7 +302,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '9px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                     outline: 'none',
                   }}
@@ -375,10 +321,10 @@ export function TaskForm({
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-4" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Prioridade
               </label>
-              <select
+              <select id="taskform-4"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
                 style={{
@@ -387,7 +333,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -405,10 +351,10 @@ export function TaskForm({
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-5" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Tipo da Tarefa
               </label>
-              <select
+              <select id="taskform-5"
                 value={kind}
                 onChange={(e) => setKind(e.target.value as TaskKind)}
                 style={{
@@ -417,7 +363,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -429,10 +375,10 @@ export function TaskForm({
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-6" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Área de Atuação
               </label>
-              <select
+              <select id="taskform-6"
                 value={area}
                 onChange={(e) => setArea(e.target.value as TaskArea)}
                 style={{
@@ -441,7 +387,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -469,10 +415,10 @@ export function TaskForm({
               }}
             >
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
+                <label htmlFor="taskform-7" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
                   Frequência da Recorrência
                 </label>
-                <select
+                <select id="taskform-7"
                   value={frequency}
                   onChange={(e) => setFrequency(e.target.value as RecurrenceFrequency)}
                   style={{
@@ -481,7 +427,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.82rem',
                     outline: 'none',
                   }}
@@ -494,10 +440,10 @@ export function TaskForm({
 
               {frequency !== 'MONTHLY' ? (
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
+                  <label htmlFor="taskform-8" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
                     Dia da Semana
                   </label>
-                  <select
+                  <select id="taskform-8"
                     value={weekday}
                     onChange={(e) => setWeekday(Number(e.target.value))}
                     style={{
@@ -506,7 +452,7 @@ export function TaskForm({
                       border: '1px solid var(--border-subtle)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.82rem',
                       outline: 'none',
                     }}
@@ -522,10 +468,10 @@ export function TaskForm({
                 </div>
               ) : (
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
+                  <label htmlFor="taskform-9" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
                     Dia do Mês (1 a 31)
                   </label>
-                  <input
+                  <input id="taskform-9"
                     type="number"
                     min={1}
                     max={31}
@@ -537,7 +483,7 @@ export function TaskForm({
                       border: '1px solid var(--border-subtle)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.82rem',
                       outline: 'none',
                     }}
@@ -563,7 +509,7 @@ export function TaskForm({
               <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#FCD34D' }}>
                 Esta tarefa faz parte de uma série recorrente. Como deseja salvar?
               </div>
-              <div style={{ display: 'flex', gap: '16px', fontSize: '0.78rem', color: '#fff' }}>
+              <div style={{ display: 'flex', gap: '16px', fontSize: '0.78rem', color: 'var(--white)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="radio"
@@ -589,10 +535,10 @@ export function TaskForm({
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
               <div>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                <label htmlFor="taskform-10" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                   Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: '0.7rem' }}>(Travada em Interna)</span>}
                 </label>
-                <select
+                <select id="taskform-10"
                   value={!clientId ? 'INTERNAL' : visibility}
                   disabled={!clientId}
                   onChange={(e) => setVisibility(e.target.value as TaskVisibility)}
@@ -602,7 +548,7 @@ export function TaskForm({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '9px 12px',
-                    color: !clientId ? 'var(--text-dim)' : '#fff',
+                    color: !clientId ? 'var(--text-dim)' : 'var(--white)',
                     fontSize: '0.85rem',
                     outline: 'none',
                     cursor: !clientId ? 'not-allowed' : 'pointer',
@@ -615,10 +561,10 @@ export function TaskForm({
             )}
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-11" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Prazo Final
               </label>
-              <input
+              <input id="taskform-11"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
@@ -628,7 +574,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '8px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -638,10 +584,10 @@ export function TaskForm({
 
           {/* Description Markdown */}
           <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+            <label htmlFor="taskform-12" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
               Descrição e Instruções (Markdown)
             </label>
-            <textarea
+            <textarea id="taskform-12"
               rows={4}
               value={descriptionMarkdown}
               onChange={(e) => setDescriptionMarkdown(e.target.value)}
@@ -652,7 +598,7 @@ export function TaskForm({
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '8px',
                 padding: '10px 14px',
-                color: '#fff',
+                color: 'var(--white)',
                 fontSize: '0.85rem',
                 outline: 'none',
                 resize: 'vertical',
@@ -664,10 +610,10 @@ export function TaskForm({
           {/* Time Estimate (só aparece se apontamento de tempo estiver ligado) */}
           {timeTrackingEnabled && (
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <label htmlFor="taskform-13" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Estimativa de Tempo (Minutos)
               </label>
-              <input
+              <input id="taskform-13"
                 type="number"
                 min={0}
                 step={15}
@@ -680,7 +626,7 @@ export function TaskForm({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '8px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.85rem',
                   outline: 'none',
                 }}
@@ -704,7 +650,6 @@ export function TaskForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

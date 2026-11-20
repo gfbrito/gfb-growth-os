@@ -71,16 +71,16 @@ const btnStyle: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 600,
   cursor: 'pointer', color: '#E2E8F0', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', fontFamily: 'inherit',
 };
-const primaryBtn: React.CSSProperties = { ...btnStyle, background: '#10B981', border: '1px solid #10B981', color: '#03140D' };
+const primaryBtn: React.CSSProperties = { ...btnStyle, background: 'var(--accent-green)', border: '1px solid #10B981', color: '#03140D' };
 const iconBtn: React.CSSProperties = { background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0, display: 'flex' };
-const checkStyle: React.CSSProperties = { width: '16px', height: '16px', accentColor: '#10B981', margin: 0 };
+const checkStyle: React.CSSProperties = { width: '16px', height: '16px', accentColor: 'var(--accent-green)', margin: 0 };
 const spin: React.CSSProperties = { animation: 'spin 1s linear infinite' };
 
 const Spinner = ({ size = 14 }: { size?: number }) => <Loader2 size={size} style={spin} />;
 
 function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
-  return <div style={{ fontSize: '0.8rem', color: msg.ok ? '#10B981' : 'var(--accent-amber)', whiteSpace: 'pre-wrap' }}>{msg.text}</div>;
+  return <div style={{ fontSize: '0.8rem', color: msg.ok ? 'var(--accent-green)' : 'var(--accent-amber)', whiteSpace: 'pre-wrap' }}>{msg.text}</div>;
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -126,7 +126,7 @@ function Card({ title, icon, children, right }: { title: string; icon: React.Rea
   return (
     <section className="glass-panel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.95rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.95rem', fontWeight: 700, color: 'var(--white)', margin: 0 }}>
           {icon}
           {title}
         </h3>
@@ -142,7 +142,7 @@ function StatusPill({ ok, okText, offText }: { ok: boolean; okText: string; offT
     <span
       style={{
         fontSize: '0.7rem', fontWeight: 700, padding: '3px 8px', borderRadius: '999px',
-        color: ok ? '#10B981' : 'var(--accent-amber)', background: ok ? 'rgba(16,185,129,0.12)' : 'var(--accent-amber-bg)',
+        color: ok ? 'var(--accent-green)' : 'var(--accent-amber)', background: ok ? 'rgba(16,185,129,0.12)' : 'var(--accent-amber-bg)',
       }}
     >
       {ok ? okText : offText}
@@ -525,7 +525,7 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
                   </span>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'flex', gap: '10px', alignItems: 'center' }}>
                     {f.leads} lead(s) · último {fmtDate(f.lastLeadAt)}
-                    <span style={{ color: f.enabled ? '#10B981' : 'var(--text-dim)', fontWeight: 700 }}>
+                    <span style={{ color: f.enabled ? 'var(--accent-green)' : 'var(--text-dim)', fontWeight: 700 }}>
                       {f.enabled ? [f.channels.app && 'Painel', f.channels.whatsapp && 'WhatsApp', f.channels.email && 'E-mail'].filter(Boolean).join(' · ') || 'nenhum canal' : 'desativado'}
                     </span>
                   </span>
@@ -565,7 +565,7 @@ export function LeadNotifyAdmin() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
       <div>
-        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
           <Bell size={18} /> Avisos de novos leads
         </h2>
         <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>

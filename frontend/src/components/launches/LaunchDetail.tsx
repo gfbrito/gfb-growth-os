@@ -31,6 +31,7 @@ import {
   Globe,
   Settings,
 } from 'lucide-react';
+import { toast } from '../ui/Toast';
 
 interface LaunchDetailProps {
   launchId: string;
@@ -86,7 +87,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
       const updated = await updateLaunch(launch.id, { status: nextStatus });
       setLaunch(updated);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar status');
+      toast.error(err.message || 'Erro ao alterar status');
     } finally {
       setTogglingStatus(false);
     }
@@ -155,7 +156,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                   {launch.name}
                 </h2>
                 <span
@@ -190,7 +191,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           {/* Quick status switch */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff' }}>Recebendo Leads</div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)' }}>Recebendo Leads</div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
                 {launch.status === 'ACTIVE' ? 'Link rotativo aberto' : 'Página de pausa ativa'}
               </div>

@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
 import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, type ModuleKey, type TabModule } from '../auth';
+import { toast } from './ui/Toast';
+import { Modal as SharedModal } from './organic/ui/Modal';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 
@@ -44,7 +47,7 @@ interface ModuleOption {
 }
 
 const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint: string; color: string }> = {
-  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total a todos os clientes e aos usuários', color: '#10B981' },
+  OWNER: { label: 'Proprietário', group: 'agency', hint: 'Acesso total a todos os clientes e aos usuários', color: 'var(--accent-green)' },
   ADMIN: { label: 'Administrador', group: 'agency', hint: 'Acesso total a todos os clientes; gerencia usuários', color: '#0EA5E9' },
   GESTOR: { label: 'Equipe da agência (acesso escolhido)', group: 'agency', hint: 'Trabalha só nos clientes e áreas marcados abaixo', color: '#6366F1' },
   CLIENT: { label: 'Cliente — dono da conta', group: 'client', hint: 'Vê o painel dos clientes e áreas marcados abaixo', color: '#F59E0B' },
@@ -52,6 +55,13 @@ const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint:
 };
 
 const CLIENT_ROLES: Role[] = ['CLIENT', 'COLLABORATOR'];
+
+/** Preset do backend (users.routes): dono da conta = orgânico, tráfego e tarefas; atendente = orgânico e tráfego; demais = tudo. */
+function presetModules(role: Role): AccessKey[] {
+  if (role === 'CLIENT') return ['organic', 'traffic', 'tasks'];
+  if (role === 'COLLABORATOR') return ['organic', 'traffic'];
+  return [...MODULE_KEYS];
+}
 const UNRESTRICTED_ROLES: Role[] = ['OWNER', 'ADMIN'];
 
 /** Rótulos completos (usados se a API não mandar a lista). */
@@ -184,7 +194,7 @@ function AccessEditor({
   const setClient = (c: ClientOption, on: boolean) =>
     onChange(
       on
-        ? [...value.filter((a) => a.clientId !== c.id), { clientId: c.id, clientName: c.name, modules: [...MODULE_KEYS] }]
+        ? [...value.filter((a) => a.clientId !== c.id), { clientId: c.id, clientName: c.name, modules: presetModules(role) }]
         : value.filter((a) => a.clientId !== c.id),
     );
   // Clientes que só existem no acesso salvo (ex.: lista ainda carregando) também aparecem
@@ -231,7 +241,7 @@ function AccessEditor({
                   type="checkbox"
                   checked={on}
                   onChange={(e) => setClient(c, e.target.checked)}
-                  style={{ width: '17px', height: '17px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                  style={{ width: '17px', height: '17px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                 />
                 <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.name}
@@ -262,7 +272,7 @@ function AccessEditor({
                           checked={granted}
                           ref={(el) => { if (el) el.indeterminate = partial; }}
                           onChange={() => toggle(row!, m.key)}
-                          style={{ width: '16px', height: '16px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                          style={{ width: '16px', height: '16px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                         />
                         <span style={{ minWidth: 0 }}>
                           {m.label}
@@ -302,7 +312,7 @@ function AccessEditor({
                                 checked={full}
                                 onChange={() => (full ? undefined : setAllTabs(row!, mk))}
                                 disabled={full}
-                                style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                                style={{ width: '15px', height: '15px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                               />
                               Todas as abas
                             </label>
@@ -312,7 +322,7 @@ function AccessEditor({
                                   type="checkbox"
                                   checked={full || row!.modules.includes(t.key)}
                                   onChange={() => toggleTab(row!, mk, t.key)}
-                                  style={{ width: '15px', height: '15px', accentColor: '#10B981', flex: '0 0 auto', margin: 0 }}
+                                  style={{ width: '15px', height: '15px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                                 />
                                 <span style={{ minWidth: 0 }}>{t.label}</span>
                               </label>
@@ -371,33 +381,8 @@ async function readError(r: Response): Promise<string> {
 }
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      style={{
-        position: 'fixed', inset: 0, background: 'rgba(2, 6, 15, 0.7)', zIndex: 100,
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
-      }}
-    >
-      <div className="glass-panel" style={{ width: '100%', maxWidth: wide ? '580px' : '460px', padding: '24px', maxHeight: '90vh', overflowY: 'auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#fff' }}>{title}</h3>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="btn btn-secondary" style={{ padding: '4px 6px' }}>
-            <X size={14} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+  // Modal compartilhado: role=dialog, foco preso, Esc, devolve o foco
+  return <SharedModal open onClose={onClose} title={title} size={wide ? 'lg' : 'md'}>{children}</SharedModal>;
 }
 
 function ErrorBox({ message }: { message: string | null }) {
@@ -648,14 +633,14 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
 
   const toggleActive = async (u: UserRow) => {
     const action = u.isActive ? 'desativar' : 'reativar';
-    if (!window.confirm(`Deseja ${action} o acesso de ${u.name}?`)) return;
+    if (!(await confirmDialog({ title: `${action.charAt(0).toUpperCase()}${action.slice(1)} acesso?`, message: `Deseja ${action} o acesso de ${u.name}?`, confirmLabel: action.charAt(0).toUpperCase() + action.slice(1), tone: u.isActive ? 'danger' : 'default' }))) return;
     const r = await fetch(`/api/admin/users/${u.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive: !u.isActive }),
     });
     if (!r.ok) {
-      window.alert(await readError(r));
+      toast.error(await readError(r));
       return;
     }
     const { user } = await r.json();
@@ -672,7 +657,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
     <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>Usuários</h1>
+          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', letterSpacing: '-0.02em' }}>Usuários</h1>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
             {counts.agency} da agência/parceiros · {counts.client} de clientes
           </p>
@@ -716,13 +701,14 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', minWidth: '720px' }}>
+<caption className="sr-only">Usuários e acessos</caption>
             <thead>
-              <tr style={{ textAlign: 'left', color: '#64748B', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
+              <tr style={{ textAlign: 'left', color: 'var(--text-dim)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
               </tr>
             </thead>
             <tbody>

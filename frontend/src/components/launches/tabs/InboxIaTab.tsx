@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Clock,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface InboxIaTabProps {
   launch: Launch;
@@ -61,7 +62,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       const updated = await updateLaunch(launch.id, { aiAutoReply: nextVal });
       onLaunchUpdated(updated);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar auto-resposta');
+      toast.error(err.message || 'Erro ao alterar auto-resposta');
     }
   };
 
@@ -72,7 +73,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await sendInboxReply(launch.id, msgId, text);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao enviar resposta');
+      toast.error(err.message || 'Erro ao enviar resposta');
     } finally {
       setActingId(null);
     }
@@ -84,7 +85,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await rejectInboxReply(launch.id, msgId);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao rejeitar sugestão');
+      toast.error(err.message || 'Erro ao rejeitar sugestão');
     } finally {
       setActingId(null);
     }
@@ -96,7 +97,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await ignoreInboxReply(launch.id, msgId);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao ignorar');
+      toast.error(err.message || 'Erro ao ignorar');
     } finally {
       setActingId(null);
     }
@@ -132,7 +133,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
             <Bot size={22} />
           </div>
           <div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: '#fff' }}>Central de Atendimento IA</h4>
+            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: 'var(--white)' }}>Central de Atendimento IA</h4>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               A IA analisa dúvidas frequentes nos grupos ou chat privado e sugere respostas prontas.
             </p>
@@ -141,7 +142,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff' }}>Respostas Automáticas</div>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)' }}>Respostas Automáticas</div>
             <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
               {launch.aiAutoReply ? 'Envio automático ativado' : 'Aguardando aprovação manual'}
             </div>
@@ -182,7 +183,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
               fontSize: '0.82rem',
               fontWeight: statusFilter === tab.id ? 700 : 500,
               background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-              color: statusFilter === tab.id ? '#fff' : 'var(--text-dim)',
+              color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
               border: 'none',
               cursor: 'pointer',
             }}
@@ -222,7 +223,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                 {/* Header: Sender info & Received Time */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: '#fff' }}>
+                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>
                       {msg.participantName || msg.participantPhone}
                     </span>
                     {msg.participantName && (

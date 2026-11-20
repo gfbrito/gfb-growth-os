@@ -36,6 +36,8 @@ import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
 import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
+import { useCapabilities, ATTENDANT_HINT } from '../auth';
+import { activateOnKey } from './ui/clickable';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -64,6 +66,7 @@ export function ClientWhatsApp({
   onNavigateToCrmLead,
   clientId = '',
 }: ClientWhatsAppProps = {}) {
+  const { canManage } = useCapabilities();
   const [waSubTab, setWaSubTabState] = useState<WhatsAppSubTab>(subTab || 'groups');
 
   useEffect(() => {
@@ -419,7 +422,7 @@ export function ClientWhatsApp({
               {waSubTab === 'radar' && 'LeadRadar Prospecção B2B'}
             </span>
           </div>
-          <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fff', marginTop: '4px', letterSpacing: '-0.02em' }}>
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px', letterSpacing: '-0.02em' }}>
             {waSubTab === 'groups' && 'Gestão de Grupos VIP & Link Rotativo'}
             {waSubTab === 'chat' && 'Inbox WhatsApp & Atendimento em Tempo Real'}
             {waSubTab === 'heater' && 'Chips & Limites de Envio'}
@@ -477,7 +480,7 @@ export function ClientWhatsApp({
                 fontSize: '0.82rem',
               }}
             >
-              <span style={{ color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <MessageSquare size={14} color="var(--accent-cyan)" /> Conversando via CRM com <strong>{activeConversation?.contactName || 'contato'}</strong>
               </span>
               <button
@@ -512,7 +515,7 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 10px 8px 32px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                   }}
                 />
@@ -539,7 +542,7 @@ export function ClientWhatsApp({
               {conversations.map((conv) => {
                 const isSelected = conv.id === activeChatId;
                 return (
-                  <div
+                  <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                     key={conv.id}
                     onClick={() => setActiveChatId(conv.id)}
                     style={{
@@ -592,7 +595,7 @@ export function ClientWhatsApp({
                         alignSelf: isAgent ? 'flex-end' : 'flex-start',
                         maxWidth: '70%',
                         background: isAgent ? 'linear-gradient(135deg, #059669, #10B981)' : 'rgba(255, 255, 255, 0.08)',
-                        color: '#fff',
+                        color: 'var(--white)',
                         padding: '10px 14px',
                         borderRadius: isAgent ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                         fontSize: '0.84rem',
@@ -628,7 +631,7 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '10px',
                     padding: '10px 14px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -640,7 +643,7 @@ export function ClientWhatsApp({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
               <MessageSquare size={44} color="var(--text-dim)" style={{ marginBottom: '14px', opacity: 0.5 }} />
-              <div style={{ fontWeight: 750, color: '#fff', fontSize: '1rem', marginBottom: '6px' }}>Nenhuma conversa selecionada</div>
+              <div style={{ fontWeight: 750, color: 'var(--white)', fontSize: '1rem', marginBottom: '6px' }}>Nenhuma conversa selecionada</div>
               <div style={{ fontSize: '0.8rem', maxWidth: '300px', lineHeight: 1.5 }}>
                 Selecione uma conversa na lista ou inicie um atendimento pelo CRM.
               </div>
@@ -668,7 +671,7 @@ export function ClientWhatsApp({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.8rem' }}>
                 <div>
                   <span style={{ color: 'var(--text-dim)' }}>Nome:</span>
-                  <div style={{ fontWeight: 700, color: '#fff' }}>{linkedLead.name}</div>
+                  <div style={{ fontWeight: 700, color: 'var(--white)' }}>{linkedLead.name}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--text-dim)' }}>E-mail:</span>
@@ -695,7 +698,7 @@ export function ClientWhatsApp({
                   </div>
                   <div>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Total Gasto</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)' }}>
                       R$ {Number(linkedLead.totalSpent || (linkedLead.totalSpentCents ? Number(linkedLead.totalSpentCents) / 100 : 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </div>
                   </div>
@@ -751,7 +754,7 @@ export function ClientWhatsApp({
                       style={{
                         background: 'rgba(0,0,0,0.5)',
                         border: '1px solid var(--border-subtle)',
-                        color: '#fff',
+                        color: 'var(--white)',
                         borderRadius: '6px',
                         padding: '6px 8px',
                         fontSize: '0.78rem',
@@ -797,6 +800,8 @@ export function ClientWhatsApp({
             </div>
             <button
               onClick={() => setShowAddInstanceModal(true)}
+              disabled={!canManage}
+              title={canManage ? undefined : `Cadastrar chips: ${ATTENDANT_HINT}`}
               className="btn btn-primary"
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
             >
@@ -845,6 +850,8 @@ export function ClientWhatsApp({
                     {!isConnected && (
                       <button
                         onClick={() => handleOpenQrModal(inst.instanceKey)}
+                        disabled={!canManage}
+                        title={canManage ? undefined : `Conectar chips: ${ATTENDANT_HINT}`}
                         className="btn btn-primary"
                         style={{ flex: 1, fontSize: '0.78rem' }}
                       >
@@ -853,6 +860,8 @@ export function ClientWhatsApp({
                     )}
                     <button
                       onClick={() => handleToggleInstanceStatus(inst.instanceKey)}
+                      disabled={!canManage}
+                      title={canManage ? undefined : `Alterar chips: ${ATTENDANT_HINT}`}
                       className="btn btn-secondary"
                       style={{
                         flex: 1,
@@ -882,10 +891,10 @@ export function ClientWhatsApp({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+              <label htmlFor="clientwhat-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
                 Template com Spintax aninhado e variáveis:
               </label>
-              <textarea
+              <textarea id="clientwhat-1"
                 value={spintaxInput}
                 onChange={(e) => setSpintaxInput(e.target.value)}
                 rows={2}
@@ -895,7 +904,7 @@ export function ClientWhatsApp({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '10px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.82rem',
                   fontFamily: 'monospace',
                 }}
@@ -940,7 +949,7 @@ export function ClientWhatsApp({
                   </div>
                   <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
                     <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Diagnóstico Anti-Ban</div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#fff' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--white)' }}>
                       {spintaxResult.diagnostic}
                     </div>
                   </div>
@@ -966,8 +975,8 @@ export function ClientWhatsApp({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
-                <input
+                <label htmlFor="clientwhat-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
+                <input id="clientwhat-2"
                   type="text"
                   value={radarNiche}
                   onChange={(e) => setRadarNiche(e.target.value)}
@@ -978,15 +987,15 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
-                <input
+                <label htmlFor="clientwhat-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
+                <input id="clientwhat-3"
                   type="text"
                   value={radarLocation}
                   onChange={(e) => setRadarLocation(e.target.value)}
@@ -997,7 +1006,7 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -1107,7 +1116,7 @@ export function ClientWhatsApp({
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
-            <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
+            <div style={{ background: 'var(--white)', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
               {qrCodeData ? (
                 <img src={qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
               ) : (
@@ -1154,7 +1163,7 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />
@@ -1174,7 +1183,7 @@ export function ClientWhatsApp({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '8px',
                     padding: '8px 12px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.85rem',
                   }}
                 />

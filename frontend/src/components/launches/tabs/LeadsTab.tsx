@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchParticipant } from '../launchTypes';
 import { fetchLaunchLeads, enrichLeads } from '../launchApi';
+import { useCapabilities, ATTENDANT_HINT } from '../../../auth';
 import {
   Users,
   Search,
@@ -14,6 +15,7 @@ import {
   MessageSquare,
   Sparkles,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface LeadsTabProps {
   launch: Launch;
@@ -21,6 +23,7 @@ interface LeadsTabProps {
 }
 
 export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
+  const { canManage } = useCapabilities();
   const [leads, setLeads] = useState<LaunchParticipant[]>([]);
   const [stats, setStats] = useState<any>({ total: 0, active: 0, left: 0, hot: 0, enriched: 0 });
   const [loading, setLoading] = useState<boolean>(true);
@@ -28,6 +31,8 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
   const [search, setSearch] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [proximo, setProximo] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   const loadLeads = async () => {
     try {
@@ -39,10 +44,30 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       });
       setLeads(res.participants);
       setStats(res.stats);
+      setProximo(res.proximo);
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (!proximo) return;
+    try {
+      setLoadingMore(true);
+      const res = await fetchLaunchLeads(launch.id, {
+        search: search || undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        classification: classFilter !== 'ALL' ? classFilter : undefined,
+        cursor: proximo,
+      });
+      setLeads((prev) => [...prev, ...res.participants]);
+      setProximo(res.proximo);
+    } catch (e: any) {
+      toast.error(e.message || 'Erro ao carregar mais participantes');
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -59,10 +84,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
     try {
       setEnriching(true);
       const res = await enrichLeads(launch.id);
-      alert(`Sincronização com CRM concluída! ${res.matchedCount} leads encontrados na base.`);
+      toast(`Sincronização com CRM concluída! ${res.matchedCount} leads encontrados na base.`);
       loadLeads();
     } catch (e: any) {
-      alert(e.message || 'Erro ao sincronizar com CRM');
+      toast.error(e.message || 'Erro ao sincronizar com CRM');
     } finally {
       setEnriching(false);
     }
@@ -78,7 +103,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
         <div className="glass-panel" style={{ padding: '16px' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total de Leads</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: '4px' }}>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
             {(stats?.total ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
@@ -178,6 +203,8 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 
           <button
             onClick={handleExportCsv}
+            disabled={!canManage}
+            title={canManage ? undefined : `Exportar participantes: ${ATTENDANT_HINT}`}
             className="btn btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', height: '38px' }}
           >
@@ -199,14 +226,15 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+<caption className="sr-only">Participantes do lançamento</caption>
               <thead>
                 <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-dim)' }}>
-                  <th style={{ padding: '12px 16px' }}>Lead</th>
-                  <th style={{ padding: '12px 16px' }}>Temperatura</th>
-                  <th style={{ padding: '12px 16px' }}>CRM Graph</th>
-                  <th style={{ padding: '12px 16px' }}>Status</th>
-                  <th style={{ padding: '12px 16px' }}>Entrada</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Lead</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Temperatura</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CRM Graph</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Status</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Entrada</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,7 +247,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                   return (
                     <tr key={lead.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                       <td style={{ padding: '12px 16px' }}>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{lead.name || lead.phone}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name || lead.phone}</div>
                         {lead.name && (
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{lead.phone}</div>
                         )}
@@ -288,6 +316,13 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                 })}
               </tbody>
             </table>
+            {proximo && (
+              <div style={{ padding: '14px', textAlign: 'center' }}>
+                <button type="button" onClick={loadMore} disabled={loadingMore} className="btn btn-secondary">
+                  {loadingMore ? 'Carregando…' : 'Carregar mais'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

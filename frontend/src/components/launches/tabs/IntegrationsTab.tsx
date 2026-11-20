@@ -7,6 +7,7 @@ import {
   fetchWebhookDeliveries,
 } from '../launchApi';
 import { WebhookModal } from '../modals/WebhookModal';
+import { useCapabilities, ATTENDANT_HINT } from '../../../auth';
 import {
   Share2,
   Plus,
@@ -19,6 +20,7 @@ import {
   Radio,
   Clock,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface IntegrationsTabProps {
   launch: Launch;
@@ -26,6 +28,7 @@ interface IntegrationsTabProps {
 }
 
 export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProps) {
+  const { canManage } = useCapabilities();
   const [pixelId, setPixelId] = useState<string>(launch.metaPixelId || '');
   const [gtmId, setGtmId] = useState<string>(launch.gtmContainerId || '');
   const [savingTracking, setSavingTracking] = useState<boolean>(false);
@@ -69,7 +72,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTrackingSuccess(true);
       setTimeout(() => setTrackingSuccess(false), 2500);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar tags');
+      toast.error(err.message || 'Erro ao salvar tags');
     } finally {
       setSavingTracking(false);
     }
@@ -80,9 +83,9 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTestingId(webhookId);
       const delivery = await testWebhook(launch.id, webhookId);
       setRecentDeliveries((prev) => [delivery, ...prev]);
-      alert(delivery.ok ? 'Entregue: o destino confirmou o recebimento.' : 'Não entregue. Confira a URL e se o destino responde com sucesso (2xx).');
+      toast(delivery.ok ? 'Entregue: o destino confirmou o recebimento.' : 'Não entregue. Confira a URL e se o destino responde com sucesso (2xx).');
     } catch (err: any) {
-      alert(err.message || 'Erro ao testar webhook');
+      toast.error(err.message || 'Erro ao testar webhook');
     } finally {
       setTestingId(null);
     }
@@ -93,7 +96,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       {/* Tracking Tags Card (Meta Pixel & GTM) */}
       <div className="glass-panel" style={{ padding: '24px' }}>
         <div style={{ marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Globe size={18} color="var(--accent-cyan)" />
             Rastreamento de Tráfego no Link Público (/l/{launch.slug})
           </h3>
@@ -104,10 +107,10 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
         <form onSubmit={handleSaveTracking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', alignItems: 'flex-end' }}>
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Meta Pixel ID
             </label>
-            <input
+            <input id="integratio-1"
               type="text"
               className="input-field"
               placeholder="Ex: 123456789012345"
@@ -120,10 +123,10 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
           </div>
 
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Google Tag Manager Container ID
             </label>
-            <input
+            <input id="integratio-2"
               type="text"
               className="input-field"
               placeholder="Ex: GTM-XXXXXX"
@@ -153,7 +156,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Radio size={18} color="var(--accent-green)" />
               Webhooks de Saída (Notificações em Tempo Real)
             </h3>
@@ -164,6 +167,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
           <button
             onClick={() => setIsModalOpen(true)}
+            disabled={!canManage}
+            title={canManage ? undefined : `Criar webhooks de saída: ${ATTENDANT_HINT}`}
             className="btn btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
           >
@@ -197,7 +202,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: '#fff' }}>{wh.name}</span>
+                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>{wh.name}</span>
                     <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: '0.68rem' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
                     {wh.secretLast4 && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
                   </div>
@@ -212,7 +217,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                 <div>
                   <button
                     onClick={() => handleTestWebhook(wh.id)}
-                    disabled={testingId === wh.id}
+                    disabled={testingId === wh.id || !canManage}
+                    title={canManage ? undefined : `Testar webhooks: ${ATTENDANT_HINT}`}
                     className="btn btn-secondary"
                     style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', padding: '6px 12px' }}
                   >
@@ -228,17 +234,17 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
         {/* Deliveries History */}
         {recentDeliveries.length > 0 && (
           <div style={{ marginTop: '12px' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
+            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
               Histórico de Entregas Recentes
             </h4>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', fontSize: '0.75rem', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                    <th style={{ padding: '6px 8px' }}>Evento</th>
-                    <th style={{ padding: '6px 8px' }}>Status HTTP</th>
-                    <th style={{ padding: '6px 8px' }}>Data / Hora</th>
-                    <th style={{ padding: '6px 8px' }}>Payload</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Evento</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Status HTTP</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Data / Hora</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Payload</th>
                   </tr>
                 </thead>
                 <tbody>

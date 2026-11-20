@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { TrendingUp, LogIn, Loader2 } from 'lucide-react';
 
 export type GrowthRole = 'MASTER_AGENCY' | 'AGENCY_OPERATOR' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
@@ -52,6 +52,34 @@ export interface AccessClient {
 }
 
 export const isClientUser = (u: AuthUser) => u.growthRole === 'CLIENT_OWNER' || u.growthRole === 'CLIENT_ATTENDANT';
+
+/** Dono/administrador da agência: sem lista de clientes (mesmo critério do backend, isFullAccess). */
+export const isFullAccessUser = (u: AuthUser) => !Array.isArray(u.clients) && ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(u.role);
+
+/** Atendente (COLLABORATOR): opera, mas o backend nega excluir, exportar, importar e configurar. */
+export const isAttendantUser = (u: AuthUser) => u.growthRole === 'CLIENT_ATTENDANT';
+
+export const AuthUserContext = createContext<AuthUser | null>(null);
+
+/**
+ * Capacidades do usuário logado, para esconder ou desabilitar (com explicação) o que o backend nega.
+ * O backend continua sendo a barreira real; isto só evita botões que respondem 403.
+ */
+export function useCapabilities() {
+  const user = useContext(AuthUserContext);
+  const attendant = user ? isAttendantUser(user) : false;
+  return {
+    isAttendant: attendant,
+    isClientUser: user ? isClientUser(user) : false,
+    /** Excluir, exportar, importar e configurar (denyAttendant no backend). */
+    canManage: !attendant,
+    /** Webhooks de venda do CRM (denyNotFullAccess no backend). */
+    isFullAccess: user ? isFullAccessUser(user) : false,
+  };
+}
+
+/** Texto padrão do botão desabilitado para o atendente. */
+export const ATTENDANT_HINT = 'Disponível para o dono da conta ou a agência.';
 
 /** Usuário preso a uma lista de clientes/áreas (tudo que não é proprietário/administrador). */
 export const isRestrictedUser = (u: AuthUser) => Array.isArray(u.clients);
@@ -206,7 +234,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           >
             <TrendingUp size={19} color="var(--accent-green)" />
           </div>
-          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: '#fff' }}>
+          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
             GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
           </span>
         </div>
@@ -262,5 +290,5 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
     );
   }
   if (!user) return <LoginPage onLoggedIn={setUser} />;
-  return <>{children(user)}</>;
+  return <AuthUserContext.Provider value={user}>{children(user)}</AuthUserContext.Provider>;
 }

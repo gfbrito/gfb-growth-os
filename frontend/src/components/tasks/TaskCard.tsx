@@ -85,7 +85,7 @@ export function TaskCard({
               style={{
                 fontSize: '0.65rem',
                 fontWeight: 700,
-                color: '#fff',
+                color: 'var(--white)',
                 background: '#F43F5E',
                 padding: '2px 7px',
                 borderRadius: '6px',
@@ -168,7 +168,7 @@ export function TaskCard({
       </div>
 
       {/* Task Title */}
-      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fff', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
         {task.title}
       </div>
 

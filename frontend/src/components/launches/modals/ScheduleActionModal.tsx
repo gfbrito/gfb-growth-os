@@ -3,6 +3,7 @@ import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchGroup, LaunchScheduledGroupAction } from '../launchTypes';
 import { createLaunchAction } from '../launchApi';
 import { Lock, Unlock, Type, FileText, Image as ImageIcon, Calendar, Clock, Check } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface ScheduleActionModalProps {
   launch: Launch;
@@ -50,7 +51,7 @@ export function ScheduleActionModal({
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao agendar ação');
+      toast.error(err.message || 'Erro ao agendar ação');
     } finally {
       setSubmitting(false);
     }
@@ -69,10 +70,10 @@ export function ScheduleActionModal({
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Action Type Selector */}
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase' }}>
+            <div id="sa-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase' }}>
               Tipo de Ação
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+            </div>
+            <div role="group" aria-labelledby="sa-grp-1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
               {actionTypes.map((item) => {
                 const Icon = item.icon;
                 const isSelected = type === item.id;
@@ -89,7 +90,7 @@ export function ScheduleActionModal({
                       borderRadius: '8px',
                       background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
                       border: isSelected ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
-                      color: isSelected ? 'var(--accent-cyan)' : '#fff',
+                      color: isSelected ? 'var(--accent-cyan)' : 'var(--white)',
                       cursor: 'pointer',
                       textAlign: 'left',
                     }}
@@ -108,10 +109,10 @@ export function ScheduleActionModal({
           {/* Payload inputs for Name, Description, Photo */}
           {type === 'CHANGE_NAME' && (
             <div>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="scheduleac-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Novo Padrão de Nome (suporta {'{nome}'} e {'{n}'})
               </label>
-              <input
+              <input id="scheduleac-1"
                 type="text"
                 className="input-field"
                 placeholder="{nome} - Grupo {n}"
@@ -124,10 +125,10 @@ export function ScheduleActionModal({
 
           {type === 'CHANGE_DESCRIPTION' && (
             <div>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="scheduleac-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Nova Descrição do Grupo
               </label>
-              <textarea
+              <textarea id="scheduleac-2"
                 className="input-field"
                 rows={3}
                 placeholder="Insira as regras e avisos do grupo..."
@@ -140,10 +141,10 @@ export function ScheduleActionModal({
 
           {type === 'CHANGE_PHOTO' && (
             <div>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="scheduleac-3" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 URL da Foto / Ícone (JPEG ou PNG)
               </label>
-              <input
+              <input id="scheduleac-3"
                 type="url"
                 className="input-field"
                 placeholder="https://..."
@@ -156,12 +157,12 @@ export function ScheduleActionModal({
 
           {/* Group Scope */}
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: '#fff' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
               Aplicar a todos os grupos atuais do lançamento ({groups.length})
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: '#fff' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToFuture} onChange={(e) => setApplyToFuture(e.target.checked)} />
               Replicar automaticamente em novos grupos gerados pela fila
             </label>
@@ -169,10 +170,10 @@ export function ScheduleActionModal({
 
           {/* Schedule Time */}
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+            <div id="sa-grp-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Momento da Execução
-            </label>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            </div>
+            <div role="group" aria-labelledby="sa-grp-2" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
               <button
                 type="button"
                 onClick={() => setRunImmediate(true)}

@@ -95,6 +95,7 @@ function Strip(p: { formatos: FormatoComparado[]; width: number }) {
       <svg
         width={width}
         height={height}
+        role="img"
         tabIndex={0}
         aria-label="Pontos por post; use as setas para navegar"
         style={{ touchAction: 'pan-y' }}

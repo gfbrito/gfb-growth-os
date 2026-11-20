@@ -210,9 +210,63 @@ function TasksSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId'
   );
 }
 
+interface SalesDashboard {
+  period: { month: string };
+  revenue: {
+    source: 'orders' | 'manual' | 'none';
+    monthRevenue: number;
+    monthOrders: number;
+    deducted: { orders: number; amount: number };
+    pendingOrders: number;
+  };
+}
+
+/**
+ * Vendas do mês (faturamento confirmado, nº de vendas, reembolsos). Vem de /api/dashboard/client, que só calcula o
+ * mês atual; para o mês anterior a tela aponta o extrato de vendas (CSV), que aceita qualquer mês.
+ */
+function SalesSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId' | 'month' | 'onSectionRows'>) {
+  const isCurrent = month.trafficPeriod === 'este_mes';
+  const s = useJson<SalesDashboard>(isCurrent ? `/api/dashboard/client/${encodeURIComponent(clientId)}` : null);
+  const r = s.data?.revenue;
+
+  useEffect(() => {
+    if (!r) return onSectionRows('sales', undefined);
+    onSectionRows('sales', [
+      ['Vendas', 'Faturamento confirmado', r.monthRevenue],
+      ['Vendas', 'Vendas confirmadas', r.monthOrders],
+      ['Vendas', 'Reembolsos, chargebacks e cancelamentos (nº)', r.deducted.orders],
+      ['Vendas', 'Reembolsos, chargebacks e cancelamentos (valor)', r.deducted.amount],
+    ]);
+    return () => onSectionRows('sales', undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r]);
+
+  return (
+    <section className="o-card" style={sectionStyle} aria-labelledby="rep-sales">
+      <h4 id="rep-sales" className="o-label" style={{ margin: 0 }}>Vendas e faturamento</h4>
+      {!isCurrent && <Msg>O resumo de vendas na tela é do mês atual. Para este mês, baixe o “Extrato de vendas (CSV)”.</Msg>}
+      {isCurrent && s.loading && <Msg>Carregando vendas…</Msg>}
+      {isCurrent && s.error && <Msg tone="warn">{s.error.status === 403 ? 'Sem permissão para ver as vendas.' : s.error.message}</Msg>}
+      {r && r.source === 'none' && <Msg>Nenhuma venda registrada neste mês.</Msg>}
+      {r && r.source !== 'none' && (
+        <>
+          <div className="o-grid">
+            <Kpi label="Faturamento confirmado" value={money(r.monthRevenue, 'BRL')} sub={r.source === 'manual' ? 'valor digitado à mão (sem pedidos registrados)' : undefined} />
+            <Kpi label="Vendas confirmadas" value={nf.format(r.monthOrders)} />
+            <Kpi label="Reembolsos e cancelamentos" value={nf.format(r.deducted.orders)} sub={r.deducted.orders > 0 ? `${money(r.deducted.amount, 'BRL')} fora do faturamento` : 'nenhum no mês'} />
+          </div>
+          {r.pendingOrders > 0 && <Msg>{r.pendingOrders} {r.pendingOrders === 1 ? 'pedido pendente ainda não conta' : 'pedidos pendentes ainda não contam'} como faturamento.</Msg>}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function MonthlyReport(props: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)' }}>
+      <SalesSection clientId={props.clientId} month={props.month} onSectionRows={props.onSectionRows} />
       <TrafficSection clientId={props.clientId} month={props.month} onSectionRows={props.onSectionRows} />
       <OrganicSection {...props} />
       <TasksSection clientId={props.clientId} month={props.month} onSectionRows={props.onSectionRows} />

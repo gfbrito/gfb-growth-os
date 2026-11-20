@@ -47,6 +47,8 @@ export interface VisaoGeralResponse {
   ritmo: RitmoDTO | null; decomposicao: DecomposicaoDTO | null; mapa_calor: MapaCalorDTO | null;
   mensal: MesDTO[]; lacunas: LacunaDTO[]; mes_atual: MesAtualDTO; metas: MetasDTO;
   atualizado_em: string | null; ao_vivo_em: string | null;
+  /** Nota sobre moeda dos KPIs de ROAS do CRM (ausente = sem nota) */
+  aviso_moeda_crm?: string | null;
 }
 
 export interface AlertaDTO { id: string; tipo: string; gravidade: Gravidade; titulo: string; descricao: string; acao: string; entidade: { nivel: Nivel; id: string; nome: string } | null; valor: string | null; }

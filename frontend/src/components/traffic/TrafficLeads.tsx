@@ -13,6 +13,7 @@ import { LeadsFunnel } from './leads/LeadsFunnel';
 import { asFailure, getTrafficJson, LoteParcialError, moverLeadsEmLote, plataformaLabel, reenviarAvisos, type LeadsAvisosStatus } from './leads/leadsApi';
 import { LEAD_STAGES, STAGE_LABEL } from './leads/stages';
 import { StageChanger, useStageChange } from './leads/StageChanger';
+import { confirmDialog } from '../ui/ConfirmDialog';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -268,10 +269,13 @@ export function TrafficLeads() {
     const ids = [...sel];
     const gap = avisos.data?.intervaloSegundos ?? 10;
     const minutos = Math.ceil(((ids.length - 1) * gap) / 60);
-    const ok = window.confirm(
-      `Reenviar o aviso de ${ids.length} ${ids.length === 1 ? 'lead' : 'leads'} para os contatos do cliente?\n` +
+    const ok = await confirmDialog({
+      title: 'Reenviar avisos?',
+      message:
+        `Reenviar o aviso de ${ids.length} ${ids.length === 1 ? 'lead' : 'leads'} para os contatos do cliente?\n` +
         `Os envios saem um a cada ${gap} segundos${ids.length > 1 ? ` (cerca de ${minutos} min no total)` : ''}.`,
-    );
+      confirmLabel: 'Reenviar',
+    });
     if (!ok) return;
     setReenvioBusy(true);
     setLoteMsg(null);

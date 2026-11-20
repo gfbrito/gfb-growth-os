@@ -3,6 +3,7 @@ import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { linkExistingGroup, fetchLinkableGroups } from '../launchApi';
 import { Link2, Plus, MessageSquare } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface LinkGroupModalProps {
   launch: Launch;
@@ -58,7 +59,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
       }
 
       if (!jid || !name) {
-        alert('Por favor informe o JID e nome do grupo');
+        toast('Por favor informe o JID e nome do grupo');
         return;
       }
 
@@ -66,7 +67,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao vincular grupo');
+      toast.error(err.message || 'Erro ao vincular grupo');
     } finally {
       setSubmitting(false);
     }
@@ -153,10 +154,10 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
           ) : (
             <>
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+                <label htmlFor="linkgroupm-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                   Nome do Grupo
                 </label>
-                <input
+                <input id="linkgroupm-1"
                   type="text"
                   className="input-field"
                   placeholder="Ex: Grupo VIP - Turma Outubro"
@@ -167,10 +168,10 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               </div>
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+                <label htmlFor="linkgroupm-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                   JID / ID do Grupo
                 </label>
-                <input
+                <input id="linkgroupm-2"
                   type="text"
                   className="input-field"
                   placeholder="1203630...@g.us"
@@ -181,10 +182,10 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               </div>
 
               <div>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+                <label htmlFor="linkgroupm-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                   Link de Convite do WhatsApp (Opcional)
                 </label>
-                <input
+                <input id="linkgroupm-3"
                   type="url"
                   className="input-field"
                   placeholder="https://chat.whatsapp.com/..."

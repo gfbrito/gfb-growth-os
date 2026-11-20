@@ -50,6 +50,9 @@ import {
   type TaskComment,
   type TaskHistoryEvent,
 } from './taskApi';
+import { confirmDialog } from '../ui/ConfirmDialog';
+import { activateOnKey } from '../ui/clickable';
+import { DialogBehavior } from '../ui/DialogBehavior';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -421,7 +424,7 @@ export function TaskDetailDrawer({
     const msg = isOpenOccurrenceOfActiveSeries
       ? `Excluir a tarefa "${task.title}"?\n\nAtenção: ela é a ocorrência aberta de uma série recorrente ativa — excluir também ENCERRA a série (nenhuma nova ocorrência será criada).\n\nEsta ação não pode ser desfeita pela tela.`
       : `Excluir a tarefa "${task.title}"? Esta ação não pode ser desfeita pela tela.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmDialog({ title: 'Excluir tarefa?', message: msg, confirmLabel: 'Excluir', tone: 'danger' }))) return;
     // Só fecha se a exclusão deu certo (o board tira a tarefa da lista e fecha o drawer)
     await runAction(() => onDeleteTask(task.id));
   };
@@ -473,7 +476,7 @@ export function TaskDetailDrawer({
   };
 
   const handleEndSeries = async () => {
-    const ok = window.confirm('Deseja realmente encerrar esta série recorrente? Nenhuma nova ocorrência automática será criada após esta.');
+    const ok = await confirmDialog({ title: 'Encerrar série recorrente?', message: 'Nenhuma nova ocorrência automática será criada após esta.', confirmLabel: 'Encerrar série', tone: 'danger' });
     if (!ok) return;
     try {
       setIsEndingSeries(true);
@@ -545,7 +548,13 @@ export function TaskDetailDrawer({
       }}
       onClick={onClose}
     >
+      <DialogBehavior targetId="dlg-task" onClose={onClose} />
       <div
+        id="dlg-task"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Tarefa: ${task.title}`}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
@@ -685,7 +694,7 @@ export function TaskDetailDrawer({
           )}
           {/* Title */}
           <div>
-            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
               {task.title}
             </h2>
             {!isAgencyRole && (
@@ -754,7 +763,7 @@ export function TaskDetailDrawer({
 
             <div>
               <div style={{ color: 'var(--text-dim)', marginBottom: '4px' }}>Responsável</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontWeight: 600 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--white)', fontWeight: 600 }}>
                 {task.assigneeAvatar ? (
                   <img src={task.assigneeAvatar} alt="" style={{ width: '20px', height: '20px', borderRadius: '50%' }} />
                 ) : (
@@ -771,7 +780,7 @@ export function TaskDetailDrawer({
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
-                  color: task.isOverdue ? '#EF4444' : '#fff',
+                  color: task.isOverdue ? '#EF4444' : 'var(--white)',
                   fontWeight: task.isOverdue ? 700 : 600,
                 }}
               >
@@ -781,7 +790,7 @@ export function TaskDetailDrawer({
                   <span
                     style={{
                       fontSize: '0.62rem',
-                      color: '#fff',
+                      color: 'var(--white)',
                       background: '#F43F5E',
                       padding: '1px 5px',
                       borderRadius: '4px',
@@ -831,7 +840,7 @@ export function TaskDetailDrawer({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <AlertCircle size={18} color="#F59E0B" />
                 <div>
-                  <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.9rem' }}>
+                  <div style={{ fontWeight: 800, color: 'var(--white)', fontSize: '0.9rem' }}>
                     Aprovação Pendente
                   </div>
                   <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
@@ -901,7 +910,7 @@ export function TaskDetailDrawer({
                       border: '1px solid rgba(234, 179, 8, 0.5)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.82rem',
                       outline: 'none',
                     }}
@@ -956,7 +965,7 @@ export function TaskDetailDrawer({
                       aria-pressed={isCurrent}
                       style={{
                         background: isCurrent ? conf.color : 'rgba(255, 255, 255, 0.04)',
-                        color: isCurrent ? '#fff' : conf.color,
+                        color: isCurrent ? 'var(--white)' : conf.color,
                         border: `1px solid ${isCurrent ? conf.color : conf.border}`,
                         borderRadius: '8px',
                         padding: '6px 12px',
@@ -991,7 +1000,7 @@ export function TaskDetailDrawer({
             >
               <div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Apontamento de Horas</div>
-                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#fff' }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--white)' }}>
                   {task.timeSpentMinutes || 0}m <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>/ {task.timeEstimateMinutes || 0}m estimados</span>
                 </div>
               </div>
@@ -1028,7 +1037,7 @@ export function TaskDetailDrawer({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Repeat size={16} color="#38BDF8" />
                   <div>
-                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#fff' }}>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--white)' }}>
                       Série: {getRecurrenceLabel(task.recurrence)}
                     </span>
                     {task.seriesEndedAt ? (
@@ -1078,7 +1087,7 @@ export function TaskDetailDrawer({
                         : 'Sem data';
 
                       return (
-                        <div
+                        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                           key={occ.id}
                           onClick={() => {
                             if (!isCurrent) handleOpenOccurrence(occ.id);
@@ -1097,11 +1106,11 @@ export function TaskDetailDrawer({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ color: isCurrent ? '#38BDF8' : '#fff', fontWeight: isCurrent ? 700 : 500 }}>
+                            <span style={{ color: isCurrent ? '#38BDF8' : 'var(--white)', fontWeight: isCurrent ? 700 : 500 }}>
                               {occ.title}
                             </span>
                             {isCurrent && (
-                              <span style={{ fontSize: '0.65rem', background: '#0284C7', color: '#fff', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
+                              <span style={{ fontSize: '0.65rem', background: '#0284C7', color: 'var(--white)', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
                                 Atual
                               </span>
                             )}
@@ -1159,7 +1168,7 @@ export function TaskDetailDrawer({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
-                      <span
+                      <span tabIndex={0} onKeyDown={activateOnKey} role="button"
                         onClick={() => {
                           if (isAgencyRole && !isBusy) handleToggleChecklistItem(chk.id);
                         }}
@@ -1190,7 +1199,7 @@ export function TaskDetailDrawer({
                             background: '#040711',
                             border: '1px solid var(--accent-cyan)',
                             borderRadius: '4px',
-                            color: '#fff',
+                            color: 'var(--white)',
                             fontSize: '0.82rem',
                             padding: '3px 6px',
                             width: '100%',
@@ -1198,7 +1207,7 @@ export function TaskDetailDrawer({
                           }}
                         />
                       ) : (
-                        <span
+                        <span tabIndex={0} onKeyDown={activateOnKey} role="button"
                           onClick={() => {
                             if (isAgencyRole) {
                               renameHandledRef.current = false;
@@ -1209,7 +1218,7 @@ export function TaskDetailDrawer({
                           title={isAgencyRole ? 'Clique para renomear' : undefined}
                           style={{
                             fontSize: '0.82rem',
-                            color: chk.done ? 'var(--text-dim)' : '#fff',
+                            color: chk.done ? 'var(--text-dim)' : 'var(--white)',
                             textDecoration: chk.done ? 'line-through' : 'none',
                             cursor: isAgencyRole ? 'pointer' : 'default',
                             overflow: 'hidden',
@@ -1292,7 +1301,7 @@ export function TaskDetailDrawer({
                       border: '1px solid var(--border-subtle)',
                       borderRadius: '8px',
                       padding: '7px 12px',
-                      color: '#fff',
+                      color: 'var(--white)',
                       fontSize: '0.8rem',
                       outline: 'none',
                     }}
@@ -1375,7 +1384,7 @@ export function TaskDetailDrawer({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '6px',
                     padding: '7px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                     outline: 'none',
                   }}
@@ -1390,7 +1399,7 @@ export function TaskDetailDrawer({
                     border: '1px solid var(--border-subtle)',
                     borderRadius: '6px',
                     padding: '7px 10px',
-                    color: '#fff',
+                    color: 'var(--white)',
                     fontSize: '0.8rem',
                     outline: 'none',
                   }}
@@ -1488,7 +1497,7 @@ export function TaskDetailDrawer({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', fontSize: '0.75rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontWeight: 700, color: '#fff' }}>{cmt.authorName}</span>
+                      <span style={{ fontWeight: 700, color: 'var(--white)' }}>{cmt.authorName}</span>
                       {cmt.internal && (
                         <span className="badge badge-gray" style={{ fontSize: '0.62rem' }}>
                           🔒 Interno Agência
@@ -1526,7 +1535,7 @@ export function TaskDetailDrawer({
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '8px',
                   padding: '9px 12px',
-                  color: '#fff',
+                  color: 'var(--white)',
                   fontSize: '0.82rem',
                   outline: 'none',
                   resize: 'vertical',
@@ -1599,7 +1608,7 @@ export function TaskDetailDrawer({
                     }}
                   >
                     <div>
-                      <strong style={{ color: '#fff' }}>{HISTORY_TYPE_LABELS[evt.type] || evt.type}</strong>
+                      <strong style={{ color: 'var(--white)' }}>{HISTORY_TYPE_LABELS[evt.type] || evt.type}</strong>
                       {(evt.from !== undefined || evt.to !== undefined) && (
                         <>
                           {': '}

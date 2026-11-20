@@ -76,7 +76,7 @@ export function SimpleBarChart({
                     borderRadius: '4px',
                     fontSize: '0.68rem',
                     fontWeight: 700,
-                    color: '#fff',
+                    color: 'var(--white)',
                     whiteSpace: 'nowrap',
                     zIndex: 10,
                     pointerEvents: 'none',
@@ -90,7 +90,7 @@ export function SimpleBarChart({
                 style={{
                   width: '100%',
                   height: `${pct}%`,
-                  background: isHovered ? '#fff' : color,
+                  background: isHovered ? 'var(--white)' : color,
                   borderRadius: '4px 4px 0 0',
                   transition: 'all 0.2s ease',
                   opacity: isHovered ? 1 : 0.85,

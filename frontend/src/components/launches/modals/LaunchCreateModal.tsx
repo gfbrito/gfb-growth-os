@@ -3,6 +3,7 @@ import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { createLaunch, fetchConnectedInstances } from '../launchApi';
 import { Sparkles, Plus } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface LaunchCreateModalProps {
   clientId: string;
@@ -71,7 +72,7 @@ export function LaunchCreateModal({
       onSuccess(created);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao criar lançamento');
+      toast.error(err.message || 'Erro ao criar lançamento');
     } finally {
       setSubmitting(false);
     }
@@ -81,10 +82,10 @@ export function LaunchCreateModal({
     <Modal open={isOpen} onClose={onClose} title="Criar Novo Lançamento" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="launchcrea-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Nome do Lançamento
             </label>
-            <input
+            <input id="launchcrea-1"
               type="text"
               className="input-field"
               placeholder="Ex: Turma Novembro - Mestres do Tráfego"
@@ -95,10 +96,10 @@ export function LaunchCreateModal({
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="launchcrea-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Slug do Link Inteligente (/l/:slug)
             </label>
-            <input
+            <input id="launchcrea-2"
               type="text"
               className="input-field"
               placeholder="turma-novembro"
@@ -112,10 +113,10 @@ export function LaunchCreateModal({
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="launchcrea-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Instância do WhatsApp Responsável
             </label>
-            <select
+            <select id="launchcrea-3"
               className="input-field"
               value={instanceKey}
               onChange={(e) => setInstanceKey(e.target.value)}
@@ -130,10 +131,10 @@ export function LaunchCreateModal({
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="launchcrea-4" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Limite por Grupo
               </label>
-              <input
+              <input id="launchcrea-4"
                 type="number"
                 min={50}
                 max={1024}
@@ -144,10 +145,10 @@ export function LaunchCreateModal({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="launchcrea-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Preenchimento
               </label>
-              <select
+              <select id="launchcrea-5"
                 className="input-field"
                 value={fillOrder}
                 onChange={(e) => setFillOrder(e.target.value as any)}
@@ -159,10 +160,10 @@ export function LaunchCreateModal({
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="launchcrea-6" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Descrição / Objetivos (Opcional)
             </label>
-            <textarea
+            <textarea id="launchcrea-6"
               className="input-field"
               rows={2}
               placeholder="Descreva o propósito da captação deste lançamento..."
