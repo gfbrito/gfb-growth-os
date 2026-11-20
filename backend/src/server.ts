@@ -20,6 +20,7 @@ import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
 import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
 import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
 import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
+import { startWhatsAppExecutor } from "./modules/whatsapp/outbox.executor.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, publicIngestStatus } from "./middlewares/auth.js";
@@ -216,6 +217,7 @@ server.listen(PORT, () => {
   startTrafficSyncScheduler();
   startLeadsMetaSender();
   startLeadNotifier();
+  startWhatsAppExecutor();
 });
 
 // Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):

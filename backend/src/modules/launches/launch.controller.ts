@@ -1,6 +1,9 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
+import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
+import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
+import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -249,7 +252,7 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
   const now = nowIso();
   const launchId = genId("lnc");
   const memberLimit = Number(memberLimitPerGroup) || 1000;
-  const countToCreate = Math.max(1, Number(initialGroupCount) || 1);
+  const countToCreate = Math.min(MAX_GROUPS_PER_REQUEST, Math.max(0, Number(initialGroupCount) || 0));
 
   // Tenta algumas vezes: outro request pode ter pego o mesmo slug entre a checagem e o INSERT
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -277,48 +280,48 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
       aiSystemPrompt: "",
       aiAutoReply: false,
       currentMembers: 0,
-      maxMembers: memberLimit * (Number(initialGroupCount) || 1),
-      groupCount: Number(initialGroupCount) || 1,
+      maxMembers: 0,
+      groupCount: 0,
       totalLeads: 0,
       conversionRatePct: 0,
       createdAt: now,
       updatedAt: now,
     };
 
-    // Criar grupos iniciais junto com o lançamento (mesma transação)
-    const groupsData: Prisma.LaunchGroupCreateManyInput[] = [];
+    // Grupos iniciais vão para a fila de criação: só o executor cria, pelo gateway real (nada de ID inventado)
+    const queueData: Prisma.LaunchQueueItemCreateManyInput[] = [];
     for (let i = 1; i <= countToCreate; i++) {
-      const formattedName = (launchData.groupNamePattern || "{nome} - Grupo {n}")
-        .replace("{nome}", launchData.name)
-        .replace("{n}", String(i));
-
-      groupsData.push({
-        id: genId("grp"),
-        launchId,
-        name: formattedName,
-        number: i,
-        memberCount: 0,
-        maxMembers: memberLimit,
-        status: "RECEIVING",
-        inviteUrl: `https://chat.whatsapp.com/invite_${slug}_${i}`,
-        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${i}@g.us`,
-        position: i,
-        createdAt: now,
-      });
+      queueData.push({ id: genId("que"), launchId, groupNumber: i, status: "PENDING", createdAt: now, createdByUserId: user?.id ?? null });
     }
 
     try {
       const [newLaunch] = await prisma.$transaction([
         prisma.launch.create({ data: launchData }),
-        prisma.launchGroup.createMany({ data: groupsData }),
+        prisma.launchQueueItem.createMany({ data: queueData }),
       ]);
-      res.status(201).json({ success: true, launch: newLaunch });
+      res.status(201).json({ success: true, launch: newLaunch, queuedGroups: queueData.length });
       return;
     } catch (err) {
       if (isUniqueViolation(err) && attempt < 2) continue;
       throw err;
     }
   }
+}
+
+/** Grupos por pedido (criação inicial ou "criar mais"). */
+const MAX_GROUPS_PER_REQUEST = 20;
+
+/** Gateway de WhatsApp da organização do cliente (null = não configurado). */
+async function gatewayForClient(clientId: string) {
+  const c = await prisma.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+  return c ? loadGateway(c.organizationId).catch(() => null) : null;
+}
+
+/** Data/hora de agendamento: vazio = agora (null); inválida = erro. Devolve ISO UTC. */
+function parseSchedule(v: unknown): { ok: true; iso: string | null } | { ok: false } {
+  if (v === undefined || v === null || v === "") return { ok: true, iso: null };
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? { ok: true, iso: new Date(t).toISOString() } : { ok: false };
 }
 
 /** Busca o lançamento respeitando o escopo do usuário cliente (404 se fora do escopo). */
@@ -580,51 +583,74 @@ export async function listGroups(req: Request, res: Response): Promise<void> {
 
 export async function enqueueGroups(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const count = Math.max(1, Number(req.body.count) || 1);
+  const count = Math.min(MAX_GROUPS_PER_REQUEST, Math.max(1, Number(req.body.count) || 1));
 
-  // Lock por lançamento: numeração dos grupos não colide em requests simultâneos
-  const created = await prisma.$transaction(async (tx) => {
+  // Lock por lançamento: numeração não colide em requests simultâneos. Os grupos entram na fila de criação;
+  // o executor cria pelo gateway real (sem gateway, ficam pendentes com o motivo).
+  const queued = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-groups:${id}`);
-    const existingCount = await tx.launchGroup.count({ where: { launchId: id } });
-    const rows: LaunchGroup[] = [];
-
+    const existing = await tx.launchGroup.count({ where: { launchId: id } });
+    const inQueue = await tx.launchQueueItem.count({ where: { launchId: id, status: { in: ["PENDING", "CREATING"] } } });
+    const rows: Prisma.LaunchQueueItemCreateManyInput[] = [];
     for (let i = 1; i <= count; i++) {
-      const nextNumber = existingCount + i;
-      const formattedName = (launch.groupNamePattern || "{nome} - Grupo {n}")
-        .replace("{nome}", launch.name)
-        .replace("{n}", String(nextNumber));
-
       rows.push({
-        id: genId("grp"),
+        id: genId("que"),
         launchId: id,
-        name: formattedName,
-        number: nextNumber,
-        memberCount: 0,
-        maxMembers: launch.memberLimitPerGroup,
-        status: "RECEIVING",
-        inviteUrl: `https://chat.whatsapp.com/invite_${launch.slug}_${nextNumber}`,
-        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${nextNumber}@g.us`,
-        position: nextNumber,
+        groupNumber: existing + inQueue + i,
+        status: "PENDING",
         createdAt: nowIso(),
+        createdByUserId: req.user?.id ?? null,
       });
     }
-    await tx.launchGroup.createMany({ data: rows });
-    await refreshLaunchCounters(id, tx);
-    return rows;
+    await tx.launchQueueItem.createMany({ data: rows });
+    return rows.length;
   });
 
-  res.json({ success: true, groups: created, countCreated: created.length });
+  const gateway = await gatewayForClient(launch.clientId);
+  res.status(202).json({
+    success: true,
+    groups: [],
+    queuedCount: queued,
+    message: gateway
+      ? `${queued} grupo(s) na fila de criação no WhatsApp.`
+      : `${queued} grupo(s) pendente(s): ${NOT_CONFIGURED.replace("não enviado — ", "")}. Serão criados quando o gateway for configurado.`,
+  });
+}
+
+/** Fila de criação de grupos do lançamento (pendentes com o motivo, falhas e concluídos recentes). */
+export async function listGroupQueue(req: Request, res: Response): Promise<void> {
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const items = await prisma.launchQueueItem.findMany({
+    where: { launchId: launch.id },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  res.json({ items });
 }
 
 export async function linkExistingGroup(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const { whatsappGroupId, name, inviteUrl } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { name, inviteUrl } = req.body;
+  const jid = String(req.body.whatsappGroupId ?? req.body.jid ?? "").trim();
+  if (!/^\d{10,}(-\d+)?@g\.us$/.test(jid)) {
+    res.status(400).json({ error: "Informe o ID real do grupo no WhatsApp (termina em @g.us)", code: "INVALID_GROUP_JID" });
+    return;
+  }
   const invite = optionalField(inviteUrl, isWhatsAppInviteUrl);
   if (!invite.ok) {
     res.status(400).json({ error: "Link de convite inválido: use um link https://chat.whatsapp.com/...", code: "INVALID_INVITE_URL" });
@@ -633,19 +659,22 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
 
   const newGroup = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-groups:${id}`);
+    const dup = await tx.launchGroup.findFirst({ where: { launchId: id, whatsappGroupId: jid }, select: { id: true } });
+    if (dup) return null;
     const nextNumber = (await tx.launchGroup.count({ where: { launchId: id } })) + 1;
 
     const group = await tx.launchGroup.create({
       data: {
         id: genId("grp_link"),
         launchId: id,
-        name: name || `Grupo Vinculado ${nextNumber}`,
+        name: String(name || "").trim().slice(0, 100) || `Grupo Vinculado ${nextNumber}`,
         number: nextNumber,
         memberCount: 0,
-        maxMembers: 1000,
-        status: "RECEIVING",
-        inviteUrl: invite.value || `https://chat.whatsapp.com/linked_${nextNumber}`,
-        whatsappGroupId: whatsappGroupId || `1203630_linked_${nextNumber}@g.us`,
+        maxMembers: launch.memberLimitPerGroup,
+        // Sem convite o roteador não tem para onde mandar o lead: fica pausado até alguém informar o link
+        status: invite.value ? "RECEIVING" : "PAUSED",
+        inviteUrl: invite.value || "",
+        whatsappGroupId: jid,
         position: nextNumber,
         createdAt: nowIso(),
       },
@@ -653,16 +682,42 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
     await refreshLaunchCounters(id, tx);
     return group;
   });
+  if (!newGroup) {
+    res.status(409).json({ error: "Este grupo já está vinculado ao lançamento", code: "GROUP_ALREADY_LINKED" });
+    return;
+  }
 
   res.json({ success: true, group: newGroup });
 }
 
 export async function getLinkableGroups(req: Request, res: Response): Promise<void> {
-  const linkable = [
-    { whatsappGroupId: "120363011111@g.us", name: "Grupo Geral de Avisos", memberCount: 140 },
-    { whatsappGroupId: "120363022222@g.us", name: "Comunidade Alunos Antigos", memberCount: 320 },
-  ];
-  res.json({ groups: linkable });
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const gateway = await gatewayForClient(launch.clientId);
+  if (!gateway) {
+    res.json({ groups: [], reason: NOT_CONFIGURED });
+    return;
+  }
+  if (!launch.instanceKey) {
+    res.json({ groups: [], reason: "Escolha o chip de WhatsApp do lançamento para listar os grupos" });
+    return;
+  }
+  try {
+    const [all, linked] = await Promise.all([
+      gateway.listGroups(launch.instanceKey),
+      prisma.launchGroup.findMany({ where: { launchId: launch.id }, select: { whatsappGroupId: true } }),
+    ]);
+    const taken = new Set(linked.map((g) => g.whatsappGroupId));
+    res.json({
+      groups: all.filter((g) => !taken.has(g.jid)).map((g) => ({ whatsappGroupId: g.jid, jid: g.jid, name: g.name, memberCount: g.memberCount })),
+    });
+  } catch (err) {
+    const reason = err instanceof GatewayUnsupportedError ? (err as Error).message : "Não foi possível listar os grupos no WhatsApp agora";
+    res.json({ groups: [], reason });
+  }
 }
 
 export async function syncGroups(req: Request, res: Response): Promise<void> {
@@ -854,57 +909,103 @@ export async function listLaunchMessages(req: Request, res: Response): Promise<v
   res.json({ messages });
 }
 
-export async function createLaunchMessage(req: Request, res: Response): Promise<void> {
+/**
+ * Valida e grava uma mensagem do lançamento como SCHEDULED (agora ou na data escolhida). Quem envia é o executor,
+ * pelo SendGate; o status só vira SENT com resposta do gateway.
+ */
+async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS" | "PRIVATE"): Promise<void> {
   const id = String(req.params.id);
-  const {
-    title,
-    type,
-    content,
-    mediaUrl,
-    pollOptions,
-    pollMaxAnswers,
-    scheduledAt,
-    targetType = "ALL_GROUPS",
-    selectedGroupIds,
-    mentionAll,
-    linkPreview,
-    delayMinSeconds = 5,
-    delayMaxSeconds = 15,
-  } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { title, content, mediaUrl, pollOptions, pollMaxAnswers, mentionAll, linkPreview } = req.body;
+  const type = String(req.body.type || "TEXT");
+  const targetType = kind === "PRIVATE" ? "PRIVATE_ACTIVE_LEADS" : req.body.targetType === "SELECTED_GROUPS" ? "SELECTED_GROUPS" : "ALL_GROUPS";
+  const selectedGroupIds: string[] = Array.isArray(req.body.selectedGroupIds) ? req.body.selectedGroupIds.map(String) : [];
 
-  if (type === "POLL") {
-    if (!pollOptions || !Array.isArray(pollOptions) || pollOptions.length < 2) {
-      res.status(400).json({ error: "Enquetes exigem no mínimo 2 opções." });
-      return;
-    }
+  if (type !== "TEXT") {
+    res.status(422).json({ error: "Por enquanto só mensagens de texto são enviadas pelo WhatsApp.", code: "TYPE_NOT_SUPPORTED" });
+    return;
+  }
+  const text = typeof content === "string" ? content.trim() : "";
+  if (!text || text.length > 4096) {
+    res.status(400).json({ error: "Escreva o texto da mensagem (até 4096 caracteres).", code: "INVALID_CONTENT" });
+    return;
+  }
+  const sched = parseSchedule(req.body.scheduledAt);
+  if (!sched.ok) {
+    res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
+    return;
+  }
+  const when = sched.iso ? new Date(sched.iso) : new Date();
+  if (sched.iso && when.getTime() < Date.now() - 60_000) {
+    res.status(400).json({ error: "A data de agendamento já passou.", code: "SCHEDULE_IN_PAST" });
+    return;
+  }
+  if (!isWithinSendingHours(when)) {
+    res.status(422).json({ error: "Envios automáticos só saem entre 08h e 21h (horário de Brasília). Escolha outro horário.", code: "OUTSIDE_SENDING_HOURS" });
+    return;
+  }
+
+  // Teto de destinatários já na criação (o executor confere de novo na hora do envio)
+  let recipients: number;
+  if (targetType === "PRIVATE_ACTIVE_LEADS") {
+    const parts = await prisma.launchParticipant.findMany({ where: { launchId: id, status: "ACTIVE" }, select: { phone: true } });
+    const phones = [...new Set(parts.map((p) => p.phone.replace(/\D/g, "")).filter((d) => d.length >= 10))];
+    const out = await optedOutSet(launch.clientId, phones);
+    recipients = phones.length - out.size;
+  } else {
+    const groups = await prisma.launchGroup.findMany({
+      where: { launchId: id, status: { not: "PAUSED" }, ...(targetType === "SELECTED_GROUPS" ? { id: { in: selectedGroupIds } } : {}) },
+      select: { whatsappGroupId: true, inviteUrl: true },
+    });
+    recipients = groups.filter(isRealGroup).length;
+  }
+  if (recipients === 0) {
+    res.status(422).json({ error: targetType === "PRIVATE_ACTIVE_LEADS" ? "Nenhum participante ativo (sem opt-out) para receber." : "Nenhum grupo real do lançamento para receber.", code: "NO_RECIPIENTS" });
+    return;
+  }
+  if (recipients > MAX_RECIPIENTS) {
+    res.status(422).json({ error: `São ${recipients} destinatários; o teto por envio é ${MAX_RECIPIENTS}.`, code: "TOO_MANY_RECIPIENTS" });
+    return;
   }
 
   const now = nowIso();
+  const gateway = await gatewayForClient(launch.clientId);
   const newMsg = await prisma.launchMessage.create({
     data: {
-      id: genId("msg"),
+      id: genId(kind === "PRIVATE" ? "pmsg" : "msg"),
       launchId: id,
-      title: title || "Mensagem",
-      type: type || "TEXT",
-      content: content || "",
+      title: String(title || (kind === "PRIVATE" ? "Mensagem Privada" : "Mensagem")).slice(0, 200),
+      type,
+      content: text,
       mediaUrl: mediaUrl || null,
-      pollOptions: pollOptions || [],
+      pollOptions: Array.isArray(pollOptions) ? pollOptions.map(String) : [],
       pollMaxAnswers: Number(pollMaxAnswers) || 1,
-      scheduledAt: scheduledAt || null,
-      status: scheduledAt ? "SCHEDULED" : "SENT",
+      scheduledAt: sched.iso,
+      status: "SCHEDULED",
+      statusReason: gateway ? null : `${NOT_CONFIGURED}: a mensagem não sairá enquanto o gateway não for configurado`,
       targetType,
-      selectedGroupIds: selectedGroupIds || [],
+      selectedGroupIds,
       mentionAll: Boolean(mentionAll),
       linkPreview: Boolean(linkPreview),
-      delayMinSeconds: Number(delayMinSeconds) || 5,
-      delayMaxSeconds: Number(delayMaxSeconds) || 15,
+      // Ritmo real é do SendGate (mínimo de MIN_INTERVAL_S por chip); estes campos só registram o pedido
+      delayMinSeconds: Math.max(MIN_INTERVAL_S, Number(req.body.delayMinSeconds) || MIN_INTERVAL_S),
+      delayMaxSeconds: Math.max(MIN_INTERVAL_S, Number(req.body.delayMaxSeconds) || 45),
       deliveries: toJson([]),
+      createdByUserId: req.user?.id ?? null,
       createdAt: now,
       updatedAt: now,
     },
   });
 
-  res.status(201).json({ success: true, message: newMsg });
+  res.status(201).json({ success: true, message: newMsg, targetCount: recipients });
+}
+
+export async function createLaunchMessage(req: Request, res: Response): Promise<void> {
+  await scheduleLaunchMessage(req, res, "GROUPS");
 }
 
 export async function cancelLaunchMessage(req: Request, res: Response): Promise<void> {
@@ -915,12 +1016,24 @@ export async function cancelLaunchMessage(req: Request, res: Response): Promise<
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
+  if (msg.status !== "SCHEDULED" && msg.status !== "SENDING") {
+    res.status(409).json({ error: "Só dá para cancelar mensagem agendada ou em envio", code: "NOT_CANCELABLE" });
+    return;
+  }
 
-  const updated = await prisma.launchMessage.update({
-    where: { id: msg.id },
-    data: { status: "CANCELED", updatedAt: nowIso() },
+  // Cancela o que ainda não saiu; o que já saiu fica registrado (a mensagem vira PARTIAL/SENT no fechamento)
+  const canceled = await prisma.$transaction(async (tx) => {
+    const r = await tx.whatsAppOutbox.updateMany({
+      where: { sourceType: "LAUNCH_MESSAGE", sourceId: msg.id, status: { in: ["PENDING", "RETRY"] } },
+      data: { status: "CANCELED", statusReason: `cancelado por ${req.user?.id ?? "usuário"}` },
+    });
+    if (msg.status === "SCHEDULED") {
+      await tx.launchMessage.updateMany({ where: { id: msg.id, status: "SCHEDULED" }, data: { status: "CANCELED", statusReason: null, updatedAt: nowIso() } });
+    }
+    return r.count;
   });
-  res.json({ success: true, message: updated });
+  const updated = await prisma.launchMessage.findUnique({ where: { id: msg.id } });
+  res.json({ success: true, message: updated, canceledRecipients: canceled });
 }
 
 export async function listPrivateMessages(req: Request, res: Response): Promise<void> {
@@ -933,43 +1046,7 @@ export async function listPrivateMessages(req: Request, res: Response): Promise<
 }
 
 export async function createPrivateMessage(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id);
-  const { title, type, content, mediaUrl, scheduledAt, delayMinSeconds = 5, delayMaxSeconds = 15 } = req.body;
-
-  const activeParticipants = await prisma.launchParticipant.findMany({
-    where: { launchId: id, status: "ACTIVE" },
-    select: { phone: true, name: true },
-    orderBy: { joinedAt: "asc" },
-  });
-
-  const now = nowIso();
-  const newMsg = await prisma.launchMessage.create({
-    data: {
-      id: genId("pmsg"),
-      launchId: id,
-      title: title || "Mensagem Privada",
-      type: type || "TEXT",
-      content: content || "",
-      mediaUrl: mediaUrl || null,
-      scheduledAt: scheduledAt || null,
-      status: scheduledAt ? "SCHEDULED" : "SENT",
-      targetType: "PRIVATE_ACTIVE_LEADS",
-      delayMinSeconds: Number(delayMinSeconds) || 5,
-      delayMaxSeconds: Number(delayMaxSeconds) || 15,
-      deliveries: toJson(
-        activeParticipants.map((p) => ({
-          targetId: p.phone,
-          targetName: p.name || p.phone,
-          status: "SENT",
-          sentAt: now,
-        }))
-      ),
-      createdAt: now,
-      updatedAt: now,
-    },
-  });
-
-  res.status(201).json({ success: true, message: newMsg, targetCount: activeParticipants.length });
+  await scheduleLaunchMessage(req, res, "PRIVATE");
 }
 
 // ----------------------------------------------------------------------
@@ -986,20 +1063,57 @@ export async function listLaunchActions(req: Request, res: Response): Promise<vo
 
 export async function createLaunchAction(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const { type, payload, scheduledAt, applyToFuture, applyToAllGroups, selectedGroupIds } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { applyToFuture, applyToAllGroups } = req.body;
+  const type = String(req.body.type || "");
+  const payload = typeof req.body.payload === "string" ? req.body.payload.trim() : "";
+  const selectedGroupIds: string[] = Array.isArray(req.body.selectedGroupIds) ? req.body.selectedGroupIds.map(String) : [];
+
+  if (!(ACTION_TYPES as readonly string[]).includes(type)) {
+    res.status(400).json({ error: "Tipo de ação inválido", code: "INVALID_ACTION_TYPE" });
+    return;
+  }
+  if ((type === "CHANGE_NAME" || type === "CHANGE_DESCRIPTION") && !payload) {
+    res.status(400).json({ error: "Informe o novo texto", code: "INVALID_PAYLOAD" });
+    return;
+  }
+  if (type === "CHANGE_PHOTO" && !isSafeHttpsUrl(payload)) {
+    res.status(400).json({ error: "Foto: informe uma URL https://", code: "INVALID_PAYLOAD" });
+    return;
+  }
+  const sched = parseSchedule(req.body.scheduledAt);
+  if (!sched.ok) {
+    res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
+    return;
+  }
+  const all = applyToAllGroups === undefined ? selectedGroupIds.length === 0 : Boolean(applyToAllGroups);
+  if (!all) {
+    const owned = await prisma.launchGroup.count({ where: { launchId: id, id: { in: selectedGroupIds } } });
+    if (!selectedGroupIds.length || owned !== selectedGroupIds.length) {
+      res.status(400).json({ error: "Escolha grupos deste lançamento", code: "INVALID_GROUPS" });
+      return;
+    }
+  }
 
   const now = nowIso();
+  const gateway = await gatewayForClient(launch.clientId);
   const newAction = await prisma.launchScheduledGroupAction.create({
     data: {
       id: genId("act"),
       launchId: id,
       type,
-      payload: payload || "",
-      scheduledAt: scheduledAt || now,
+      payload,
+      scheduledAt: sched.iso || now,
       applyToFuture: Boolean(applyToFuture),
-      applyToAllGroups: Boolean(applyToAllGroups),
-      selectedGroupIds: selectedGroupIds || [],
+      applyToAllGroups: all,
+      selectedGroupIds: all ? [] : selectedGroupIds,
       status: "SCHEDULED",
+      statusReason: gateway ? null : `${NOT_CONFIGURED}: a ação não será aplicada enquanto o gateway não for configurado`,
+      createdByUserId: req.user?.id ?? null,
       createdAt: now,
     },
   });
@@ -1015,11 +1129,15 @@ export async function cancelLaunchAction(req: Request, res: Response): Promise<v
     res.status(404).json({ error: "Ação não encontrada" });
     return;
   }
-
-  const updated = await prisma.launchScheduledGroupAction.update({
-    where: { id: act.id },
+  const r = await prisma.launchScheduledGroupAction.updateMany({
+    where: { id: act.id, status: "SCHEDULED" },
     data: { status: "CANCELED" },
   });
+  if (!r.count) {
+    res.status(409).json({ error: "Só dá para cancelar ação ainda agendada", code: "NOT_CANCELABLE" });
+    return;
+  }
+  const updated = await prisma.launchScheduledGroupAction.findUnique({ where: { id: act.id } });
   res.json({ success: true, action: updated });
 }
 
@@ -1160,18 +1278,59 @@ async function updateInboxItem(
 }
 
 export async function sendInboxReply(req: Request, res: Response): Promise<void> {
-  const { text } = req.body;
-  const item = await updateInboxItem(String(req.params.id), String(req.params.inboxId), (it) => ({
-    status: "SENT",
-    replyText: text || it.suggestedReply || "",
-    repliedAt: nowIso(),
-  }));
-  if (!item) {
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  const item = launch
+    ? await prisma.launchInboxMessage.findFirst({ where: { launchId: launch.id, id: String(req.params.inboxId) } })
+    : null;
+  if (!launch || !item) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
+  if (!["PENDING", "FAILED", "NOT_SENT"].includes(item.status)) {
+    res.status(409).json({ error: "Esta mensagem já foi respondida ou está na fila", code: "ALREADY_HANDLED" });
+    return;
+  }
+  const text = String(req.body?.text || item.suggestedReply || "").trim();
+  const phone = item.participantPhone.replace(/\D/g, "");
+  if (!text || phone.length < 10) {
+    res.status(400).json({ error: "Resposta vazia ou telefone inválido", code: "INVALID_REPLY" });
+    return;
+  }
 
-  res.json({ success: true, item });
+  // Resposta vai pela fila de envio; o status só vira SENT com resposta do gateway
+  const gateway = await gatewayForClient(launch.clientId);
+  const updated = await prisma.$transaction(async (tx) => {
+    if (gateway) {
+      await tx.whatsAppOutbox.deleteMany({ where: { sourceType: "LAUNCH_INBOX", sourceId: item.id, status: { in: ["FAILED", "NOT_SENT", "SKIPPED", "CANCELED"] } } });
+      await tx.whatsAppOutbox.create({
+        data: {
+          id: genId("wob"),
+          clientId: launch.clientId,
+          instanceKey: launch.instanceKey,
+          sourceType: "LAUNCH_INBOX",
+          sourceId: item.id,
+          launchId: launch.id,
+          recipient: phone,
+          recipientKind: "CONTACT",
+          recipientName: item.participantName,
+          text,
+          expiresAt: new Date(Date.now() + MAX_HOLD_MS),
+          createdByUserId: req.user?.id ?? null,
+        },
+      });
+    }
+    return tx.launchInboxMessage.update({
+      where: { id: item.id },
+      data: {
+        status: gateway ? "QUEUED" : "NOT_SENT",
+        statusReason: gateway ? null : NOT_CONFIGURED,
+        replyText: text,
+        repliedByUserId: req.user?.id ?? null,
+      },
+    });
+  });
+
+  res.status(gateway ? 202 : 200).json({ success: Boolean(gateway), item: updated });
 }
 
 export async function rejectInboxReply(req: Request, res: Response): Promise<void> {

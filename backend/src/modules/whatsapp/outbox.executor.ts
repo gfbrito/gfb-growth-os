@@ -1,0 +1,225 @@
+/**
+ * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
+ *
+ * A cada TICK_MS:
+ *   1. lançamentos: mensagens vencidas viram linhas do outbox, fila de criação de grupos e ações agendadas
+ *      (launch.executor.ts);
+ *   2. outbox: pega até BATCH linhas vencidas; para cada uma, SendGate (sendGate.ts) → reserva no chip →
+ *      aluga a linha (status SENDING, attempts + 1, next_attempt_at = agora + LEASE_MS) → gateway → grava o resultado:
+ *        - gateway respondeu ok → SENT (sent_at, provider_message_id);
+ *        - erro → RETRY em 1, 5 e 15 min; na 4ª falha, FAILED;
+ *        - gateway sem suporte / não configurado / opt-out / expirado → NOT_SENT ou SKIPPED (com o motivo).
+ *      Reinício no meio do envio: o aluguel vence e a linha volta (pode repetir; é melhor que perder).
+ *   3. o estado volta para a origem (mensagem de chat, resposta da inbox, mensagem do lançamento).
+ * Nada é marcado SENT sem resposta do gateway.
+ * WHATSAPP_EXECUTOR_DISABLED=1 não sobe o executor (as linhas ficam esperando); WHATSAPP_SENDS_DISABLED=1 segura os envios.
+ */
+import { prisma } from "../../services/db.js";
+import { logger } from "../../utils/logger.js";
+import { trackTimer } from "../../utils/shutdown.js";
+import { ensureSystemTask } from "../tasks/systemTasks.service.js";
+import { GatewayUnsupportedError } from "./gateway.js";
+import { TickContext } from "./tickContext.js";
+import { gateDecision, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
+import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
+
+const TICK_MS = 5_000;
+const FIRST_TICK_MS = 20_000;
+export const BATCH = 10;
+export const LEASE_MS = 2 * 60_000;
+export const MAX_ATTEMPTS = 4;
+export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
+export type OutboxStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "FAILED" | "NOT_SENT" | "SKIPPED" | "CANCELED";
+export const OPEN_OUTBOX: OutboxStatus[] = ["PENDING", "SENDING", "RETRY"];
+export const TERMINAL_OUTBOX: OutboxStatus[] = ["SENT", "FAILED", "NOT_SENT", "SKIPPED", "CANCELED"];
+
+/** Estado depois de uma tentativa com erro do gateway. */
+export function failureOutcome(attempt: number, err: unknown): { status: OutboxStatus; reason: string; retryInMs: number | null } {
+  const msg = String((err as Error)?.message ?? err).slice(0, 400);
+  if (err instanceof GatewayUnsupportedError) return { status: "NOT_SENT", reason: `não enviado — ${msg}`, retryInMs: null };
+  if (attempt < MAX_ATTEMPTS) {
+    return { status: "RETRY", reason: `falhou (tentativa ${attempt}): ${msg}`, retryInMs: RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1] };
+  }
+  return { status: "FAILED", reason: `falhou ${attempt} vezes: ${msg}`, retryInMs: null };
+}
+
+interface OutboxRow {
+  id: string;
+  clientId: string;
+  instanceKey: string | null;
+  sourceType: string;
+  sourceId: string;
+  recipient: string;
+  recipientKind: string;
+  recipientName: string | null;
+  text: string;
+  status: string;
+  attempts: number;
+  expiresAt: Date;
+}
+
+/** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
+async function settle(row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null }, where: Record<string, unknown> = {}) {
+  const r = await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...where }, data });
+  if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(row, data.status, data.statusReason);
+  return r.count > 0;
+}
+
+/** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
+async function syncSource(row: OutboxRow, status: OutboxStatus, reason: string | null) {
+  if (row.sourceType === "CHAT") {
+    await prisma.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
+  } else if (row.sourceType === "LAUNCH_INBOX") {
+    const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
+    await prisma.launchInboxMessage.updateMany({
+      where: { id: row.sourceId },
+      data: { status: mapped, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" ? { repliedAt: new Date().toISOString() } : {}) },
+    });
+  }
+}
+
+/** Processa uma linha do outbox. Devolve o que aconteceu (para estatística/log). */
+export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = new Date()): Promise<string> {
+  const open = { status: row.status, attempts: row.attempts };
+
+  // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
+  if (row.status === "SENDING" && row.attempts >= MAX_ATTEMPTS) {
+    await settle(row, { status: "FAILED", statusReason: "envio interrompido (reinício do servidor) na última tentativa" }, open);
+    return "FAILED";
+  }
+
+  const client = await ctx.client(row.clientId);
+  const gateway = client ? await ctx.gateway(client.organizationId) : null;
+  const instance = row.instanceKey
+    ? await prisma.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
+    : null;
+  // Chip de outro cliente não serve (compartilhado da agência, sem cliente, serve)
+  const usableInstance = instance && (instance.clientId === null || instance.clientId === row.clientId) ? instance : null;
+  const optedOut = row.recipientKind === "CONTACT" ? await isOptedOut(row.clientId, row.recipient) : false;
+
+  const verdict = gateDecision({
+    now,
+    expiresAt: row.expiresAt,
+    globalDisabled: sendsGloballyDisabled(),
+    clientPaused: !client || client.paused,
+    gatewayReady: !!gateway,
+    instance: usableInstance,
+    instanceKey: row.instanceKey,
+    optedOut,
+    automatic: row.sourceType === "LAUNCH_MESSAGE",
+  });
+  if (verdict.action === "HOLD") {
+    await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
+    return "HOLD";
+  }
+  if (verdict.action === "NOT_SENT" || verdict.action === "SKIP") {
+    await settle(row, { status: verdict.action === "SKIP" ? "SKIPPED" : "NOT_SENT", statusReason: verdict.reason }, open);
+    return verdict.action;
+  }
+
+  const slot = await reserveSlot(row.instanceKey!, row.clientId, now);
+  if (!slot.ok) {
+    if (slot.until.getTime() > row.expiresAt.getTime()) {
+      await settle(row, { status: "NOT_SENT", statusReason: `não enviado — ${slot.reason} até expirar` }, open);
+      return "NOT_SENT";
+    }
+    await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: slot.reason, nextAttemptAt: slot.until } });
+    return "HOLD";
+  }
+
+  const lease = new Date(now.getTime() + LEASE_MS);
+  const claimed = await prisma.whatsAppOutbox.updateMany({
+    where: { id: row.id, ...open },
+    data: { status: "SENDING", attempts: { increment: 1 }, nextAttemptAt: lease, statusReason: null },
+  });
+  if (!claimed.count) return "SKIP_CLAIM";
+  const attempt = row.attempts + 1;
+
+  try {
+    const text = renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
+    const r = await gateway!.sendText(row.instanceKey!, row.recipient, text);
+    await recordInstanceResult(row.instanceKey!, true);
+    await settle(row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: r.providerMessageId }, { nextAttemptAt: lease });
+    logger.info({ outboxId: row.id, clientId: row.clientId, source: row.sourceType, tentativa: attempt }, "WhatsApp: enviado");
+    return "SENT";
+  } catch (err) {
+    const o = failureOutcome(attempt, err);
+    if (!(err instanceof GatewayUnsupportedError)) {
+      const q = await recordInstanceResult(row.instanceKey!, false).catch(() => ({ quarantined: false }));
+      if (q.quarantined) {
+        logger.error({ instanceKey: row.instanceKey }, "WhatsApp: chip em quarentena por falhas seguidas");
+        await ensureSystemTask({
+          clientId: usableInstance?.clientId ?? null,
+          sourceRef: `instance-quarantine:${row.instanceKey}`,
+          title: `Chip ${row.instanceKey} em quarentena (falhas seguidas no envio)`,
+          area: "WHATSAPP",
+          priority: "URGENT",
+          link: "whatsapp:heater",
+        }).catch(() => undefined);
+      }
+    }
+    await settle(
+      row,
+      { status: o.status, statusReason: o.reason, ...(o.retryInMs != null ? { nextAttemptAt: new Date(Date.now() + o.retryInMs) } : {}) },
+      { nextAttemptAt: lease },
+    );
+    logger.error({ outboxId: row.id, clientId: row.clientId, tentativa: attempt, status: o.status, err: o.reason }, "WhatsApp: falha no envio");
+    return o.status;
+  }
+}
+
+export async function runOutboxOnce(now = new Date()): Promise<Record<string, number>> {
+  const stats: Record<string, number> = {};
+  const rows: OutboxRow[] = await prisma.whatsAppOutbox.findMany({
+    where: { status: { in: OPEN_OUTBOX }, nextAttemptAt: { lte: now } },
+    orderBy: { nextAttemptAt: "asc" },
+    take: BATCH,
+    select: {
+      id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
+      recipientName: true, text: true, status: true, attempts: true, expiresAt: true,
+    },
+  });
+  const ctx = new TickContext();
+  for (const row of rows) {
+    try {
+      const k = await processOutboxRow(row, ctx, new Date());
+      stats[k] = (stats[k] ?? 0) + 1;
+    } catch (err) {
+      logger.error({ outboxId: row.id, err: (err as Error)?.message }, "WhatsApp: erro ao processar envio");
+    }
+  }
+  return stats;
+}
+
+let started = false;
+let ticking = false;
+
+async function tick(): Promise<void> {
+  if (ticking) return;
+  ticking = true;
+  try {
+    await runLaunchExecutorOnce();
+    await runOutboxOnce();
+    await finalizeLaunchMessages();
+  } catch (err) {
+    logger.error({ err: (err as Error)?.message }, "WhatsApp: falha no ciclo do executor");
+  } finally {
+    ticking = false;
+  }
+}
+
+/** Chamado no boot (server.ts). WHATSAPP_EXECUTOR_DISABLED=1 não sobe o executor. */
+export function startWhatsAppExecutor(): void {
+  if (started) return;
+  if (process.env.NODE_ENV === "test" || process.env.WHATSAPP_EXECUTOR_DISABLED === "1") return;
+  started = true;
+  const first = trackTimer(
+    setTimeout(() => {
+      void tick();
+      const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
+      iv.unref?.();
+    }, FIRST_TICK_MS),
+  );
+  first.unref?.();
+}
