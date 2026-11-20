@@ -33,13 +33,17 @@ import {
 import type { WhatsAppSubTab } from '../types/crm';
 import { sendStatusLabel } from './launches/shared/sendStatus';
 import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
-import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 import { useCapabilities, ATTENDANT_HINT } from '../auth';
 import { activateOnKey } from './ui/clickable';
 import { useLeadRadar } from './whatsapp/useLeadRadar';
 import { LeadRadarTab } from './whatsapp/LeadRadarTab';
+import { useInstances } from './whatsapp/useInstances';
+import { useChipActions } from './whatsapp/useChipActions';
+import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
+import { ChipsTab } from './whatsapp/ChipsTab';
+import { ChipModals } from './whatsapp/ChipModals';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -110,23 +114,9 @@ export function ClientWhatsApp({
   const [allLeads, setAllLeads] = useState<any[]>([]);
   const [isLinkingOpen, setIsLinkingOpen] = useState(false);
 
-  // SendGate Spintax & Pacing Tester state
-  const [spintaxInput, setSpintaxInput] = useState('{Olá|Oi|Tudo bem}, {nome}! Seu {acesso exclusivo|desconto especial} foi {liberado|ativado}.');
-  const [spintaxResult, setSpintaxResult] = useState<any>(null);
-  const [isTestingSpintax, setIsTestingSpintax] = useState(false);
-
-  // Instances state
-  const [instances, setInstances] = useState<any[]>([]);
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [qrCodeData, setQrCodeData] = useState<string>('');
-  const [activeInstanceKey, setActiveInstanceKey] = useState<string>('');
-  const [qrError, setQrError] = useState<string | null>(null);
-  const [showAddInstanceModal, setShowAddInstanceModal] = useState(false);
-  const [newInstanceName, setNewInstanceName] = useState('');
-  const [newInstancePhone, setNewInstancePhone] = useState('');
-  const [refreshingStatus, setRefreshingStatus] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
+  // Chips (instâncias) e simulador de SendGate
+  const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances();
+  const spintax = useSpintaxPreview(activeInstanceKey);
 
   // LeadRadar state
   const radar = useLeadRadar(clientId);
@@ -142,16 +132,10 @@ export function ClientWhatsApp({
       .then((data) => setConversations(data.conversations || []))
       .catch((err) => console.error(err));
 
-    fetch('/api/whatsapp/instances')
-      .then((res) => res.json())
-      .then((data) => {
-        const list = data.instances || [];
-        setInstances(list);
-        // Chip padrão do teste de SendGate: o primeiro chip real deste cliente (sem chave fixa)
-        setActiveInstanceKey((cur) => cur || list[0]?.instanceKey || '');
-      })
-      .catch((err) => console.error(err));
+    reloadInstances();
   };
+
+  const chips = useChipActions({ reloadAll: loadData, setActiveInstanceKey });
 
   // O LeadRadar só busca quando o usuário clica em Buscar (nada de chamada no carregamento da tela)
   useEffect(() => {
@@ -262,101 +246,6 @@ export function ClientWhatsApp({
       prev.map((g) => (g.id === groupId ? { ...g, status: nextStatus } : g))
     );
   };
-
-  const handleTestSpintax = () => {
-    setIsTestingSpintax(true);
-    fetch('/api/whatsapp/sendgate/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: spintaxInput,
-        leadName: 'Beatriz',
-        instanceKey: activeInstanceKey,
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => setSpintaxResult(data))
-      .catch((err) => console.error(err))
-      .finally(() => setIsTestingSpintax(false));
-  };
-
-  // Instance QR Connect
-  const handleOpenQrModal = (instanceKey: string) => {
-    setActiveInstanceKey(instanceKey);
-    setQrCodeData('');
-    setQrError(null);
-    fetch(`/api/whatsapp/connect/${encodeURIComponent(instanceKey)}`)
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.qrCodeBase64) setQrError(data.error || 'Não foi possível gerar o QR Code agora.');
-        else setQrCodeData(data.qrCodeBase64);
-        setShowQrModal(true);
-      })
-      .catch(() => {
-        setQrError('Não foi possível gerar o QR Code agora.');
-        setShowQrModal(true);
-      });
-  };
-
-  // Atualizar status: consulta o gateway agora (o mesmo trabalho do job de 5 min)
-  const handleRefreshStatus = () => {
-    setRefreshingStatus(true);
-    setStatusMsg(null);
-    fetch('/api/whatsapp/instances/refresh-status', { method: 'POST' })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Não foi possível atualizar o status agora.');
-        setStatusMsg(
-          data.failed > 0
-            ? `O gateway não respondeu para ${data.failed} chip(s); o status anterior foi mantido.`
-            : data.gatewayReported
-              ? 'Status atualizado pelo gateway.'
-              : 'O gateway não informa o status destes chips: use os botões manuais.',
-        );
-        loadData();
-      })
-      .catch((err) => setStatusMsg(err?.message || 'Não foi possível atualizar o status agora.'))
-      .finally(() => setRefreshingStatus(false));
-  };
-
-  // Fallback manual (só quando o gateway não informa o status do chip): Connected <-> Disconnected
-  const handleToggleInstanceStatus = (instanceKey: string) => {
-    fetch(`/api/whatsapp/instances/${instanceKey}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-      .then((res) => res.json())
-      .then(() => {
-        loadData();
-      })
-      .catch((err) => console.error(err));
-  };
-
-  // Create Instance
-  const handleCreateInstance = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newInstanceName.trim()) return;
-
-    fetch('/api/whatsapp/instances', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: newInstanceName,
-        phone: newInstancePhone || undefined,
-      }),
-    })
-      .then((res) => res.json())
-      .then(() => {
-        setShowAddInstanceModal(false);
-        setNewInstanceName('');
-        setNewInstancePhone('');
-        loadData();
-      })
-      .catch((err) => console.error(err));
-  };
-
-
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -752,296 +641,14 @@ export function ClientWhatsApp({
 
       {/* SUBTAB 3: CHIPS & ANTI-BAN SENDGATE */}
       {waSubTab === 'heater' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Header Action Bar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Multi-Instância WhatsApp & Reputação Anti-Ban</h3>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Controle o ciclo de vida dos seus números, conexão por QR Code e pausas preventivas automáticas.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              onClick={handleRefreshStatus}
-              disabled={!canManage || refreshingStatus}
-              title={canManage ? 'Consulta o gateway agora (também roda sozinho a cada 5 minutos)' : `Atualizar status: ${ATTENDANT_HINT}`}
-              className="btn btn-secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-            >
-              <RefreshCw size={16} /> {refreshingStatus ? 'Atualizando…' : 'Atualizar status'}
-            </button>
-            <button
-              onClick={() => setShowAddInstanceModal(true)}
-              disabled={!canManage}
-              title={canManage ? undefined : `Cadastrar chips: ${ATTENDANT_HINT}`}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-            >
-              <Plus size={16} /> Adicionar Nova Instância
-            </button>
-            </div>
-          </div>
-          {statusMsg && (
-            <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{statusMsg}</div>
-          )}
-
-          {/* Active Chips Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
-            {instances.map((inst) => {
-              const isConnected = inst.status === 'CONNECTED';
-              return (
-                <div
-                  key={inst.id}
-                  className="glass-panel"
-                  style={{
-                    padding: '22px',
-                    border: isConnected ? '1px solid var(--border-subtle)' : '1px solid rgba(245, 158, 11, 0.4)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span className={isConnected ? 'badge badge-green' : 'badge badge-amber'}>
-                      {isConnected ? 'Conectado · Ativo' : inst.status}
-                    </span>
-                    {inst.proxy && <span className="badge badge-cyan">{inst.proxy}</span>}
-                  </div>
-                  <h4 style={{ fontSize: '1.1rem', fontWeight: 800 }}>{inst.name}</h4>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '16px' }}>
-                    Instância: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Risco de Ban</div>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                        {inst.banRiskScore ?? 0}%
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                    Envios hoje: <strong>{inst.sentTodayCount ?? 0} / {inst.dailySendCap ?? '—'}</strong>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    {!isConnected && (
-                      <button
-                        onClick={() => handleOpenQrModal(inst.instanceKey)}
-                        disabled={!canManage}
-                        title={canManage ? undefined : `Conectar chips: ${ATTENDANT_HINT}`}
-                        className="btn btn-primary"
-                        style={{ flex: 1, fontSize: '0.78rem' }}
-                      >
-                        <QrCode size={14} /> Ler QR Code
-                      </button>
-                    )}
-                    {inst.statusSource === 'gateway' ? (
-                      <button
-                        onClick={handleRefreshStatus}
-                        disabled={!canManage || refreshingStatus}
-                        title={canManage ? 'O status deste chip vem do gateway' : `Atualizar status: ${ATTENDANT_HINT}`}
-                        className="btn btn-secondary"
-                        style={{ flex: 1, fontSize: '0.78rem' }}
-                      >
-                        <RefreshCw size={14} /> Atualizar status
-                      </button>
-                    ) : (
-                    <button
-                      onClick={() => handleToggleInstanceStatus(inst.instanceKey)}
-                      disabled={!canManage}
-                      title={canManage ? 'O gateway não informa o status deste chip: marcação manual' : `Alterar chips: ${ATTENDANT_HINT}`}
-                      className="btn btn-secondary"
-                      style={{
-                        flex: 1,
-                        fontSize: '0.78rem',
-                        color: isConnected ? 'var(--accent-amber)' : 'var(--accent-green)',
-                      }}
-                    >
-                      <Power size={14} /> {isConnected ? 'Marcar como desconectado' : 'Marcar como conectado'}
-                    </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* SendGate Interactive Spintax & Gaussian Pacing Simulator */}
-          <div className="glass-panel" style={{ padding: '24px', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Radio size={18} color="var(--accent-cyan)" />
-                <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Simulador de Spintax & Pacing Anti-Ban SendGate</h4>
-              </div>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <span className="badge badge-green">Horário Comercial: 08h-21h</span>
-                <span className="badge badge-cyan">Gaussiano: 15s-45s</span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-              <label htmlFor="clientwhat-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-                Template com Spintax aninhado e variáveis:
-              </label>
-              <textarea id="clientwhat-1"
-                value={spintaxInput}
-                onChange={(e) => setSpintaxInput(e.target.value)}
-                rows={2}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '10px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.82rem',
-                  fontFamily: 'monospace',
-                }}
-              />
-            </div>
-
-            <button
-              onClick={handleTestSpintax}
-              disabled={isTestingSpintax}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', marginBottom: '14px' }}
-            >
-              <Radio size={14} /> {isTestingSpintax ? 'Processando Pacing...' : 'Testar Resolução & Jitter Gaussiano'}
-            </button>
-
-            {spintaxResult && (
-              <div
-                style={{
-                  background: 'rgba(6, 182, 212, 0.06)',
-                  border: '1px solid rgba(6, 182, 212, 0.25)',
-                  borderRadius: '10px',
-                  padding: '14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                  fontSize: '0.78rem',
-                }}
-              >
-                <div>
-                  <span style={{ color: 'var(--text-dim)' }}>Variação Resolvida:</span>
-                  <div style={{ color: 'var(--accent-green)', fontWeight: 700, marginTop: '2px', fontSize: '0.85rem' }}>
-                    "{spintaxResult.parsedMessage}"
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '6px' }}>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Jitter Gaussiano</div>
-                    <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                      {spintaxResult.gaussianDelaySeconds} segundos
-                    </div>
-                  </div>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Diagnóstico Anti-Ban</div>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--white)' }}>
-                      {spintaxResult.diagnostic}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <ChipsTab instances={instances} canManage={canManage} chips={chips} spintax={spintax} />
       )}
 
       {/* SUBTAB 5: LEADRADAR B2B */}
       {waSubTab === 'radar' && <LeadRadarTab radar={radar} />}
 
-      {/* QR Code Reconnect Modal */}
-      <Modal open={showQrModal} onClose={() => setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
-          <div style={{ textAlign: 'center' }}>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
-            </p>
-
-            <div style={{ background: 'var(--white)', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
-              {qrCodeData ? (
-                <img src={qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
-              ) : (
-                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}>
-                  {qrError || 'QR Code indisponível.'}
-                </div>
-              )}
-            </div>
-
-            {qrCodeData && (
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginBottom: '18px' }}>
-                Aguardando leitura do QR Code pelo WhatsApp...
-              </div>
-            )}
-
-            <button className="btn btn-secondary" onClick={() => setShowQrModal(false)} style={{ width: '100%' }}>
-              Fechar
-            </button>
-          </div>
-      </Modal>
-
-      {/* Add Instance Modal */}
-      <Modal
-        open={showAddInstanceModal}
-        onClose={() => setShowAddInstanceModal(false)}
-        title="Nova instância de WhatsApp"
-        description="Cadastre o chip; ele nasce desconectado até ser pareado no gateway."
-        size="md"
-      >
-
-            <form onSubmit={handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label htmlFor="wa-new-instance-name" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
-                <input
-                  id="wa-new-instance-name"
-                  type="text"
-                  placeholder="Ex: Atendimento Suporte #03"
-                  value={newInstanceName}
-                  onChange={(e) => setNewInstanceName(e.target.value)}
-                  required
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="wa-new-instance-phone" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
-                <input
-                  id="wa-new-instance-phone"
-                  type="tel"
-                  placeholder="+55 11 98888-0003"
-                  value={newInstancePhone}
-                  onChange={(e) => setNewInstancePhone(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddInstanceModal(false)} style={{ flex: 1 }}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                  Criar Instância
-                </button>
-              </div>
-            </form>
-      </Modal>
+      {/* Modais dos chips (QR Code e nova instância) */}
+      <ChipModals chips={chips} activeInstanceKey={activeInstanceKey} />
     </div>
   );
 }
