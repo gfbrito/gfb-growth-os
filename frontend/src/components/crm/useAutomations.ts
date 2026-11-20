@@ -52,20 +52,6 @@ export function useAutomations({ clientId, currentTab, reloadKey, setLoadError, 
     }
   };
 
-  const handleUpdateAutomationConfig = async (id: string, delayMinutes: number, templateMessage: string) => {
-    try {
-      await fetch(`/api/crm/automations/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delayMinutes, templateMessage }),
-      });
-      toast('Automação atualizada com sucesso!');
-      reloadCrmData();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const handleCheckBirthdays = async () => {
     setIsCheckingBirthday(true);
     try {
@@ -123,7 +109,7 @@ export function useAutomations({ clientId, currentTab, reloadKey, setLoadError, 
 
   return {
     automationsList, setAutomationsList, isWhatsAppConnected, setIsWhatsAppConnected, connectedChip, setConnectedChip, birthdayResult, setBirthdayResult, isCheckingBirthday, setIsCheckingBirthday, selectedAutomation, setSelectedAutomation, editDelay, setEditDelay, editTemplate, setEditTemplate, editIsActive, setEditIsActive, automationSaveFeedback, setAutomationSaveFeedback, isSavingAutomation, setIsSavingAutomation,
-    handleToggleAutomation, handleUpdateAutomationConfig, handleCheckBirthdays, handleOpenAutomationDetail, handleSaveAutomationDetail,
+    handleToggleAutomation, handleCheckBirthdays, handleOpenAutomationDetail, handleSaveAutomationDetail,
   };
 }
 
