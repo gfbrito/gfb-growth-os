@@ -3,6 +3,7 @@ import { isScopedUser } from "../middlewares/access.js";
 import { prisma } from "../services/prisma.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 import { getAgencyDashboard, getClientDashboard, exportExecutiveReport } from "../modules/dashboard/dashboard.controller.js";
+import { getPortfolio } from "../modules/dashboard/portfolio.routes.js";
 import {
   listTasks,
   getTaskById,
@@ -160,6 +161,7 @@ router.get("/api/events/stream", (req, res) => eventBus.registerClient(res));
 router.get("/l/:slug", handleLaunchRedirect);
 
 // Dashboard & Reports Routes (Agency dashboard is restricted to Agency roles)
+router.get("/api/agency/portfolio", requireGrowthRoles("MASTER_AGENCY"), getPortfolio);
 router.get("/api/dashboard/agency", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"), getAgencyDashboard);
 router.get("/api/dashboard/client/:clientId?", getClientDashboard);
 router.get("/api/reports/export/:format?", exportExecutiveReport);

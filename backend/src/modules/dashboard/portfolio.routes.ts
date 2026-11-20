@@ -1,0 +1,183 @@
+/**
+ * Resumo da carteira de clientes (GET /api/agency/portfolio).
+ * Só OWNER/ADMIN (agência sem restrição de cliente). Reaproveita ads_*, organic_stores e tasks.
+ */
+import { Request, Response } from "express";
+import { prisma } from "../../services/db.js";
+import { isScopedUser } from "../../middlewares/access.js";
+
+export type PortfolioTokenState = "ok" | "expiring" | "invalid" | "missing";
+
+export interface PortfolioAlert {
+  code: "TOKEN_INVALID" | "TOKEN_EXPIRING" | "SYNC_ERROR" | "SYNC_STALE";
+  message: string;
+}
+
+export interface PortfolioInput {
+  hasToken: boolean;
+  metaTokenValid: boolean;
+  /** organic_stores: null = nunca verificado */
+  organicTokenValid: boolean | null;
+  organicTokenNeverExpires: boolean;
+  organicTokenExpiresAt: Date | null;
+  organicSyncError: boolean;
+  adsSyncError: boolean;
+  lastSyncAt: Date | null;
+  hasSyncTarget: boolean;
+  now: Date;
+}
+
+const DAY = 86_400_000;
+const EXPIRING_DAYS = 7;
+const STALE_HOURS = 48;
+
+/** Estado do token e alertas críticos de um cliente (função pura). */
+export function evaluateClientHealth(i: PortfolioInput): { token: PortfolioTokenState; tokenDaysLeft: number | null; alerts: PortfolioAlert[] } {
+  const alerts: PortfolioAlert[] = [];
+  let token: PortfolioTokenState = "ok";
+  let tokenDaysLeft: number | null = null;
+
+  if (!i.hasToken) {
+    token = "missing";
+  } else if (i.organicTokenValid === false || (i.organicTokenValid === null && !i.metaTokenValid)) {
+    token = "invalid";
+    alerts.push({ code: "TOKEN_INVALID", message: "Token da Meta inválido ou expirado" });
+  } else if (!i.organicTokenNeverExpires && i.organicTokenExpiresAt) {
+    tokenDaysLeft = Math.floor((i.organicTokenExpiresAt.getTime() - i.now.getTime()) / DAY);
+    if (tokenDaysLeft <= 0) {
+      token = "invalid";
+      alerts.push({ code: "TOKEN_INVALID", message: "Token da Meta expirado" });
+    } else if (tokenDaysLeft <= EXPIRING_DAYS) {
+      token = "expiring";
+      alerts.push({ code: "TOKEN_EXPIRING", message: `Token da Meta vence em ${tokenDaysLeft} ${tokenDaysLeft === 1 ? "dia" : "dias"}` });
+    }
+  }
+
+  if (i.organicSyncError || i.adsSyncError) {
+    alerts.push({ code: "SYNC_ERROR", message: "Última sincronização com erro" });
+  } else if (token !== "missing" && i.hasSyncTarget && i.lastSyncAt && i.now.getTime() - i.lastSyncAt.getTime() > STALE_HOURS * 3_600_000) {
+    alerts.push({ code: "SYNC_STALE", message: `Sem sincronizar há mais de ${STALE_HOURS} horas` });
+  }
+  return { token, tokenDaysLeft, alerts };
+}
+
+function todayBrt(now: Date): string {
+  return new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+}
+
+function maxDate(...ds: Array<Date | null | undefined>): Date | null {
+  let best: Date | null = null;
+  for (const d of ds) if (d && (!best || d > best)) best = d;
+  return best;
+}
+
+export async function getPortfolio(req: Request, res: Response): Promise<void> {
+  const user = req.user as any;
+  const role = String(user?.role ?? "");
+  if (!["SUPER_ADMIN", "OWNER", "ADMIN"].includes(role) || isScopedUser(user)) {
+    res.status(403).json({ error: "Apenas OWNER/ADMIN podem ver a carteira", code: "FORBIDDEN" });
+    return;
+  }
+  const organizationId: string | undefined = user?.organizationId;
+  const now = new Date();
+  const since24 = new Date(now.getTime() - DAY);
+  const since7d = new Date(now.getTime() - 7 * DAY);
+
+  const clients = await prisma.client.findMany({
+    where: organizationId ? { organizationId } : {},
+    select: { id: true, status: true, metaToken: true, metaTokenValid: true },
+  });
+  const ids = clients.map((c) => c.id);
+  if (ids.length === 0) {
+    res.json({ generatedAt: now.toISOString(), clients: [], totals: { overdueTasks: 0, criticalAlerts: 0 } });
+    return;
+  }
+
+  const [stores, accounts, leads7, leads24, overdue, adsErrors] = await Promise.all([
+    prisma.organicStore.findMany({
+      where: { clientId: { in: ids } },
+      select: {
+        clientId: true, syncStatus: true, lastSyncedAt: true, tokenIsValid: true,
+        tokenNeverExpires: true, tokenExpiresAt: true,
+      },
+    }),
+    prisma.adsAccount.findMany({
+      where: { clientId: { in: ids } },
+      select: { clientId: true, lastInsightsSyncAt: true, lastLeadsSyncAt: true },
+    }),
+    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since7d } }, _count: { _all: true } }),
+    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since24 } }, _count: { _all: true } }),
+    prisma.task.groupBy({
+      by: ["clientId"],
+      where: { clientId: { in: ids }, deletedAt: null, status: { not: "DONE" }, dueDate: { gt: "", lt: todayBrt(now) } },
+      _count: { _all: true },
+    }),
+    // Clientes cujo último job de sync de cada conta terminou em erro
+    prisma.adsSyncLog.findMany({
+      where: { clientId: { in: ids }, startedAt: { gte: new Date(now.getTime() - 3 * DAY) } },
+      orderBy: { startedAt: "desc" },
+      select: { clientId: true, adAccountId: true, job: true, status: true },
+      take: 2000,
+    }),
+  ]);
+
+  // Último status por (cliente, conta, job): erro só conta se for o mais recente
+  const seen = new Set<string>();
+  const adsErrorClients = new Set<string>();
+  for (const l of adsErrors) {
+    const k = `${l.clientId}|${l.adAccountId}|${l.job}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (l.status === "erro") adsErrorClients.add(l.clientId);
+  }
+
+  const by = <T extends { clientId: string | null }>(rows: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) if (r.clientId) (m.get(r.clientId) ?? m.set(r.clientId, []).get(r.clientId)!).push(r);
+    return m;
+  };
+  const storesBy = by(stores);
+  const accountsBy = by(accounts);
+  const n = (rows: Array<{ clientId: string | null; _count: { _all: number } }>) =>
+    new Map(rows.map((r) => [r.clientId as string, r._count._all]));
+  const l7 = n(leads7 as any);
+  const l24 = n(leads24 as any);
+  const od = n(overdue as any);
+
+  let totalOverdue = 0;
+  let totalAlerts = 0;
+  const out = clients.map((c) => {
+    const st = storesBy.get(c.id) ?? [];
+    const ac = accountsBy.get(c.id) ?? [];
+    const lastSyncAt = maxDate(...st.map((s) => s.lastSyncedAt), ...ac.map((a) => a.lastInsightsSyncAt), ...ac.map((a) => a.lastLeadsSyncAt));
+    const worstStore = st.find((s) => s.tokenIsValid === false) ?? st[0];
+    const h = evaluateClientHealth({
+      hasToken: Boolean(c.metaToken),
+      metaTokenValid: c.metaTokenValid,
+      organicTokenValid: worstStore ? worstStore.tokenIsValid : null,
+      organicTokenNeverExpires: worstStore?.tokenNeverExpires ?? false,
+      organicTokenExpiresAt: worstStore?.tokenExpiresAt ?? null,
+      organicSyncError: st.some((s) => s.syncStatus === "ERROR"),
+      adsSyncError: adsErrorClients.has(c.id),
+      lastSyncAt,
+      hasSyncTarget: st.length + ac.length > 0,
+      now,
+    });
+    const overdueTasks = od.get(c.id) ?? 0;
+    totalOverdue += overdueTasks;
+    totalAlerts += h.alerts.length;
+    return {
+      id: c.id,
+      token: h.token,
+      tokenDaysLeft: h.tokenDaysLeft,
+      lastSyncAt: lastSyncAt ? lastSyncAt.toISOString() : null,
+      leads24h: l24.get(c.id) ?? 0,
+      leads7d: l7.get(c.id) ?? 0,
+      criticalAlerts: h.alerts.length,
+      alerts: h.alerts,
+      overdueTasks,
+    };
+  });
+
+  res.json({ generatedAt: now.toISOString(), clients: out, totals: { overdueTasks: totalOverdue, criticalAlerts: totalAlerts } });
+}
