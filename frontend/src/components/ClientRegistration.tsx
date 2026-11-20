@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { ClientPixelsPanel } from './ClientPixelsPanel';
 import { activateOnKey } from './ui/clickable';
+import { Button } from './ui/Button';
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -1242,26 +1243,11 @@ function TabIntegracoes({
                 icon={<Shield size={15} />}
               />
             </div>
-            <button
+            <Button variant="primary"
               type="button"
               onClick={handleValidateToken}
               disabled={validating || !canValidate}
-              style={{
-                padding: '10px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                background: canValidate ? 'var(--accent-green)' : '#1E293B',
-                color: 'var(--white)',
-                fontWeight: 600,
-                fontSize: '0.85rem',
-                cursor: canValidate ? 'pointer' : 'not-allowed',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                opacity: validating ? 0.7 : 1,
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap',
-              }}
+              style={{ whiteSpace: 'nowrap' }}
             >
               {validating ? (
                 <>
@@ -1274,7 +1260,7 @@ function TabIntegracoes({
                   {validationResult?.valid ? 'Atualizar Ativos' : 'Validar Token'}
                 </>
               )}
-            </button>
+            </Button>
           </div>
         </Field>
       </Section>
@@ -1382,37 +1368,21 @@ function TabIntegracoes({
 
                   {adAccounts.length > 1 && (
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllAdAccounts}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#0EA5E9',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#0EA5E9' }}
                       >
                         Marcar todas
-                      </button>
+                      </Button>
                       <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllAdAccounts}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#94A3B8',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#94A3B8' }}
                       >
                         Desmarcar todas
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1560,37 +1530,21 @@ function TabIntegracoes({
 
                   {instagramAccounts.length > 1 && (
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllInstagrams}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#E879F9',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#E879F9' }}
                       >
                         Marcar todos
-                      </button>
+                      </Button>
                       <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
-                      <button
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllInstagrams}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#94A3B8',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#94A3B8' }}
                       >
                         Desmarcar todos
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -2156,25 +2110,12 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             </div>
           </div>
           {onCancel && (
-            <button
+            <Button
               onClick={onCancel}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255,255,255,0.12)',
-                background: 'transparent',
-                color: '#94A3B8',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
             >
               <X size={14} />
               Cancelar
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -2298,23 +2239,13 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 {loadError}. Salvar fica desativado até os dados carregarem.
               </div>
             </div>
-            <button
+            <Button variant="danger"
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loadingClient}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                border: '1px solid rgba(244, 63, 94, 0.4)',
-                background: 'transparent',
-                color: '#F43F5E',
-                fontWeight: 600,
-                fontSize: '0.82rem',
-                cursor: loadingClient ? 'not-allowed' : 'pointer',
-              }}
             >
               {loadingClient ? 'Carregando...' : 'Tentar de novo'}
-            </button>
+            </Button>
           </div>
         )}
 
@@ -2367,67 +2298,26 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           borderTop: '1px solid rgba(255,255,255,0.06)',
         }}
       >
-        <button
+        <Button
           onClick={goPrev}
           disabled={currentTabIndex === 0}
-          style={{
-            padding: '10px 20px',
-            borderRadius: '8px',
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'transparent',
-            color: currentTabIndex === 0 ? '#334155' : '#94A3B8',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: currentTabIndex === 0 ? 'not-allowed' : 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-          }}
         >
           <ChevronLeft size={16} />
           Anterior
-        </button>
+        </Button>
 
         <div style={{ display: 'flex', gap: '10px' }}>
           {currentTabIndex < TABS.length - 1 ? (
-            <button
+            <Button variant="primary"
               onClick={goNext}
-              style={{
-                padding: '10px 24px',
-                borderRadius: '8px',
-                border: 'none',
-                background: 'var(--accent-green)',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-              }}
             >
               Próximo
               <ChevronRight size={16} />
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button variant="primary"
               onClick={handleSave}
               disabled={saving || saveBlocked}
-              style={{
-                padding: '10px 28px',
-                borderRadius: '8px',
-                border: 'none',
-                background: saving || saveBlocked ? '#065F46' : 'var(--accent-green)',
-                color: 'var(--white)',
-                fontSize: '0.88rem',
-                fontWeight: 700,
-                cursor: saving || saveBlocked ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-              }}
             >
               {saving ? (
                 <>
@@ -2440,7 +2330,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                   {isEditing ? 'Salvar Alterações' : 'Cadastrar Cliente'}
                 </>
               )}
-            </button>
+            </Button>
           )}
         </div>
       </div>

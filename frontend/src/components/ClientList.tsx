@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { Portfolio, PortfolioRow } from '../portfolio';
 import { activateOnKey } from './ui/clickable';
+import { Button } from './ui/Button';
 
 interface ClientSummary {
   id: string;
@@ -242,27 +243,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
         </div>
 
         {canManageClients && (
-        <button
+        <Button variant="primary"
           onClick={onNewClient}
-          style={{
-            padding: '10px 22px',
-            borderRadius: '8px',
-            border: 'none',
-            background: 'var(--accent-green)',
-            color: 'var(--white)',
-            fontSize: '0.85rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-            transition: 'all 0.15s',
-          }}
         >
           <Plus size={16} />
           Novo Cliente
-        </button>
+        </Button>
         )}
       </div>
 
@@ -381,22 +367,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           <option value="PAUSADO">Pausado</option>
           <option value="CANCELADO">Cancelado</option>
         </select>
-        <button
+        <Button iconOnly
           onClick={() => { fetchClients(); onRefreshPortfolio?.(); }}
           title="Atualizar lista"
-          style={{
-            padding: '10px 14px',
-            borderRadius: '8px',
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'transparent',
-            color: '#94A3B8',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-          }}
         >
           <RefreshCw size={16} />
-        </button>
+        </Button>
       </div>
 
       {/* Clients Table */}
@@ -460,25 +436,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                   : 'Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.'}
             </div>
             {!searchQuery && filterStatus === 'ALL' && canManageClients && (
-              <button
+              <Button variant="primary"
                 onClick={onNewClient}
-                style={{
-                  padding: '10px 22px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'var(--accent-green)',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
               >
                 <Plus size={16} />
                 Cadastrar primeiro cliente
-              </button>
+              </Button>
             )}
           </div>
         ) : (
@@ -625,43 +588,22 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
                 {/* Actions: Orgânico (IG) + Editar */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                  <button
+                  <Button size="sm"
                     onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
                     title="Abrir o painel deste cliente"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                      background: 'rgba(225, 48, 108, 0.15)',
-                      border: '1px solid rgba(225, 48, 108, 0.3)',
-                      color: '#F472B6',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
+                    style={{ background: 'rgba(225, 48, 108, 0.15)', border: '1px solid rgba(225, 48, 108, 0.3)', color: '#F472B6' }}
                   >
                     <InstagramIcon size={12} color="#F472B6" />
                     Abrir
-                  </button>
+                  </Button>
 
                   {canManageClients && (
-                  <button
+                  <Button size="sm"
                     onClick={() => onSelectClient(client)}
                     title="Configurações do Cliente"
-                    style={{
-                      padding: '5px 8px',
-                      borderRadius: '6px',
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      color: '#94A3B8',
-                      fontSize: '0.72rem',
-                      cursor: 'pointer',
-                    }}
                   >
                     Editar
-                  </button>
+                  </Button>
                   )}
                 </div>
               </div>

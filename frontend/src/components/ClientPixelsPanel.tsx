@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, Loader2, Plus, Radio } from 'lucide-react';
+import { Button } from './ui/Button';
 
 /**
  * Pixel do site do cliente (ClientPixel): dataset, token da API de Conversões (só mascarado),
@@ -48,19 +49,6 @@ const input: React.CSSProperties = {
   boxSizing: 'border-box',
 };
 const label: React.CSSProperties = { display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94A3B8', marginBottom: '4px' };
-const btn = (primary: boolean): React.CSSProperties => ({
-  padding: '8px 14px',
-  borderRadius: '8px',
-  border: primary ? 'none' : '1px solid rgba(255,255,255,0.15)',
-  background: primary ? 'var(--accent-green)' : 'transparent',
-  color: primary ? 'var(--white)' : '#CBD5E1',
-  fontWeight: 600,
-  fontSize: '0.8rem',
-  cursor: 'pointer',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '6px',
-});
 
 function fmtDate(iso: string | null): string {
   if (!iso) return 'nenhum evento ainda';
@@ -176,13 +164,13 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
         O código de teste faz TODOS os eventos entrarem como teste no Gerenciador de Eventos. Apague depois de conferir.
       </div>
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-        <button type="button" style={btn(true)} disabled={saving} onClick={submit}>
+        <Button variant="primary" type="button" disabled={saving} onClick={submit}>
           {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Check size={14} />}
           Salvar pixel
-        </button>
-        <button type="button" style={btn(false)} disabled={saving} onClick={() => { setEditing(null); setForm(EMPTY); }}>
+        </Button>
+        <Button type="button" disabled={saving} onClick={() => { setEditing(null); setForm(EMPTY); }}>
           Cancelar
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -221,12 +209,12 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                       Pixel {p.pixelId} {!p.isActive && <span style={{ color: '#94A3B8', fontWeight: 400 }}>(inativo)</span>}
                     </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <button type="button" style={btn(false)} onClick={() => { setEditing(p.id); setForm({ pixelId: p.pixelId, capiToken: '', testCode: p.testCode || '', firePageView: p.firePageView !== false }); }}>
+                      <Button size="sm" type="button" onClick={() => { setEditing(p.id); setForm({ pixelId: p.pixelId, capiToken: '', testCode: p.testCode || '', firePageView: p.firePageView !== false }); }}>
                         Editar
-                      </button>
-                      <button type="button" style={btn(false)} disabled={saving} onClick={() => void save({ isActive: !p.isActive }, p.id)}>
+                      </Button>
+                      <Button size="sm" type="button" disabled={saving} onClick={() => void save({ isActive: !p.isActive }, p.id)}>
                         {p.isActive ? 'Desativar' : 'Ativar'}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '6px', lineHeight: 1.6 }}>
@@ -239,10 +227,10 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                   )}
                   <div style={{ marginTop: '10px', display: 'flex', gap: '8px', alignItems: 'stretch' }}>
                     <code style={{ flex: 1, ...input, fontSize: '0.75rem', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
-                    <button type="button" style={btn(true)} onClick={() => void copy(p.snippetTag, p.id)}>
+                    <Button variant="primary" size="sm" type="button" onClick={() => void copy(p.snippetTag, p.id)}>
                       {copied === p.id ? <Check size={14} /> : <Copy size={14} />}
                       {copied === p.id ? 'Copiado' : 'Copiar snippet'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )
@@ -250,9 +238,9 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
             {editing === 'new' ? (
               formView
             ) : (
-              <button type="button" style={btn(false)} onClick={() => { setEditing('new'); setForm(EMPTY); }}>
+              <Button type="button" onClick={() => { setEditing('new'); setForm(EMPTY); }}>
                 <Plus size={14} /> Adicionar pixel
-              </button>
+              </Button>
             )}
           </>
         )}
