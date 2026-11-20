@@ -8,7 +8,8 @@
  *   inclusive em relações aninhadas (include/select de outro modelo) e dentro de colunas Json.
  *
  * Campos cifrados:
- *   Client.metaToken · ClientPixel.capiToken · LaunchWebhook.secret
+ *   Client.metaToken · Client.salesWebhookSecret · Client.kiwifyWebhookToken · Client.hotmartHottok ·
+ *   Client.eduzzWebhookKey · ClientPixel.capiToken · LaunchWebhook.secret
  *   AppSetting.value → propriedades "token" (EvoGo) e "pass" (SMTP) do objeto
  *
  * Limites conhecidos:
@@ -22,7 +23,8 @@ import { decryptSecret, encryptSecret, isEncrypted } from "../utils/crypto.js";
 
 /** Colunas texto cifradas, por modelo (nome do model no schema.prisma). */
 export const SECRET_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  Client: ["metaToken"],
+  // Segredos de webhook de venda: comparados só depois de decifrados (webhookAuth.safeEqual, timingSafeEqual)
+  Client: ["metaToken", "salesWebhookSecret", "kiwifyWebhookToken", "hotmartHottok", "eduzzWebhookKey"],
   ClientPixel: ["capiToken"],
   LaunchWebhook: ["secret"],
 };

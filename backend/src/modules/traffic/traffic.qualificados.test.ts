@@ -80,3 +80,16 @@ test("sumForIds: soma só as campanhas pedidas (mesmo recorte do investimento), 
   // o total (21/9) inclui leads sem atribuição/de outras contas; o recorte por campanhas não
   assert.notDeepEqual(sumForIds(c.campanha, ["c1", "c2"]), c.total);
 });
+
+test("ADS-7: custo por venda e ROAS do CRM", async () => {
+  const { crmSalesKpis } = await import("./traffic.qualificados.js");
+  const k = crmSalesKpis({ vendas: 4, receita: 2000 }, 500, { vendas: 2, receita: 500 }, 500);
+  assert.equal(k.vendas_crm.valor, 4);
+  assert.equal(k.custo_venda_crm.valor, 125);
+  assert.equal(k.roas_crm.valor, 4);
+  assert.equal(k.roas_crm.anterior, 1);
+  assert.equal(k.custo_venda_crm.melhor, "menor");
+  const z = crmSalesKpis({ vendas: 1, receita: 100 }, 0, null, null);
+  assert.equal(z.roas_crm.valor, null);
+  assert.equal(z.vendas_crm.anterior, null);
+});

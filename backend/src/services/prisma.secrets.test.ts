@@ -95,3 +95,27 @@ test("count/aggregate não passam pelo decifrador", async () => {
   const r = await secretsQueryHook({ model: "Client", operation: "count", args: {}, query: async () => 3 });
   assert.equal(r, 3);
 });
+
+test("segredos de webhook de venda (Client) vão cifrados e voltam em texto puro para o safeEqual", async () => {
+  const db = fakeDb();
+  const data = { salesWebhookSecret: "seg-url", kiwifyWebhookToken: "tok-k", hotmartHottok: "hot", eduzzWebhookKey: "edz", name: "X" };
+  const out = (await secretsQueryHook({ model: "Client", operation: "update", args: { where: { id: "c1" }, data }, query: db.query })) as any;
+  const sent = (db.stored[0] as any).data;
+  for (const k of ["salesWebhookSecret", "kiwifyWebhookToken", "hotmartHottok", "eduzzWebhookKey"]) {
+    assert.ok(isEncrypted(sent[k]), k);
+    assert.equal(out[k], (data as any)[k]);
+  }
+  assert.equal(sent.name, "X");
+  process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+  process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+  process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+  process.env.COOKIE_SECRET ||= "z".repeat(20);
+  const { decideWebhookAuth } = await import("../modules/webhooks/webhookAuth.js");
+  const client = { id: "c1", isActive: true, ...out };
+  assert.equal(decideWebhookAuth("HOTMART", client, { key: "seg-url", body: {}, hottokHeader: "hot" }).ok, true);
+  // Valor ainda cifrado (sem passar pela extensão) nunca autentica
+  assert.equal(decideWebhookAuth("HOTMART", { ...client, salesWebhookSecret: sent.salesWebhookSecret }, { key: "seg-url", body: {}, hottokHeader: "hot" }).ok, false);
+  // null apaga sem cifrar
+  const cleared = encryptWriteArgs("Client", "update", { where: { id: "c1" }, data: { hotmartHottok: null } }) as any;
+  assert.equal(cleared.data.hotmartHottok, null);
+});

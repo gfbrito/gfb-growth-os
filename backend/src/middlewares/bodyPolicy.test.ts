@@ -40,3 +40,26 @@ test("JSON, sem corpo e webhooks de venda passam", () => {
   // fora de /api (SPA) não é com este middleware
   assert.equal(run("/login", "application/x-www-form-urlencoded"), "next");
 });
+
+test("corpo cru guardado só em /api/webhooks/*", async () => {
+  const { keepRawBodyForWebhooks } = await import("./bodyPolicy.js");
+  const buf = Buffer.from('{"a":1}');
+  const wh: any = { originalUrl: "/api/webhooks/kiwify?client=x&signature=y" };
+  keepRawBodyForWebhooks(wh, null, buf);
+  assert.equal(wh.rawBody?.toString(), '{"a":1}');
+  const other: any = { originalUrl: "/api/events" };
+  keepRawBodyForWebhooks(other, null, buf);
+  assert.equal(other.rawBody, undefined);
+  const legacy: any = { originalUrl: "/api/webhook/kiwify/abc" };
+  keepRawBodyForWebhooks(legacy, null, buf);
+  assert.equal(legacy.rawBody, undefined);
+});
+
+test("parseBeaconBody: text/plain com JSON vira objeto; lixo vira {}", async () => {
+  const { parseBeaconBody } = await import("./bodyPolicy.js");
+  assert.deepEqual(parseBeaconBody('{"pixelKey":"k"}'), { pixelKey: "k" });
+  assert.deepEqual(parseBeaconBody("nada"), {});
+  assert.deepEqual(parseBeaconBody("[1]"), {});
+  assert.deepEqual(parseBeaconBody({ a: 1 }), { a: 1 });
+  assert.deepEqual(parseBeaconBody(undefined), {});
+});
