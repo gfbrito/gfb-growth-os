@@ -20,8 +20,10 @@ RUN npm ci
 # Copia código-fonte
 COPY . .
 
-# Gera Prisma Client e compila TypeScript
+# Gera Prisma Client, roda os testes puros (sem banco, sem rede) e compila TypeScript.
+# Teste quebrado = build quebrado = nada vai para produção. O build exclui *.test.ts (tsconfig.build.json).
 RUN npx prisma generate
+RUN npm test
 RUN npm run build
 
 # ==============================================================================
