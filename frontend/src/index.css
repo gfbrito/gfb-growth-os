@@ -304,8 +304,7 @@ input[type="datetime-local"],
 input[type="month"],
 textarea,
 select,
-.gfb-input,
-.input-field {
+.gfb-input {
   background: var(--input-bg);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -318,14 +317,14 @@ select,
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 /* Campo em bloco (Field e formulários): ocupa a largura do contêiner */
-.gfb-input,
-.input-field { width: 100%; box-sizing: border-box; }
+.gfb-input { width: 100%; box-sizing: border-box; }
 select option { background: var(--bg-surface); color: var(--text-main); }
 input:disabled, textarea:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
 
 /* Field (components/ui/Field.tsx): label associado + dica */
 .gfb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.gfb-field__label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.gfb-field__label { display: block; margin-bottom: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.gfb-field > .gfb-field__label { margin-bottom: 0; }
 .gfb-field__hint { font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.4; }
 .gfb-field__error { font-size: var(--fs-xs); color: #FB7185; line-height: 1.4; }
 

@@ -5,6 +5,7 @@ import { createLaunchAction } from '../launchApi';
 import { Lock, Unlock, Type, FileText, Image as ImageIcon, Calendar, Clock, Check } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface ScheduleActionModalProps {
   launch: Launch;
@@ -109,51 +110,42 @@ export function ScheduleActionModal({
 
           {/* Payload inputs for Name, Description, Photo */}
           {type === 'CHANGE_NAME' && (
-            <div>
-              <label htmlFor="scheduleac-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Novo Padrão de Nome (suporta {'{nome}'} e {'{n}'})
-              </label>
+            <Field label={<>Novo Padrão de Nome (suporta {'{nome}'}e {'{n}'})</>}>
               <input id="scheduleac-1"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 placeholder="{nome} - Grupo {n}"
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
                 required
               />
-            </div>
+            </Field>
           )}
 
           {type === 'CHANGE_DESCRIPTION' && (
-            <div>
-              <label htmlFor="scheduleac-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Nova Descrição do Grupo
-              </label>
+            <Field label="Nova Descrição do Grupo">
               <textarea id="scheduleac-2"
-                className="input-field"
+                className="gfb-input"
                 rows={3}
                 placeholder="Insira as regras e avisos do grupo..."
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
                 required
               />
-            </div>
+            </Field>
           )}
 
           {type === 'CHANGE_PHOTO' && (
-            <div>
-              <label htmlFor="scheduleac-3" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                URL da Foto / Ícone (JPEG ou PNG)
-              </label>
+            <Field label="URL da Foto / Ícone (JPEG ou PNG)">
               <input id="scheduleac-3"
                 type="url"
-                className="input-field"
+                className="gfb-input"
                 placeholder="https://..."
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
                 required
               />
-            </div>
+            </Field>
           )}
 
           {/* Group Scope */}
@@ -214,7 +206,7 @@ export function ScheduleActionModal({
             {!runImmediate && (
               <input
                 type="datetime-local"
-                className="input-field"
+                className="gfb-input"
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
                 required

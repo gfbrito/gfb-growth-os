@@ -133,11 +133,11 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           <Search size={15} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
-            className="input-field"
+            className="gfb-input"
             placeholder="Buscar lançamento..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ paddingLeft: '34px', height: '36px', fontSize: '0.82rem' }}
+            style={{ paddingLeft: '34px' }}
           />
         </div>
 

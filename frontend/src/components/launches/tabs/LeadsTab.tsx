@@ -156,10 +156,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
             <input
               type="text"
               placeholder="Buscar por nome ou telefone..."
-              className="input-field"
+              className="gfb-input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ paddingLeft: '36px', height: '38px', fontSize: '0.84rem' }}
+              style={{ paddingLeft: '36px' }}
             />
           </div>
           <Button type="submit" style={{ height: '38px' }}>
@@ -169,10 +169,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <select
-            className="input-field"
+            className="gfb-input"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ height: '38px', fontSize: '0.82rem', width: 'auto' }}
+            style={{ width: 'auto' }}
           >
             <option value="ALL">Status: Todos</option>
             <option value="ACTIVE">Apenas Ativos</option>
@@ -180,10 +180,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
           </select>
 
           <select
-            className="input-field"
+            className="gfb-input"
             value={classFilter}
             onChange={(e) => setClassFilter(e.target.value)}
-            style={{ height: '38px', fontSize: '0.82rem', width: 'auto' }}
+            style={{ width: 'auto' }}
           >
             <option value="ALL">Temperatura: Todas</option>
             <option value="HOT">🔥 Quente (HOT)</option>

@@ -80,7 +80,7 @@ export function CreateGroupsModal({
               type="number"
               min={1}
               max={30}
-              className="input-field"
+              className="gfb-input"
               value={count}
               onChange={(e) => setCount(Math.max(1, Number(e.target.value)))}
               style={{ marginTop: '8px' }}

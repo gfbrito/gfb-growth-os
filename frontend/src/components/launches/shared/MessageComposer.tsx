@@ -16,6 +16,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 export interface ComposerData {
   type: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'POLL';
@@ -164,12 +165,12 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
       {/* Media URL for Image, Video, Audio, Document */}
       {type !== 'TEXT' && type !== 'POLL' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label htmlFor="messagecom-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+          <label htmlFor="messagecom-1" className="gfb-field__label">
             URL da Mídia ({type === 'IMAGE' ? 'JPEG/PNG' : type === 'VIDEO' ? 'MP4' : type === 'AUDIO' ? 'MP3/OGG' : 'PDF/DOCX'})
           </label>
           <input id="messagecom-1"
             type="url"
-            className="input-field"
+            className="gfb-input"
             placeholder="https://..."
             value={mediaUrl}
             onChange={(e) => {
@@ -230,7 +231,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
           <textarea
             id="composer-textarea"
-            className="input-field"
+            className="gfb-input"
             rows={type === 'TEXT' ? 5 : 3}
             placeholder={
               type === 'TEXT'
@@ -292,18 +293,15 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
       {/* Poll Options */}
       {type === 'POLL' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div>
-            <label htmlFor="messagecom-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Pergunta da Enquete
-            </label>
+          <Field label="Pergunta da Enquete">
             <input id="messagecom-2"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: Você vai participar da aula de hoje?"
               value={content}
               onChange={(e) => handleContentChange(e.target.value)}
             />
-          </div>
+          </Field>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -333,7 +331,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', minWidth: '18px' }}>{idx + 1}.</span>
                 <input
                   type="text"
-                  className="input-field"
+                  className="gfb-input"
                   value={opt}
                   onChange={(e) => updatePollOption(idx, e.target.value)}
                   placeholder={`Opção ${idx + 1}`}

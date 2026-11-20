@@ -5,6 +5,7 @@ import { linkExistingGroup, fetchLinkableGroups } from '../launchApi';
 import { Link2, Plus, MessageSquare } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface LinkGroupModalProps {
   launch: Launch;
@@ -133,7 +134,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
                 </div>
               ) : (
                 <select
-                  className="input-field"
+                  className="gfb-input"
                   value={selectedJid}
                   onChange={(e) => {
                     setSelectedJid(e.target.value);
@@ -154,46 +155,37 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </div>
           ) : (
             <>
-              <div>
-                <label htmlFor="linkgroupm-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  Nome do Grupo
-                </label>
+              <Field label="Nome do Grupo">
                 <input id="linkgroupm-1"
                   type="text"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="Ex: Grupo VIP - Turma Outubro"
                   value={manualName}
                   onChange={(e) => setManualName(e.target.value)}
                   required
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="linkgroupm-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  JID / ID do Grupo
-                </label>
+              <Field label="JID / ID do Grupo">
                 <input id="linkgroupm-2"
                   type="text"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="1203630...@g.us"
                   value={selectedJid}
                   onChange={(e) => setSelectedJid(e.target.value)}
                   required
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="linkgroupm-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  Link de Convite do WhatsApp (Opcional)
-                </label>
+              <Field label="Link de Convite do WhatsApp (Opcional)">
                 <input id="linkgroupm-3"
                   type="url"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="https://chat.whatsapp.com/..."
                   value={manualInviteUrl}
                   onChange={(e) => setManualInviteUrl(e.target.value)}
                 />
-              </div>
+              </Field>
             </>
           )}
 

@@ -279,11 +279,10 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
 
                   {msg.status === 'PENDING' ? (
                     <textarea
-                      className="input-field"
+                      className="gfb-input"
                       rows={3}
                       value={draft}
                       onChange={(e) => setReplyDrafts({ ...replyDrafts, [msg.id]: e.target.value })}
-                      style={{ fontSize: '0.84rem' }}
                     />
                   ) : (
                     <div style={{ fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.4 }}>

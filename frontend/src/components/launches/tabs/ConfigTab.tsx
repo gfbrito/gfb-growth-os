@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface ConfigTabProps {
   launch: Launch;
@@ -109,26 +110,23 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-            <div>
-              <label htmlFor="configtab-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Nome do Lançamento
-              </label>
+            <Field label="Nome do Lançamento">
               <input id="configtab-1"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
               />
-            </div>
+            </Field>
 
             <div>
-              <label htmlFor="configtab-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-2" className="gfb-field__label">
                 Slug Público (URL /l/:slug)
               </label>
               <input id="configtab-2"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
                 required
@@ -138,12 +136,9 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
               </span>
             </div>
 
-            <div>
-              <label htmlFor="configtab-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Instância do WhatsApp Responsável
-              </label>
+            <Field label="Instância do WhatsApp Responsável">
               <select id="configtab-3"
-                className="input-field"
+                className="gfb-input"
                 value={instanceKey}
                 onChange={(e) => setInstanceKey(e.target.value)}
               >
@@ -153,33 +148,27 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
 
-            <div>
-              <label htmlFor="configtab-4" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                URL do Logo (Opcional)
-              </label>
+            <Field label="URL do Logo (Opcional)">
               <input id="configtab-4"
                 type="url"
-                className="input-field"
+                className="gfb-input"
                 placeholder="https://..."
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
               />
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label htmlFor="configtab-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Descrição Pública / Objetivos
-            </label>
+          <Field label="Descrição Pública / Objetivos">
             <textarea id="configtab-5"
-              className="input-field"
+              className="gfb-input"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Card 2: Regras dos Grupos & Auto-Criação */}
@@ -190,41 +179,35 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
-            <div>
-              <label htmlFor="configtab-6" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Capacidade Máxima por Grupo
-              </label>
+            <Field label="Capacidade Máxima por Grupo">
               <input id="configtab-6"
                 type="number"
                 min={50}
                 max={1024}
-                className="input-field"
+                className="gfb-input"
                 value={memberLimit}
                 onChange={(e) => setMemberLimit(Number(e.target.value))}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label htmlFor="configtab-7" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Ordem de Preenchimento
-              </label>
+            <Field label="Ordem de Preenchimento">
               <select id="configtab-7"
-                className="input-field"
+                className="gfb-input"
                 value={fillOrder}
                 onChange={(e) => setFillOrder(e.target.value as any)}
               >
                 <option value="PROPORTIONAL">Proporcional (Equilibra membros igualmente)</option>
                 <option value="SEQUENTIAL">Sequencial (Enche grupo 1 até o limite, depois 2...)</option>
               </select>
-            </div>
+            </Field>
 
             <div>
-              <label htmlFor="configtab-8" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-8" className="gfb-field__label">
                 Padrão de Nome do Grupo
               </label>
               <input id="configtab-8"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={groupNamePattern}
                 onChange={(e) => setGroupNamePattern(e.target.value)}
               />
@@ -253,8 +236,8 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                   type="number"
                   min={50}
                   max={99}
-                  className="input-field"
-                  style={{ width: '80px', height: '32px' }}
+                  className="gfb-input"
+                  style={{ width: '80px' }}
                   value={autoCreateThreshold}
                   onChange={(e) => setAutoCreateThreshold(Number(e.target.value))}
                 />
@@ -263,17 +246,14 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             )}
           </div>
 
-          <div>
-            <label htmlFor="configtab-9" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Descrição Padrão dos Grupos
-            </label>
+          <Field label="Descrição Padrão dos Grupos">
             <textarea id="configtab-9"
-              className="input-field"
+              className="gfb-input"
               rows={3}
               value={groupDescription}
               onChange={(e) => setGroupDescription(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Card 3: IA do Lançamento */}
@@ -293,18 +273,15 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </label>
 
           {aiEnabled && (
-            <div>
-              <label htmlFor="configtab-10" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                System Prompt / Persona da IA
-              </label>
+            <Field label="System Prompt / Persona da IA">
               <textarea id="configtab-10"
-                className="input-field"
+                className="gfb-input"
                 rows={3}
                 placeholder="Ex: Você é a assistente oficial da Bruna Ortiz. Responda dúvidas sobre inscrições com cordialidade..."
                 value={aiSystemPrompt}
                 onChange={(e) => setAiSystemPrompt(e.target.value)}
               />
-            </div>
+            </Field>
           )}
         </div>
 
@@ -356,7 +333,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
           <input
             type="text"
-            className="input-field"
+            className="gfb-input"
             placeholder="Digite o nome exato aqui..."
             value={deleteConfirmationText}
             onChange={(e) => setDeleteConfirmationText(e.target.value)}

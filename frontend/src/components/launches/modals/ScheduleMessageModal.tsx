@@ -210,7 +210,7 @@ export function ScheduleMessageModal({
                 {!sendNow && (
                   <input
                     type="datetime-local"
-                    className="input-field"
+                    className="gfb-input"
                     value={scheduledDate}
                     onChange={(e) => setScheduledDate(e.target.value)}
                     required

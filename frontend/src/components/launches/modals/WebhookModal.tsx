@@ -5,6 +5,7 @@ import { createWebhook } from '../launchApi';
 import { Plus } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -66,46 +67,37 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   return (
     <Modal open={isOpen} onClose={onClose} title="Novo Webhook de Saída" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label htmlFor="webhookmod-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Identificação do Webhook
-            </label>
+          <Field label="Identificação do Webhook">
             <input id="webhookmod-1"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: n8n Lead Receiver / CRM Make"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="webhookmod-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              URL de Destino (Endpoint HTTPS)
-            </label>
+          <Field label="URL de Destino (Endpoint HTTPS)">
             <input id="webhookmod-2"
               type="url"
-              className="input-field"
+              className="gfb-input"
               placeholder="https://webhook.site/..."
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="webhookmod-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp
-            </label>
+          <Field label={<>Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp</>}>
             <input id="webhookmod-3"
               type="password"
-              className="input-field"
+              className="gfb-input"
               placeholder="deixe em branco para gerar"
               value={secretToken}
               onChange={(e) => setSecretToken(e.target.value)}
             />
-          </div>
+          </Field>
 
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block' }}>

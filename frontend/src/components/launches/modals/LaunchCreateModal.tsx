@@ -5,6 +5,7 @@ import { createLaunch, fetchConnectedInstances } from '../launchApi';
 import { Sparkles, Plus } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface LaunchCreateModalProps {
   clientId: string;
@@ -82,27 +83,24 @@ export function LaunchCreateModal({
   return (
     <Modal open={isOpen} onClose={onClose} title="Criar Novo Lançamento" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label htmlFor="launchcrea-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Nome do Lançamento
-            </label>
+          <Field label="Nome do Lançamento">
             <input id="launchcrea-1"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: Turma Novembro - Mestres do Tráfego"
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
               required
             />
-          </div>
+          </Field>
 
           <div>
-            <label htmlFor="launchcrea-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="launchcrea-2" className="gfb-field__label">
               Slug do Link Inteligente (/l/:slug)
             </label>
             <input id="launchcrea-2"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="turma-novembro"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
@@ -113,12 +111,9 @@ export function LaunchCreateModal({
             </span>
           </div>
 
-          <div>
-            <label htmlFor="launchcrea-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Instância do WhatsApp Responsável
-            </label>
+          <Field label="Instância do WhatsApp Responsável">
             <select id="launchcrea-3"
-              className="input-field"
+              className="gfb-input"
               value={instanceKey}
               onChange={(e) => setInstanceKey(e.target.value)}
             >
@@ -128,50 +123,41 @@ export function LaunchCreateModal({
                 </option>
               ))}
             </select>
-          </div>
+          </Field>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-            <div>
-              <label htmlFor="launchcrea-4" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Limite por Grupo
-              </label>
+            <Field label="Limite por Grupo">
               <input id="launchcrea-4"
                 type="number"
                 min={50}
                 max={1024}
-                className="input-field"
+                className="gfb-input"
                 value={memberLimit}
                 onChange={(e) => setMemberLimit(Number(e.target.value))}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label htmlFor="launchcrea-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Preenchimento
-              </label>
+            <Field label="Preenchimento">
               <select id="launchcrea-5"
-                className="input-field"
+                className="gfb-input"
                 value={fillOrder}
                 onChange={(e) => setFillOrder(e.target.value as any)}
               >
                 <option value="PROPORTIONAL">Proporcional</option>
                 <option value="SEQUENTIAL">Sequencial</option>
               </select>
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label htmlFor="launchcrea-6" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Descrição / Objetivos (Opcional)
-            </label>
+          <Field label="Descrição / Objetivos (Opcional)">
             <textarea id="launchcrea-6"
-              className="input-field"
+              className="gfb-input"
               rows={2}
               placeholder="Descreva o propósito da captação deste lançamento..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
+          </Field>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
             <Button type="button" onClick={onClose}>

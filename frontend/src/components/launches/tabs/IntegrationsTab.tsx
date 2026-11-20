@@ -108,12 +108,12 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
         <form onSubmit={handleSaveTracking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', alignItems: 'flex-end' }}>
           <div>
-            <label htmlFor="integratio-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-1" className="gfb-field__label">
               Meta Pixel ID
             </label>
             <input id="integratio-1"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: 123456789012345"
               value={pixelId}
               onChange={(e) => setPixelId(e.target.value)}
@@ -124,12 +124,12 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
           </div>
 
           <div>
-            <label htmlFor="integratio-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-2" className="gfb-field__label">
               Google Tag Manager Container ID
             </label>
             <input id="integratio-2"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: GTM-XXXXXX"
               value={gtmId}
               onChange={(e) => setGtmId(e.target.value)}
