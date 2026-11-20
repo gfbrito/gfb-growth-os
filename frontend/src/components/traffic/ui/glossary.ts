@@ -14,6 +14,7 @@ const ORIGEM_RESULTADO: Record<ResultType, string> = {
   compras: 'compras registradas pelo pixel ou pela API de conversões',
   cadastros: 'cadastros concluídos registrados pelo pixel',
   cliques: 'cliques no link do anúncio',
+  alcance: 'pessoas alcançadas (contas únicas da Central de Contas), como a Meta mostra em campanhas de reconhecimento e alcance; o custo é por mil pessoas alcançadas',
 };
 
 export type TrafficKpiId =
@@ -34,7 +35,9 @@ export function kpiInfo(id: TrafficKpiId, r: ResultadoInfo): GlossEntry {
     case 'resultados':
       return { label: r.label, tooltip: `Total de ${res} no período: ${ORIGEM_RESULTADO[r.tipo]}. ${escopo}` };
     case 'custo_por_resultado':
-      return { label: r.custo_label, tooltip: `${r.custo_label} = investimento ÷ ${res}, somando o período inteiro (não é a média dos dias). ${escopo}` };
+      return { label: r.custo_label, tooltip: r.tipo === 'alcance'
+        ? `${r.custo_label} = investimento ÷ pessoas alcançadas × 1.000, somando o período inteiro (não é a média dos dias). ${escopo}`
+        : `${r.custo_label} = investimento ÷ ${res}, somando o período inteiro (não é a média dos dias). ${escopo}` };
     case 'ctr':
       return { label: 'CTR', tooltip: `CTR = cliques no link ÷ impressões. Mostra quantas pessoas que viram o anúncio clicaram para o destino. ${escopo}` };
     case 'impressoes':
@@ -71,7 +74,7 @@ export function cardInfo(r: ResultadoInfo) {
     mapaCalor: r.tipo === 'leads'
       ? 'Leads de formulário pelo horário em que foram criados, por dia da semana e faixa de 3 horas (horário de Brasília). Leads do site não entram.'
       : `${r.label} por dia da semana e faixa de 3 horas (horário de Brasília), segundo o recorte por hora da Meta.`,
-    mensal: `Investimento de cada mês (barras) e ${r.custo_label} do mês (linha), até 24 meses. O mês atual ainda está em andamento.`,
+    mensal: `Investimento de cada mês (barras) e ${r.custo_label} do mês (linha), até 24 meses. O mês atual ainda está em andamento. Aqui o custo usa o investimento da conta toda (todas as campanhas) ÷ ${r.label.toLowerCase()} da conta, por isso pode ficar acima do ${r.custo_label} dos indicadores, que considera só as campanhas de ${r.label.toLowerCase()}.`,
     mesAtual: `Projeção = valor até agora ÷ dias passados × dias do mês. Compara o investimento com a verba do mês e os ${res} com a meta do mês, definidas em Configurações ou no cadastro do cliente.`,
     lacunas: 'Dias sem dado baixado da Meta. Os totais desses dias ficam de fora até a próxima sincronização completar.',
   };

@@ -201,10 +201,12 @@ export function resultCount(n: number | null | undefined, r: ResultadoInfo): str
 export const TIPS = {
   investimento: 'Valor gasto no período, na moeda da conta (soma do gasto diário informado pela Meta).',
   resultados: (r: ResultadoInfo | null) => r
-    ? `${r.label} no período, conforme o objetivo da campanha. Cada campanha conta o próprio tipo de resultado (leads, mensagens, compras, cadastros ou cliques).`
-    : 'Resultados no período, conforme o objetivo de cada campanha (leads, mensagens, compras, cadastros ou cliques).',
+    ? `${r.label} no período, conforme o objetivo da campanha. Cada campanha conta o próprio tipo de resultado (leads, mensagens, compras, cadastros, cliques ou alcance).`
+    : 'Resultados no período, conforme o objetivo de cada campanha (leads, mensagens, compras, cadastros, cliques ou alcance).',
   custo: (r: ResultadoInfo | null) => r
-    ? `${r.custo_label} = investimento ÷ ${r.label.toLowerCase()}. Calculado sobre as somas do período, não pela média dos dias.`
+    ? r.tipo === 'alcance'
+      ? `${r.custo_label} = investimento ÷ pessoas alcançadas × 1.000. Calculado sobre as somas do período, não pela média dos dias.`
+      : `${r.custo_label} = investimento ÷ ${r.label.toLowerCase()}. Calculado sobre as somas do período, não pela média dos dias.`
     : 'Custo por resultado = investimento ÷ resultados, sobre as somas do período.',
   ctr: 'CTR = cliques no link ÷ impressões × 100. Mostra quantas pessoas que viram o anúncio clicaram no link.',
   cpm: 'CPM = investimento ÷ impressões × 1.000. Quanto custa mostrar o anúncio mil vezes.',

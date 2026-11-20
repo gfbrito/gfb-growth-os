@@ -4,7 +4,7 @@
  */
 
 import type { AlertaDTO, AlertasResponse, Gravidade, ResultType, ResultadoInfo, RitmoDTO, Nivel, FadigaStatus } from "./traffic.types.js";
-import { ratio, resultsOf, isAwarenessObjective } from "./traffic.metrics.js";
+import { ratio, resultsOf, isAwarenessObjective, costPerResult } from "./traffic.metrics.js";
 import type { Sums } from "./traffic.metrics.js";
 
 export interface AlertCampaign { id: string; name: string; effectiveStatus: string | null; status: string | null; objective: string | null; dailyBudget: number | null; lifetimeBudget: number | null; startTime: string | null; stopTime: string | null; tipo: ResultType }
@@ -186,7 +186,8 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
       const c = as ? campById.get(as.campaignId) : undefined;
       if (!as || !c || !adsetLive(as, c)) continue; // pausado: a média usa o histórico, mas não vira alerta
       const tipoAvg = byType.get(c.tipo)!;
-      const avg = ratio(tipoAvg.spend, tipoAvg.results);
+      // custo médio do mesmo tipo (alcance compara só com alcance, em custo por mil)
+      const avg = costPerResult(tipoAvg.spend, tipoAvg.results, c.tipo);
       const results = resultsOf(s, c.tipo);
       const usaMeta = c.tipo === R.tipo && inp.metas.custo_meta != null && inp.metas.custo_meta > 0;
       const ref = usaMeta ? inp.metas.custo_meta! : avg;
@@ -202,7 +203,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
           });
         }
       } else if (avg != null && s.spend >= 50) {
-        const cost = s.spend / results;
+        const cost = costPerResult(s.spend, results, c.tipo)!;
         if (cost >= 3 * avg) {
           add({
             tipo: "conjunto_caro", idSuffix: as.id, gravidade: "medio", impacto: s.spend,
@@ -223,7 +224,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
   } else if (!inp.account7 || resultsOf(inp.account7, R.tipo) === 0) {
     puladas.push({ tipo: "custo_acima_meta", motivo: "Sem resultados nos últimos 7 dias." });
   } else {
-    const cost = inp.account7.spend / resultsOf(inp.account7, R.tipo);
+    const cost = costPerResult(inp.account7.spend, resultsOf(inp.account7, R.tipo), R.tipo)!;
     const meta = inp.metas.custo_meta;
     if (cost > meta * 1.2) {
       add({
@@ -412,8 +413,8 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
 }
 
 function tipoLabelPlural(t: ResultType): string {
-  return { leads: "leads", mensagens: "conversas", compras: "compras", cadastros: "cadastros", cliques: "cliques" }[t];
+  return { leads: "leads", mensagens: "conversas", compras: "compras", cadastros: "cadastros", cliques: "cliques", alcance: "alcance" }[t];
 }
 function labelSing(t: ResultType): string {
-  return { leads: "lead", mensagens: "conversa", compras: "compra", cadastros: "cadastro", cliques: "clique" }[t];
+  return { leads: "lead", mensagens: "conversa", compras: "compra", cadastros: "cadastro", cliques: "clique", alcance: "mil pessoas alcançadas" }[t];
 }

@@ -1,6 +1,6 @@
 // ===== traffic.types.ts (shared; keep identical in backend and frontend) =====
 export type TrafficPeriodKey = 'hoje' | 'ontem' | '7d' | '14d' | '30d' | 'este_mes' | 'mes_passado' | '90d';
-export type ResultType = 'leads' | 'mensagens' | 'compras' | 'cadastros' | 'cliques';
+export type ResultType = 'leads' | 'mensagens' | 'compras' | 'cadastros' | 'cliques' | 'alcance';
 export type Nivel = 'conta' | 'campanha' | 'conjunto' | 'anuncio' | 'criativo';
 export type EntityStatus = 'ativo' | 'pausado' | 'arquivado' | 'reprovado' | 'em_revisao' | 'com_problema' | 'concluido' | 'outro';
 export type Aprendizado = 'aprendendo' | 'limitado' | 'concluido' | null;
