@@ -53,6 +53,7 @@ import {
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { activateOnKey } from '../ui/clickable';
 import { DialogBehavior } from '../ui/DialogBehavior';
+import { Button } from '../ui/Button';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -625,41 +626,28 @@ export function TaskDetailDrawer({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {isAgencyRole && onEditTask && (
-              <button
+              <Button
                 onClick={() => onEditTask(task)}
-                className="btn btn-secondary"
-                style={{ padding: '6px 10px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                style={{ display: 'flex' }}
                 title="Editar Tarefa"
               >
                 <Edit3 size={13} />
                 <span>Editar</span>
-              </button>
+              </Button>
             )}
 
             {isAgencyRole && onDeleteTask && (
-              <button
+              <Button variant="danger"
                 onClick={handleDeleteTask}
-                className="btn btn-secondary"
-                style={{ padding: '6px 10px', fontSize: '0.75rem', color: '#EF4444', borderColor: 'rgba(239,68,68,0.3)' }}
                 title="Excluir Tarefa"
               >
                 <Trash2 size={13} />
-              </button>
+              </Button>
             )}
 
-            <button
-              onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-dim)',
-                cursor: 'pointer',
-                padding: '6px',
-                borderRadius: '6px',
-              }}
-            >
+            <Button variant="ghost" iconOnly onClick={onClose} aria-label="Fechar">
               <X size={18} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -718,24 +706,14 @@ export function TaskDetailDrawer({
 
             {task.link && (/^https?:\/\//i.test(task.link) || task.clientId) && (
               <div style={{ marginTop: '8px' }}>
-                <button
+                <Button
                   onClick={handleOpenLink}
-                  className="btn btn-primary"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    background: 'linear-gradient(135deg, #0284C7, #2563EB)',
-                    fontSize: '0.82rem',
-                    padding: '8px 14px',
-                    borderRadius: '8px',
-                    fontWeight: 700,
-                    boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
-                  }}
+                  variant="primary"
+                  style={{ display: 'inline-flex' }}
                 >
                   <ExternalLink size={14} />
                   <span>Abrir onde resolver</span>
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -851,46 +829,23 @@ export function TaskDetailDrawer({
 
               {!showRequestChangesModal ? (
                 <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-                  <button
+                  <Button
                     onClick={handleApproveTask}
                     disabled={isApproving}
-                    className="btn btn-primary"
-                    style={{
-                      flex: 1,
-                      background: 'var(--accent-green)',
-                      color: '#040711',
-                      fontWeight: 800,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '10px',
-                      fontSize: '0.84rem',
-                    }}
+                    variant="primary"
+                    style={{ flex: 1, display: 'flex', justifyContent: 'center' }}
                   >
                     <CheckSquare size={16} />
                     <span>{isApproving ? 'Aprovando...' : 'Aprovar Tarefa'}</span>
-                  </button>
+                  </Button>
 
-                  <button
+                  <Button
                     onClick={() => setShowRequestChangesModal(true)}
-                    className="btn btn-secondary"
-                    style={{
-                      flex: 1,
-                      borderColor: 'rgba(234, 179, 8, 0.4)',
-                      color: '#F59E0B',
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '10px',
-                      fontSize: '0.84rem',
-                    }}
+                    style={{ flex: 1, borderColor: 'rgba(234, 179, 8, 0.4)', color: '#F59E0B', display: 'flex', justifyContent: 'center' }}
                   >
                     <MessageSquare size={16} />
                     <span>Pedir Ajuste</span>
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <form onSubmit={handleRequestChanges} style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
@@ -916,31 +871,23 @@ export function TaskDetailDrawer({
                     }}
                   />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         setShowRequestChangesModal(false);
                         setChangeRequestComment('');
                       }}
-                      className="btn btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: '0.76rem' }}
                     >
                       Cancelar
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="submit"
                       disabled={isRequestingChanges || !changeRequestComment.trim()}
-                      className="btn btn-primary"
-                      style={{
-                        padding: '6px 14px',
-                        fontSize: '0.76rem',
-                        background: '#F59E0B',
-                        color: '#000',
-                        fontWeight: 800,
-                      }}
+                      variant="primary"
+                      style={{ background: '#F59E0B', color: '#000' }}
                     >
                       {isRequestingChanges ? 'Enviando...' : 'Confirmar Pedido de Ajuste'}
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -1007,14 +954,13 @@ export function TaskDetailDrawer({
 
               <div style={{ display: 'flex', gap: '6px' }}>
                 {[15, 30, 60].map((mins) => (
-                  <button
+                  <Button
                     key={mins}
                     onClick={() => handleAddTimeSpent(mins)}
-                    className="btn btn-secondary"
-                    style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                    size="sm"
                   >
                     +{mins}m
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -1053,20 +999,13 @@ export function TaskDetailDrawer({
                 </div>
 
                 {isAgencyRole && canManageRoutines && !task.seriesEndedAt && (
-                  <button
+                  <Button variant="danger"
                     onClick={handleEndSeries}
                     disabled={isEndingSeries}
-                    className="btn btn-secondary"
-                    style={{
-                      borderColor: 'rgba(239, 68, 68, 0.4)',
-                      color: '#F43F5E',
-                      fontSize: '0.74rem',
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                    }}
+                    size="sm"
                   >
                     {isEndingSeries ? 'Encerrando...' : 'Encerrar Série'}
-                  </button>
+                  </Button>
                 )}
               </div>
 
@@ -1306,14 +1245,13 @@ export function TaskDetailDrawer({
                       outline: 'none',
                     }}
                   />
-                  <button
+                  <Button
                     type="submit"
                     disabled={!newChecklistTitle.trim()}
-                    className="btn btn-secondary"
-                    style={{ padding: '7px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    style={{ display: 'flex' }}
                   >
                     <Plus size={14} /> Adicionar
-                  </button>
+                  </Button>
                 </form>
               )}
             </div>
@@ -1348,14 +1286,14 @@ export function TaskDetailDrawer({
                 <Paperclip size={14} /> Anexos e Links de Apoio ({task.attachments?.length || 0})
               </div>
               {isAgencyRole && (
-                <button
+                <Button
                   type="button"
                   onClick={() => setShowAddAttachment(!showAddAttachment)}
-                  className="btn btn-secondary"
-                  style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                  size="sm"
+                  style={{ display: 'flex' }}
                 >
                   <Plus size={12} /> {showAddAttachment ? 'Cancelar' : 'Novo Anexo'}
-                </button>
+                </Button>
               )}
             </div>
 
@@ -1408,9 +1346,9 @@ export function TaskDetailDrawer({
                   <div style={{ color: '#EF4444', fontSize: '0.72rem' }}>{attachmentError}</div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
-                  <button type="submit" className="btn btn-primary" style={{ padding: '5px 12px', fontSize: '0.75rem' }}>
+                  <Button type="submit" variant="primary" size="sm">
                     Salvar Anexo
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
@@ -1554,14 +1492,14 @@ export function TaskDetailDrawer({
                   </label>
                 ) : <span />}
 
-                <button
+                <Button
                   type="submit"
                   disabled={isSubmittingComment || !newCommentBody.trim()}
-                  className="btn btn-primary"
-                  style={{ padding: '6px 14px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                  variant="primary"
+                  style={{ display: 'flex' }}
                 >
                   <Send size={13} /> Comentar
-                </button>
+                </Button>
               </div>
             </form>
           </div>

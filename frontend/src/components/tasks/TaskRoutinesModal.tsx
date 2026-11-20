@@ -38,6 +38,7 @@ import {
 import { toast } from '../ui/Toast';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../organic/ui/Modal';
+import { Button } from '../ui/Button';
 
 /** Valor do seletor de destino que representa a própria agência (rotinas internas). */
 const AGENCY_TARGET = '__agency__';
@@ -369,37 +370,23 @@ export function TaskRoutinesModal({
             background: 'rgba(0, 0, 0, 0.2)',
           }}
         >
-          <button
+          <Button
             onClick={() => setActiveTab('routines')}
-            className={`btn ${activeTab === 'routines' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{
-              fontSize: '0.82rem',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            variant={activeTab === 'routines' ? 'primary' : 'secondary'}
+            style={{ display: 'flex' }}
           >
             <Layers size={14} />
             <span>Modelos de Rotinas</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={() => setActiveTab('client_activation')}
-            className={`btn ${activeTab === 'client_activation' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{
-              fontSize: '0.82rem',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            variant={activeTab === 'client_activation' ? 'primary' : 'secondary'}
+            style={{ display: 'flex' }}
           >
             <Users size={14} />
             <span>Ativação por Cliente</span>
-          </button>
+          </Button>
         </div>
 
         {/* Content Body */}
@@ -419,20 +406,14 @@ export function TaskRoutinesModal({
                     <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                       Rotinas configuradas na agência ({routines.length}):
                     </div>
-                    <button
+                    <Button
                       onClick={handleOpenNewRoutine}
-                      className="btn btn-primary"
-                      style={{
-                        fontSize: '0.82rem',
-                        padding: '8px 14px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
+                      variant="primary"
+                      style={{ display: 'flex' }}
                     >
                       <Plus size={15} />
                       <span>Nova Rotina</span>
-                    </button>
+                    </Button>
                   </div>
 
                   {loading ? (
@@ -483,26 +464,18 @@ export function TaskRoutinesModal({
                             </div>
 
                             <div style={{ display: 'flex', gap: '8px' }}>
-                              <button
+                              <Button
                                 onClick={() => handleEditRoutine(rtn)}
-                                className="btn btn-secondary"
-                                style={{ padding: '6px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                style={{ display: 'flex' }}
                               >
                                 <Edit2 size={13} />
                                 <span>Editar</span>
-                              </button>
-                              <button
+                              </Button>
+                              <Button variant="danger"
                                 onClick={() => handleDeleteRoutine(rtn.id)}
-                                className="btn btn-secondary"
-                                style={{
-                                  padding: '6px 10px',
-                                  fontSize: '0.76rem',
-                                  color: '#F43F5E',
-                                  borderColor: 'rgba(244, 63, 94, 0.3)',
-                                }}
                               >
                                 <Trash2 size={13} />
-                              </button>
+                              </Button>
                             </div>
                           </div>
 
@@ -596,14 +569,13 @@ export function TaskRoutinesModal({
                     <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                       {routineFormId ? 'Editar Rotina' : 'Nova Rotina de Serviço'}
                     </h3>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setIsEditingRoutine(false)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '0.78rem', padding: '5px 10px' }}
+                      size="sm"
                     >
                       Voltar à Lista
-                    </button>
+                    </Button>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -657,15 +629,15 @@ export function TaskRoutinesModal({
                       <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)' }}>
                         Tarefas-Modelo da Rotina ({routineTemplates.length})
                       </span>
-                      <button
+                      <Button
                         type="button"
                         onClick={handleAddTemplate}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.76rem', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        size="sm"
+                        style={{ display: 'flex' }}
                       >
                         <Plus size={13} />
                         <span>Adicionar Tarefa-Modelo</span>
-                      </button>
+                      </Button>
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -936,17 +908,15 @@ export function TaskRoutinesModal({
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setIsEditingRoutine(false)}
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 16px' }}
                     >
                       Cancelar
-                    </button>
-                    <button type="submit" className="btn btn-primary" style={{ padding: '8px 20px', fontWeight: 800 }}>
+                    </Button>
+                    <Button type="submit" variant="primary">
                       Salvar Rotina
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -1014,14 +984,13 @@ export function TaskRoutinesModal({
               {subscriptionsError && (
                 <div role="alert" style={{ fontSize: '0.8rem', color: '#F87171', marginBottom: '12px' }}>
                   {subscriptionsError}{' '}
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                    size="sm"
                     onClick={() => loadClientSubscriptions(selectedClientId)}
                   >
                     Tentar novamente
-                  </button>
+                  </Button>
                 </div>
               )}
               {subscriptionsLoading && (
@@ -1088,23 +1057,14 @@ export function TaskRoutinesModal({
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                               Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Sem responsável'}</strong>
                             </span>
-                            <button
+                            <Button variant="danger"
                               onClick={() => handleToggleClientRoutine(rtn.id, true)}
                               disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
-                              className="btn btn-secondary"
-                              style={{
-                                color: '#F43F5E',
-                                borderColor: 'rgba(244, 63, 94, 0.3)',
-                                fontSize: '0.76rem',
-                                padding: '6px 12px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                              }}
+                              style={{ display: 'flex' }}
                             >
                               <ToggleRight size={16} />
                               <span>Desligar Rotina</span>
-                            </button>
+                            </Button>
                           </div>
                         ) : (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -1133,21 +1093,15 @@ export function TaskRoutinesModal({
                               ))}
                             </select>
                           </label>
-                          <button
+                          <Button
                             onClick={() => handleToggleClientRoutine(rtn.id, false)}
                             disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
-                            className="btn btn-primary"
-                            style={{
-                              fontSize: '0.78rem',
-                              padding: '6px 14px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
+                            variant="primary"
+                            style={{ display: 'flex' }}
                           >
                             <ToggleLeft size={16} />
                             <span>{togglingRoutineId === rtn.id ? 'Ativando…' : 'Ativar Rotina'}</span>
-                          </button>
+                          </Button>
                           </div>
                         )}
                       </div>

@@ -16,6 +16,7 @@ import {
 } from './taskTypes';
 import { fetchAssignableUsers } from './taskApi';
 import { Modal } from '../organic/ui/Modal';
+import { Button } from '../ui/Button';
 
 interface TaskFormProps {
   isOpen: boolean;
@@ -636,18 +637,18 @@ export function TaskForm({
 
           {/* Form Actions */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={isSubmitting}
-              className="btn btn-primary"
-              style={{ padding: '8px 20px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              variant="primary"
+              style={{ display: 'flex' }}
             >
               <Check size={16} />
               {isSubmitting ? 'Salvando...' : isEditing ? 'Atualizar Tarefa' : 'Criar Tarefa'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

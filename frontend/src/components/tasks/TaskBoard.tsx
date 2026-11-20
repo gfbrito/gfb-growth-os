@@ -49,6 +49,7 @@ import { TaskForm } from './TaskForm';
 import { TaskRoutinesModal } from './TaskRoutinesModal';
 import { confirmDialog, promptDialog } from '../ui/ConfirmDialog';
 import { activateOnKey } from '../ui/clickable';
+import { Button } from '../ui/Button';
 
 interface TaskBoardProps {
   scope: TaskScope;
@@ -502,29 +503,28 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
           {/* Routines Button (Agency Master) */}
           {isAgencyMaster && canManageRoutines && (
-            <button
-              className="btn btn-secondary"
+            <Button
               onClick={() => setIsRoutinesModalOpen(true)}
-              style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ display: 'flex' }}
               title="Gerenciar rotinas e tarefas recorrentes por serviço"
             >
               <Layers size={16} />
               <span>Rotinas por Serviço</span>
-            </button>
+            </Button>
           )}
 
           {/* New Task Button */}
-          <button
-            className="btn btn-primary"
+          <Button
+            variant="primary"
             onClick={() => {
               setTaskToEdit(null);
               setIsFormOpen(true);
             }}
-            style={{ fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ display: 'flex' }}
           >
             <Plus size={16} />
             <span>Nova Tarefa</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -896,9 +896,9 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <AlertCircle size={22} color="#F43F5E" />
           <div style={{ color: 'var(--white)', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
           <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>{loadError}</div>
-          <button className="btn btn-secondary" onClick={() => loadData()} disabled={loading} style={{ fontSize: '0.8rem' }}>
+          <Button onClick={() => loadData()} disabled={loading}>
             {loading ? 'Tentando…' : 'Tentar novamente'}
-          </button>
+          </Button>
         </div>
       ) : !hasLoaded ? (
         <div className="glass-panel" role="status" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)', borderRadius: '12px' }}>
@@ -1184,16 +1184,16 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                   </td>
                                 )}
                                 <td style={{ padding: '12px 16px' }}>
-                                  <button
-                                    className="btn btn-secondary"
+                                  <Button
+                                    size="sm"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setSelectedTask(task);
                                     }}
-                                    style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                    style={{ display: 'flex' }}
                                   >
                                     <Eye size={12} /> Detalhes
-                                  </button>
+                                  </Button>
                                 </td>
                               </tr>
                             );
@@ -1312,16 +1312,16 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                           </td>
                         )}
                         <td style={{ padding: '12px 16px' }}>
-                          <button
-                            className="btn btn-secondary"
+                          <Button
+                            size="sm"
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedTask(task);
                             }}
-                            style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                            style={{ display: 'flex' }}
                           >
                             <Eye size={12} /> Detalhes
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                     );
