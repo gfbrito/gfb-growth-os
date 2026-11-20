@@ -17,7 +17,11 @@ const envSchema = z.object({
   COOKIE_SECRET: z.string().min(16),
   EVOLUTION_API_URL: z.string().url().optional(),
   EVOLUTION_API_KEY: z.string().optional(),
-  META_GRAPH_API_VERSION: z.string().default("v20.0"),
+  META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "use o formato v22.0").default("v22.0"),
+  // Orgânico: separa alcance/views pagos (breakdown=media_product_type) dos orgânicos. Desligado por padrão.
+  ORGANIC_SPLIT_PAID: z.string().default("0").transform((v) => v === "1" || v.toLowerCase() === "true"),
+  // Orgânico: maior janela (dias) pedida à Meta para alcance único. A Meta recusa mais de 30.
+  ORGANIC_MAX_WINDOW_DAYS: z.string().default("30").transform(Number).pipe(z.number().int().min(1).max(366)),
   STORAGE_LOCAL_PATH: z.string().default("./data/uploads"),
   MEDIA_SERVICE_URL: z.string().url().default("http://localhost:8000"),
 });

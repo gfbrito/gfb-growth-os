@@ -13,6 +13,8 @@ import type {
   MetodoAlcance,
   ConcentracaoDTO,
   PeriodoInfo,
+  KpiPagoDTO,
+  MotivoSemComparacao,
 } from "./organic.types.js";
 
 const TZ_OFFSET_MS = -3 * 3600_000; // America/Sao_Paulo (sem horário de verão desde 2019)
@@ -112,10 +114,13 @@ export function resolvePeriod(periodo: PeriodKey, earliest?: string | null, toda
     }
     case "7d":
     case "30d": {
+      // Termina em ONTEM: hoje é parcial e a Meta fecha os dias em até 48 h; comparar um dia incompleto
+      // com uma janela anterior fechada gera setas vermelhas falsas.
       const len = periodo === "7d" ? 7 : 30;
-      const from = addDays(t, -(len - 1));
+      const to = addDays(t, -1);
+      const from = addDays(to, -(len - 1));
       const prevTo = addDays(from, -1);
-      return mkRange(periodo, from, t, { from: addDays(prevTo, -(len - 1)), to: prevTo });
+      return mkRange(periodo, from, to, { from: addDays(prevTo, -(len - 1)), to: prevTo });
     }
     case "este_mes": {
       const ym = t.slice(0, 7);
@@ -247,6 +252,65 @@ export function agregarJanela(rows: DailyMetricRow[], totals: PeriodUniqueTotals
   return { alcance, alcanceMetodo, engajadas, engajadasMetodo, views, interacoes, toques, ganhos, perdidos, saldo, taxa, foraPct, foraMetodo };
 }
 
+/** Média dos snapshots de seguidores do período; null sem snapshots. */
+export function mediaSeguidores(rows: DailyMetricRow[]): number | null {
+  const v = rows.map((r) => r.followersCount).filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+/** Interações ÷ seguidores (%, 2 casas). null sem base positiva. */
+export function taxaPorSeguidores(interacoes: number | null, seguidores: number | null): number | null {
+  return interacoes != null && seguidores != null && seguidores > 0 ? round((interacoes / seguidores) * 100, 2) : null;
+}
+
+/**
+ * Separa alcance e views pagos dos orgânicos. null quando não há dado pago em pelo menos 80 % dos dias
+ * (flag desligada ou breakdown recusado), ou quando a base do alcance (único x soma) não bate.
+ */
+export function agregarPago(
+  rows: DailyMetricRow[],
+  totals: PeriodUniqueTotals | null,
+  a: Pick<JanelaAgregada, "alcance" | "alcanceMetodo" | "views">
+): { metodo: MetodoAlcance; alcancePago: number | null; alcanceOrganico: number | null; viewsPago: number | null; viewsOrganico: number | null } | null {
+  if (!rows.length) return null;
+  const comPago = rows.filter((r) => r.reachPaid != null || r.viewsPaid != null).length;
+  if (comPago < Math.ceil(rows.length * 0.8)) return null;
+  const viewsPago = somaCampo(rows, "viewsPaid");
+  let alcancePago: number | null;
+  if (a.alcanceMetodo === "unico") alcancePago = totals?.reachPaid ?? null;
+  else alcancePago = somaCampo(rows, "reachPaid");
+  const org = (tot: number | null, pago: number | null) => (tot != null && pago != null ? Math.max(0, tot - pago) : null);
+  return {
+    metodo: a.alcanceMetodo,
+    alcancePago,
+    alcanceOrganico: org(a.alcance, alcancePago),
+    viewsPago,
+    viewsOrganico: org(a.views, viewsPago),
+  };
+}
+
+/** Explica por que as variações não aparecem (o backend sabe o motivo; a tela só mostra). */
+export function motivoSemComparacao(
+  range: Pick<PeriodRange, "key" | "prev">,
+  coberturaAtual: boolean,
+  coberturaAnterior: boolean,
+  metodosDiferentes: boolean
+): MotivoSemComparacao | null {
+  if (range.key === "hoje" || range.key === "todo" || !range.prev) {
+    return { codigo: "periodo_sem_comparacao", texto: "Este período não tem uma janela anterior equivalente para comparar." };
+  }
+  if (!coberturaAtual || !coberturaAnterior) {
+    return {
+      codigo: "cobertura_baixa",
+      texto: `Faltam dados em mais de 20% dos dias ${coberturaAtual ? "do período anterior" : "deste período"} (a Meta leva até 48 h para fechar os números).`,
+    };
+  }
+  if (metodosDiferentes) {
+    return { codigo: "metodo_diferente", texto: "O alcance é único num período e soma diária no outro (a Meta só calcula alcance único em janelas de até 30 dias); não são comparáveis." };
+  }
+  return null;
+}
+
 export interface KpiPostInput { id: string; permalink: string | null; reach: number | null | undefined }
 
 export interface ComputeKpisInput {
@@ -283,6 +347,8 @@ export function computeKpis(inp: ComputeKpisInput): OrganicKpisDTO {
   const comparavel =
     range.key !== "hoje" && prev != null && coberturaOk(rows, range.from, range.to) && coberturaOk(prevRows, prev.from, prev.to);
   const p = comparavel ? agregarJanela(prevRows, inp.prevTotals) : null;
+  const covAtual = coberturaOk(rows, range.from, range.to);
+  const covAnt = prev != null && coberturaOk(prevRows, prev.from, prev.to);
 
   const vPct = (x: number | null, y: number | null | undefined) => (p ? varPct(x, y ?? null) : null);
 
@@ -297,6 +363,10 @@ export function computeKpis(inp: ComputeKpisInput): OrganicKpisDTO {
     if (snaps.length) {
       total = snaps[0].followersCount;
       totalEm = snaps[0].followersCountAt;
+    } else if (inp.followersCount != null && range.to >= addDays(today, -1)) {
+      // Janela terminando ontem (7d/30d) sem snapshot do dia: usa o perfil atual, com a data da leitura
+      total = inp.followersCount;
+      totalEm = inp.followersCountAt;
     }
   }
 
@@ -310,6 +380,22 @@ export function computeKpis(inp: ComputeKpisInput): OrganicKpisDTO {
   const num = (valor: number | null, ant: number | null | undefined): KpiNum => ({ valor, variacao: vPct(valor, ant) });
 
   const alc = unico(a.alcance, a.alcanceMetodo, p?.alcance, p?.alcanceMetodo);
+
+  // Engajamento por seguidores (benchmark de mercado): média dos snapshots do período; sem snapshot, o perfil atual
+  const baseAtual = mediaSeguidores(rows) ?? (range.to >= today ? inp.followersCount : null);
+  const taxaSeg = taxaPorSeguidores(a.interacoes, baseAtual);
+  const taxaSegAnt = p ? taxaPorSeguidores(p.interacoes, mediaSeguidores(prevRows)) : null;
+
+  const pagoAtual = agregarPago(rows, inp.totals, a);
+  const pagoAnt = p ? agregarPago(prevRows, inp.prevTotals, p) : null;
+  const pago: KpiPagoDTO | null = pagoAtual
+    ? {
+        ...pagoAtual,
+        variacaoAlcanceOrganico: pagoAnt && pagoAnt.metodo === pagoAtual.metodo ? varPct(pagoAtual.alcanceOrganico, pagoAnt.alcanceOrganico) : null,
+        variacaoViewsOrganico: pagoAnt ? varPct(pagoAtual.viewsOrganico, pagoAnt.viewsOrganico) : null,
+      }
+    : null;
+
   return {
     seguidores: {
       total,
@@ -334,6 +420,9 @@ export function computeKpis(inp: ComputeKpisInput): OrganicKpisDTO {
       variacao: p && p.foraMetodo === a.foraMetodo ? varPp(a.foraPct, p.foraPct, 1) : null,
     },
     toquesPerfil: num(a.toques, p?.toques),
+    taxaPorSeguidores: { valor: taxaSeg, variacao: p ? varPp(taxaSeg, taxaSegAnt, 2) : null, baseSeguidores: baseAtual != null ? Math.round(baseAtual) : null },
+    pago,
+    motivoSemComparacao: motivoSemComparacao(range, covAtual, covAnt, p != null && (p.alcanceMetodo !== a.alcanceMetodo || p.foraMetodo !== a.foraMetodo)),
   };
 }
 

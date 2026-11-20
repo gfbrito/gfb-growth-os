@@ -60,8 +60,10 @@ export function intencaoPorMil(saved: number | null | undefined, shares: number 
   const s = nn(saved);
   const sh = nn(shares);
   const r = nn(reach);
-  if ((s == null && sh == null) || r == null || !(r > 0)) return null;
-  return round((((s ?? 0) + (sh ?? 0)) / r) * 1000, 1);
+  // Exige as DUAS métricas: com o conjunto reduzido da Meta (sem shares) a conta usaria só salvos e o post
+  // ficaria artificialmente abaixo dos demais no ranking e nos candidatos a anúncio.
+  if (s == null || sh == null || r == null || !(r > 0)) return null;
+  return round(((s + sh) / r) * 1000, 1);
 }
 
 export function idadeHoras(iso: string, now: number = Date.now()): number {

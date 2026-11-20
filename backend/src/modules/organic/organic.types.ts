@@ -30,6 +30,16 @@ export interface PeriodoInfo {
 export interface KpiNum { valor: number | null; variacao: Variacao | null; }
 export interface KpiUnico extends KpiNum { metodo: MetodoAlcance; }
 export interface ConcentracaoDTO { pct: number; postId: string; permalink: string | null; nPosts: number; }
+export type MotivoSemComparacaoCodigo = 'periodo_sem_comparacao' | 'cobertura_baixa' | 'metodo_diferente';
+export interface MotivoSemComparacao { codigo: MotivoSemComparacaoCodigo; texto: string; }
+
+/** Parcela paga (anúncios) separada da orgânica; só existe com ORGANIC_SPLIT_PAID=1 e dados suficientes. */
+export interface KpiPagoDTO {
+  metodo: MetodoAlcance;                   // base do alcance (único ou soma diária)
+  alcancePago: number | null; alcanceOrganico: number | null; variacaoAlcanceOrganico: Variacao | null;
+  viewsPago: number | null; viewsOrganico: number | null; variacaoViewsOrganico: Variacao | null;
+}
+
 export interface OrganicKpisDTO {
   seguidores: { total: number | null; totalEm: string | null; ganhos: number | null; perdidos: number | null; saldo: number | null; variacao: Variacao | null };
   alcance: KpiUnico & { medianaPorPost: number | null; nPosts: number; concentracao: ConcentracaoDTO | null };
@@ -39,6 +49,10 @@ export interface OrganicKpisDTO {
   taxaEngajamento: KpiUnico;               // %, 2 decimals
   foraDaBolhaPct: KpiUnico;                // %, 1 decimal
   toquesPerfil: KpiNum;
+  taxaPorSeguidores: KpiNum & { baseSeguidores: number | null };   // interações ÷ média de seguidores do período, %, 2 decimals
+  pago: KpiPagoDTO | null;
+  /** Por que as variações vieram vazias; null quando há comparação. */
+  motivoSemComparacao: MotivoSemComparacao | null;
 }
 
 export interface PerfilDTO { username: string; followersCount: number | null; mediaCount: number | null; }
@@ -57,6 +71,7 @@ export interface SerieDiariaItem {
   data: string;
   alcance: number | null; views: number | null; interacoes: number | null; contasEngajadas: number | null;
   toquesPerfil: number | null; foraDaBolhaPct: number | null;
+  alcancePago: number | null; viewsPago: number | null; seguidoresTotal: number | null;
   novosSeguidores: number | null; perdidos: number | null; saldo: number | null;
   provisorio: boolean;
 }
@@ -218,6 +233,16 @@ export interface DesempenhoResponse {
   resumoSemanas: { cumpridas: number; completas: number };
 }
 
+export interface BoletimReelsResumo { n: number; viewsTotal: number | null; tempoMedioAssistidoS: number | null; maisViews: PostDTO | null; }
+export interface BoletimStoriesResumo { n: number; alcanceMedio: number | null; saidaPct: number | null; }
+export interface BoletimExtras {
+  topAlcance: PostDTO[];                           // top 3 published in the month by reach
+  reels: BoletimReelsResumo | null;                // null when no Reels in the month
+  stories: BoletimStoriesResumo | null;
+  melhorHorario: { descricao: string; n: number } | null;
+  avisos: string[];                                // e.g. 31-day month without unique reach
+}
+
 export interface BoletimResponse {
   mes: string;                                     // "2026-10"
   rotuloMes: string;                               // "outubro de 2026"
@@ -228,6 +253,7 @@ export interface BoletimResponse {
   temaCampeao: { tema: string; medianaAlcance: number; n: number } | null;
   motivoSemTema: string | null;
   semanas: { cumpridas: number; completas: number };   // ISO weeks fully inside the month
+  extras: BoletimExtras;
   emitidoEm: string;                               // ISO
 }
 

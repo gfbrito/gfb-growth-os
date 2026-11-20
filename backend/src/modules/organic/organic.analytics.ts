@@ -17,6 +17,8 @@ import type {
   StoryRow,
   SemanaDTO,
   OrganicPreferences,
+  BoletimReelsResumo,
+  BoletimStoriesResumo,
 } from "./organic.types.js";
 import { addDays, brtDate, brtParts, diffDays, median, quantile, round, fmtDate } from "./organic.metrics.js";
 import { ROTULO_FORMATO } from "./organic.dto.js";
@@ -27,6 +29,38 @@ export const JANELA_90D = 90;
 
 export function janela90(today: string): { de: string; ate: string } {
   return { de: addDays(today, -(JANELA_90D - 1)), ate: today };
+}
+
+const soma = (v: Array<number | null | undefined>): number | null => {
+  const n = v.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+  return n.length ? n.reduce((a, b) => a + b, 0) : null;
+};
+
+/** Resumo dos Reels do período para o boletim (views, tempo médio assistido, Reel com mais views). */
+export function resumoReels(posts: PostDTO[]): BoletimReelsResumo | null {
+  const reels = posts.filter((p) => p.formato === "REELS");
+  if (!reels.length) return null;
+  const tempos = reels.map((p) => p.avgWatchTimeS).filter((x): x is number => x != null);
+  const comViews = reels.filter((p) => p.views != null);
+  return {
+    n: reels.length,
+    viewsTotal: soma(reels.map((p) => p.views)),
+    tempoMedioAssistidoS: tempos.length ? round(tempos.reduce((a, b) => a + b, 0) / tempos.length, 1) : null,
+    maisViews: comViews.length ? comViews.reduce((a, p) => ((p.views ?? 0) > (a.views ?? 0) ? p : a)) : null,
+  };
+}
+
+/** Resumo dos Stories do período: alcance médio e taxa de saída (toques de saída ÷ navegação). */
+export function resumoStories(stories: StoryRow[]): BoletimStoriesResumo | null {
+  if (!stories.length) return null;
+  const alc = stories.map((s) => s.reach).filter((x): x is number => x != null);
+  const nav = soma(stories.filter((s) => s.navigationTotal != null && s.tapExit != null).map((s) => s.navigationTotal));
+  const saida = soma(stories.filter((s) => s.navigationTotal != null && s.tapExit != null).map((s) => s.tapExit));
+  return {
+    n: stories.length,
+    alcanceMedio: alc.length ? Math.round(alc.reduce((a, b) => a + b, 0) / alc.length) : null,
+    saidaPct: nav != null && nav > 0 && saida != null ? round((saida / nav) * 100, 1) : null,
+  };
 }
 
 export function postNaJanela(p: { timestamp: string }, de: string, ate: string): boolean {

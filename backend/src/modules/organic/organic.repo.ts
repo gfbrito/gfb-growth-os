@@ -60,6 +60,8 @@ export function mapDailyRow(r: OrganicDailyMetric): DailyMetricRow {
     profileLinksTaps: r.profileLinksTaps,
     newFollowers: r.newFollowers,
     lostFollowers: r.lostFollowers,
+    reachPaid: r.reachPaid,
+    viewsPaid: r.viewsPaid,
     followersCount: r.followersCount,
     followersCountAt: iso(r.followersCountAt),
     isProvisional: r.isProvisional,
