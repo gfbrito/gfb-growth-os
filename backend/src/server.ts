@@ -31,7 +31,7 @@ import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
 import { startOpsMonitor } from "./modules/ops/monitor.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
-import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, rejectFormBodies } from "./middlewares/bodyPolicy.js";
+import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -85,10 +85,11 @@ app.use(cookieParser(env.COOKIE_SECRET));
 // Corpo JSON: 1 MB no geral, 10 MB só nas importações, 100 KB nas rotas públicas de
 // ingestão. O primeiro parser que casa consome o corpo; os seguintes o ignoram.
 app.use(LARGE_JSON_PATHS, express.json({ limit: "10mb" }));
-app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb" }));
+// Em /api/webhooks/* o corpo cru fica em req.rawBody (HMAC da Kiwify sobre os bytes recebidos).
+app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb", verify: keepRawBodyForWebhooks }));
 // Formulário (urlencoded) só nos webhooks de venda (Hotmart/Eduzz podem mandar assim).
 // Em qualquer outra rota /api, corpo de formulário é recusado (CSRF por <form>).
-app.use(FORM_WEBHOOK_PATHS, express.urlencoded({ extended: false, limit: "100kb" }));
+app.use(FORM_WEBHOOK_PATHS, express.urlencoded({ extended: false, limit: "100kb", verify: keepRawBodyForWebhooks }));
 app.use(express.json({ limit: "1mb" }));
 app.use(rejectFormBodies);
 // Routers criados com Router() não herdam "case sensitive routing": prefixo /api com
