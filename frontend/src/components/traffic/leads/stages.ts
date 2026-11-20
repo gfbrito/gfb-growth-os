@@ -38,4 +38,5 @@ export const META_STATUS_LABEL: Record<MetaEnvioStatus, string> = {
   ENVIADO: 'Enviado para a Meta',
   ERRO: 'Erro no envio para a Meta',
   IGNORADO: 'Já enviado antes',
+  AGUARDANDO_VALOR: 'Aguardando o valor da venda',
 };

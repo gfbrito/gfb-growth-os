@@ -336,14 +336,23 @@ export function mergeRanges(ranges: Array<[string, string]>): Array<[string, str
 // ===========================================================================
 // Infra: running set, sync log, account state
 // ===========================================================================
-const running = new Set<string>();
+/** running syncs of this process: key → whether the run is a leads-only run */
+const running = new Map<string, { leadsOnly: boolean }>();
 const runKey = (c: string, a: string) => `${c}|${a}`;
 export function isAdsSyncRunning(clientId: string, adAccountId: string): boolean {
   return running.has(runKey(clientId, adAccountId));
 }
-/** true when any account is syncing (the scheduler runs one at a time). */
+/** true for a run made only of the (light) leads job. */
+export function isLeadsOnlyRun(jobs: AdsJob[] | undefined): boolean {
+  return !!jobs && jobs.length > 0 && jobs.every((j) => j === "leads");
+}
+/**
+ * true when any account runs a heavy sync (insights, backfill, criativos...): the scheduler runs
+ * those one at a time. Leads-only runs do not count: the leads cadence is independent (P1-05).
+ */
 export function isAnyAdsSyncRunning(): boolean {
-  return running.size > 0;
+  for (const r of running.values()) if (!r.leadsOnly) return true;
+  return false;
 }
 
 const errMsg = (e: unknown) => redactToken(String((e as Error)?.message || e)).slice(0, 500);
@@ -569,7 +578,12 @@ export const INSIGHT_FIELDS =
   "ad_id,adset_id,campaign_id,date_start,spend,impressions,reach,frequency,clicks,inline_link_clicks,actions,action_values,video_play_actions,video_thruplay_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p100_watched_actions";
 const CHUNK_DAYS = 15;
 const BACKFILL_DAYS = 90;
-const RESTATE_DAYS = 7;
+/**
+ * Days re-read by the daily run. Meta keeps updating a day's conversions while they are still being
+ * attributed: up to 28 days for a 28-day click window, and its docs say insights can change for up to
+ * 28 days. With 7 days, "last month" read after day 8 was lower than the Ads Manager (P1-15).
+ */
+export const RESTATE_DAYS = 28;
 
 /** Ad-level daily insights for [since, until] via async report; replaces those days in the DB. */
 async function loadAdDays(clientId: string, adAccountId: string, since: string, until: string): Promise<number> {
@@ -922,6 +936,20 @@ export async function accountPageIds(clientId: string, adAccountId: string): Pro
   return rows.map((r) => r.page_id).filter((x) => /^\d+$/.test(x));
 }
 
+/**
+ * Shortcut of the leads job: the form's lifetime counter did not change since the last
+ * SUCCESSFUL download (the stored counter is only written after it) → nothing new.
+ * The daily full pass never takes the shortcut: it is the safety net for a stale counter.
+ */
+export function canSkipLeadForm(
+  prev: { leadsCount: number | null; lastFetchedAt: Date | null } | undefined,
+  leadsCount: number | null,
+  full: boolean
+): boolean {
+  if (full) return false;
+  return !!prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount;
+}
+
 /** full = re-reads the last LEADS_FIRST_DAYS of every form (daily safety pass); otherwise only new leads. */
 async function jobLeads(clientId: string, adAccountId: string, full = false): Promise<{ rows: number; partial: string | null }> {
   const pageIds = await accountPageIds(clientId, adAccountId);
@@ -953,15 +981,16 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
       const formId = String(f.id);
       const leadsCount = Number.isFinite(Number(f.leads_count)) ? Number(f.leads_count) : null;
       const prev = known.get(formId);
+      // leadsCount is only stored together with lastFetchedAt, after a successful download:
+      // storing it before the fetch would make a transient failure hide the new leads (P0-2).
       await prisma.adsLeadForm.upsert({
         where: { clientId_id: { clientId, id: formId } },
-        create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount },
-        update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount },
+        create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount: null },
+        update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null },
       });
-      // unchanged lifetime counter since the last successful fetch → nothing new to download
-      if (prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount) continue;
+      if (canSkipLeadForm(prev, leadsCount, full)) continue;
       if (leadsCount === 0) {
-        await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date() } });
+        await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date(), leadsCount } });
         continue;
       }
       const last = await prisma.adsLead.findFirst({ where: { clientId, formId }, orderBy: { createdTime: "desc" }, select: { createdTime: true } });
@@ -993,7 +1022,7 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
           l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, now];
       });
       rows += await bulkUpsert("ads_leads", cols, data, ["client_id", "id"]);
-      await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now } });
+      await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
     }
   }
   await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastLeadsSyncAt: new Date() } });
@@ -1027,7 +1056,7 @@ export async function syncAdAccount(
   if (!/^act_\d+$/.test(adAccountId)) throw new Error("Conta de anúncios inválida");
   const key = runKey(clientId, adAccountId);
   if (running.has(key)) return { ok: false, jobs: [] };
-  running.add(key);
+  running.set(key, { leadsOnly: isLeadsOnlyRun(opts.jobs) });
   try {
     await ensureAccount(clientId, adAccountId);
     // multi-instance safety: transaction-scoped advisory lock held on one pooled connection
@@ -1254,6 +1283,9 @@ function addLive(a: LiveRow, b: LiveRow): LiveRow {
   return out;
 }
 
+/** Graph calls made while a screen waits: fail fast on Meta pauses (the caller falls back to the cache). */
+const INTERACTIVE = { interactive: true } as const;
+
 /** Minutes today's live numbers stay cached (env LIVE_CACHE_MINUTES, default 15). */
 export function liveCacheMs(): number {
   const n = Number(process.env.LIVE_CACHE_MINUTES);
@@ -1264,39 +1296,51 @@ export function liveCacheMs(): number {
 export async function fetchLiveToday(clientId: string, adAccountId: string): Promise<LiveToday> {
   const cached = await readCache<LiveToday>(clientId, adAccountId, "hoje");
   if (cached && cached.hourBRT === hourBRT()) return cached;
-  return once(`${clientId}|${adAccountId}|hoje`, async () => {
-    const hour = hourBRT();
-    const today = await adsGetAll(clientId, `${adAccountId}/insights`, {
+  return once(`${clientId}|${adAccountId}|hoje`, () =>
+    liveTodayFresh(clientId, adAccountId).catch(async (err) => {
+      // Meta paused/unavailable: today's last copy (same BRT day), if any, instead of an error
+      const stale = await readCache<LiveToday>(clientId, adAccountId, "hoje", STALE_FALLBACK_MS).catch(() => null);
+      if (stale && dayIn(null, new Date(stale.fetchedAt)) === dayIn(null)) {
+        logger.warn({ clientId, adAccountId, err: errMsg(err) }, "Meta Ads: ao vivo indisponível, mostrando a última cópia de hoje");
+        return stale;
+      }
+      throw err;
+    })
+  );
+}
+
+async function liveTodayFresh(clientId: string, adAccountId: string): Promise<LiveToday> {
+  const hour = hourBRT();
+  const today = await adsGetAll(clientId, `${adAccountId}/insights`, {
+    level: "ad",
+    date_preset: "today",
+    fields: INSIGHT_FIELDS,
+    use_unified_attribution_setting: "true",
+    limit: 500,
+  }, 100, INTERACTIVE);
+  let yesterday: LiveRow[] = [];
+  if (hour > 0) {
+    const rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
       level: "ad",
-      date_preset: "today",
-      fields: INSIGHT_FIELDS,
+      date_preset: "yesterday",
+      breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
+      fields: "ad_id,adset_id,campaign_id,spend,impressions,clicks,inline_link_clicks,actions,action_values",
       use_unified_attribution_setting: "true",
       limit: 500,
-    });
-    let yesterday: LiveRow[] = [];
-    if (hour > 0) {
-      const rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
-        level: "ad",
-        date_preset: "yesterday",
-        breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
-        fields: "ad_id,adset_id,campaign_id,spend,impressions,clicks,inline_link_clicks,actions,action_values",
-        use_unified_attribution_setting: "true",
-        limit: 500,
-      });
-      const byAd = new Map<string, LiveRow>();
-      for (const r of rows) {
-        const h = Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2));
-        if (!Number.isFinite(h) || h >= hour) continue;
-        const lr = liveRow(r);
-        const prev = byAd.get(lr.adId);
-        byAd.set(lr.adId, prev ? addLive(prev, lr) : lr);
-      }
-      yesterday = [...byAd.values()];
+    }, 100, INTERACTIVE);
+    const byAd = new Map<string, LiveRow>();
+    for (const r of rows) {
+      const h = Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2));
+      if (!Number.isFinite(h) || h >= hour) continue;
+      const lr = liveRow(r);
+      const prev = byAd.get(lr.adId);
+      byAd.set(lr.adId, prev ? addLive(prev, lr) : lr);
     }
-    const payload: LiveToday = { fetchedAt: new Date().toISOString(), hourBRT: hour, today: today.map(liveRow), yesterdaySameHour: yesterday };
-    await putCache(clientId, adAccountId, "hoje", payload, liveCacheMs());
-    return payload;
-  });
+    yesterday = [...byAd.values()];
+  }
+  const payload: LiveToday = { fetchedAt: new Date().toISOString(), hourBRT: hour, today: today.map(liveRow), yesterdaySameHour: yesterday };
+  await putCache(clientId, adAccountId, "hoje", payload, liveCacheMs());
+  return payload;
 }
 
 const BREAKDOWNS: Record<"estado" | "posicionamento" | "idade_genero" | "hora", string> = {
@@ -1330,7 +1374,7 @@ export async function fetchBreakdown(
         fields: `spend,impressions,${withReach ? "reach," : ""}inline_link_clicks,actions,action_values`,
         use_unified_attribution_setting: "true",
         limit: 500,
-      });
+      }, 100, INTERACTIVE);
       const keysOf = bd.split(",");
       const out: BreakdownRow[] = rows.map((r) => {
         const x = extractActions(r);
@@ -1384,7 +1428,7 @@ export async function fetchPeriodReach(
         fields: level === "campaign" ? "campaign_id,reach,impressions,frequency" : "reach,impressions,frequency",
         use_unified_attribution_setting: "true",
         limit: 500,
-      });
+      }, 100, INTERACTIVE);
     } catch (err) {
       const stale = await readCache<Array<{ id: string; reach: number; impressions: number; frequency: number }>>(clientId, adAccountId, key, STALE_FALLBACK_MS).catch(() => null);
       if (stale) {

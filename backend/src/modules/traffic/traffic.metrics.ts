@@ -215,7 +215,7 @@ export function round(v: number | null, digits = 2): number | null {
 // ==========================================
 // Tipo de resultado
 // ==========================================
-export const RESULT_TYPES: readonly ResultType[] = ["leads", "mensagens", "compras", "cadastros", "cliques"];
+export const RESULT_TYPES: readonly ResultType[] = ["leads", "mensagens", "compras", "cadastros", "cliques", "alcance"];
 
 export function isResultType(x: unknown): x is ResultType {
   return typeof x === "string" && (RESULT_TYPES as readonly string[]).includes(x);
@@ -227,7 +227,20 @@ const RESULT_LABELS: Record<ResultType, { label: string; label_singular: string;
   compras: { label: "Compras", label_singular: "compra", custo_label: "Custo por compra" },
   cadastros: { label: "Cadastros", label_singular: "cadastro", custo_label: "Custo por cadastro" },
   cliques: { label: "Cliques no link", label_singular: "clique", custo_label: "CPC" },
+  // reconhecimento/alcance: o resultado da Meta é o alcance; o custo é por mil pessoas alcançadas
+  alcance: { label: "Alcance", label_singular: "pessoa alcançada", custo_label: "Custo por mil alcançadas" },
 };
+
+/** Multiplicador do custo por resultado: alcance é custo por MIL pessoas alcançadas (como no Gerenciador). */
+export function costScale(tipo: ResultType): number {
+  return tipo === "alcance" ? 1000 : 1;
+}
+
+/** Custo por resultado (null sem resultados); alcance em custo por mil. */
+export function costPerResult(spend: number | null | undefined, results: number | null | undefined, tipo: ResultType): number | null {
+  const r = ratio(spend, results);
+  return r == null ? null : r * costScale(tipo);
+}
 
 export function resultadoInfo(tipo: ResultType, auto: boolean, motivo: string): ResultadoInfo {
   return { tipo, ...RESULT_LABELS[tipo], auto, motivo };
@@ -240,6 +253,8 @@ export function resultsOf(s: Partial<Sums>, tipo: ResultType): number {
     case "compras": return s.purchases ?? 0;
     case "cadastros": return s.registrations ?? 0;
     case "cliques": return s.inlineLinkClicks ?? 0;
+    // soma de alcances: exato num dia; em vários dias/entidades é a soma (o alcance único vem da Meta quando disponível)
+    case "alcance": return s.reach ?? 0;
   }
 }
 
@@ -268,7 +283,7 @@ export function campaignResultType(objective: string | null, adsetGoals: Array<s
   }
   if (TRAFFIC_OBJ.has(obj)) return allConv ? "mensagens" : "cliques";
   if (ENGAGEMENT_OBJ.has(obj)) return anyConv ? "mensagens" : "cliques";
-  if (obj === "OUTCOME_AWARENESS" || obj === "BRAND_AWARENESS" || obj === "REACH") return "cliques";
+  if (obj === "OUTCOME_AWARENESS" || obj === "BRAND_AWARENESS" || obj === "REACH") return "alcance";
   return anyConv ? "mensagens" : "cliques";
 }
 
@@ -341,12 +356,13 @@ export function metric(valor: number | null, anterior: number | null, melhor: Me
  * Linha de métricas de uma entidade. `reach` (alcance do período, não somável) vem à parte; null se desconhecido.
  */
 export function metricasLinha(s: Sums, tipo: ResultType, reach: number | null): MetricasLinha {
-  const resultados = resultsOf(s, tipo);
+  // alcance: o alcance único da linha (Meta), quando disponível, em vez da soma diária
+  const resultados = tipo === "alcance" && reach != null ? reach : resultsOf(s, tipo);
   const receita = tipo === "compras" ? s.purchaseValue : null;
   return {
     investimento: round(s.spend, 2)!,
     resultados,
-    custo: round(ratio(s.spend, resultados), 2),
+    custo: round(costPerResult(s.spend, resultados, tipo), 2),
     impressoes: s.impressions,
     alcance: reach,
     frequencia: reach != null ? round(ratio(s.impressions, reach), 2) : null,
@@ -497,6 +513,7 @@ export function buildDaily(
   inicio: string,
   fim: string,
   skip: Set<string>,
+  tipo: ResultType = "leads",
 ): Array<{ data: string; investimento: number; resultados: number; custo: number | null; faixa: { min: number; max: number } | null; parcial: boolean }> {
   const out = [];
   for (const d of eachDay(inicio, fim)) {
@@ -513,12 +530,16 @@ export function buildDaily(
       data: d,
       investimento: round(cur.spendTotal, 2)!,
       resultados: cur.results,
-      custo: round(ratio(cur.spendTipo, cur.results), 2),
-      faixa: costBand(s7, r7),
+      custo: round(costPerResult(cur.spendTipo, cur.results, tipo), 2),
+      faixa: scaleBand(costBand(s7, r7), costScale(tipo)),
       parcial: cur.parcial,
     });
   }
   return out;
+}
+
+function scaleBand(b: { min: number; max: number } | null, k: number): { min: number; max: number } | null {
+  return b && k !== 1 ? { min: round(b.min * k, 2)!, max: round(b.max * k, 2)! } : b;
 }
 
 // ==========================================
@@ -542,7 +563,7 @@ function fmtMoney(v: number): string {
  */
 export function decompose(cur: FunnelSums, prev: FunnelSums, info: ResultadoInfo): DecomposicaoDTO | null {
   const part = (s: FunnelSums) => ({
-    custo: ratio(s.spend, s.results),
+    custo: costPerResult(s.spend, s.results, info.tipo),
     cpm: cpmOf(s.spend, s.impressions),
     ctr: ratio(s.clicks, s.impressions),
     conversao: ratio(s.results, s.clicks),
@@ -559,6 +580,10 @@ export function decompose(cur: FunnelSums, prev: FunnelSums, info: ResultadoInfo
   const anterior = view(b);
   const complete = [a.custo, a.cpm, a.ctr, a.conversao, b.custo, b.cpm, b.ctr, b.conversao].every((v) => v != null && v > 0);
   const lbl = info.custo_label;
+  if (info.tipo === "alcance") {
+    // o resultado (alcance) não passa por clique: CTR e conversão não explicam o custo
+    return { atual, anterior, contribuicao: null, principal: null, texto: `A decomposição em CPM, CTR e conversão não se aplica ao alcance: o ${lbl} depende do CPM e da frequência.` };
+  }
   if (!complete) {
     return { atual, anterior, contribuicao: null, principal: null, texto: `Sem dados suficientes nos dois períodos para decompor o ${lbl}.` };
   }

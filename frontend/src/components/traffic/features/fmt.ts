@@ -45,9 +45,18 @@ export function fmtResultados(v: number | null | undefined, r: ResultadoInfo): s
   return `${fmtCount(v)} ${Math.round(v) === 1 ? r.label_singular : label}`;
 }
 
-/** Metric → organic Variacao (pct), so the organic VarTag/KpiCard can render it. */
-export function metricVar(m: Metric | null | undefined): Variacao | null {
-  if (!m || !isNum(m.variacao_pct)) return null;
+/**
+ * Metric → organic Variacao, so the organic VarTag/KpiCard can render it.
+ * Rates (CTR, taxa de qualificação: `isRate`) vary in percentage points ("+0,1 p.p."), like the
+ * Orgânico tab; a relative "+10%" next to "1,10%" reads as ten points (P1-15). Absolute values keep %.
+ */
+export function metricVar(m: Metric | null | undefined, isRate = false): Variacao | null {
+  if (!m) return null;
+  if (isRate) {
+    if (!isNum(m.valor) || !isNum(m.anterior)) return null;
+    return { tipo: 'pp', valor: (m.valor - m.anterior) * RATIO_TO_PCT };
+  }
+  if (!isNum(m.variacao_pct)) return null;
   return { tipo: 'pct', valor: m.variacao_pct };
 }
 

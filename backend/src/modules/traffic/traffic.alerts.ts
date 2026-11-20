@@ -4,7 +4,7 @@
  */
 
 import type { AlertaDTO, AlertasResponse, Gravidade, ResultType, ResultadoInfo, RitmoDTO, Nivel, FadigaStatus } from "./traffic.types.js";
-import { ratio, resultsOf, isAwarenessObjective } from "./traffic.metrics.js";
+import { ratio, resultsOf, isAwarenessObjective, costPerResult } from "./traffic.metrics.js";
 import type { Sums } from "./traffic.metrics.js";
 
 export interface AlertCampaign { id: string; name: string; effectiveStatus: string | null; status: string | null; objective: string | null; dailyBudget: number | null; lifetimeBudget: number | null; startTime: string | null; stopTime: string | null; tipo: ResultType }
@@ -67,6 +67,13 @@ function num(v: number, d = 0): string {
 }
 
 const isActive = (s: string | null) => (s ?? "").toUpperCase() === "ACTIVE";
+/**
+ * Conjunto entregando agora: o effective_status do conjunto já reflete a campanha pausada
+ * (CAMPAIGN_PAUSED); a campanha é conferida também caso o conjunto esteja sem status efetivo.
+ * Alertas de "o que fazer com este conjunto" ignoram entidades pausadas (P1-13).
+ */
+const adsetLive = (as: AlertAdset, c: AlertCampaign | undefined) =>
+  isActive(as.effectiveStatus ?? as.status) && (!c || isActive(c.effectiveStatus ?? c.status));
 
 interface Draft extends AlertaDTO { impacto: number }
 
@@ -177,9 +184,10 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     for (const [id, s] of inp.adset7) {
       const as = adsetById.get(id);
       const c = as ? campById.get(as.campaignId) : undefined;
-      if (!as || !c) continue;
+      if (!as || !c || !adsetLive(as, c)) continue; // pausado: a média usa o histórico, mas não vira alerta
       const tipoAvg = byType.get(c.tipo)!;
-      const avg = ratio(tipoAvg.spend, tipoAvg.results);
+      // custo médio do mesmo tipo (alcance compara só com alcance, em custo por mil)
+      const avg = costPerResult(tipoAvg.spend, tipoAvg.results, c.tipo);
       const results = resultsOf(s, c.tipo);
       const usaMeta = c.tipo === R.tipo && inp.metas.custo_meta != null && inp.metas.custo_meta > 0;
       const ref = usaMeta ? inp.metas.custo_meta! : avg;
@@ -195,7 +203,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
           });
         }
       } else if (avg != null && s.spend >= 50) {
-        const cost = s.spend / results;
+        const cost = costPerResult(s.spend, results, c.tipo)!;
         if (cost >= 3 * avg) {
           add({
             tipo: "conjunto_caro", idSuffix: as.id, gravidade: "medio", impacto: s.spend,
@@ -216,7 +224,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
   } else if (!inp.account7 || resultsOf(inp.account7, R.tipo) === 0) {
     puladas.push({ tipo: "custo_acima_meta", motivo: "Sem resultados nos últimos 7 dias." });
   } else {
-    const cost = inp.account7.spend / resultsOf(inp.account7, R.tipo);
+    const cost = costPerResult(inp.account7.spend, resultsOf(inp.account7, R.tipo), R.tipo)!;
     const meta = inp.metas.custo_meta;
     if (cost > meta * 1.2) {
       add({
@@ -229,6 +237,9 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     }
   }
 
+  // criativos com ao menos um anúncio entregando (fadiga, muitos vídeos)
+  const activeKeys = new Set(inp.ads.filter((a) => isActive(a.effectiveStatus) && a.creativeKey).map((a) => a.creativeKey!));
+
   // 9 fadiga
   const creativeSpend7 = new Map<string, number>();
   const creativeResults7 = new Map<string, number>();
@@ -240,7 +251,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     creativeResults7.set(ad.creativeKey, (creativeResults7.get(ad.creativeKey) ?? 0) + resultsOf(s, R.tipo));
   }
   for (const cr of inp.creatives) {
-    if (cr.fadiga !== "fadiga") continue;
+    if (cr.fadiga !== "fadiga" || !activeKeys.has(cr.key)) continue;
     const sp = creativeSpend7.get(cr.key) ?? 0;
     if (!(sp > 0)) continue;
     add({
@@ -259,7 +270,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     for (const [id, s] of inp.adset7) {
       const as = adsetById.get(id);
       const c = as ? campById.get(as.campaignId) : undefined;
-      if (!as || !c || !(s.spend > 0)) continue;
+      if (!as || !c || !(s.spend > 0) || !adsetLive(as, c)) continue;
       const reach = inp.adsetReach7.get(id);
       if (!reach) continue;
       const freq = s.impressions / reach;
@@ -280,7 +291,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
 
   // 11 aprendizado_limitado
   for (const as of inp.adsets) {
-    if (as.learningStage !== "FAIL") continue;
+    if (as.learningStage !== "FAIL" || !adsetLive(as, campById.get(as.campaignId))) continue;
     const sp = adsetSpend7(as.id);
     if (!(sp > 0)) continue;
     const share = totalSpend7 > 0 ? (sp / totalSpend7) * 100 : 0;
@@ -314,7 +325,6 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
   }
 
   // 13 criativo_muitos_videos
-  const activeKeys = new Set(inp.ads.filter((a) => isActive(a.effectiveStatus) && a.creativeKey).map((a) => a.creativeKey!));
   for (const cr of inp.creatives) {
     if (!cr.isDynamic || cr.assetCount < 6 || !activeKeys.has(cr.key)) continue;
     add({
@@ -403,8 +413,8 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
 }
 
 function tipoLabelPlural(t: ResultType): string {
-  return { leads: "leads", mensagens: "conversas", compras: "compras", cadastros: "cadastros", cliques: "cliques" }[t];
+  return { leads: "leads", mensagens: "conversas", compras: "compras", cadastros: "cadastros", cliques: "cliques", alcance: "alcance" }[t];
 }
 function labelSing(t: ResultType): string {
-  return { leads: "lead", mensagens: "conversa", compras: "compra", cadastros: "cadastro", cliques: "clique" }[t];
+  return { leads: "lead", mensagens: "conversa", compras: "compra", cadastros: "cadastro", cliques: "clique", alcance: "mil pessoas alcançadas" }[t];
 }

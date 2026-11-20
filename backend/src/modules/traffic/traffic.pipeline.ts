@@ -16,7 +16,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { isDisqualifyReason, isLeadStage, LEAD_STAGES } from "./traffic.stages.js";
-import { planMetaEvent, kickLeadsMetaSender } from "./traffic.leadsMeta.js";
+import { planMetaEvent, kickLeadsMetaSender, holdPurchaseWithoutValue, MSG_SAIU_DA_VENDA, MSG_SUBSTITUIDO } from "./traffic.leadsMeta.js";
 import type { DisqualifyReason, LeadStage, MetaEnvioStatus, MetaEventName } from "./traffic.types.js";
 
 export const NOTA_MAX = 300;
@@ -226,7 +226,24 @@ export async function aplicarMudanca(
     if (upd.count !== 1) return { resultado: "CONFLITO" as const, pendente: false };
     const meta: { metaEvent: MetaEventName | null; metaStatus: MetaEnvioStatus; datasetId: string | null } = plano.correcao
       ? { metaEvent: null, metaStatus: "NAO_ENVIA", datasetId: null }
-      : await planMetaEvent(tx as Prisma.TransactionClient, clientId, leadId, plano.to);
+      : holdPurchaseWithoutValue(await planMetaEvent(tx as Prisma.TransactionClient, clientId, leadId, plano.to), plano.evento.value);
+    // Compra que esperava o valor: a correção com valor a libera; sair de Venda ou uma venda nova a descarta.
+    let liberada = false;
+    const aguardando = { clientId, leadId, metaEvent: "Purchase", metaStatus: "AGUARDANDO_VALOR" } as const;
+    if (plano.correcao && plano.to === "VENDA" && plano.evento.value !== null) {
+      const w = await tx.adsLeadStageEvent.findFirst({ where: aguardando, orderBy: { createdAt: "desc" }, select: { id: true } });
+      if (w) {
+        await tx.adsLeadStageEvent.update({
+          where: { id: w.id },
+          data: { value: plano.evento.value, currency: plano.evento.currency, metaStatus: "PENDENTE", metaNextAt: agora, metaError: null },
+        });
+        liberada = true;
+      }
+    } else if (!plano.correcao && plano.from === "VENDA" && plano.to !== "VENDA") {
+      await tx.adsLeadStageEvent.updateMany({ where: aguardando, data: { metaStatus: "IGNORADO", metaError: MSG_SAIU_DA_VENDA } });
+    } else if (!plano.correcao && meta.metaEvent === "Purchase" && (meta.metaStatus === "PENDENTE" || meta.metaStatus === "AGUARDANDO_VALOR")) {
+      await tx.adsLeadStageEvent.updateMany({ where: aguardando, data: { metaStatus: "IGNORADO", metaError: MSG_SUBSTITUIDO } });
+    }
     await tx.adsLeadStageEvent.create({
       data: {
         clientId,
@@ -246,7 +263,7 @@ export async function aplicarMudanca(
         currency: plano.evento.currency,
       },
     });
-    return { resultado: "ATUALIZADO" as const, pendente: meta.metaStatus === "PENDENTE" };
+    return { resultado: "ATUALIZADO" as const, pendente: meta.metaStatus === "PENDENTE" || liberada };
   });
 }
 

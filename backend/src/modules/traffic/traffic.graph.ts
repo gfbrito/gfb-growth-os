@@ -10,6 +10,7 @@
  * - one request at a time per ad account, max 2 concurrent overall;
  * - the only POST allowed is the async insights report (`POST /act_<id>/insights`).
  */
+import { createHash } from "node:crypto";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 
@@ -23,8 +24,18 @@ const SLOW_PCT = 70;
 const MIN_GAP_MS = 150;
 const SLOW_GAP_MS = 2_500;
 const MAX_PAUSE_MS = 10 * 60_000;
+/**
+ * Calls made while a screen waits (live today, breakdowns, reach, video source): they never wait
+ * for a Meta pause longer than this, never retry a rate limit and use a shorter timeout, so the
+ * HTTP request fails fast (and the caller shows the cached copy) instead of hitting the 60 s proxy timeout.
+ */
+const INTERACTIVE_MAX_WAIT_MS = 3_000;
+const INTERACTIVE_QUEUE_WAIT_MS = 15_000;
+const INTERACTIVE_TIMEOUT_MS = 20_000;
 
 type Params = Record<string, string | number | boolean>;
+/** interactive: see INTERACTIVE_MAX_WAIT_MS */
+export interface CallOpts { interactive?: boolean }
 
 export class AdsGraphError extends Error {
   status: number;
@@ -191,16 +202,59 @@ const globalWaiters: Array<() => void> = [];
 const keyBusy = new Set<string>();
 const keyWaiters = new Map<string, Array<() => void>>();
 
-async function acquire(key: string): Promise<void> {
-  while (keyBusy.has(key)) await new Promise<void>((r) => keyWaiters.set(key, [...(keyWaiters.get(key) ?? []), r]));
-  keyBusy.add(key);
-  while (globalActive >= GLOBAL_MAX) await new Promise<void>((r) => globalWaiters.push(r));
-  globalActive++;
+/** Waits for a wake-up from `list` (resolves true) or for `ms` (removes itself, resolves false). */
+function waitTurn(list: () => Array<() => void>, ms: number, onGiveUp?: () => void): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    let timer: NodeJS.Timeout | undefined;
+    const wake = () => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(true);
+    };
+    list().push(wake);
+    if (Number.isFinite(ms)) {
+      timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        const arr = list();
+        const i = arr.indexOf(wake);
+        if (i >= 0) arr.splice(i, 1);
+        onGiveUp?.();
+        resolve(false);
+      }, Math.max(0, ms));
+    }
+  });
 }
 
-function release(key: string): void {
-  globalActive--;
-  globalWaiters.shift()?.();
+const keyList = (key: string) => () => {
+  let w = keyWaiters.get(key);
+  if (!w) keyWaiters.set(key, (w = []));
+  return w;
+};
+
+/** Takes the account slot and a global slot. With `maxWaitMs`, gives up (false) after that long. */
+async function acquire(key: string, maxWaitMs = Infinity): Promise<boolean> {
+  const until = Date.now() + maxWaitMs;
+  const dropEmpty = () => {
+    if (!keyWaiters.get(key)?.length) keyWaiters.delete(key);
+  };
+  while (keyBusy.has(key)) {
+    if (!(await waitTurn(keyList(key), until - Date.now(), dropEmpty))) return false;
+  }
+  keyBusy.add(key);
+  while (globalActive >= GLOBAL_MAX) {
+    if (!(await waitTurn(() => globalWaiters, until - Date.now()))) {
+      releaseKey(key);
+      return false;
+    }
+  }
+  globalActive++;
+  return true;
+}
+
+function releaseKey(key: string): void {
   keyBusy.delete(key);
   const w = keyWaiters.get(key);
   if (w?.length) {
@@ -208,6 +262,12 @@ function release(key: string): void {
     if (!w.length) keyWaiters.delete(key);
     next();
   } else keyWaiters.delete(key);
+}
+
+function release(key: string): void {
+  globalActive--;
+  globalWaiters.shift()?.();
+  releaseKey(key);
 }
 
 function queueKeyFor(clientId: string, path: string): string {
@@ -243,11 +303,11 @@ const pageTokens = new Map<string, { tokens: Map<string, { token: string; name: 
 const PAGE_TOKEN_TTL_MS = 50 * 60_000;
 
 /** Pages the user token can manage (me/accounts). Tokens stay in memory, never returned. */
-export async function listManagedPages(clientId: string): Promise<Array<{ id: string; name: string | null }>> {
+export async function listManagedPages(clientId: string, opts: CallOpts = {}): Promise<Array<{ id: string; name: string | null }>> {
   const cached = pageTokens.get(clientId);
   let map = cached && Date.now() - cached.at < PAGE_TOKEN_TTL_MS ? cached.tokens : null;
   if (!map) {
-    const rows = await adsGetAll<{ id: string; name?: string; access_token?: string }>(clientId, "me/accounts", { fields: "id,name,access_token", limit: 100 }, 20);
+    const rows = await adsGetAll<{ id: string; name?: string; access_token?: string }>(clientId, "me/accounts", { fields: "id,name,access_token", limit: 100 }, 20, opts);
     map = new Map();
     for (const r of rows) if (r?.id && r.access_token) map.set(String(r.id), { token: r.access_token, name: r.name ?? null });
     pageTokens.set(clientId, { tokens: map, at: Date.now() });
@@ -271,19 +331,20 @@ function buildUrl(path: string): URL {
 
 const ALLOWED_POST = /^\/v\d+\.\d+\/act_\d+\/insights$/;
 
-async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: string, token: string, params: Params, queueKey: string): Promise<T> {
+async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: string, token: string, params: Params, queueKey: string, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
   const url = buildUrl(path);
   if (method === "POST" && !ALLOWED_POST.test(url.pathname)) throw new AdsGraphError("POST não permitido para a Meta (só relatório assíncrono de insights)");
   let body: URLSearchParams | undefined;
+  // the token goes in the Authorization header, never in the URL (paging.next URLs carry one: drop it)
   url.searchParams.delete("access_token");
   if (method === "GET") {
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    url.searchParams.set("access_token", token);
   } else {
     body = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) body.set(k, String(v));
-    body.set("access_token", token);
   }
+  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+  if (body) headers["content-type"] = "application/x-www-form-urlencoded";
   const gap = lastAppPct >= SLOW_PCT ? SLOW_GAP_MS : MIN_GAP_MS;
   const wait = (lastCallAt.get(queueKey) ?? 0) + gap - Date.now();
   if (wait > 0) await sleep(wait);
@@ -293,8 +354,8 @@ async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: st
     res = await fetch(url, {
       method,
       body,
-      headers: body ? { "content-type": "application/x-www-form-urlencoded" } : undefined,
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     const e = err as Error;
@@ -321,22 +382,33 @@ async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: st
   return json as T;
 }
 
-async function request<T>(clientId: string, method: "GET" | "POST", path: string, params: Params, tokenOverride?: string): Promise<T> {
+/** Error thrown by interactive calls instead of waiting for a Meta pause (counts as rate limit). */
+function busyError(): AdsGraphError {
+  return new AdsGraphError("A Meta pediu uma pausa nas consultas desta conta; tente de novo em alguns minutos", { status: 429 });
+}
+
+async function request<T>(clientId: string, method: "GET" | "POST", path: string, params: Params, tokenOverride?: string, opts: CallOpts = {}): Promise<T> {
   const queueKey = queueKeyFor(clientId, path);
+  const interactive = !!opts.interactive;
   for (let attempt = 1; ; attempt++) {
     const token = tokenOverride ?? (await userToken(clientId));
     const pause = pauseRemainingMs(queueKey);
-    if (pause > 0) await sleep(pause);
-    await acquire(queueKey);
+    if (pause > 0) {
+      if (interactive && pause > INTERACTIVE_MAX_WAIT_MS) throw busyError();
+      await sleep(pause);
+    }
+    if (!(await acquire(queueKey, interactive ? INTERACTIVE_QUEUE_WAIT_MS : Infinity))) throw busyError();
     try {
-      return await requestOnce<T>(clientId, method, path, token, params, queueKey);
+      return await requestOnce<T>(clientId, method, path, token, params, queueKey, interactive ? INTERACTIVE_TIMEOUT_MS : CALL_TIMEOUT_MS);
     } catch (err) {
       const e = err instanceof AdsGraphError ? err : new AdsGraphError(String((err as Error)?.message || err));
       if (e.isTokenError && !tokenOverride) {
         await markTokenInvalid(clientId);
         throw e;
       }
-      if ((e.isRateLimit || isTransient(e)) && attempt < MAX_TRIES) {
+      // interactive: the rate limit still pauses the account for the scheduler, but the screen does not wait
+      if (interactive && e.isRateLimit) accountPauseUntil.set(queueKey, Math.max(accountPauseUntil.get(queueKey) ?? 0, Date.now() + 15_000));
+      if ((e.isRateLimit || isTransient(e)) && attempt < (interactive ? 1 : MAX_TRIES)) {
         const ms = e.isRateLimit ? Math.min(15_000 * 2 ** (attempt - 1), MAX_PAUSE_MS) : 2_000 * 2 ** (attempt - 1);
         if (e.isRateLimit) accountPauseUntil.set(queueKey, Math.max(accountPauseUntil.get(queueKey) ?? 0, Date.now() + ms));
         logger.warn({ clientId, conta: queueKey, code: e.code, attempt, retryInS: ms / 1000, err: e.message }, "Meta Ads: erro temporário, tentando de novo");
@@ -350,18 +422,42 @@ async function request<T>(clientId: string, method: "GET" | "POST", path: string
   }
 }
 
-export async function adsGet<T = any>(clientId: string, path: string, params: Params = {}): Promise<T> {
-  return request<T>(clientId, "GET", path, params);
+export async function adsGet<T = any>(clientId: string, path: string, params: Params = {}, opts: CallOpts = {}): Promise<T> {
+  return request<T>(clientId, "GET", path, params, undefined, opts);
 }
 
 /** Follows paging.next (host-checked) for at most `maxPages` pages (default 100). */
-export async function adsGetAll<T = any>(clientId: string, path: string, params: Params = {}, maxPages = 100): Promise<T[]> {
+export async function adsGetAll<T = any>(clientId: string, path: string, params: Params = {}, maxPages = 100, opts: CallOpts = {}): Promise<T[]> {
   const out: T[] = [];
-  let page: any = await adsGet(clientId, path, params);
+  let page: any = await adsGet(clientId, path, params, opts);
   for (let n = 1; page; n++) {
     if (Array.isArray(page.data)) out.push(...page.data);
     if (!page.paging?.next || n >= maxPages) break;
-    page = await adsGet(clientId, page.paging.next);
+    page = await adsGet(clientId, page.paging.next, {}, opts);
+  }
+  return out;
+}
+
+/**
+ * GET with an explicit user token that is not (yet) stored for a client, e.g. validating a token
+ * typed in the client form. Same host check, timeout, header auth and token redaction; never marks
+ * a stored token invalid. Interactive (fails fast on Meta pauses).
+ */
+export async function graphGetWithToken<T = any>(token: string, path: string, params: Params = {}): Promise<T> {
+  if (!token?.trim()) throw new AdsGraphError("Token da Meta vazio", { code: 190 });
+  // queue/usage key per token (hash, never the token itself)
+  const key = `token:${createHash("sha256").update(token.trim()).digest("hex").slice(0, 16)}`;
+  return request<T>(key, "GET", path, params, token.trim(), { interactive: true });
+}
+
+/** Same as graphGetWithToken following paging.next (at most `maxPages`). */
+export async function graphGetAllWithToken<T = any>(token: string, path: string, params: Params = {}, maxPages = 10): Promise<T[]> {
+  const out: T[] = [];
+  let page: any = await graphGetWithToken(token, path, params);
+  for (let n = 1; page; n++) {
+    if (Array.isArray(page.data)) out.push(...page.data);
+    if (!page.paging?.next || n >= maxPages) break;
+    page = await graphGetWithToken(token, page.paging.next);
   }
   return out;
 }
@@ -382,11 +478,11 @@ export async function pageGetAll<T = any>(clientId: string, pageId: string, path
 }
 
 /** Single-object GET with a page access token (e.g. page-owned video `source`). */
-export async function pageGet<T = any>(clientId: string, pageId: string, path: string, params: Params = {}): Promise<T> {
-  await listManagedPages(clientId);
+export async function pageGet<T = any>(clientId: string, pageId: string, path: string, params: Params = {}, opts: CallOpts = {}): Promise<T> {
+  await listManagedPages(clientId, opts);
   const t = pageTokens.get(clientId)?.tokens.get(pageId)?.token;
   if (!t) throw new AdsGraphError(`Página ${pageId} não está acessível com o token do cliente`, { code: 10 });
-  return request<T>(clientId, "GET", path, params, t);
+  return request<T>(clientId, "GET", path, params, t, opts);
 }
 
 /**

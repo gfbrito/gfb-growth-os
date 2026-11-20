@@ -65,6 +65,19 @@ export function decideMetaPlan(
   return { metaEvent, metaStatus: blocks ? "IGNORADO" : "PENDENTE", datasetId: ds };
 }
 
+/**
+ * Purchase sem valor da venda não entra na fila: vira AGUARDANDO_VALOR (fora da fila, metaNextAt null)
+ * e só é liberado quando o valor for informado (correção da Venda). Antes ia para a Meta com value 0
+ * e o valor real nunca chegava (P1-15). Os outros eventos passam sem mudança.
+ */
+export function holdPurchaseWithoutValue<T extends { metaEvent: MetaEventName | null; metaStatus: MetaEnvioStatus }>(plan: T, value: number | null): T {
+  if (plan.metaEvent === "Purchase" && plan.metaStatus === "PENDENTE" && value === null) return { ...plan, metaStatus: "AGUARDANDO_VALOR" };
+  return plan;
+}
+
+export const MSG_SAIU_DA_VENDA = "Saiu da etapa Venda antes de receber o valor; a compra não foi enviada.";
+export const MSG_SUBSTITUIDO = "Substituído por uma venda mais recente do mesmo lead.";
+
 /** E-mail normalizado (minúsculas, sem espaços) ou null se não parece e-mail. */
 export function normalizeEmail(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
@@ -594,7 +607,7 @@ export async function sendTestEvent(clientId: string): Promise<LeadsDatasetTeste
 export async function leadsMetaStatus(clientId: string): Promise<LeadsMetaStatusResponse> {
   const since = new Date(Date.now() - 7 * 24 * 3600_000);
   const errWhere: Prisma.AdsLeadStageEventWhereInput = { clientId, metaStatus: "ERRO", OR: [{ createdAt: { gte: since } }, { metaNextAt: { not: null } }] };
-  const [client, grouped, pendentes, erros, ultimos, last] = await Promise.all([
+  const [client, grouped, pendentes, erros, ultimos, last, aguardandoValor] = await Promise.all([
     prisma.client.findUnique({ where: { id: clientId }, select: { leadsDatasetId: true } }),
     prisma.adsLeadStageEvent.groupBy({ by: ["metaEvent"], where: { clientId, metaStatus: "ENVIADO", metaSentAt: { gte: since } }, _count: { _all: true } }),
     prisma.adsLeadStageEvent.count({ where: { clientId, metaStatus: "PENDENTE" } }),
@@ -606,6 +619,7 @@ export async function leadsMetaStatus(clientId: string): Promise<LeadsMetaStatus
       select: { leadId: true, metaEvent: true, metaError: true, createdAt: true },
     }),
     prisma.adsLeadStageEvent.findFirst({ where: { clientId, metaStatus: "ENVIADO", metaSentAt: { not: null } }, orderBy: { metaSentAt: "desc" }, select: { metaSentAt: true } }),
+    prisma.adsLeadStageEvent.count({ where: { clientId, metaStatus: "AGUARDANDO_VALOR" } }),
   ]);
   const enviados_7d = Object.fromEntries(META_EVENTS.map((e) => [e, 0])) as Record<MetaEventName, number>;
   for (const g of grouped) if (g.metaEvent && (META_EVENTS as readonly string[]).includes(g.metaEvent)) enviados_7d[g.metaEvent as MetaEventName] = g._count._all;
@@ -617,6 +631,7 @@ export async function leadsMetaStatus(clientId: string): Promise<LeadsMetaStatus
     dataset_id: client?.leadsDatasetId ?? null,
     enviados_7d,
     pendentes,
+    aguardando_valor: aguardandoValor,
     erros,
     ultimos_erros: ultimos
       .filter((u) => u.metaEvent && (META_EVENTS as readonly string[]).includes(u.metaEvent))

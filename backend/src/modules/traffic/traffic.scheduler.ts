@@ -1,17 +1,19 @@
 /**
  * Scheduler of the Meta Ads sync (tick every 5 min, one account at a time).
  * - never synced → first full sync (conta, estrutura, backfill 90 days, criativos, leads);
- * - daily, from 01:30 BRT: insights of the last 7 days (+ any missing day) → estrutura → conta → criativos → leads (full pass).
+ * - daily, from 01:30 BRT: insights of the last RESTATE_DAYS (28) days (+ any missing day) → estrutura → conta → criativos → leads (full pass).
  *   The day is marked done only when the insights were stored; otherwise it is retried (backoff 10/20/30 min);
  * - missing days between daily runs (server down, Meta failure): filled from 00:20 BRT on, retried every 30 min;
- * - leads every 5 min in business hours (Mon–Sat 08:00–19:59 BRT), every 15 min otherwise.
+ * - leads every 5 min in business hours (default Mon–Sat 07:00–19:59 BRT, env TRAFFIC_LEADS_BUSINESS_DAYS /
+ *   TRAFFIC_LEADS_BUSINESS_HOURS), every 15 min otherwise. The leads cadence runs in its own loop, outside the
+ *   global "one heavy sync at a time" gate, so a long backfill of one account does not delay the leads of the others.
  * Today's numbers are never stored: they come live from Meta when a screen asks (cached LIVE_CACHE_MINUTES).
  * Disabled when NODE_ENV=test or TRAFFIC_SYNC_DISABLED=1.
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { pauseRemainingMs, redactToken } from "./traffic.graph.js";
-import { syncAdAccount, isAnyAdsSyncRunning, unlockStaleSyncLogs, cleanupTrafficData, pendingGaps, type AdsJob, type SyncOpts } from "./traffic.sync.js";
+import { syncAdAccount, isAnyAdsSyncRunning, isAdsSyncRunning, isLeadsOnlyRun, unlockStaleSyncLogs, cleanupTrafficData, pendingGaps, type AdsJob, type SyncOpts } from "./traffic.sync.js";
 
 const TICK_MS = 5 * 60_000;
 const GAP_RETRY_MS = 30 * 60_000;
@@ -19,6 +21,7 @@ const FIRST_TICK_MS = 90_000;
 const BRT_OFFSET_MS = -3 * 3600_000;
 let started = false;
 let ticking = false;
+let leadsTicking = false;
 let lastCleanupAt = 0;
 const CLEANUP_EVERY_MS = 24 * 3600_000;
 
@@ -42,17 +45,52 @@ function dailyCutoff(now = new Date()): Date {
   return new Date(cut);
 }
 
-/** Business hours for the 5-min leads cadence: Mon–Sat 08:00–19:59 BRT. */
-export function isBusinessHours(now = new Date()): boolean {
+export interface BusinessHours {
+  /** first and last weekday, 0 = Sunday … 6 = Saturday (inclusive) */
+  days: [number, number];
+  /** start hour (inclusive) and end hour (exclusive), BRT */
+  hours: [number, number];
+}
+/** Default: Mon–Sat, 07:00–19:59 BRT. */
+export const DEFAULT_BUSINESS_HOURS: BusinessHours = { days: [1, 6], hours: [7, 20] };
+
+/** "a-b" → [a, b] within [min, max] with a <= b; anything else → null. */
+function parseRange(v: string | undefined, min: number, max: number): [number, number] | null {
+  const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(v ?? "");
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a >= min && b <= max && a <= b ? [a, b] : null;
+}
+
+/**
+ * Business hours of the leads cadence from env (invalid or empty → default):
+ * TRAFFIC_LEADS_BUSINESS_DAYS="1-6" (0 = domingo) and TRAFFIC_LEADS_BUSINESS_HOURS="7-20" (fim exclusivo).
+ */
+export function businessHoursFromEnv(env: Record<string, string | undefined> = process.env): BusinessHours {
+  return {
+    days: parseRange(env.TRAFFIC_LEADS_BUSINESS_DAYS, 0, 6) ?? DEFAULT_BUSINESS_HOURS.days,
+    hours: parseRange(env.TRAFFIC_LEADS_BUSINESS_HOURS, 0, 24) ?? DEFAULT_BUSINESS_HOURS.hours,
+  };
+}
+const BUSINESS_HOURS = businessHoursFromEnv();
+
+/** Business hours for the 5-min leads cadence (default Mon–Sat 07:00–19:59 BRT). */
+export function isBusinessHours(now = new Date(), bh: BusinessHours = BUSINESS_HOURS): boolean {
   const b = brtNow(now);
   const h = b.getUTCHours();
   const dow = b.getUTCDay();
-  return dow >= 1 && dow <= 5 && h >= 8 && h < 18; // seg a sex, 08:00–18:00 (BRT)
+  return dow >= bh.days[0] && dow <= bh.days[1] && h >= bh.hours[0] && h < bh.hours[1];
 }
 
 /** Leads cadence in ms at this moment. */
-export function leadsEveryMs(now = new Date()): number {
-  return (isBusinessHours(now) ? 5 : 15) * 60_000;
+export function leadsEveryMs(now = new Date(), bh: BusinessHours = BUSINESS_HOURS): number {
+  return (isBusinessHours(now, bh) ? 5 : 15) * 60_000;
+}
+
+/** true when the leads cadence is due (1 min of slack so a 5-min cadence is not pushed to 10 by the 5-min tick). */
+export function leadsDue(lastLeadsSyncAt: Date | null, now = new Date(), bh: BusinessHours = BUSINESS_HOURS): boolean {
+  return !lastLeadsSyncAt || now.getTime() - lastLeadsSyncAt.getTime() >= leadsEveryMs(now, bh) - 60_000;
 }
 
 /** Which jobs are due for an account (exported for tests/diagnostics). */
@@ -72,11 +110,26 @@ export function dueJobs(
   if (gaps.has && afterMidnight && (!gaps.lastTryAt || now.getTime() - gaps.lastTryAt.getTime() >= GAP_RETRY_MS - 60_000)) {
     return { jobs: ["insights"], reason: "agendado", opts: { gapsOnly: true } };
   }
-  // 1 min of slack so a 5-min cadence is not pushed to 10 by the 5-min tick
-  if (!acc.lastLeadsSyncAt || now.getTime() - acc.lastLeadsSyncAt.getTime() >= leadsEveryMs(now) - 60_000) return { jobs: ["leads"], reason: "agendado" };
+  if (leadsDue(acc.lastLeadsSyncAt, now)) return { jobs: ["leads"], reason: "agendado" };
   return null;
 }
 
+/** Active clients with a valid token and selected ad accounts → (clientId, act_…) pairs. */
+async function scheduledAccounts(): Promise<Array<{ clientId: string; adAccountId: string }>> {
+  const clients = await prisma.client.findMany({
+    where: { isActive: true, metaTokenValid: true, AND: [{ metaToken: { not: null } }, { NOT: { metaToken: "" } }], NOT: { selectedAdAccountIds: { isEmpty: true } } },
+    select: { id: true, selectedAdAccountIds: true },
+  });
+  const out: Array<{ clientId: string; adAccountId: string }> = [];
+  for (const c of clients) {
+    for (const adAccountId of [...new Set(c.selectedAdAccountIds.map(normAct))]) {
+      if (/^act_\d+$/.test(adAccountId)) out.push({ clientId: c.id, adAccountId });
+    }
+  }
+  return out;
+}
+
+/** Heavy jobs (first sync, daily, missing days), one account at a time. The leads cadence is in leadsTick. */
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
@@ -87,38 +140,60 @@ async function tick(): Promise<void> {
         .then((r) => (r.cache || r.logs) && logger.info(r, "Meta Ads: limpeza de cache e registros antigos"))
         .catch((err) => logger.warn({ err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: falha na limpeza"));
     }
-    const clients = await prisma.client.findMany({
-      where: { isActive: true, metaTokenValid: true, AND: [{ metaToken: { not: null } }, { NOT: { metaToken: "" } }], NOT: { selectedAdAccountIds: { isEmpty: true } } },
-      select: { id: true, selectedAdAccountIds: true },
-    });
-    for (const c of clients) {
-      for (const adAccountId of [...new Set(c.selectedAdAccountIds.map(normAct))]) {
-        if (!/^act_\d+$/.test(adAccountId)) continue;
-        if (pauseRemainingMs(adAccountId) > 0 || isAnyAdsSyncRunning()) continue;
-        const acc = await prisma.adsAccount.findUnique({
-          where: { clientId_adAccountId: { clientId: c.id, adAccountId } },
-          select: { lastFullSyncAt: true, lastInsightsSyncAt: true, lastLeadsSyncAt: true, backfilledFrom: true, syncState: true },
-        });
-        if (acc && inBackoff(acc.syncState)) continue;
-        const gapList = acc?.backfilledFrom ? await pendingGaps(c.id, adAccountId).catch(() => []) : [];
-        const gapTry = Date.parse(String((acc?.syncState as { gapTryAt?: string } | null)?.gapTryAt ?? ""));
-        const due = dueJobs(acc, new Date(), { has: gapList.length > 0, lastTryAt: Number.isFinite(gapTry) ? new Date(gapTry) : null });
-        if (!due) continue;
-        try {
-          if (due.opts?.gapsOnly) {
-            logger.info({ clientId: c.id, adAccountId, gaps: gapList }, "Meta Ads: preenchendo dias sem dados");
-            await markGapTry(c.id, adAccountId);
-          }
-          await syncAdAccount(c.id, adAccountId, { jobs: due.jobs, reason: due.reason, ...due.opts });
-        } catch (err) {
-          logger.error({ clientId: c.id, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador");
+    for (const { clientId, adAccountId } of await scheduledAccounts()) {
+      if (pauseRemainingMs(adAccountId) > 0 || isAnyAdsSyncRunning() || isAdsSyncRunning(clientId, adAccountId)) continue;
+      const acc = await prisma.adsAccount.findUnique({
+        where: { clientId_adAccountId: { clientId, adAccountId } },
+        select: { lastFullSyncAt: true, lastInsightsSyncAt: true, lastLeadsSyncAt: true, backfilledFrom: true, syncState: true },
+      });
+      if (acc && inBackoff(acc.syncState)) continue;
+      const gapList = acc?.backfilledFrom ? await pendingGaps(clientId, adAccountId).catch(() => []) : [];
+      const gapTry = Date.parse(String((acc?.syncState as { gapTryAt?: string } | null)?.gapTryAt ?? ""));
+      const due = dueJobs(acc, new Date(), { has: gapList.length > 0, lastTryAt: Number.isFinite(gapTry) ? new Date(gapTry) : null });
+      if (!due || isLeadsOnlyRun(due.jobs)) continue; // leads-only → leadsTick
+      try {
+        if (due.opts?.gapsOnly) {
+          logger.info({ clientId, adAccountId, gaps: gapList }, "Meta Ads: preenchendo dias sem dados");
+          await markGapTry(clientId, adAccountId);
         }
+        await syncAdAccount(clientId, adAccountId, { jobs: due.jobs, reason: due.reason, ...due.opts });
+      } catch (err) {
+        logger.error({ clientId, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador");
       }
     }
   } catch (err) {
     logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador");
   } finally {
     ticking = false;
+  }
+}
+
+/**
+ * Leads cadence in its own loop: runs even while another account does a heavy sync (backfill,
+ * daily). Safe because the Graph client limits concurrency per account and globally, and the
+ * per-account advisory lock still applies. Skips accounts that are syncing or never synced.
+ */
+async function leadsTick(): Promise<void> {
+  if (leadsTicking) return;
+  leadsTicking = true;
+  try {
+    for (const { clientId, adAccountId } of await scheduledAccounts()) {
+      if (pauseRemainingMs(adAccountId) > 0 || isAdsSyncRunning(clientId, adAccountId)) continue;
+      const acc = await prisma.adsAccount.findUnique({
+        where: { clientId_adAccountId: { clientId, adAccountId } },
+        select: { lastLeadsSyncAt: true, backfilledFrom: true, syncState: true },
+      });
+      if (!acc?.backfilledFrom || inBackoff(acc.syncState) || !leadsDue(acc.lastLeadsSyncAt)) continue;
+      try {
+        await syncAdAccount(clientId, adAccountId, { jobs: ["leads"], reason: "agendado" });
+      } catch (err) {
+        logger.error({ clientId, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador de leads");
+      }
+    }
+  } catch (err) {
+    logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador de leads");
+  } finally {
+    leadsTicking = false;
   }
 }
 
@@ -136,5 +211,10 @@ export function startTrafficSyncScheduler(): void {
   setTimeout(() => {
     void tick();
     setInterval(() => void tick(), TICK_MS);
+    // offset so both loops do not hit the Graph API in the same second
+    setTimeout(() => {
+      void leadsTick();
+      setInterval(() => void leadsTick(), TICK_MS);
+    }, 30_000);
   }, FIRST_TICK_MS);
 }

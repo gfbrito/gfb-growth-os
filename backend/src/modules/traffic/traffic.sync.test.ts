@@ -249,14 +249,18 @@ test("scheduler dueJobs", () => {
   // 22:00 BRT: leads 10 min ago → nothing (15-min cadence); 15 min ago → leads
   assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:50:00Z") }, at("2026-11-13T01:00:00Z")), null);
   assert.deepEqual(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T00:45:00Z") }, at("2026-11-13T01:00:00Z"))?.jobs, ["leads"]);
-  // seg a sex 08:00–18:00 BRT → 5 min; sábado, domingo e fora do horário → 15 min
-  assert.equal(sched.isBusinessHours(at("2026-11-15T13:00:00Z")), false); // domingo 10:00
-  assert.equal(sched.isBusinessHours(at("2026-11-14T13:00:00Z")), false); // sábado 10:00
-  assert.equal(sched.isBusinessHours(at("2026-11-13T13:00:00Z")), true); // sexta 10:00
-  assert.equal(sched.isBusinessHours(at("2026-11-13T11:00:00Z")), true); // sexta 08:00
-  assert.equal(sched.isBusinessHours(at("2026-11-13T20:59:00Z")), true); // sexta 17:59
-  assert.equal(sched.isBusinessHours(at("2026-11-13T21:00:00Z")), false); // sexta 18:00
-  assert.equal(sched.leadsEveryMs(at("2026-11-14T13:00:00Z")), 15 * 60_000);
+  // padrão: seg a sáb 07:00–19:59 BRT → 5 min; domingo e fora do horário → 15 min
+  const bh = sched.DEFAULT_BUSINESS_HOURS;
+  assert.equal(sched.isBusinessHours(at("2026-11-15T13:00:00Z"), bh), false); // domingo 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-14T13:00:00Z"), bh), true); // sábado 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-14T22:59:00Z"), bh), true); // sábado 19:59
+  assert.equal(sched.isBusinessHours(at("2026-11-14T23:00:00Z"), bh), false); // sábado 20:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T13:00:00Z"), bh), true); // sexta 10:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T10:00:00Z"), bh), true); // sexta 07:00
+  assert.equal(sched.isBusinessHours(at("2026-11-13T09:59:00Z"), bh), false); // sexta 06:59
+  assert.equal(sched.isBusinessHours(at("2026-11-13T21:00:00Z"), bh), true); // sexta 18:00
+  assert.equal(sched.leadsEveryMs(at("2026-11-14T13:00:00Z"), bh), 5 * 60_000); // sábado 10:00
+  assert.equal(sched.leadsEveryMs(at("2026-11-15T13:00:00Z"), bh), 15 * 60_000); // domingo 10:00
   // 02:00 BRT, insights last ran yesterday → daily, insights first, full leads pass
   const daily = sched.dueJobs({ ...base, lastInsightsSyncAt: at("2026-11-11T05:00:00Z"), lastLeadsSyncAt: at("2026-11-12T04:55:00Z") }, at("2026-11-12T05:00:00Z"));
   assert.deepEqual(daily?.jobs, ["insights", "estrutura", "conta", "criativos", "leads"]);
@@ -269,6 +273,42 @@ test("scheduler dueJobs", () => {
   assert.equal(sched.dueJobs(g, at("2026-11-12T13:00:00Z"), { has: true, lastTryAt: at("2026-11-12T12:45:00Z") }), null);
   assert.deepEqual(sched.dueJobs(g, at("2026-11-12T13:00:00Z"), { has: true, lastTryAt: at("2026-11-12T12:30:00Z") })?.jobs, ["insights"]);
   assert.equal(sched.dueJobs({ ...done, lastLeadsSyncAt: at("2026-11-13T03:09:00Z") }, at("2026-11-13T03:10:00Z"), { has: true, lastTryAt: null }), null); // 00:10 BRT
+});
+
+test("business hours from env: valid ranges, invalid → default", () => {
+  assert.deepEqual(sched.businessHoursFromEnv({}), { days: [1, 6], hours: [7, 20] });
+  assert.deepEqual(sched.businessHoursFromEnv({ TRAFFIC_LEADS_BUSINESS_DAYS: "1-5", TRAFFIC_LEADS_BUSINESS_HOURS: "8-18" }), { days: [1, 5], hours: [8, 18] });
+  assert.deepEqual(sched.businessHoursFromEnv({ TRAFFIC_LEADS_BUSINESS_DAYS: "0-6", TRAFFIC_LEADS_BUSINESS_HOURS: "0-24" }), { days: [0, 6], hours: [0, 24] });
+  assert.deepEqual(sched.businessHoursFromEnv({ TRAFFIC_LEADS_BUSINESS_DAYS: "6-1", TRAFFIC_LEADS_BUSINESS_HOURS: "x" }), { days: [1, 6], hours: [7, 20] });
+  assert.deepEqual(sched.businessHoursFromEnv({ TRAFFIC_LEADS_BUSINESS_DAYS: "1-7", TRAFFIC_LEADS_BUSINESS_HOURS: "7-25" }), { days: [1, 6], hours: [7, 20] });
+  const weekdays = { days: [1, 5] as [number, number], hours: [8, 18] as [number, number] };
+  assert.equal(sched.isBusinessHours(new Date("2026-11-14T13:00:00Z"), weekdays), false); // sábado 10:00
+  assert.equal(sched.isBusinessHours(new Date("2026-11-13T21:00:00Z"), weekdays), false); // sexta 18:00
+});
+
+test("leads job: leads-only runs do not hold the global gate", () => {
+  assert.equal(sync.isLeadsOnlyRun(["leads"]), true);
+  assert.equal(sync.isLeadsOnlyRun(["insights", "leads"]), false);
+  assert.equal(sync.isLeadsOnlyRun([]), false);
+  assert.equal(sync.isLeadsOnlyRun(undefined), false); // default = full run
+  assert.equal(sync.isAnyAdsSyncRunning(), false);
+});
+
+test("leads job: form shortcut only after a successful download, never in the full pass", () => {
+  const ok = { leadsCount: 10, lastFetchedAt: new Date("2026-11-20T10:00:00Z") };
+  // unchanged counter since the last successful fetch → skip
+  assert.equal(sync.canSkipLeadForm(ok, 10, false), true);
+  // counter changed → download
+  assert.equal(sync.canSkipLeadForm(ok, 11, false), false);
+  // previous download failed: the stored counter is still the old one (10) while Meta says 11,
+  // so the next round downloads again instead of hiding the new lead (P0-2)
+  assert.equal(sync.canSkipLeadForm({ leadsCount: 10, lastFetchedAt: ok.lastFetchedAt }, 11, false), false);
+  // never fetched / unknown counter → download
+  assert.equal(sync.canSkipLeadForm({ leadsCount: null, lastFetchedAt: null }, 11, false), false);
+  assert.equal(sync.canSkipLeadForm(undefined, 11, false), false);
+  assert.equal(sync.canSkipLeadForm(ok, null, false), false);
+  // daily full pass always downloads
+  assert.equal(sync.canSkipLeadForm(ok, 10, true), false);
 });
 
 test("gapsIn: missing day ranges inside a window", () => {
@@ -288,4 +328,55 @@ test("failure backoff: 10 min doubling, capped at 30 min; scheduler helpers", ()
   assert.ok(sched.inBackoff({ nextAttemptAt: new Date(now + 60_000).toISOString() }, now));
   assert.ok(!sched.inBackoff({ nextAttemptAt: new Date(now - 60_000).toISOString() }, now));
   assert.ok(!sched.inBackoff({}, now));
+});
+
+// ---------------------------------------------------------------------------
+// Graph client: token in the Authorization header; interactive calls fail fast (P1-13)
+// ---------------------------------------------------------------------------
+test("graph: token goes in the Authorization header, never in the URL", async () => {
+  const realFetch = globalThis.fetch;
+  const calls: Array<{ url: string; auth: string | null }> = [];
+  globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    calls.push({ url: String(url), auth: h.get("authorization") });
+    return new Response(JSON.stringify({ id: "1", name: "x" }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const tok = "EAA" + "b".repeat(40);
+    const r = await graph.graphGetWithToken(tok, "me", { fields: "id,name" });
+    assert.equal(r.id, "1");
+    assert.equal(calls.length, 1);
+    assert.ok(!calls[0].url.includes("access_token"), calls[0].url);
+    assert.ok(!calls[0].url.includes(tok));
+    assert.equal(calls[0].auth, `Bearer ${tok}`);
+    // a paging URL that carries a token: the token is removed from the URL
+    await graph.graphGetWithToken(tok, `https://graph.facebook.com/v21.0/me/adaccounts?after=x&access_token=${tok}`);
+    assert.ok(!calls[1].url.includes("access_token"));
+    await assert.rejects(graph.graphGetWithToken("  ", "me"));
+    await assert.rejects(graph.graphGetWithToken(tok, "https://evil.example.com/me"));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("graph: interactive call does not retry a rate limit and then fails fast while paused", async () => {
+  const realFetch = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = (async () => {
+    n++;
+    return new Response(JSON.stringify({ error: { message: "User request limit reached", code: 17 } }), { status: 400 });
+  }) as typeof fetch;
+  try {
+    const tok = "EAA" + "c".repeat(40);
+    const t0 = Date.now();
+    await assert.rejects(graph.graphGetWithToken(tok, "act_987654/insights"), (e: any) => e.isRateLimit === true);
+    assert.equal(n, 1); // no retry
+    // the account is now paused: the next interactive call throws without calling Meta
+    await assert.rejects(graph.graphGetWithToken(tok, "act_987654/insights"), (e: any) => e.isRateLimit === true);
+    assert.equal(n, 1);
+    assert.ok(Date.now() - t0 < 5_000);
+    assert.ok(graph.pauseRemainingMs("act_987654") > 3_000);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

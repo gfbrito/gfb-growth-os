@@ -742,7 +742,7 @@ router.put(`${BASE}/config`, withConta, somenteEditor, asyncHandler(async (req, 
     return res.json(body);
   }
   const tipo = b.tipo_resultado ?? "auto";
-  if (tipo !== "auto" && !isResultType(tipo)) return fail(res, 400, "PARAMETRO_INVALIDO", "Tipo de resultado inválido.", { aceitos: ["auto", "leads", "mensagens", "compras", "cadastros", "cliques"] });
+  if (tipo !== "auto" && !isResultType(tipo)) return fail(res, 400, "PARAMETRO_INVALIDO", "Tipo de resultado inválido.", { aceitos: ["auto", "leads", "mensagens", "compras", "cadastros", "cliques", "alcance"] });
   const custo = numOrNull(b.custo_meta, { max: 1_000_000 });
   const verba = numOrNull(b.verba_mes, { max: 100_000_000 });
   const meta = numOrNull(b.meta_resultados_mes, { int: true, max: 10_000_000 });

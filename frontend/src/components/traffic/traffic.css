@@ -70,6 +70,7 @@
 .traffic .t-meter-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
 .traffic .t-meter-proj { position: absolute; top: 0; bottom: 0; border-radius: 4px; background-image: repeating-linear-gradient(45deg, rgba(148,163,184,.35) 0 3px, transparent 3px 7px); }
 .traffic .t-meter-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #F8FAFC; border-radius: 1px; box-shadow: 0 0 0 1px #0F1524; }
+.traffic .t-meter-limit { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px dashed var(--o-text-2, #CBD5E1); }
 .traffic .t-meter-scale { display: flex; justify-content: space-between; font-size: var(--o-fs-xs); color: var(--o-text-3); margin-top: 4px; }
 
 .traffic .t-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: var(--o-s2) var(--o-s3); margin: 0; }

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   resolvePeriodo, resolveLeadsPeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
   metricasLinha, emptySums, addInto, sumAll, decompose, resultadoInfo, ritmo, groupGaps, projectMonth, classifyFatigue, mapStatus, metric,
+  costPerResult, resultsOf, buildDaily,
 } from "./traffic.metrics.js";
 import type { FatigueDay } from "./traffic.metrics.js";
 import { evaluateAlerts } from "./traffic.alerts.js";
@@ -121,7 +122,9 @@ test("tipo de resultado por campanha", () => {
   assert.equal(campaignResultType("OUTCOME_ENGAGEMENT", ["CONVERSATIONS", "POST_ENGAGEMENT"], null), "mensagens");
   assert.equal(campaignResultType("OUTCOME_ENGAGEMENT", ["POST_ENGAGEMENT"], null), "cliques");
   assert.equal(campaignResultType("OUTCOME_TRAFFIC", ["LINK_CLICKS"], null), "cliques");
-  assert.equal(campaignResultType("OUTCOME_AWARENESS", ["REACH"], null), "cliques");
+  assert.equal(campaignResultType("OUTCOME_AWARENESS", ["REACH"], null), "alcance");
+  assert.equal(campaignResultType("REACH", [], null), "alcance");
+  assert.equal(campaignResultType("BRAND_AWARENESS", ["AD_RECALL_LIFT"], null), "alcance");
   assert.equal(campaignResultType("OUTCOME_SALES", [], { purchases: 3 }), "compras");
   assert.equal(campaignResultType("OUTCOME_SALES", [], { purchases: 0, registrations: 4 }), "cadastros");
   assert.equal(campaignResultType("CONVERSIONS", [], { leadsSite: 2 }), "leads");
@@ -257,6 +260,60 @@ test("alertas: gasto sem resultado e conjunto caro por conjunto", () => {
   assert.ok(r.alertas.some((a) => a.id === "gasto_sem_resultado:s2"));
   assert.ok(r.alertas.some((a) => a.id === "conjunto_caro:s3"));
   assert.ok(!r.alertas.some((a) => a.id.endsWith(":s1")));
+});
+
+test("alertas: conjunto ou campanha pausados não geram alertas de conjunto (P1-13)", () => {
+  const camp = (id: string, eff: string) => ({ id, name: id, effectiveStatus: eff, status: eff === "ACTIVE" ? "ACTIVE" : "PAUSED", objective: "OUTCOME_LEADS", dailyBudget: 100, lifetimeBudget: null, startTime: null, stopTime: null, tipo: "leads" as const });
+  const set = (id: string, campaignId: string, eff: string, learningStage: string | null = null) => ({ id, campaignId, name: id, effectiveStatus: eff, status: eff === "ACTIVE" ? "ACTIVE" : "PAUSED", dailyBudget: null, lifetimeBudget: null, learningStage });
+  const campaigns = [camp("c1", "ACTIVE"), camp("c2", "PAUSED")];
+  const adsets = [set("s1", "c1", "ACTIVE"), set("s2", "c1", "PAUSED", "FAIL"), set("s3", "c2", "CAMPAIGN_PAUSED", "FAIL"), set("s4", "c1", "ACTIVE", "FAIL")];
+  const adset7 = new Map([
+    ["s1", addInto(emptySums(), { spend: 300, leads: 30, impressions: 10000 })],
+    ["s2", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+    ["s3", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+    ["s4", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+  ]);
+  const adsetReach7 = new Map([["s2", 1000], ["s3", 1000], ["s4", 1000]]);
+  const ads = [
+    { id: "a1", campaignId: "c1", adsetId: "s2", name: "a1", effectiveStatus: "ADSET_PAUSED", status: "ACTIVE", creativeKey: "k1" },
+    { id: "a2", campaignId: "c1", adsetId: "s4", name: "a2", effectiveStatus: "ACTIVE", status: "ACTIVE", creativeKey: "k2" },
+  ];
+  const creatives = ["k1", "k2"].map((key) => ({ key, nome: key, isDynamic: false, assetCount: 1, fadiga: "fadiga" as const, fadigaMotivo: null }));
+  const ad7 = new Map([["a1", addInto(emptySums(), { spend: 300 })], ["a2", addInto(emptySums(), { spend: 300 })]]);
+  const r = evaluateAlerts(baseAlert({ campaigns, adsets, adset7, adsetReach7, ads, ad7, creatives, hasData7: true }));
+  const ids = r.alertas.map((a) => a.id);
+  // o conjunto ativo continua gerando alertas
+  for (const t of ["gasto_sem_resultado:s4", "publico_saturado:s4", "aprendizado_limitado:s4", "fadiga:k2"]) assert.ok(ids.includes(t), t);
+  // pausados (conjunto pausado ou campanha pausada) e criativo sem anúncio ativo, não
+  assert.ok(!ids.some((id) => /:(s2|s3|k1)$/.test(id)), ids.join(","));
+});
+
+test("alcance: resultado próprio, custo por mil e sem 'gasto sem resultado' por poucos cliques (P1-15)", () => {
+  assert.equal(costPerResult(50, 10_000, "alcance"), 5); // R$ 5 por mil alcançadas
+  assert.equal(costPerResult(50, 10, "leads"), 5);
+  assert.equal(costPerResult(50, 0, "alcance"), null);
+  const info = resultadoInfo("alcance", true, "");
+  assert.equal(info.label, "Alcance");
+  assert.equal(info.custo_label, "Custo por mil alcançadas");
+  const s = addInto(emptySums(), { spend: 100, impressions: 30_000, reach: 25_000, inlineLinkClicks: 3 });
+  assert.equal(resultsOf(s, "alcance"), 25_000);
+  // linha com alcance único da Meta: ele é o resultado
+  const l = metricasLinha(s, "alcance", 20_000);
+  assert.deepEqual([l.resultados, l.custo], [20_000, 5]);
+  assert.equal(metricasLinha(s, "alcance", null).resultados, 25_000);
+  // série diária: custo e faixa em custo por mil
+  const days = new Map([["2026-03-01", { date: "2026-03-01", spendTotal: 100, spendTipo: 100, results: 20_000, parcial: false }]]);
+  const d = buildDaily(days, "2026-03-01", "2026-03-01", new Set(), "alcance");
+  assert.equal(d[0].custo, 5);
+  // decomposição não se aplica
+  const dec = decompose({ spend: 100, impressions: 30_000, clicks: 3, results: 20_000 }, { spend: 80, impressions: 25_000, clicks: 4, results: 18_000 }, info)!;
+  assert.equal(dec.contribuicao, null);
+  assert.equal(dec.atual.custo, 5);
+  // alerta: conjunto de alcance com 3 cliques e 25 mil alcançadas não é "gasto sem resultado"
+  const campaigns = [{ id: "c1", name: "Marca", effectiveStatus: "ACTIVE", status: "ACTIVE", objective: "OUTCOME_AWARENESS", dailyBudget: 100, lifetimeBudget: null, startTime: null, stopTime: null, tipo: "alcance" as const }];
+  const adsets = [{ id: "s1", campaignId: "c1", name: "s1", effectiveStatus: "ACTIVE", status: "ACTIVE", dailyBudget: null, lifetimeBudget: null, learningStage: null }];
+  const r = evaluateAlerts(baseAlert({ resultado: info, campaigns, adsets, adset7: new Map([["s1", s]]), hasData7: true }));
+  assert.ok(!r.alertas.some((a) => a.tipo === "gasto_sem_resultado" || a.tipo === "conjunto_caro"), r.alertas.map((a) => a.id).join(","));
 });
 
 // ---------- CSV ----------

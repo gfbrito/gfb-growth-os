@@ -80,7 +80,7 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
               label={info.label}
               tooltip={info.tooltip}
               value={fmtValue(c.kind, c.m.valor, moeda)}
-              variacao={cmp ? metricVar(c.m) : null}
+              variacao={cmp ? metricVar(c.m, c.kind === 'ratio') : null}
               positiveIsGood={c.m.melhor !== 'menor'}
               neutral={c.m.melhor === 'neutro'}
               comparadoCom={cmp}

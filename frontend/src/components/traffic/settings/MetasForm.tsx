@@ -17,11 +17,12 @@ const TIPOS: Array<{ value: Tipo; label: string }> = [
   { value: 'compras', label: 'Compras' },
   { value: 'cadastros', label: 'Cadastros' },
   { value: 'cliques', label: 'Cliques' },
+  { value: 'alcance', label: 'Alcance (reconhecimento)' },
 ];
 const CUSTO_LABEL: Record<Tipo, string> = {
-  auto: 'Custo por resultado', leads: 'CPL (custo por lead)', mensagens: 'Custo por mensagem', compras: 'Custo por compra', cadastros: 'Custo por cadastro', cliques: 'CPC (custo por clique)',
+  auto: 'Custo por resultado', leads: 'CPL (custo por lead)', mensagens: 'Custo por mensagem', compras: 'Custo por compra', cadastros: 'Custo por cadastro', cliques: 'CPC (custo por clique)', alcance: 'Custo por mil pessoas alcançadas',
 };
-const RES_LABEL: Record<Tipo, string> = { auto: 'resultados', leads: 'leads', mensagens: 'mensagens', compras: 'compras', cadastros: 'cadastros', cliques: 'cliques' };
+const RES_LABEL: Record<Tipo, string> = { auto: 'resultados', leads: 'leads', mensagens: 'mensagens', compras: 'compras', cadastros: 'cadastros', cliques: 'cliques', alcance: 'pessoas alcançadas' };
 
 export const controlStyle: React.CSSProperties = {
   width: '100%', minHeight: 36, background: 'var(--o-card-inset)', border: '1px solid var(--o-border-strong)',
@@ -127,7 +128,7 @@ function MetasEditor({ metas, onSaved }: { metas: MetasDTO; onSaved: (m: MetasDT
         <p className="o-small o-muted" style={{ margin: 0 }}>Nenhuma meta definida ainda. Sem metas, os alertas de custo e de verba ficam desligados.</p>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 'var(--o-s4)' }}>
-        <Campo id={ids.tipo} label="Tipo de resultado" tip="Qual resultado conta como 'Resultados' no painel. Automático usa o tipo de campanha com mais investimento no período (leads, mensagens, compras, cadastros ou cliques).">
+        <Campo id={ids.tipo} label="Tipo de resultado" tip="Qual resultado conta como 'Resultados' no painel. Automático usa o tipo de campanha com mais investimento no período (leads, mensagens, compras, cadastros, cliques ou alcance).">
           <select id={ids.tipo} value={d.tipo} onChange={(e) => setD({ ...d, tipo: e.target.value as Tipo })} style={controlStyle}>
             {TIPOS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>

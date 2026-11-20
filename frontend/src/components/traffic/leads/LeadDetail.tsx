@@ -35,8 +35,10 @@ function MetaStatus({ e }: { e: LeadEtapaEventoDTO }) {
       return <span className="t-lead-meta t-lead-meta--err"><AlertTriangle size={14} aria-hidden="true" />⚠ Erro no envio{e.meta_erro ? `: ${e.meta_erro}` : ''} (o sistema tenta de novo automaticamente, se for possível)</span>;
     case 'NAO_ENVIA':
       return e.meta_evento ? <span className="o-xs o-muted">não enviado (sem conjunto de dados)</span> : null;
+    case 'AGUARDANDO_VALOR':
+      return <span className="t-lead-meta t-lead-meta--wait"><Clock size={14} aria-hidden="true" />Aguardando o valor da venda: use “Editar valor” para enviar a compra à Meta</span>;
     default:
-      return <span className="o-xs o-muted">já enviado antes</span>;
+      return <span className="o-xs o-muted">{e.meta_erro ?? 'já enviado antes'}</span>;
   }
 }
 

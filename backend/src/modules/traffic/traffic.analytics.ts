@@ -10,7 +10,7 @@ import type { LiveToday, LiveRow, AdsSyncStatus, AdsJob } from "./traffic.sync.j
 import { adsGetAll, lastUsage, listManagedPages } from "./traffic.graph.js";
 import {
   resolvePeriodo, todayBRT, brtNow, addDays, diffDays, eachDay, dowOf, daysInMonth, fmtDate,
-  emptySums, addInto, sumAll, ratio, round, metric, metricasLinha, pct, cpmOf, resultsOf,
+  emptySums, addInto, sumAll, ratio, round, metric, metricasLinha, pct, cpmOf, resultsOf, costPerResult,
   campaignResultType, primaryResultType, resultadoInfo, isResultType, objectiveLabel,
   buildDaily, decompose, ritmo as ritmoOf, groupGaps, projectMonth, mapStatus, mapLearning, classifyFatigue,
 } from "./traffic.metrics.js";
@@ -208,7 +208,7 @@ async function entityReachFetch(ctx: TrafficCtx, node: string, level: "adset" | 
   try {
     const rows = await adsGetAll<Record<string, string | undefined>>(ctx.clientId, `${node}/insights`, {
       level, fields: `${idField},reach`, time_range: JSON.stringify({ since, until }), use_unified_attribution_setting: "true", limit: 500,
-    }, 20);
+    }, 20, { interactive: true });
     const data = new Map<string, number>();
     for (const r of rows) if (r[idField] && r.reach != null) data.set(String(r[idField]), Number(r.reach));
     if (reachCache.size > 300) reachCache.clear();
@@ -378,7 +378,7 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
   const noData = new Set<string>([...missing]);
   if (coverage.lastDay) for (const d of eachDay(addDays(coverage.lastDay, 1), y)) noData.add(d);
   if (!coverage.firstDay) for (const d of eachDay(P.inicio, y < P.fim ? y : P.fim)) noData.add(d);
-  const diario: DiaDTO[] = buildDaily(days, P.inicio, P.fim, noData);
+  const diario: DiaDTO[] = buildDaily(days, P.inicio, P.fim, noData, T);
 
   // Mês atual
   const mc: MonthCtx = { spendToY: 0, resultsToY: 0, spendToday: liveAllToday?.spend ?? 0, resultsToday: liveTToday ? resultsOf(liveTToday, T) : 0 };
@@ -408,8 +408,8 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
     .sort((a, b) => a.month.localeCompare(b.month))
     .slice(-23)
     .map((mm) => {
-      const r = resultsOf({ ...mm, reach: undefined }, T);
-      return { mes: mm.month, investimento: round(mm.spend, 2)!, resultados: r, custo: round(ratio(mm.spend, r), 2) };
+      const r = resultsOf({ ...mm, reach: mm.reach ?? undefined }, T); // alcance: o alcance mensal da conta vem da Meta (único no mês)
+      return { mes: mm.month, investimento: round(mm.spend, 2)!, resultados: r, custo: round(costPerResult(mm.spend, r, T), 2) };
     });
   if (coverage.firstDay) {
     const sp = mc.spendToY + mc.spendToday;
@@ -417,7 +417,7 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
     let rAll = 0;
     for (const r of dayAll) if (r.date >= monthStart) rAll += resultsOf(r, T);
     if (liveAllToday) rAll += resultsOf(liveAllToday, T);
-    mensal.push({ mes: today.slice(0, 7), investimento: round(sp, 2)!, resultados: rAll, custo: round(ratio(sp, rAll), 2) });
+    mensal.push({ mes: today.slice(0, 7), investimento: round(sp, 2)!, resultados: rAll, custo: round(costPerResult(sp, rAll, T), 2) });
   }
 
   return {
@@ -474,14 +474,17 @@ function buildKpis(
   reach: number | null, reachP: number | null, curAgg: Agg, prevAgg: Agg | null, isT: (id: string) => boolean, info: ResultadoInfo, _c: ClientFallback,
 ): KpisDTO {
   const P = allP;
-  const res = resultsOf(tp, T);
-  const resP = tpP ? resultsOf(tpP, T) : null;
   const nCamp = [...curAgg].filter(([id, s]) => isT(id) && s.spend > 0).length;
   const nTotal = [...curAgg].filter(([, s]) => s.spend > 0).length;
+  // alcance: com só campanhas de alcance investindo, o alcance único da conta (Meta) é o resultado;
+  // senão, a soma diária do alcance das campanhas de alcance
+  const soAlcance = T === "alcance" && nCamp === nTotal;
+  const res = soAlcance && reach != null ? reach : resultsOf(tp, T);
+  const resP = tpP ? (soAlcance && reachP != null ? reachP : resultsOf(tpP, T)) : null;
   const k: KpisDTO = {
     investimento: metric(all.spend, P?.spend ?? null, "neutro"),
     resultados: metric(res, resP, "maior", 0),
-    custo_por_resultado: metric(ratio(tp.spend, res), tpP ? ratio(tpP.spend, resP) : null, "menor"),
+    custo_por_resultado: metric(costPerResult(tp.spend, res, T), tpP ? costPerResult(tpP.spend, resP, T) : null, "menor"),
     ctr: metric(pct(tp.inlineLinkClicks, tp.impressions), tpP ? pct(tpP.inlineLinkClicks, tpP.impressions) : null, "maior"),
     impressoes: metric(all.impressions, P?.impressions ?? null, "maior", 0),
     alcance: metric(reach, reachP, "maior", 0),
@@ -531,6 +534,8 @@ async function heatmap(ctx: TrafficCtx, P: PeriodoDTO, T: ResultType, today: str
     fonte = "formularios";
     const rows = await repo.countLeadsByHour(ctx.clientId, ctx.conta, since, until);
     for (const r of rows) put(r.dow, r.hour, r.count);
+  } else if (T === "alcance") {
+    return null; // alcance por hora não soma (a mesma pessoa aparece em várias horas)
   } else {
     fonte = "insights_hora";
     const rows = await within(hourlyByDay(ctx, since, until, T));
@@ -550,7 +555,7 @@ async function heatmap(ctx: TrafficCtx, P: PeriodoDTO, T: ResultType, today: str
 // Resultados por dia × hora (o breakdown "hora" do sync agrega o período inteiro, sem dia da semana):
 // GET read-only com time_increment=1 + hourly breakdown, cache em memória 6 h.
 const hourlyCache = new Map<string, { at: number; rows: Array<{ date: string; hour: number; value: number }> }>();
-const ACTION_KEYS: Record<Exclude<ResultType, "cliques">, string[]> = {
+const ACTION_KEYS: Record<Exclude<ResultType, "cliques" | "alcance">, string[]> = {
   leads: ["lead"],
   mensagens: ["onsite_conversion.messaging_conversation_started_7d"],
   compras: ["omni_purchase", "purchase"],
@@ -581,11 +586,11 @@ async function hourlyFetch(ctx: TrafficCtx, since: string, until: string, T: Res
       level: "account", time_range: JSON.stringify({ since, until }), time_increment: 1,
       breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
       fields: T === "cliques" ? "inline_link_clicks" : "actions", use_unified_attribution_setting: "true", limit: 500,
-    }, 20);
+    }, 20, { interactive: true });
     const rows = raw.map((r) => ({
       date: String(r?.date_start ?? "").slice(0, 10),
       hour: Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2)),
-      value: T === "cliques" ? Number(r?.inline_link_clicks) || 0 : actionValue(r?.actions, ACTION_KEYS[T]),
+      value: T === "cliques" ? Number(r?.inline_link_clicks) || 0 : T === "alcance" ? 0 : actionValue(r?.actions, ACTION_KEYS[T]),
     })).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && Number.isInteger(r.hour));
     if (hourlyCache.size > 100) hourlyCache.clear();
     hourlyCache.set(key, { at: Date.now(), rows });
@@ -813,7 +818,7 @@ export async function buildCriativoDetalhe(ctx: TrafficCtx, key: TrafficPeriodKe
       days.set(b.today, { date: b.today, spendTotal: t.spend, spendTipo: t.spend, results: resultsOf(t, T), parcial: true });
     }
   }
-  const diario = buildDaily(days, b.P.inicio, b.P.fim, new Set());
+  const diario = buildDaily(days, b.P.inicio, b.P.fim, new Set(), T);
   const camp = new Map(b.st.campaigns.map((c) => [c.id, c.name]));
   const adset = new Map(b.st.adsets.map((c) => [c.id, c.name]));
   return {
@@ -834,7 +839,7 @@ export async function buildCriativoDetalhe(ctx: TrafficCtx, key: TrafficPeriodKe
     diario,
     vida: {
       dias: [...life].sort((x, z) => x[0].localeCompare(z[0])).map(([d, v]) => ({
-        data: d, ctr: round(pct(v.inlineLinkClicks, v.impressions), 2), custo: round(ratio(v.spend, resultsOf(v, T)), 2),
+        data: d, ctr: round(pct(v.inlineLinkClicks, v.impressions), 2), custo: round(costPerResult(v.spend, resultsOf(v, T), T), 2),
         // alcance diário não se soma entre anúncios: frequência só quando o criativo tem um único anúncio
         frequencia: ads.length === 1 ? round(ratio(v.impressions, v.reach), 2) : null, investimento: round(v.spend, 2)!,
       })),
@@ -986,7 +991,7 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
   else if (pai && st.adsets.some((x) => x.id === pai)) totReach = (await within(adsetReach(ctx, P.inicio, P.fim)))?.get(pai) ?? null;
   const totais: MetricasLinha = { ...metricasLinha(tot, resultado.tipo, totReach) };
   totais.resultados = resultsOf(totT, resultado.tipo);
-  totais.custo = round(ratio(totT.spend, totais.resultados), 2);
+  totais.custo = round(costPerResult(totT.spend, totais.resultados, resultado.tipo), 2);
   if (qualMap && resultado.tipo === "leads") {
     Object.assign(totais, qualRatios(totT.spend, sumCounts(visible.filter((l) => l.resultado.tipo === "leads").map((l) => qualMap.get(l.id)))));
   }
@@ -1041,7 +1046,7 @@ export async function buildPublicos(ctx: TrafficCtx, key: TrafficPeriodKey, reco
     const res = resultsOf(r as Partial<Sums>, T);
     const { chave, label } = breakdownLabel(recorte, r.keys);
     return {
-      chave, label, investimento: round(r.spend, 2)!, resultados: res, custo: round(ratio(r.spend, res), 2), impressoes: r.impressions,
+      chave, label, investimento: round(r.spend, 2)!, resultados: res, custo: round(costPerResult(r.spend, res, T), 2), impressoes: r.impressions,
       ctr: round(pct(r.inlineLinkClicks, r.impressions), 2), pct_investimento: totSpend > 0 ? round((r.spend / totSpend) * 100, 1)! : 0,
       pct_resultados: totRes > 0 ? round((res / totRes) * 100, 1) : null,
     };
@@ -1057,7 +1062,7 @@ export async function buildPublicos(ctx: TrafficCtx, key: TrafficPeriodKey, reco
 // Status
 // ==========================================
 const JOB_LABEL: Record<string, string> = {
-  conta: "Situação da conta", estrutura: "Campanhas, conjuntos e anúncios", insights: "Métricas diárias (últimos 7 dias)",
+  conta: "Situação da conta", estrutura: "Campanhas, conjuntos e anúncios", insights: "Métricas diárias (últimos 28 dias, que a Meta ainda corrige)",
   criativos: "Criativos e miniaturas", leads: "Leads dos formulários", backfill: "Histórico inicial (90 dias)", publicos: "Públicos",
 };
 
