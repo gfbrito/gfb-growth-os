@@ -10,8 +10,10 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
 process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
-const { questionLines, normalizePhone, formatPhone, formatBrt, humanizeAnswer, humanizeKey, buildWhatsappText, buildEmail, splitList, parseFieldCfg } =
-  await import("./leadNotify.js");
+const {
+  questionLines, normalizePhone, formatPhone, formatBrt, humanizeAnswer, humanizeKey, buildWhatsappText, buildEmail, splitList, parseFieldCfg,
+  smtpReady, mailFrom, createPacer, notifySkip, notifyOutcome, MAX_AGE_MS, MAX_LAG_MS,
+} = await import("./leadNotify.js");
 
 // Lead no formato real do ads_leads (MP Incorporadora)
 const lead = {
@@ -89,8 +91,73 @@ test("formatação", () => {
 
 test("e-mail: mesmo conteúdo, HTML escapado", () => {
   const e = buildEmail("MP", { ...lead, name: "Zé <b>" }, cfg);
-  assert.equal(e.subject, "Novo lead — HOUSING PARANAÍBA - CONDICIONAL: Zé <b>");
+  assert.equal(e.subject, "Novo lead: Zé <b> — HOUSING PARANAÍBA - CONDICIONAL");
+  assert.equal(buildEmail("MP", { ...lead, name: null }, cfg).subject, "Novo lead — HOUSING PARANAÍBA - CONDICIONAL");
   assert.match(e.html, /<strong>Zé &lt;b&gt;<\/strong>/);
   assert.match(e.text, /👤 Zé <b>/);
   assert.match(e.html, /<a href="https:\/\/wa\.me\/5564996246234">/);
+});
+
+test("telefone: decide o DDI pelo tamanho (DDD 55 do RS sem DDI ganha 55)", () => {
+  assert.equal(normalizePhone("55999998888"), "5555999998888");
+  assert.equal(normalizePhone("(55) 99999-8888"), "5555999998888");
+  assert.equal(normalizePhone("5533334444"), "555533334444"); // fixo DDD 55
+  assert.equal(normalizePhone("5564996246234"), "5564996246234"); // já com DDI
+  assert.equal(normalizePhone("+5564996246234"), "5564996246234");
+  assert.equal(normalizePhone("(11) 98888-7777"), "5511988887777");
+  assert.equal(normalizePhone("+1 415 555 0100"), "14155550100"); // estrangeiro com +
+  assert.equal(formatPhone("55999998888"), "+55 (55) 99999-8888");
+});
+
+test("SMTP: com usuário, a senha é obrigatória; remetente com nome", () => {
+  const base = { host: "smtp.x.com", port: 587, secure: false, user: "", pass: "", from: "avisos@x.com" };
+  assert.equal(smtpReady(base), true); // relay sem autenticação
+  assert.equal(smtpReady({ ...base, user: "u@x.com" }), false);
+  assert.equal(smtpReady({ ...base, user: "u@x.com", pass: "s" }), true);
+  assert.equal(smtpReady({ ...base, from: "" }), false);
+  assert.deepEqual(mailFrom(base), { name: "GFB Growth OS", address: "avisos@x.com" });
+  assert.equal(mailFrom({ ...base, from: "Agência <avisos@x.com>" }), "Agência <avisos@x.com>");
+});
+
+test("idade do lead contada pelo synced_at; histórico e fila parada são registrados", () => {
+  const now = Date.parse("2026-11-20T12:00:00Z");
+  const on = { clientEnabled: true, formEnabled: true };
+  // criado há 8 h, mas chegou agora (sync atrasado) → avisa
+  assert.equal(notifySkip({ ...on, createdTime: new Date(now - 8 * 3600_000), syncedAt: new Date(now - 60_000) }, now), null);
+  // 1ª carga: lead de 10 dias atrás → histórico, com motivo
+  const hist = notifySkip({ ...on, createdTime: new Date(now - 10 * 86400_000), syncedAt: new Date(now) }, now);
+  assert.match(hist?.error ?? "", /lead antigo/);
+  assert.equal(notifySkip({ ...on, createdTime: new Date(now - MAX_LAG_MS + 60_000), syncedAt: new Date(now) }, now), null);
+  // parado na fila mais que MAX_AGE_MS desde o sync
+  assert.match(notifySkip({ ...on, createdTime: new Date(now - MAX_AGE_MS - 120_000), syncedAt: new Date(now - MAX_AGE_MS - 60_000) }, now)?.error ?? "", /na fila/);
+  // aviso desligado: pula sem motivo registrado
+  assert.deepEqual(notifySkip({ ...on, clientEnabled: false, createdTime: new Date(now), syncedAt: new Date(now) }, now), { error: null });
+  assert.deepEqual(notifySkip({ ...on, formEnabled: false, createdTime: new Date(now), syncedAt: new Date(now) }, now), { error: null });
+});
+
+test("resultado: falha total reagenda em 1, 5 e 15 min e para na 4ª; parcial e pulado não reenviam", () => {
+  const ch = (o: object = {}) => ({ sent: 0, failed: 0, skipped: null as string | null, ...o });
+  const waFail = { app: true, whatsapp: ch({ failed: 1, error: "EvoGo 500: x" }), email: ch({ skipped: "cliente sem e-mail" }) };
+  assert.deepEqual(notifyOutcome(waFail, 1), { status: "RETRY", error: "WhatsApp falhou: EvoGo 500: x", done: false, retryInMs: 60_000 });
+  assert.equal(notifyOutcome(waFail, 2).retryInMs, 5 * 60_000);
+  assert.equal(notifyOutcome(waFail, 3).retryInMs, 15 * 60_000);
+  assert.deepEqual(notifyOutcome(waFail, 4), { status: "FAILED", error: "WhatsApp falhou: EvoGo 500: x", done: false, retryInMs: null });
+  // e-mail saiu, WhatsApp falhou → parcial (não repete o e-mail)
+  const p = notifyOutcome({ app: true, whatsapp: ch({ failed: 1, error: "timeout" }), email: ch({ sent: 2 }) }, 1);
+  assert.equal(p.status, "PARTIAL");
+  assert.equal(p.done, true);
+  // tudo certo
+  assert.deepEqual(notifyOutcome({ app: true, whatsapp: ch({ sent: 1 }), email: ch({ skipped: "canal desligado no formulário" }) }, 1), { status: "SENT", error: null, done: true, retryInMs: null });
+  // canal sem configuração não é falha, mas fica registrado
+  assert.equal(notifyOutcome({ app: true, whatsapp: ch({ skipped: "EvoGo não configurada" }), email: ch({ skipped: "SMTP não configurado" }) }, 1).error, "WhatsApp não enviado: EvoGo não configurada · E-mail não enviado: SMTP não configurado");
+});
+
+test("portão do WhatsApp: 10 envios simultâneos saem com ≥ 2 s entre eles", async () => {
+  let t = 1_000_000;
+  const pace = createPacer(3_000, { now: () => t, sleep: async (ms) => { t += ms; } });
+  const at: number[] = [];
+  await Promise.all(Array.from({ length: 10 }, () => pace().then(() => at.push(t))));
+  assert.equal(at.length, 10);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 2_000, `intervalo ${at[i] - at[i - 1]} ms`);
+  assert.equal(at[0], 1_000_000); // o primeiro não espera
 });

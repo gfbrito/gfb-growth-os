@@ -13,7 +13,7 @@ import { requireRole } from "../../middlewares/scope.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import {
   DEFAULT_CHANNELS, LEAD_SELECT, SMTP_KEY, WA_KEY,
-  buildWhatsappText, evoGoStatus, formQuestionKeys, formQuestions, getMailer, loadOrgChannels, normalizePhone,
+  buildWhatsappText, evoGoStatus, formQuestionKeys, mailFrom, formQuestions, getMailer, loadOrgChannels, normalizePhone,
   parseChannels, parseFieldCfg, parseSmtpSettings, parseWhatsappSettings, sendEvoGoText, sendLeadNotification, smtpReady,
   splitList, whatsappReady, type LeadForNotify,
 } from "./leadNotify.js";
@@ -109,13 +109,13 @@ router.post(`${BASE}/settings/smtp/test`, testLimiter, async (req: Request, res:
   const org = requireOrg(req, res);
   if (!org) return;
   const s = (await loadOrgChannels(org)).smtp;
-  if (!smtpReady(s)) return res.status(400).json({ error: "Salve o servidor SMTP primeiro" });
+  if (!smtpReady(s)) return res.status(400).json({ error: "Salve o servidor SMTP (e a senha, se houver usuário) primeiro" });
   const to = String(req.body?.to ?? "").trim();
   if (!isEmail(to)) return res.status(400).json({ error: "Informe um e-mail para o teste" });
   try {
     const m = getMailer(s);
     await m.verify();
-    await m.sendMail({ from: s.from || s.user, to, subject: "Teste do aviso de novo lead", text: "✅ O SMTP do GFB Growth OS está funcionando." });
+    await m.sendMail({ from: mailFrom(s), to, subject: "Teste do aviso de novo lead", text: "✅ O SMTP do GFB Growth OS está funcionando." });
     res.json({ sent: true });
   } catch (err) {
     res.json({ sent: false, error: (err as Error)?.message });
