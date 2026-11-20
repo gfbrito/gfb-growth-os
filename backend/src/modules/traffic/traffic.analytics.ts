@@ -15,7 +15,7 @@ import {
   buildDaily, decompose, ritmo as ritmoOf, groupGaps, projectMonth, mapStatus, mapLearning, classifyFatigue,
 } from "./traffic.metrics.js";
 import type { Sums, DayInput, FatigueDay } from "./traffic.metrics.js";
-import { loadLeadCounts, qualRatios, qualKpis, sumCounts, sumForIds } from "./traffic.qualificados.js";
+import { crmSalesKpis, loadCrmSales, loadLeadCounts, qualRatios, qualKpis, sumCounts, sumForIds } from "./traffic.qualificados.js";
 import type { QualCounts } from "./traffic.qualificados.js";
 import { leadsEveryMs } from "./traffic.scheduler.js";
 import { evaluateAlerts, accountStatusLabel, DISABLE_REASON_LABEL } from "./traffic.alerts.js";
@@ -339,6 +339,16 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
       }
     } catch (e) {
       console.warn("[traffic] leads qualificados indisponível:", safeMessage(e));
+    }
+    // ADS-7: custo por venda e ROAS do CRM (Orders ligados aos leads de anúncio por crm_lead_id)
+    try {
+      const [sCur, sPrev] = await Promise.all([
+        loadCrmSales(ctx.clientId, ctx.conta, P.inicio, P.fim),
+        comp && !liveCompare ? loadCrmSales(ctx.clientId, ctx.conta, comp.inicio, comp.fim) : Promise.resolve(null),
+      ]);
+      if (sCur.vendas > 0) Object.assign(kpis, crmSalesKpis(sCur, tp.spend, sPrev, tpP && sPrev ? tpP.spend : null));
+    } catch (e) {
+      console.warn("[traffic] vendas do CRM indisponível:", safeMessage(e));
     }
   }
 

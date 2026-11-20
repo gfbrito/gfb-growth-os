@@ -101,3 +101,53 @@ export async function loadLeadCounts(clientId: string, conta: string, since: str
   });
   return aggregateLeadGroups(groups.map((g) => ({ campaignId: g.campaignId, adsetId: g.adsetId, adId: g.adId, stage: g.stage, n: g._count._all })));
 }
+
+// ---------------------------------------------------------------------------
+// ADS-7: vendas do CRM (Orders ligados aos leads de anúncio por ads_leads.crm_lead_id)
+// ---------------------------------------------------------------------------
+export interface CrmSales { vendas: number; receita: number; }
+
+/** vendas, receita (R$), custo por venda = investimento ÷ vendas, ROAS = receita ÷ investimento. Pura. */
+export function crmSalesKpis(cur: CrmSales, curSpend: number, prev: CrmSales | null, prevSpend: number | null) {
+  const cpv = (s: CrmSales, spend: number) => round(ratio(spend, s.vendas), 2);
+  const roas = (s: CrmSales, spend: number) => round(ratio(s.receita, spend), 2);
+  return {
+    vendas_crm: metric(cur.vendas, prev ? prev.vendas : null, "maior", 0),
+    receita_crm: metric(cur.receita, prev ? prev.receita : null, "maior"),
+    custo_venda_crm: metric(cpv(cur, curSpend), prev ? cpv(prev, prevSpend ?? 0) : null, "menor"),
+    roas_crm: metric(roas(cur, curSpend), prev ? roas(prev, prevSpend ?? 0) : null, "maior"),
+  } satisfies Record<string, Metric>;
+}
+
+/**
+ * Pedidos CONFIRMED do período (data do pedido, dias BRT) cujo contato veio de um lead de anúncio desta
+ * conta (escopo de formulários igual ao de loadLeadCounts). Receita = bruto em reais.
+ */
+export async function loadCrmSales(clientId: string, conta: string, since: string, until: string): Promise<CrmSales> {
+  const [{ prisma }, repo] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js")]);
+  if (since > until) return { vendas: 0, receita: 0 };
+  const [acc, all] = await Promise.all([repo.listLeadForms(clientId, conta), repo.listLeadForms(clientId)]);
+  const ids = new Set(acc.map((f) => f.id));
+  if (ids.size === 0) return { vendas: 0, receita: 0 };
+  const allIds = new Set(all.map((f) => f.id));
+  const sameAsAll = ids.size === allIds.size && [...allIds].every((id) => ids.has(id));
+  const linked = await prisma.adsLead.findMany({
+    where: { clientId, isOrganic: false, crmLeadId: { not: null }, ...(sameAsAll ? {} : { formId: { in: [...ids] } }) },
+    select: { crmLeadId: true },
+    distinct: ["crmLeadId"],
+  });
+  const leadIds = linked.map((l) => l.crmLeadId).filter((x): x is string => !!x);
+  if (!leadIds.length) return { vendas: 0, receita: 0 };
+  const agg = await prisma.order.aggregate({
+    where: {
+      clientId,
+      status: "CONFIRMED",
+      leadId: { in: leadIds },
+      // orders.created_at é ISO UTC em texto: comparação lexicográfica vale
+      createdAt: { gte: brtStart(since).toISOString(), lt: brtEndExcl(until).toISOString() },
+    },
+    _count: { _all: true },
+    _sum: { grossAmountCents: true },
+  });
+  return { vendas: agg._count._all, receita: Number(agg._sum.grossAmountCents ?? 0n) / 100 };
+}
