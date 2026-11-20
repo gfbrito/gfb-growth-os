@@ -52,6 +52,25 @@ export function useChats(clientId: string) {
       .catch((err) => setChatError(err.message));
   };
 
+  // Vincula a conversa aberta a um lead do CRM pela API e só então atualiza o estado
+  const handleLinkLead = (leadId: string) => {
+    if (!activeConversation) return;
+    const convId = activeConversation.id;
+    setChatError(null);
+    fetch(`/api/whatsapp/chats/${encodeURIComponent(convId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ leadId }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao vincular o lead');
+        setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, leadId: data.conversation?.leadId ?? leadId } : c)));
+        setIsLinkingOpen(false);
+      })
+      .catch((err) => setChatError(err.message));
+  };
+
   const handleSuggestAiReply = () => {
     const aiSuggestion = 'Olá! O acesso às aulas já está liberado na plataforma. Quer que eu reenvie seu login?';
     setMessageInput(aiSuggestion);
@@ -79,6 +98,7 @@ export function useChats(clientId: string) {
     setIsLinkingOpen,
     reloadChats,
     handleSendMessage,
+    handleLinkLead,
     handleSuggestAiReply,
   };
 }

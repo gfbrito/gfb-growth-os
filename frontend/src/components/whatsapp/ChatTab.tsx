@@ -32,6 +32,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
     isLinkingOpen,
     setIsLinkingOpen,
     handleSendMessage,
+    handleLinkLead,
     handleSuggestAiReply,
   } = chat;
 
@@ -325,10 +326,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                   onChange={(e) => {
                     const leadId = e.target.value;
                     if (!leadId) return;
-                    if (activeConversation) {
-                      activeConversation.leadId = leadId;
-                    }
-                    setIsLinkingOpen(false);
+                    handleLinkLead(leadId);
                   }}
                   style={{
                     background: 'rgba(0,0,0,0.5)',

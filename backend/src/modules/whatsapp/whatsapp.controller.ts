@@ -341,6 +341,27 @@ export async function openChat(req: Request, res: Response): Promise<void> {
   res.status(201).json({ conversation: created });
 }
 
+/** Vincula a conversa a um lead do CRM (o lead precisa ser do mesmo cliente da conversa). */
+export async function linkChatLead(req: Request, res: Response): Promise<void> {
+  const leadId = typeof req.body?.leadId === "string" ? req.body.leadId : "";
+  if (!leadId) {
+    res.status(400).json({ error: "leadId é obrigatório" });
+    return;
+  }
+  const conv = await prisma.chatConversation.findUnique({ where: { id: String(req.params.id) }, select: { id: true, clientId: true } });
+  if (!conv || (isScopedUser(req.user) && conv.clientId !== req.user?.clientId)) {
+    res.status(404).json({ error: "Conversa não encontrada" });
+    return;
+  }
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { clientId: true } });
+  if (!lead || lead.clientId !== conv.clientId) {
+    res.status(404).json({ error: "Lead não encontrado" });
+    return;
+  }
+  const updated = await prisma.chatConversation.update({ where: { id: conv.id }, data: { leadId }, omit: { messages: true } });
+  res.json({ conversation: { ...updated, potentialCents: Number(updated.potentialCents) } });
+}
+
 /** Histórico de uma conversa (mais antigas primeiro), até 500 mensagens. */
 export async function listChatMessages(req: Request, res: Response): Promise<void> {
   const conv = await prisma.chatConversation.findUnique({ where: { id: String(req.params.id) }, select: { id: true, clientId: true } });
