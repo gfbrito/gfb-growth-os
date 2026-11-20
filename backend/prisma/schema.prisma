@@ -1541,8 +1541,12 @@ model AdsLead {
   saleCurrency     String?   @map("sale_currency")
   /// Contato do CRM (leads.id) ligado a este lead de anúncio (SA-4). Preenchido quando chega a VENDA.
   crmLeadId        String?   @map("crm_lead_id")
+  /// Preenchido quando a mudança de etapa precisa (re)ligar a venda ao CRM; limpo quando a ligação conclui.
+  /// Reprocessado por reprocessarCrmPendentes (traffic.pipeline.ts), fora da transação do funil.
+  crmSyncPendingAt DateTime? @map("crm_sync_pending_at")
 
   @@id([clientId, id])
+  @@index([crmSyncPendingAt])
   @@index([clientId, stage, createdTime(sort: Desc)])
   @@index([clientId, createdTime(sort: Desc)])
   @@index([clientId, adAccountId, createdTime(sort: Desc)])
