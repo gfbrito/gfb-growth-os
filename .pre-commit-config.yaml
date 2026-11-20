@@ -1,0 +1,8 @@
+# Opcional: varre segredos antes de cada commit, com a mesma configuração do CI (.gitleaks.toml).
+#   pip install pre-commit && pre-commit install
+# Sem o pre-commit instalado nada muda; o CI faz a mesma checagem no push.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks

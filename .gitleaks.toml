@@ -1,0 +1,22 @@
+# Varredura de segredos (CI e pre-commit). Regras padrão do gitleaks + allowlist dos fixtures de teste.
+# Achou um segredo real: revogue/troque na origem primeiro; apagar do código não basta (fica no histórico).
+title = "GFB Growth OS"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixtures de teste e exemplos sem valores reais"
+paths = [
+  # Testes puros: tokens, chaves e segredos falsos montados para o teste
+  '''(^|/)backend/src/.*\.test\.ts$''',
+  '''(^|/)frontend/src/.*\.test\.tsx?$''',
+  # Exemplos de ambiente (só nomes e defaults seguros, nunca valores reais)
+  '''(^|/)\.env\.example$''',
+  # Lockfiles (hashes de integridade dos pacotes)
+  '''(^|/)package-lock\.json$''',
+]
+regexes = [
+  # Valores obviamente falsos usados em docs e testes
+  '''(?i)(test|fake|dummy|exemplo|example)[-_]?(token|secret|key)''',
+]
