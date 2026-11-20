@@ -23,6 +23,7 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { ClientPixelsPanel } from './ClientPixelsPanel';
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -1806,6 +1807,14 @@ function TabIntegracoes({
           <li>O token é armazenado criptografado no servidor com renovação automática</li>
         </ul>
       </div>
+
+      {clientId ? (
+        <ClientPixelsPanel clientId={clientId} />
+      ) : (
+        <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '0 0 24px 38px' }}>
+          Salve o cliente para cadastrar o pixel do site e copiar o snippet.
+        </p>
+      )}
     </>
   );
 }
