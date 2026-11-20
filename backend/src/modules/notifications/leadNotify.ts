@@ -26,6 +26,8 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { prisma, nowIso } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
+import { alertOps } from "../ops/alertOps.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
@@ -699,9 +701,15 @@ let ticking = false;
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
+  beatStart("lead-notify");
   try {
-    await runLeadNotifyOnce();
+    const stats = await runLeadNotifyOnce();
+    beatOk("lead-notify");
+    if (stats.failed) {
+      void alertOps("lead-notify-failed", `${stats.failed} aviso(s) de novo lead falharam em todas as tentativas (status FAILED). Veja a tela Leads do Tráfego e os canais em Avisos de leads.`);
+    }
   } catch (err) {
+    beatFail("lead-notify", err);
     logger.error({ err: (err as Error)?.message }, "Aviso de lead: falha no ciclo");
   } finally {
     ticking = false;
@@ -713,6 +721,7 @@ export function startLeadNotifier(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.LEAD_NOTIFY_DISABLED === "1") return;
   started = true;
+  registerScheduler("lead-notify", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 15 * 60_000 });
   const first = trackTimer(setTimeout(() => {
     void tick();
     const iv = trackTimer(setInterval(() => void tick(), TICK_MS));

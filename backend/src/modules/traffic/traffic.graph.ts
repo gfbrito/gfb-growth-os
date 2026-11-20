@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { alertMetaTokenInvalid } from "../ops/alertOps.js";
 
 export const ADS_GRAPH_VERSION = "v21.0";
 const GRAPH_HOST = "graph.facebook.com";
@@ -293,6 +294,7 @@ async function userToken(clientId: string): Promise<string> {
 
 async function markTokenInvalid(clientId: string): Promise<void> {
   tokenCache.delete(clientId);
+  void alertMetaTokenInvalid(clientId, "tráfego");
   await prisma.client
     .update({ where: { id: clientId }, data: { metaTokenValid: false } })
     .catch((err) => logger.warn({ clientId, err: redactToken(String(err?.message || err)) }, "Falha ao marcar metaTokenValid=false"));

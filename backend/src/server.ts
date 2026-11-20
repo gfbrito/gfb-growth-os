@@ -26,6 +26,8 @@ import { authUserMiddleware, requireApiAuth, publicIngestStatus } from "./middle
 import { enforceAccess } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
+import { healthLive, healthReady } from "./modules/ops/health.js";
+import { startOpsMonitor } from "./modules/ops/monitor.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
@@ -104,7 +106,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.use((req, res, next) => {
   const start = Date.now();
   res.on("finish", () => {
-    if (req.path === "/health") return;
+    if (req.path === "/health" || req.path === "/health/ready") return;
     logger.info(
       {
         method: req.method,
@@ -124,36 +126,10 @@ app.use(requireApiAuth);
 app.use(clientResourceGuard);
 app.use(enforceAccess);
 
-// Health check endpoint
-app.get("/health", async (_req: Request, res: Response) => {
-  let dbStatus = "unknown";
-  let dbLatency = 0;
-
-  try {
-    const dbStart = Date.now();
-    await prisma.$queryRaw`SELECT 1`;
-    dbLatency = Date.now() - dbStart;
-    dbStatus = "connected";
-  } catch (e: any) {
-    dbStatus = "error";
-  }
-
-  res.status(dbStatus === "connected" ? 200 : 503).json({
-    status: dbStatus === "connected" ? "healthy" : "degraded",
-    service: "gfb-growth-os-backend",
-    version: "1.0.0",
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString(),
-    database: {
-      status: dbStatus,
-      latencyMs: dbLatency,
-    },
-    memory: {
-      rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
-      heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
-    },
-  });
-});
+// Health: /health é liveness público (só {ok}, sem tocar no banco: um soluço do Postgres não recicla
+// o container); /health/ready tem banco, heartbeats e última sync, protegido por HEALTH_TOKEN (P1-01).
+app.get("/health", healthLive);
+app.get("/health/ready", healthReady);
 
 // API Routes
 app.use("/api/auth", authRoutes);
@@ -175,7 +151,7 @@ if (fs.existsSync(frontendDist)) {
       req.path.startsWith("/api") ||
       req.path.startsWith("/s") ||
       req.path.startsWith("/l") ||
-      req.path === "/health"
+      req.path.startsWith("/health")
     ) {
       return next();
     }
@@ -219,6 +195,7 @@ server.listen(PORT, () => {
   startTrafficSyncScheduler();
   startLeadsMetaSender();
   startLeadNotifier();
+  startOpsMonitor();
 });
 
 // Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):

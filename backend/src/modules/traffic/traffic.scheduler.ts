@@ -15,6 +15,7 @@ import { logger } from "../../utils/logger.js";
 import { pauseRemainingMs, redactToken } from "./traffic.graph.js";
 import { syncAdAccount, isAnyAdsSyncRunning, isAdsSyncRunning, isLeadsOnlyRun, unlockStaleSyncLogs, cleanupTrafficData, pendingGaps, type AdsJob, type SyncOpts } from "./traffic.sync.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 
 const TICK_MS = 5 * 60_000;
 const GAP_RETRY_MS = 30 * 60_000;
@@ -134,6 +135,7 @@ async function scheduledAccounts(): Promise<Array<{ clientId: string; adAccountI
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
+  beatStart("meta-ads");
   try {
     if (Date.now() - lastCleanupAt > CLEANUP_EVERY_MS) {
       lastCleanupAt = Date.now();
@@ -162,7 +164,9 @@ async function tick(): Promise<void> {
         logger.error({ clientId, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador");
       }
     }
+    beatOk("meta-ads");
   } catch (err) {
+    beatFail("meta-ads", redactToken(String((err as Error)?.message || err)));
     logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador");
   } finally {
     ticking = false;
@@ -177,6 +181,7 @@ async function tick(): Promise<void> {
 async function leadsTick(): Promise<void> {
   if (leadsTicking) return;
   leadsTicking = true;
+  beatStart("meta-ads-leads");
   try {
     for (const { clientId, adAccountId } of await scheduledAccounts()) {
       if (pauseRemainingMs(adAccountId) > 0 || isAdsSyncRunning(clientId, adAccountId)) continue;
@@ -191,7 +196,9 @@ async function leadsTick(): Promise<void> {
         logger.error({ clientId, adAccountId, err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador de leads");
       }
     }
+    beatOk("meta-ads-leads");
   } catch (err) {
+    beatFail("meta-ads-leads", redactToken(String((err as Error)?.message || err)));
     logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "Meta Ads: erro no agendador de leads");
   } finally {
     leadsTicking = false;
@@ -208,6 +215,9 @@ export function startTrafficSyncScheduler(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.TRAFFIC_SYNC_DISABLED === "1") return;
   started = true;
+  // Tick pesado (backfill de conta nova) pode levar mais de uma hora: só é "preso" depois de 3 h
+  registerScheduler("meta-ads", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 3 * 3600_000 });
+  registerScheduler("meta-ads-leads", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS + 30_000, maxRunMs: 30 * 60_000 });
   void unlockStaleSyncLogs();
   trackTimer(setTimeout(() => {
     void tick();

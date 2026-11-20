@@ -79,6 +79,11 @@ server {
         proxy_pass $backend_upstream;
     }
 
+    # Prontidão para o monitor externo (exige HEALTH_TOKEN no backend; ?key= ou X-Health-Token)
+    location = /health/ready {
+        proxy_pass $backend_upstream;
+    }
+
     # Arquivos estáticos fora de /assets (favicon.svg, icons.svg): sem hash, cache curto
     location ~* \.(png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
         expires 1d;
