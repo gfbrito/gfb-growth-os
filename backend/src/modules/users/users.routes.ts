@@ -18,6 +18,7 @@ import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { issueSession } from "../auth/session.js";
+import { audit } from "../../utils/audit.js";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_TABS, TAB_LABELS, isAccessKey, isTabModule, isUnrestrictedRole, sanitizeModules, type AccessKey } from "../../middlewares/access.js";
 
 const router = wrapAsyncRouter(Router());
@@ -199,6 +200,13 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     return u;
   });
 
+  audit("user.created", {
+    actorId: req.user!.id,
+    targetId: user.id,
+    organizationId: orgId,
+    role,
+    access: resolved.access.map((a) => ({ clientId: a.clientId, modules: a.modules })),
+  });
   const [serialized] = await serializeUsers(orgId, [user.id]);
   res.status(201).json({ user: serialized });
 });
@@ -315,6 +323,16 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
     }
   });
 
+  audit("user.updated", {
+    actorId: req.user!.id,
+    targetId,
+    organizationId: orgId,
+    ...(roleChanged ? { roleFrom: membership.role, roleTo: newRole } : {}),
+    ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+    ...(data.password ? { passwordReset: true, sessionsRevoked: true } : {}),
+    ...(accessToSet !== undefined ? { access: accessToSet.map((a) => ({ clientId: a.clientId, modules: a.modules })) } : {}),
+    ...(data.name !== undefined ? { nameChanged: true } : {}),
+  });
   const [serialized] = await serializeUsers(orgId, [targetId]);
   res.json({ user: serialized });
 });
@@ -337,6 +355,7 @@ router.post("/api/auth/change-password", async (req: Request, res: Response) => 
   }
   const user = await prisma.user.findUnique({ where: { id: req.user.id } });
   if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    audit("auth.password.fail", { userId: req.user.id, ip: req.ip, reason: "bad_current_password" });
     res.status(400).json({ error: "Senha atual incorreta" });
     return;
   }
@@ -347,6 +366,7 @@ router.post("/api/auth/change-password", async (req: Request, res: Response) => 
     select: { sessionVersion: true },
   });
   issueSession(res, user.id, updated.sessionVersion);
+  audit("auth.password.changed", { userId: user.id, ip: req.ip, sessionsRevoked: true });
   res.json({ success: true });
 });
 

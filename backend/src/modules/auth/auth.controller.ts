@@ -21,6 +21,7 @@ import {
 } from "./session.js";
 import { LoginThrottle } from "./loginThrottle.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { audit, emailRef } from "../../utils/audit.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -99,6 +100,7 @@ export async function login(req: Request, res: Response): Promise<void> {
     logProxyCheckOnce(req);
 
     if (throttle.isIpBlocked(ip)) {
+      audit("auth.login.blocked", { ip, emailRef: emailRef(email) });
       res.status(429).json({
         error: "Muitas tentativas de login. Tente novamente em alguns minutos.",
         code: "TOO_MANY_ATTEMPTS",
@@ -115,6 +117,13 @@ export async function login(req: Request, res: Response): Promise<void> {
 
     if (!user || !user.isActive || !passwordMatch) {
       throttle.registerFailure(ip, email);
+      audit("auth.login.fail", {
+        ip,
+        emailRef: emailRef(email),
+        userId: user?.id ?? null,
+        reason: !user ? "unknown_email" : !user.isActive ? "inactive" : "bad_password",
+        delayMs: delay,
+      });
       res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });
       return;
     }
@@ -127,7 +136,7 @@ export async function login(req: Request, res: Response): Promise<void> {
     }
 
     issueSession(res, user.id, user.sessionVersion);
-    logger.info({ userId: user.id }, "User logged in successfully");
+    audit("auth.login.ok", { userId: user.id, ip });
 
     // O token fica só no cookie httpOnly (nada no corpo, fora do alcance de script)
     res.json({ user: await buildUserPayload(authUser) });
@@ -185,6 +194,7 @@ export async function logout(req: Request, res: Response): Promise<void> {
     }
   }
   if (userId) {
+    audit("auth.logout", { userId, ip: req.ip });
     try {
       await revokeSessions(userId);
     } catch (err: any) {

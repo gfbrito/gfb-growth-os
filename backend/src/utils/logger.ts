@@ -1,22 +1,53 @@
 import pino from "pino";
 import { env } from "../config/env.js";
 
+/**
+ * Campos removidos dos logs: segredos (senhas, tokens, chaves) e dados pessoais
+ * (e-mail, telefone, documento). Cada chave vale no topo e um nível abaixo
+ * (ex.: `email` e `customer.email`). Para correlacionar sem PII, logue ids.
+ */
+const SENSITIVE_KEYS = [
+  // segredos
+  "password",
+  "passwordHash",
+  "currentPassword",
+  "newPassword",
+  "token",
+  "accessToken",
+  "access_token",
+  "refreshToken",
+  "refresh_token",
+  "capiToken",
+  "metaToken",
+  "accessTokenEnc",
+  "secret",
+  "apiKey",
+  "apikey",
+  "smtpPass",
+  "authorization",
+  "cookie",
+  // dados pessoais
+  "email",
+  "phone",
+  "number",
+  "whatsapp",
+  "recipientPhone",
+  "cpf",
+  "document",
+];
+
+export const REDACT_PATHS = [
+  ...SENSITIVE_KEYS,
+  ...SENSITIVE_KEYS.map((k) => `*.${k}`),
+  "req.headers.authorization",
+  "req.headers.cookie",
+  'res.headers["set-cookie"]',
+];
+
 export const logger = pino({
   level: env.NODE_ENV === "production" ? "info" : "debug",
   redact: {
-    paths: [
-      "password",
-      "passwordHash",
-      "token",
-      "capiToken",
-      "accessTokenEnc",
-      "*.password",
-      "*.token",
-      "cpf",
-      "document",
-      "req.headers.authorization",
-      "req.headers.cookie",
-    ],
+    paths: REDACT_PATHS,
     remove: true,
   },
   transport:

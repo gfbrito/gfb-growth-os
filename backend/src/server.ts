@@ -155,31 +155,30 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
   next();
 });
+// Request logging: antes dos portões de acesso, para os 401/403/404 deles aparecerem.
+// userId é lido no fim (req.user é preenchido pelo authUserMiddleware).
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    if (req.path === "/health") return;
+    logger.info(
+      {
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        durationMs: Date.now() - start,
+        userId: req.user?.id,
+      },
+      "HTTP Request"
+    );
+  });
+  next();
+});
 app.use(authUserMiddleware);
 app.use(requireApiAuth);
 // O guard de recurso roda antes: ele define o cliente-alvo quando o id do recurso vem na URL
 app.use(clientResourceGuard);
 app.use(enforceAccess);
-
-// Request logging
-app.use((req, res, next) => {
-  const start = Date.now();
-  res.on("finish", () => {
-    const duration = Date.now() - start;
-    if (req.path !== "/health") {
-      logger.info(
-        {
-          method: req.method,
-          path: req.path,
-          status: res.statusCode,
-          durationMs: duration,
-        },
-        "HTTP Request"
-      );
-    }
-  });
-  next();
-});
 
 // Health check endpoint
 app.get("/health", async (_req: Request, res: Response) => {
