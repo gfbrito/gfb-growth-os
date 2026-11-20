@@ -1,10 +1,11 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
-import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
+import { loadGateway, GatewayUnsupportedError, EVOGO_NO_MEDIA } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
+import { parseLaunchMessageBody } from "./launch.media.js";
 import { nextParticipantsCursor, parseParticipantsPage, participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
 import { WEBHOOK_EVENTS, deliverWebhook, deliveryView, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
@@ -923,15 +924,13 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
     return;
   }
 
-  if (type !== "TEXT") {
-    res.status(422).json({ error: "Por enquanto só mensagens de texto são enviadas pelo WhatsApp.", code: "TYPE_NOT_SUPPORTED" });
+  // Texto ou mídia (imagem, vídeo, áudio, documento). Mídia só pela Evolution API; a EvoGo recusa aqui.
+  const body = parseLaunchMessageBody(type, content, mediaUrl);
+  if (!body.ok) {
+    res.status(body.status).json({ error: body.error, code: body.code });
     return;
   }
-  const text = typeof content === "string" ? content.trim() : "";
-  if (!text || text.length > 4096) {
-    res.status(400).json({ error: "Escreva o texto da mensagem (até 4096 caracteres).", code: "INVALID_CONTENT" });
-    return;
-  }
+  const text = body.kind === "TEXT" ? body.text : body.caption;
   const sched = parseSchedule(req.body.scheduledAt);
   if (!sched.ok) {
     res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
@@ -972,6 +971,10 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
 
   const now = nowIso();
   const gateway = await gatewayForClient(launch.clientId);
+  if (body.kind !== "TEXT" && gateway?.provider === "evogo") {
+    res.status(422).json({ error: EVOGO_NO_MEDIA, code: "MEDIA_NOT_SUPPORTED" });
+    return;
+  }
   const newMsg = await prisma.launchMessage.create({
     data: {
       id: genId(kind === "PRIVATE" ? "pmsg" : "msg"),
@@ -979,7 +982,7 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
       title: String(title || (kind === "PRIVATE" ? "Mensagem Privada" : "Mensagem")).slice(0, 200),
       type,
       content: text,
-      mediaUrl: mediaUrl || null,
+      mediaUrl: body.kind === "TEXT" ? null : body.url,
       pollOptions: Array.isArray(pollOptions) ? pollOptions.map(String) : [],
       pollMaxAnswers: Number(pollMaxAnswers) || 1,
       scheduledAt: sched.iso,
