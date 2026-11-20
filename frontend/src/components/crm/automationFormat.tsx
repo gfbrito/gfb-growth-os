@@ -115,7 +115,7 @@ export const getTriggerMeta = (type: string) => {
 };
 
 export const formatAutomationDate = (dateStr?: string) => {
-  if (!dateStr) return '15/03/2026';
+  if (!dateStr) return '—';
   try {
     const d = new Date(dateStr);
     return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString('pt-BR');
