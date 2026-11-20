@@ -106,8 +106,8 @@ export function ActionsTab({ launch }: ActionsTabProps) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Ações Agendadas nos Grupos</h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Ações Agendadas nos Grupos</h3>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>
             Automações sincronizadas: abrir/fechar grupos, alterar links ou descrições no momento exato do lançamento.
           </p>
         </div>
@@ -166,28 +166,28 @@ export function ActionsTab({ launch }: ActionsTabProps) {
 
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 750, color: 'var(--white)' }}>
+                      <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>
                         {getActionLabel(act.type)}
                       </span>
-                      <span className={st.className} style={{ fontSize: '0.68rem' }}>
+                      <span className={st.className} style={{ fontSize: 'var(--fs-xs)' }}>
                         {st.label}
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '3px' }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '3px' }}>
                       {act.applyToAllGroups
                         ? `Aplicado a todos os grupos (${groups.length})`
                         : `Aplicado a ${(act.selectedGroupIds || []).length} grupo(s)`}
                       {act.applyToFuture && ' · novos grupos: ainda não aplicado automaticamente'}
                     </div>
                     {act.statusReason && (
-                      <div style={{ fontSize: '0.72rem', color: act.status === 'EXECUTED' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '2px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: act.status === 'EXECUTED' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '2px' }}>
                         {act.statusReason}
                       </div>
                     )}
 
                     {act.payload && (
-                      <div style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '2px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)', marginTop: '2px' }}>
                         Parâmetro: <code>{act.payload}</code>
                       </div>
                     )}
@@ -196,11 +196,11 @@ export function ActionsTab({ launch }: ActionsTabProps) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--white)', fontWeight: 600 }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--white)', fontWeight: 600 }}>
                       {new Date(act.scheduledAt).toLocaleDateString('pt-BR')}{' '}
                       {new Date(act.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                     </div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                       {act.executedAt ? `Aplicada em ${new Date(act.executedAt).toLocaleString('pt-BR')}` : 'Horário programado'}
                     </div>
                   </div>

@@ -134,8 +134,8 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
             <Bot size={22} />
           </div>
           <div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: 'var(--white)' }}>Central de Atendimento IA</h4>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Central de Atendimento IA</h4>
+            <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
               A IA analisa dúvidas frequentes nos grupos ou chat privado e sugere respostas prontas.
             </p>
           </div>
@@ -143,8 +143,8 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)' }}>Respostas Automáticas</div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
+            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--white)' }}>Respostas Automáticas</div>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
               {launch.aiAutoReply ? 'Envio automático ativado' : 'Aguardando aprovação manual'}
             </div>
           </div>
@@ -181,7 +181,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
             style={{
               padding: '8px 16px',
               borderRadius: '8px',
-              fontSize: '0.82rem',
+              fontSize: 'var(--fs-md)',
               fontWeight: statusFilter === tab.id ? 700 : 500,
               background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
               color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
@@ -224,18 +224,18 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                 {/* Header: Sender info & Received Time */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>
+                    <span style={{ fontWeight: 700, fontSize: 'var(--fs-lg)', color: 'var(--white)' }}>
                       {msg.participantName || msg.participantPhone}
                     </span>
                     {msg.participantName && (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>({msg.participantPhone})</span>
+                      <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>({msg.participantPhone})</span>
                     )}
-                    <span className={msg.origin === 'GROUP' ? 'badge badge-purple' : 'badge badge-cyan'} style={{ fontSize: '0.68rem' }}>
+                    <span className={msg.origin === 'GROUP' ? 'badge badge-purple' : 'badge badge-cyan'} style={{ fontSize: 'var(--fs-xs)' }}>
                       {msg.origin === 'GROUP' ? 'No Grupo' : 'Privado'}
                     </span>
                   </div>
 
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                     {new Date(msg.receivedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
@@ -246,7 +246,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                     background: 'rgba(0,0,0,0.25)',
                     padding: '12px 14px',
                     borderRadius: '8px',
-                    fontSize: '0.86rem',
+                    fontSize: 'var(--fs-base)',
                     color: '#e2e8f0',
                     lineHeight: 1.4,
                   }}
@@ -267,11 +267,11 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', fontWeight: 700 }}>
                       <Sparkles size={14} /> Sugestão da IA
                     </div>
                     {msg.confidencePercent && (
-                      <span className="badge badge-green" style={{ fontSize: '0.68rem' }}>
+                      <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)' }}>
                         {msg.confidencePercent}% confiança
                       </span>
                     )}
@@ -285,13 +285,13 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                       onChange={(e) => setReplyDrafts({ ...replyDrafts, [msg.id]: e.target.value })}
                     />
                   ) : (
-                    <div style={{ fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.4 }}>
+                    <div style={{ fontSize: 'var(--fs-base)', color: '#cbd5e1', lineHeight: 1.4 }}>
                       {msg.replyText || msg.suggestedReply}
                       <div style={{ marginTop: '6px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className={sendStatusLabel(msg.status).className} style={{ fontSize: '0.68rem' }}>
+                        <span className={sendStatusLabel(msg.status).className} style={{ fontSize: 'var(--fs-xs)' }}>
                           {sendStatusLabel(msg.status).label}
                         </span>
-                        {msg.statusReason && <span style={{ fontSize: '0.72rem', color: 'var(--accent-rose)' }}>{msg.statusReason}</span>}
+                        {msg.statusReason && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-rose)' }}>{msg.statusReason}</span>}
                       </div>
                     </div>
                   )}

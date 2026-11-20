@@ -119,7 +119,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Type Selector */}
       <div>
-        <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+        <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
           Tipo de Mensagem
         </label>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '6px' }}>
@@ -149,7 +149,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                   borderRadius: '8px',
                   color: isSelected ? 'var(--accent-green)' : 'var(--text-muted)',
                   cursor: 'pointer',
-                  fontSize: '0.75rem',
+                  fontSize: 'var(--fs-sm)',
                   fontWeight: isSelected ? 700 : 500,
                   transition: 'all 0.15s ease',
                 }}
@@ -185,7 +185,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
       {type !== 'POLL' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+            <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
               {type === 'TEXT' ? 'Mensagem' : 'Legenda (Opcional)'}
             </label>
             {/* Formatting Toolbar */}
@@ -251,7 +251,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
           {/* Spintax Helper & Test */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
               Spintax inteligente: use <code>{'{opção 1|opção 2}'}</code> para variar disparos.
             </span>
             <button
@@ -264,7 +264,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 background: 'transparent',
                 border: 'none',
                 color: 'var(--accent-cyan)',
-                fontSize: '0.72rem',
+                fontSize: 'var(--fs-xs)',
                 cursor: 'pointer',
               }}
             >
@@ -279,7 +279,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                 borderRadius: '6px',
                 background: 'rgba(6, 182, 212, 0.08)',
                 border: '1px solid rgba(6, 182, 212, 0.25)',
-                fontSize: '0.78rem',
+                fontSize: 'var(--fs-sm)',
                 color: '#e2e8f0',
               }}
             >
@@ -305,7 +305,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>Opções de Resposta</label>
+              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>Opções de Resposta</label>
               {pollOptions.length < 5 && (
                 <button
                   type="button"
@@ -314,7 +314,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                     display: 'flex',
                     alignItems: 'center',
                     gap: '4px',
-                    fontSize: '0.72rem',
+                    fontSize: 'var(--fs-xs)',
                     color: 'var(--accent-green)',
                     background: 'none',
                     border: 'none',
@@ -328,7 +328,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
             {pollOptions.map((opt, idx) => (
               <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', minWidth: '18px' }}>{idx + 1}.</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', minWidth: '18px' }}>{idx + 1}.</span>
                 <input
                   type="text"
                   className="gfb-input"
@@ -367,16 +367,16 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Clock size={14} color="var(--accent-cyan)" />
-              <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--white)' }}>Intervalo Anti-Ban (Humano)</span>
+              <span style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--white)' }}>Intervalo Anti-Ban (Humano)</span>
             </div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', fontWeight: 600 }}>
               {delayMin}s a {delayMax}s aleatório
             </span>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: '4px' }}>
                 <span>Mínimo</span>
                 <span>{delayMin}s</span>
               </div>
@@ -395,7 +395,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
               />
             </div>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: '4px' }}>
                 <span>Máximo</span>
                 <span>{delayMax}s</span>
               </div>

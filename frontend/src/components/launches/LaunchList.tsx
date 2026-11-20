@@ -97,10 +97,10 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             <Rocket size={24} />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+            <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
               Lançamentos & Grupos VIP
             </h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', marginTop: '2px' }}>
               Roteador inteligente de tráfego (/l/:slug), criação em lote e proteção anti-ban.
             </p>
           </div>
@@ -153,7 +153,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
               style={{
                 padding: '6px 14px',
                 borderRadius: '6px',
-                fontSize: '0.78rem',
+                fontSize: 'var(--fs-sm)',
                 border: 'none',
                 background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
                 color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
@@ -210,19 +210,19 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 {/* Top: Name & Status */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
+                    <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
                       {l.name}
                     </h4>
                     <span
                       className={isReceiving ? 'badge badge-green' : 'badge badge-amber'}
-                      style={{ fontSize: '0.68rem', flexShrink: 0 }}
+                      style={{ fontSize: 'var(--fs-xs)', flexShrink: 0 }}
                     >
                       {isReceiving ? 'Recebendo Leads' : 'Pausado'}
                     </span>
                   </div>
 
                   {l.description && (
-                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+                    <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
                       {l.description}
                     </p>
                   )}
@@ -240,7 +240,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                     justifyContent: 'space-between',
                   }}
                 >
-                  <code style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)' }}>
+                  <code style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)' }}>
                     /l/{l.slug}
                   </code>
                   <button
@@ -254,7 +254,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
 
                 {/* Capacity Progress Bar */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: '4px' }}>
                     <span style={{ color: 'var(--text-dim)' }}>
                       {currentMembers.toLocaleString('pt-BR')} / {maxMembers.toLocaleString('pt-BR')} membros
                     </span>
@@ -282,20 +282,20 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                     gap: '8px',
                     paddingTop: '12px',
                     borderTop: '1px solid var(--border-subtle)',
-                    fontSize: '0.75rem',
+                    fontSize: 'var(--fs-sm)',
                   }}
                 >
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>GRUPOS</div>
-                    <strong style={{ color: 'var(--white)', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>GRUPOS</div>
+                    <strong style={{ color: 'var(--white)', fontSize: 'var(--fs-base)' }}>{l.groupCount ?? 0}</strong>
                   </div>
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>LEADS</div>
-                    <strong style={{ color: 'var(--accent-cyan)', fontSize: '0.9rem' }}>{l.totalLeads ?? 0}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>LEADS</div>
+                    <strong style={{ color: 'var(--accent-cyan)', fontSize: 'var(--fs-base)' }}>{l.totalLeads ?? 0}</strong>
                   </div>
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>CONVERSÃO</div>
-                    <strong style={{ color: 'var(--accent-green)', fontSize: '0.9rem' }}>{fmtPct(l.conversionRatePct)}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>CONVERSÃO</div>
+                    <strong style={{ color: 'var(--accent-green)', fontSize: 'var(--fs-base)' }}>{fmtPct(l.conversionRatePct)}</strong>
                   </div>
                 </div>
               </div>

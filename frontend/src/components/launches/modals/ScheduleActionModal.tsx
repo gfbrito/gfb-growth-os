@@ -72,7 +72,7 @@ export function ScheduleActionModal({
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Action Type Selector */}
           <div>
-            <div id="sa-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase' }}>
+            <div id="sa-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase' }}>
               Tipo de Ação
             </div>
             <div role="group" aria-labelledby="sa-grp-1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
@@ -99,8 +99,8 @@ export function ScheduleActionModal({
                   >
                     <Icon size={18} />
                     <div>
-                      <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>{item.label}</div>
-                      <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{item.desc}</div>
+                      <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700 }}>{item.label}</div>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{item.desc}</div>
                     </div>
                   </button>
                 );
@@ -150,12 +150,12 @@ export function ScheduleActionModal({
 
           {/* Group Scope */}
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
               Aplicar a todos os grupos atuais do lançamento ({groups.length})
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', cursor: 'pointer', color: 'var(--white)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToFuture} onChange={(e) => setApplyToFuture(e.target.checked)} />
               Replicar automaticamente em novos grupos gerados pela fila
             </label>
@@ -163,7 +163,7 @@ export function ScheduleActionModal({
 
           {/* Schedule Time */}
           <div>
-            <div id="sa-grp-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+            <div id="sa-grp-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Momento da Execução
             </div>
             <div role="group" aria-labelledby="sa-grp-2" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
@@ -177,7 +177,7 @@ export function ScheduleActionModal({
                   background: runImmediate ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                   border: runImmediate ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                   color: runImmediate ? 'var(--accent-green)' : 'var(--text-dim)',
-                  fontSize: '0.8rem',
+                  fontSize: 'var(--fs-md)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -194,7 +194,7 @@ export function ScheduleActionModal({
                   background: !runImmediate ? 'rgba(6, 182, 212, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                   border: !runImmediate ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                   color: !runImmediate ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                  fontSize: '0.8rem',
+                  fontSize: 'var(--fs-md)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}

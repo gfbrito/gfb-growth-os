@@ -70,7 +70,7 @@ export function SendPrivateMessageModal({
             {/* Left Column */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <div id="sp-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sp-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Segmentação do Público
                 </div>
                 <div role="group" aria-labelledby="sp-grp-1" style={{ display: 'flex', gap: '8px' }}>
@@ -84,7 +84,7 @@ export function SendPrivateMessageModal({
                       background: audienceFilter === 'ALL_ACTIVE' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: audienceFilter === 'ALL_ACTIVE' ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                       color: audienceFilter === 'ALL_ACTIVE' ? 'var(--accent-green)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -101,7 +101,7 @@ export function SendPrivateMessageModal({
                       background: audienceFilter === 'HOT_ONLY' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: audienceFilter === 'HOT_ONLY' ? '1px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
                       color: audienceFilter === 'HOT_ONLY' ? 'var(--accent-amber)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -120,7 +120,7 @@ export function SendPrivateMessageModal({
 
             {/* Right Column: Preview */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Prévia da Conversa Privada
               </span>
               <WhatsAppPreview

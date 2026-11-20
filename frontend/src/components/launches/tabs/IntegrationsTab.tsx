@@ -97,11 +97,11 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       {/* Tracking Tags Card (Meta Pixel & GTM) */}
       <div className="glass-panel" style={{ padding: '24px' }}>
         <div style={{ marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Globe size={18} color="var(--accent-cyan)" />
             Rastreamento de Tráfego no Link Público (/l/{launch.slug})
           </h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: '4px' }}>
             Os scripts configurados aqui são injetados automaticamente na tela intermediária antes do redirecionamento ao WhatsApp, disparando eventos nativos de PageView e Lead.
           </p>
         </div>
@@ -118,7 +118,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               value={pixelId}
               onChange={(e) => setPixelId(e.target.value)}
             />
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
               Dispara <code>fbq(&apos;track&apos;, &apos;PageView&apos;)</code> e <code>fbq(&apos;track&apos;, &apos;Lead&apos;)</code>
             </span>
           </div>
@@ -134,7 +134,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               value={gtmId}
               onChange={(e) => setGtmId(e.target.value)}
             />
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
               Injeta contêiner global do GTM para GA4 / Ads
             </span>
           </div>
@@ -157,11 +157,11 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Radio size={18} color="var(--accent-green)" />
               Webhooks de Saída (Notificações em Tempo Real)
             </h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: '4px' }}>
               Notifique ferramentas externas (n8n, Make, Zapier, Webhooks personalizados) a cada novo lead ou saída de grupo.
             </p>
           </div>
@@ -181,7 +181,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
         {loadingWebhooks ? (
           <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)' }}>Carregando webhooks...</div>
         ) : webhooks.length === 0 ? (
-          <div style={{ padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+          <div style={{ padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-md)' }}>
             Nenhum webhook configurado para este lançamento.
           </div>
         ) : (
@@ -203,14 +203,14 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>{wh.name}</span>
-                    <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: '0.68rem' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
-                    {wh.secretLast4 && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
+                    <span style={{ fontWeight: 700, fontSize: 'var(--fs-lg)', color: 'var(--white)' }}>{wh.name}</span>
+                    <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: 'var(--fs-xs)' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
+                    {wh.secretLast4 && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--accent-cyan)', marginTop: '2px' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', marginTop: '2px' }}>
                     <code>{wh.url}</code>
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '4px' }}>
                     Eventos: {(wh.events || []).join(', ')}
                   </div>
                 </div>
@@ -234,11 +234,11 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
         {/* Deliveries History */}
         {recentDeliveries.length > 0 && (
           <div style={{ marginTop: '12px' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
               Histórico de Entregas Recentes
             </h4>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', fontSize: '0.75rem', borderCollapse: 'collapse' }}>
+              <table style={{ width: '100%', fontSize: 'var(--fs-sm)', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
                     <th scope="col" style={{ padding: '6px 8px' }}>Evento</th>
@@ -252,7 +252,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                     <tr key={del.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                       <td style={{ padding: '8px', color: 'var(--accent-cyan)', fontWeight: 600 }}>{del.event}</td>
                       <td style={{ padding: '8px' }}>
-                        <span className={del.ok ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
+                        <span className={del.ok ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: 'var(--fs-xs)' }}>
                           {del.ok ? 'entregue' : 'falhou'}
                         </span>
                       </td>

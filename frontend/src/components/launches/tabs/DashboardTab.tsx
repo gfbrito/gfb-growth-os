@@ -130,15 +130,15 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--white)' }}>Link Inteligente do Lançamento</span>
+              <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>Link Inteligente do Lançamento</span>
               <span
                 className={launch.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}
-                style={{ fontSize: '0.72rem' }}
+                style={{ fontSize: 'var(--fs-xs)' }}
               >
                 {launch.status === 'ACTIVE' ? 'Recebendo Leads' : 'Pausado'}
               </span>
             </div>
-            <code style={{ fontSize: '0.84rem', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
+            <code style={{ fontSize: 'var(--fs-base)', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
               {publicUrl}
             </code>
           </div>
@@ -185,15 +185,15 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* KPI 1: Leads */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Leads
             </span>
             <Users size={18} color="var(--accent-cyan)" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--white)' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalLeads ?? 0).toLocaleString('pt-BR')}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
             <strong style={{ color: 'var(--accent-green)' }}>{m.activeLeads ?? 0}</strong> ativos nos grupos
           </div>
         </div>
@@ -201,15 +201,15 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* KPI 2: Cliques */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Cliques
             </span>
             <MousePointerClick size={18} color="var(--accent-purple)" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--white)' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)' }}>
             {(m.totalClicks ?? 0).toLocaleString('pt-BR')}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
             <strong style={{ color: 'var(--accent-cyan)' }}>+{m.todayClicks ?? 0}</strong> cliques hoje
           </div>
         </div>
@@ -217,20 +217,20 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* KPI 3: Fluxo Hoje */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Movimentação Hoje
             </span>
             <TrendingUp size={18} color="var(--accent-green)" />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-            <span style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-green)' }}>
+            <span style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)' }}>
               +{m.todayEntries}
             </span>
-            <span style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--accent-rose)' }}>
+            <span style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--accent-rose)' }}>
               -{m.todayExits}
             </span>
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
             Saldo líquido:{' '}
             <strong style={{ color: m.todayEntries >= m.todayExits ? 'var(--accent-green)' : 'var(--accent-rose)' }}>
               {m.todayEntries - m.todayExits >= 0 ? `+${m.todayEntries - m.todayExits}` : m.todayEntries - m.todayExits}
@@ -241,15 +241,15 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* KPI 4: Conversão */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Taxa de Conversão
             </span>
             <Percent size={18} color="var(--accent-amber)" />
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-amber)' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-amber)' }}>
             {fmtPct(m.conversionRatePct)}
           </div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
             Entradas ÷ visitantes únicos do link
           </div>
         </div>
@@ -269,14 +269,14 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Layers size={18} color="var(--accent-cyan)" />
-            <h4 style={{ fontSize: '1rem', fontWeight: 750, color: 'var(--white)' }}>Ocupação dos Grupos VIP</h4>
+            <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Ocupação dos Grupos VIP</h4>
           </div>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
             Capacidade total configurada com distribuição inteligente ({launch.fillOrder === 'PROPORTIONAL' ? 'Proporcional' : 'Sequencial'}).
           </p>
 
           <div style={{ marginTop: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-md)', marginBottom: '6px' }}>
               <span style={{ color: 'var(--text-dim)' }}>
                 {(m.totalOccupied ?? 0).toLocaleString('pt-BR')} ocupadas de {(m.totalCapacity ?? 0).toLocaleString('pt-BR')} vagas
               </span>
@@ -299,21 +299,21 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
           <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Fila Auto-Criação</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Fila Auto-Criação</div>
+            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
               {m.creationQueueCount ?? 0} grupos
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
               {launch.autoCreateEnabled ? `Gera novo ao atingir ${launch.autoCreateThresholdPercent}%` : 'Desativada'}
             </div>
           </div>
 
           <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Atividade 7 Dias</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Atividade 7 Dias</div>
+            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
               {m.recentActivity?.entries7d ?? 0} entradas
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
               {m.recentActivity?.clicks7d ?? 0} cliques registrados
             </div>
           </div>
@@ -325,8 +325,8 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 1: Entradas por dia */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Entradas por Dia (14d)</span>
-            <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>Volume</span>
+            <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Entradas por Dia (14d)</span>
+            <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)' }}>Volume</span>
           </div>
           <SimpleBarChart
             data={(m.entriesPerDay || []).map((e) => ({ label: e.date, value: e.count }))}
@@ -338,8 +338,8 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 2: Taxa de Entrada */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Taxa de Entrada Diária (%)</span>
-            <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>Ritmo</span>
+            <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Taxa de Entrada Diária (%)</span>
+            <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)' }}>Ritmo</span>
           </div>
           <SimpleLineChart
             data={(m.entryRatePerDay || []).map((e) => ({ label: e.date, value: e.rate }))}
@@ -354,8 +354,8 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         {/* Gráfico 3: Taxa de Saída */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--white)' }}>Taxa de Saída Diária (%)</span>
-            <span className="badge badge-rose" style={{ fontSize: '0.7rem' }}>Churn</span>
+            <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Taxa de Saída Diária (%)</span>
+            <span className="badge badge-rose" style={{ fontSize: 'var(--fs-xs)' }}>Churn</span>
           </div>
           <SimpleLineChart
             data={(m.exitRatePerDay || []).map((e) => ({ label: e.date, value: e.rate }))}

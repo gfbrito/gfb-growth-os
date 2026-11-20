@@ -154,18 +154,18 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+                <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                   {launch.name}
                 </h2>
                 <span
                   className={launch.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}
-                  style={{ fontSize: '0.72rem' }}
+                  style={{ fontSize: 'var(--fs-xs)' }}
                 >
                   {launch.status === 'ACTIVE' ? 'Recebendo Leads' : 'Pausado'}
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-                <code style={{ fontSize: '0.8rem', color: 'var(--accent-cyan)' }}>/l/{launch.slug}</code>
+                <code style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-cyan)' }}>/l/{launch.slug}</code>
                 <button
                   onClick={handleCopyLink}
                   title="Copiar link"
@@ -189,8 +189,8 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           {/* Quick status switch */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)' }}>Recebendo Leads</div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--white)' }}>Recebendo Leads</div>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                 {launch.status === 'ACTIVE' ? 'Link rotativo aberto' : 'Página de pausa ativa'}
               </div>
             </div>
@@ -236,7 +236,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
                   gap: '6px',
                   padding: '8px 14px',
                   borderRadius: '8px',
-                  fontSize: '0.82rem',
+                  fontSize: 'var(--fs-md)',
                   fontWeight: isSelected ? 750 : 500,
                   background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
                   border: isSelected ? '1px solid var(--accent-cyan)' : '1px solid transparent',

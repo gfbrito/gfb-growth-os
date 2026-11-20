@@ -106,7 +106,7 @@ export function LaunchCreateModal({
               onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
               required
             />
-            <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
               Link de entrada: http://localhost:3000/l/{slug || 'slug-do-link'}
             </span>
           </div>

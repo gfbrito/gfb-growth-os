@@ -106,7 +106,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Settings size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
@@ -131,7 +131,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                 onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
                 required
               />
-              <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
+              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
                 http://localhost:3000/l/{slug}
               </span>
             </div>
@@ -175,7 +175,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Layers size={18} color="var(--accent-green)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
@@ -211,14 +211,14 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                 value={groupNamePattern}
                 onChange={(e) => setGroupNamePattern(e.target.value)}
               />
-              <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
                 Use <code>{'{nome}'}</code> e <code>{'{n}'}</code>
               </span>
             </div>
           </div>
 
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-base)', color: 'var(--white)', cursor: 'pointer', fontWeight: 600 }}>
               <input
                 type="checkbox"
                 checked={autoCreateEnabled}
@@ -229,7 +229,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
             {autoCreateEnabled && (
               <div style={{ paddingLeft: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                   Gera novo grupo automaticamente ao atingir:
                 </span>
                 <input
@@ -241,7 +241,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                   value={autoCreateThreshold}
                   onChange={(e) => setAutoCreateThreshold(Number(e.target.value))}
                 />
-                <span style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 700 }}>% das vagas</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', fontWeight: 700 }}>% das vagas</span>
               </div>
             )}
           </div>
@@ -260,10 +260,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
             <Bot size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-base)', color: 'var(--white)', cursor: 'pointer', fontWeight: 600 }}>
             <input
               type="checkbox"
               checked={aiEnabled}
@@ -288,7 +288,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         {/* Submit Button */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           {!canManage && (
-            <span style={{ alignSelf: 'center', marginRight: '12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <span style={{ alignSelf: 'center', marginRight: '12px', fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
               Alterar a configuração do lançamento: {ATTENDANT_HINT}
             </span>
           )}
@@ -319,15 +319,15 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertTriangle size={20} color="var(--accent-rose)" />
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-rose)' }}>Zona de Perigo — Excluir Lançamento</h3>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--accent-rose)' }}>Zona de Perigo — Excluir Lançamento</h3>
         </div>
 
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
           Esta ação removerá permanentemente o lançamento e desvinculará todos os grupos. Os grupos reais no WhatsApp <strong>não</strong> serão apagados. Para confirmar a exclusão, digite o nome exato do lançamento abaixo:
         </p>
 
         <div style={{ background: 'rgba(0,0,0,0.3)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-          <code style={{ color: 'var(--white)', fontSize: '0.88rem', fontWeight: 700 }}>{launch.name}</code>
+          <code style={{ color: 'var(--white)', fontSize: 'var(--fs-base)', fontWeight: 700 }}>{launch.name}</code>
         </div>
 
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>

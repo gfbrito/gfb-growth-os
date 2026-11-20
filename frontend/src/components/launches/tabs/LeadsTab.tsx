@@ -103,36 +103,36 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       {/* 5 KPI Mini Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
         <div className="glass-panel" style={{ padding: '16px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total de Leads</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total de Leads</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
             {(stats?.total ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
         <div className="glass-panel" style={{ padding: '16px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Ativos</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Ativos</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
             {(stats?.active ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
         <div className="glass-panel" style={{ padding: '16px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads que Saíram</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-rose)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads que Saíram</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-rose)', marginTop: '4px' }}>
             {(stats?.left ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
         <div className="glass-panel" style={{ padding: '16px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Quentes</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Quentes</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '4px' }}>
             {(stats?.hot ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
         <div className="glass-panel" style={{ padding: '16px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Enriquecidos CRM</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Enriquecidos CRM</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
             {(stats?.enriched ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
@@ -225,7 +225,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-md)' }}>
 <caption className="sr-only">Participantes do lançamento</caption>
               <thead>
                 <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-dim)' }}>
@@ -249,16 +249,16 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name || lead.phone}</div>
                         {lead.name && (
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{lead.phone}</div>
+                          <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{lead.phone}</div>
                         )}
                       </td>
 
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span className={classBadge} style={{ fontSize: '0.7rem' }}>
+                          <span className={classBadge} style={{ fontSize: 'var(--fs-xs)' }}>
                             {lead.classification}
                           </span>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                             {lead.engagementScore} pts
                           </span>
                         </div>
@@ -268,33 +268,33 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                         {lead.crmLead ? (
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span className="badge badge-green" style={{ fontSize: '0.68rem' }}>
+                              <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)' }}>
                                 {lead.crmLead.funnelStage || 'Cliente'}
                               </span>
                               {lead.crmLead.totalSpent && lead.crmLead.totalSpent > 0 && (
-                                <span style={{ fontSize: '0.72rem', color: 'var(--accent-green)', fontWeight: 700 }}>
+                                <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-green)', fontWeight: 700 }}>
                                   R$ {Number(lead.crmLead.totalSpent || 0).toLocaleString('pt-BR')}
                                 </span>
                               )}
                             </div>
                             {lead.crmLead.email && (
-                              <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px' }}>
                                 {lead.crmLead.email}
                               </div>
                             )}
                           </div>
                         ) : (
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Não vinculado</span>
+                          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Não vinculado</span>
                         )}
                       </td>
 
                       <td style={{ padding: '12px 16px' }}>
-                        <span className={lead.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.7rem' }}>
+                        <span className={lead.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: 'var(--fs-xs)' }}>
                           {lead.status === 'ACTIVE' ? 'Ativo' : 'Saiu'}
                         </span>
                       </td>
 
-                      <td style={{ padding: '12px 16px', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
+                      <td style={{ padding: '12px 16px', color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
                         {new Date(lead.joinedAt).toLocaleDateString('pt-BR')}
                       </td>
 

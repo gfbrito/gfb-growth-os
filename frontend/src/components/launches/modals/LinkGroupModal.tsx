@@ -90,7 +90,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
                 background: !isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: !isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: !isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 cursor: 'pointer',
               }}
             >
@@ -106,7 +106,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
                 background: isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 cursor: 'pointer',
               }}
             >
@@ -114,22 +114,22 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </button>
           </div>
           {linkableReason && (
-            <p role="status" style={{ fontSize: '0.78rem', color: 'var(--accent-amber)', margin: 0 }}>
+            <p role="status" style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)', margin: 0 }}>
               {linkableReason}
             </p>
           )}
 
           {!isManual ? (
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+              <label style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
                 Selecione o Grupo Detectado
               </label>
               {loadingAvailable ? (
-                <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+                <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Buscando grupos do WhatsApp...
                 </div>
               ) : availableGroups.length === 0 ? (
-                <div style={{ padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+                <div style={{ padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Nenhum grupo não vinculado detectado na instância. Alterne para &quot;Inserir Manualmente&quot;.
                 </div>
               ) : (

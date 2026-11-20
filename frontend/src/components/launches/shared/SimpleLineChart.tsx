@@ -28,7 +28,7 @@ export function SimpleLineChart({
 
   if (!data || data.length === 0) {
     return (
-      <div style={{ height: `${height}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+      <div style={{ height: `${height}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
         Sem dados para exibir
       </div>
     );
@@ -125,7 +125,7 @@ export function SimpleLineChart({
             border: '1px solid var(--border-subtle)',
             padding: '4px 10px',
             borderRadius: '6px',
-            fontSize: '0.72rem',
+            fontSize: 'var(--fs-xs)',
             color: 'var(--white)',
             display: 'flex',
             gap: '6px',
@@ -139,7 +139,7 @@ export function SimpleLineChart({
       )}
 
       {/* Axis Labels */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--text-dim)', padding: `0 ${paddingX}px` }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', padding: `0 ${paddingX}px` }}>
         {data.map((item, idx) => {
           const showLabel = data.length <= 14 || idx % 2 === 0 || idx === data.length - 1;
           return (

@@ -59,7 +59,7 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
         borderColor: problems.length ? 'rgba(244, 63, 94, 0.35)' : undefined,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.82rem' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: 'var(--fs-md)' }}>
         {problems.length ? (
           problems.map((p) => (
             <span key={p} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-rose)' }}>

@@ -88,8 +88,8 @@ export function MessagesTab({ launch }: MessagesTabProps) {
         }}
       >
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Mensagens para os Grupos</h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Mensagens para os Grupos</h3>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>
             Envios em massa e agendamentos com intervalo anti-ban SendGate ({messages.length} mensagens no histórico).
           </p>
         </div>
@@ -152,10 +152,10 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span className={st.className} style={{ fontSize: '0.68rem' }}>
+                      <span className={st.className} style={{ fontSize: 'var(--fs-xs)' }}>
                         {st.label}
                       </span>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                         {msg.targetType === 'SELECTED_GROUPS'
                           ? `${(msg.selectedGroupIds || []).length} grupo(s)`
                           : `Todos os grupos (${groups.length})`}
@@ -163,12 +163,12 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.4, maxHeight: '60px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 'var(--fs-base)', color: '#e2e8f0', lineHeight: 1.4, maxHeight: '60px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {msg.content || msg.caption || `[Arquivo ${msg.type}]`}
                     </div>
 
                     {msg.statusReason && (
-                      <div style={{ fontSize: '0.72rem', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
                         {msg.statusReason}
                       </div>
                     )}
@@ -177,12 +177,12 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--white)', fontWeight: 600 }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--white)', fontWeight: 600 }}>
                       {msg.scheduledAt
                         ? new Date(msg.scheduledAt).toLocaleDateString('pt-BR') + ' ' + new Date(msg.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
                         : new Date(msg.createdAt).toLocaleDateString('pt-BR')}
                     </div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                       {isScheduled ? 'Programado' : msg.scheduledAt ? 'Agendado para' : 'Data de criação'}
                     </div>
                   </div>

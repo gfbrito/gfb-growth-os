@@ -100,12 +100,12 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
           </Field>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block' }}>
+            <label style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '8px', display: 'block' }}>
               Eventos Assinados
             </label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(0,0,0,0.25)', padding: '12px', borderRadius: '8px' }}>
               {allEvents.map((ev) => (
-                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--white)', cursor: 'pointer' }}>
+                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--white)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={events.includes(ev.id)}

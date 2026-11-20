@@ -52,7 +52,7 @@ export function CreateGroupsModal({
     <Modal open={isOpen} onClose={onClose} title="Criar Grupos em Lote" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <div id="cg-grp-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+            <div id="cg-grp-1" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Quantidade de Grupos a Criar
             </div>
             <div role="group" aria-labelledby="cg-grp-1" style={{ display: 'flex', gap: '8px' }}>
@@ -88,10 +88,10 @@ export function CreateGroupsModal({
           </div>
 
           <div style={{ background: 'rgba(0,0,0,0.25)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
               <Sparkles size={14} /> Prévia dos nomes que serão gerados:
             </div>
-            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: 'var(--fs-md)', color: 'var(--text-muted)', lineHeight: 1.6 }}>
               {previewNames.slice(0, 4).map((name, i) => (
                 <li key={i}>{name}</li>
               ))}

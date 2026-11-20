@@ -48,17 +48,17 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
             alignItems: 'center',
             justifyContent: 'center',
             fontWeight: 800,
-            fontSize: '0.85rem',
+            fontSize: 'var(--fs-base)',
             color: 'var(--white)',
           }}
         >
           {groupName.substring(0, 2).toUpperCase()}
         </div>
         <div style={{ flex: 1, overflow: 'hidden' }}>
-          <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#e9edef', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ fontSize: 'var(--fs-base)', fontWeight: 600, color: '#e9edef', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {groupName}
           </div>
-          <div style={{ fontSize: '0.7rem', color: '#8696a0' }}>mensagens criptografadas</div>
+          <div style={{ fontSize: 'var(--fs-xs)', color: '#8696a0' }}>mensagens criptografadas</div>
         </div>
       </div>
 
@@ -86,13 +86,13 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
             borderRadius: '10px 0 10px 10px',
             padding: '8px 10px 6px 10px',
             position: 'relative',
-            fontSize: '0.84rem',
+            fontSize: 'var(--fs-base)',
             lineHeight: 1.4,
             boxShadow: '0 1px 2px rgba(0,0,0,0.3)',
           }}
         >
           {/* Sender in group */}
-          <div style={{ fontSize: '0.72rem', fontWeight: 750, color: '#53bdeb', marginBottom: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: '#53bdeb', marginBottom: '4px' }}>
             {senderName}
           </div>
 
@@ -102,7 +102,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
               {data.mediaUrl ? (
                 <img src={data.mediaUrl} alt="" style={{ width: '100%', display: 'block', objectFit: 'cover' }} />
               ) : (
-                <div style={{ padding: '36px 0', textAlign: 'center', color: '#8696a0', fontSize: '0.78rem' }}>
+                <div style={{ padding: '36px 0', textAlign: 'center', color: '#8696a0', fontSize: 'var(--fs-sm)' }}>
                   [Foto / Imagem PNG]
                 </div>
               )}
@@ -136,7 +136,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
               <div style={{ flex: 1, height: '4px', background: 'rgba(255,255,255,0.2)', borderRadius: '2px' }}>
                 <div style={{ width: '35%', height: '100%', background: '#25D366', borderRadius: '2px' }} />
               </div>
-              <span style={{ fontSize: '0.68rem', color: '#8696a0' }}>0:42</span>
+              <span style={{ fontSize: 'var(--fs-xs)', color: '#8696a0' }}>0:42</span>
             </div>
           )}
 
@@ -144,20 +144,20 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(0,0,0,0.15)', padding: '8px', borderRadius: '6px', marginBottom: '6px' }}>
               <FileText size={22} color="#25D366" />
               <div style={{ flex: 1, overflow: 'hidden' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   documento-exclusivo.pdf
                 </div>
-                <div style={{ fontSize: '0.68rem', color: '#8696a0' }}>1.4 MB · PDF</div>
+                <div style={{ fontSize: 'var(--fs-xs)', color: '#8696a0' }}>1.4 MB · PDF</div>
               </div>
             </div>
           )}
 
           {data.type === 'POLL' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '6px' }}>
-              <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '2px' }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--fs-base)', marginBottom: '2px' }}>
                 {data.content || 'Pergunta da enquete'}
               </div>
-              <div style={{ fontSize: '0.68rem', color: '#8696a0', marginBottom: '4px' }}>Selecione uma opção</div>
+              <div style={{ fontSize: 'var(--fs-xs)', color: '#8696a0', marginBottom: '4px' }}>Selecione uma opção</div>
               {(data.pollOptions || []).map((opt, i) => (
                 <div
                   key={i}
@@ -168,7 +168,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
                     background: 'rgba(255,255,255,0.06)',
                     padding: '6px 10px',
                     borderRadius: '6px',
-                    fontSize: '0.78rem',
+                    fontSize: 'var(--fs-sm)',
                   }}
                 >
                   <Circle size={14} color="#8696a0" />
@@ -180,7 +180,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
 
           {/* Text body if present */}
           {data.type !== 'POLL' && previewText && (
-            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.84rem' }}>
+            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 'var(--fs-base)' }}>
               {previewText}
             </div>
           )}
@@ -192,7 +192,7 @@ export function WhatsAppPreview({ data, senderName = 'GFB Digital', groupName = 
               alignItems: 'center',
               justifyContent: 'flex-end',
               gap: '4px',
-              fontSize: '0.65rem',
+              fontSize: 'var(--fs-xs)',
               color: '#8696a0',
               marginTop: '4px',
             }}

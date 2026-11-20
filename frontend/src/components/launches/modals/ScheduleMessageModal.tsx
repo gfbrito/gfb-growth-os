@@ -98,7 +98,7 @@ export function ScheduleMessageModal({
 
               {/* Group Destination */}
               <div>
-                <div id="sm-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sm-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Grupos de Destino
                 </div>
                 <div role="group" aria-labelledby="sm-grp-1" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
@@ -112,7 +112,7 @@ export function ScheduleMessageModal({
                       background: targetType === 'ALL' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: targetType === 'ALL' ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                       color: targetType === 'ALL' ? 'var(--accent-green)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -129,7 +129,7 @@ export function ScheduleMessageModal({
                       background: targetType === 'SPECIFIC' ? 'rgba(6, 182, 212, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: targetType === 'SPECIFIC' ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                       color: targetType === 'SPECIFIC' ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -152,7 +152,7 @@ export function ScheduleMessageModal({
                     }}
                   >
                     {groups.map((g) => (
-                      <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--white)', cursor: 'pointer' }}>
+                      <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--white)', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={targetGroupIds.includes(g.id)}
@@ -167,7 +167,7 @@ export function ScheduleMessageModal({
 
               {/* Schedule Timing */}
               <div>
-                <div id="sm-grp-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sm-grp-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Agendamento
                 </div>
                 <div role="group" aria-labelledby="sm-grp-2" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
@@ -181,7 +181,7 @@ export function ScheduleMessageModal({
                       background: sendNow ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: sendNow ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                       color: sendNow ? 'var(--accent-green)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -198,7 +198,7 @@ export function ScheduleMessageModal({
                       background: !sendNow ? 'rgba(6, 182, 212, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: !sendNow ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                       color: !sendNow ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -221,7 +221,7 @@ export function ScheduleMessageModal({
 
             {/* Right: Realistic WhatsApp Preview */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Prévia ao Vivo no WhatsApp
               </span>
               <WhatsAppPreview

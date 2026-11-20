@@ -72,8 +72,8 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
             <ShieldAlert size={22} />
           </div>
           <div>
-            <h4 style={{ fontSize: '0.98rem', fontWeight: 750, color: 'var(--white)' }}>Políticas de Disparo Privado (1 a 1)</h4>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Políticas de Disparo Privado (1 a 1)</h4>
+            <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
               Dispare apenas para quem já entrou voluntariamente nos grupos. Delays inteligentes evitam bloqueios no chip.
             </p>
           </div>
@@ -129,27 +129,27 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span className={sendStatusLabel(msg.status).className} style={{ fontSize: '0.68rem' }}>
+                    <span className={sendStatusLabel(msg.status).className} style={{ fontSize: 'var(--fs-xs)' }}>
                       {sendStatusLabel(msg.status).label}
                     </span>
                     {(msg.deliveries || []).length > 0 && (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                         {(msg.deliveries || []).filter((d) => d.status === 'SENT').length} de {(msg.deliveries || []).length} enviados
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: 'var(--fs-base)', color: '#e2e8f0', lineHeight: 1.4 }}>
                     {msg.content}
                   </div>
                   {msg.statusReason && (
-                    <div style={{ fontSize: '0.72rem', color: msg.status === 'SENT' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: msg.status === 'SENT' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
                       {msg.statusReason}
                     </div>
                   )}
                 </div>
               </div>
 
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', textAlign: 'right' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textAlign: 'right' }}>
                 {new Date(msg.createdAt).toLocaleDateString('pt-BR')}{' '}
                 {new Date(msg.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
               </div>
