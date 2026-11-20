@@ -13,7 +13,7 @@ import { env } from "../../config/env.js";
 async function activePixel(pixelKey: string) {
   const pixel = await prisma.clientPixel.findUnique({
     where: { pixelKey },
-    select: { pixelId: true, pixelKey: true, isActive: true, clientId: true },
+    select: { pixelId: true, pixelKey: true, isActive: true, clientId: true, firePageView: true },
   });
   return pixel?.isActive ? pixel : null;
 }
@@ -33,7 +33,7 @@ export async function serveSnippet(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const script = generateSnippet(pixel.pixelKey, pixel.pixelId, trackingBaseUrl({ PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL, API_BASE_URL: env.API_BASE_URL }));
+    const script = generateSnippet(pixel.pixelKey, pixel.pixelId, trackingBaseUrl({ PUBLIC_BASE_URL: process.env.PUBLIC_BASE_URL, API_BASE_URL: env.API_BASE_URL }), { firePageView: pixel.firePageView });
 
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600"); // Cache 1 hour

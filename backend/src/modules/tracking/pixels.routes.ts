@@ -2,8 +2,9 @@
  * Pixels do site por cliente (ClientPixel, TRK-3): criar, editar, ativar/desativar e copiar o snippet.
  *
  *   GET   /api/clients/:id/pixels
- *   POST  /api/clients/:id/pixels               { pixelId, capiToken, testCode? }
- *   PATCH /api/clients/:id/pixels/:pixelRowId   { pixelId?, capiToken?, testCode?, isActive? }
+ *   POST  /api/clients/:id/pixels               { pixelId, capiToken, testCode?, firePageView? }
+ *   PATCH /api/clients/:id/pixels/:pixelRowId   { pixelId?, capiToken?, testCode?, isActive?, firePageView? }
+ * firePageView (TRK-10, default true): false quando o site já tem o pixel base da Meta.
  *
  * Só OWNER/ADMIN (o access.ts já nega /api/clients/:id/* aos papéis restritos; aqui é a segunda trava).
  * O token CAPI nunca volta para a tela: só mascarado (••••1234). Ele é cifrado em repouso pela extensão
@@ -22,14 +23,14 @@ const router = wrapAsyncRouter(Router({ caseSensitive: true }));
 const DATASET_RE = /^\d{5,25}$/;
 const TEST_CODE_RE = /^[A-Za-z0-9_-]{1,50}$/;
 
-type PixelRow = { id: string; pixelId: string; pixelKey: string; capiToken: string; testCode: string | null; isActive: boolean; createdAt: Date };
+type PixelRow = { id: string; pixelId: string; pixelKey: string; capiToken: string; testCode: string | null; isActive: boolean; firePageView: boolean; createdAt: Date };
 
 /** Valida o corpo. `partial` = PATCH (campos ausentes ficam como estão). Pura. */
 export function parsePixelInput(
   body: Record<string, unknown>,
   partial: boolean
-): { ok: true; data: { pixelId?: string; capiToken?: string; testCode?: string | null; isActive?: boolean } } | { ok: false; error: string } {
-  const data: { pixelId?: string; capiToken?: string; testCode?: string | null; isActive?: boolean } = {};
+): { ok: true; data: { pixelId?: string; capiToken?: string; testCode?: string | null; isActive?: boolean; firePageView?: boolean } } | { ok: false; error: string } {
+  const data: { pixelId?: string; capiToken?: string; testCode?: string | null; isActive?: boolean; firePageView?: boolean } = {};
   if (body.pixelId !== undefined || !partial) {
     const v = typeof body.pixelId === "string" ? body.pixelId.trim() : typeof body.pixelId === "number" ? String(body.pixelId) : "";
     if (!DATASET_RE.test(v)) return { ok: false, error: "Id do pixel (dataset) inválido: só números, de 5 a 25 dígitos." };
@@ -52,6 +53,10 @@ export function parsePixelInput(
     if (typeof body.isActive !== "boolean") return { ok: false, error: "isActive deve ser verdadeiro ou falso." };
     data.isActive = body.isActive;
   }
+  if (body.firePageView !== undefined) {
+    if (typeof body.firePageView !== "boolean") return { ok: false, error: "firePageView deve ser verdadeiro ou falso." };
+    data.firePageView = body.firePageView;
+  }
   return { ok: true, data };
 }
 
@@ -70,6 +75,7 @@ function serialize(p: PixelRow, base: string, stats?: { lastEventAt: Date | null
     testCode: p.testCode,
     testCodeActive: !!p.testCode,
     isActive: p.isActive,
+    firePageView: p.firePageView,
     createdAt: p.createdAt,
     snippetUrl: `${base}/s/${p.pixelKey}.js`,
     snippetTag: snippetTag(base, p.pixelKey),
@@ -139,7 +145,7 @@ router.post("/api/clients/:id/pixels", async (req: Request, res: Response) => {
     return;
   }
   const created = await prisma.clientPixel.create({
-    data: { clientId: client.id, pixelId: d.pixelId!, capiToken: d.capiToken!, testCode: d.testCode ?? null, isActive: d.isActive ?? true, pixelKey: generatePixelKey() },
+    data: { clientId: client.id, pixelId: d.pixelId!, capiToken: d.capiToken!, testCode: d.testCode ?? null, isActive: d.isActive ?? true, firePageView: d.firePageView ?? true, pixelKey: generatePixelKey() },
   });
   await audit(req, client.id, `pixel:${created.pixelId}`, null, `criado${created.testCode ? ` (código de teste ${created.testCode})` : ""}`);
   res.status(201).json({ pixel: serialize(created, baseUrl(req)) });
@@ -172,6 +178,7 @@ router.patch("/api/clients/:id/pixels/:pixelRowId", async (req: Request, res: Re
   if (d.capiToken !== undefined) await audit(req, client.id, `${label}.capiToken`, maskToken(existing.capiToken), maskToken(d.capiToken));
   if (d.testCode !== undefined && d.testCode !== existing.testCode) await audit(req, client.id, `${label}.testCode`, existing.testCode, d.testCode);
   if (d.isActive !== undefined && d.isActive !== existing.isActive) await audit(req, client.id, `${label}.isActive`, String(existing.isActive), String(d.isActive));
+  if (d.firePageView !== undefined && d.firePageView !== existing.firePageView) await audit(req, client.id, `${label}.firePageView`, String(existing.firePageView), String(d.firePageView));
   res.json({ pixel: serialize(updated, baseUrl(req)) });
 });
 

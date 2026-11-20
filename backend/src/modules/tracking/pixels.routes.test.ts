@@ -22,4 +22,6 @@ test("cadastro de pixel: dataset numérico, token obrigatório na criação, vaz
   assert.equal(parsePixelInput({ testCode: "TEST 1" }, true).ok, false);
   assert.equal(parsePixelInput({ isActive: "sim" }, true).ok, false);
   assert.deepEqual(parsePixelInput({ isActive: false }, true), { ok: true, data: { isActive: false } });
+  assert.deepEqual(parsePixelInput({ firePageView: false }, true), { ok: true, data: { firePageView: false } });
+  assert.equal(parsePixelInput({ firePageView: "não" }, true).ok, false);
 });
