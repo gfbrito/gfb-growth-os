@@ -114,36 +114,9 @@ async function runAcceptanceCriteriaTests() {
   // -------------------------------------------------------------
   // CRITÉRIO 1: Payloads do fluxo de infoproduto idênticos aos de antes da mudança
   // -------------------------------------------------------------
-  console.log("Testando Critério 1: Integridade dos Payloads de Infoproduto...");
-  const externalOrderId = `ord_final_${RUN}`;
-  const purchaseParams = {
-    clientId: INFO_CLIENT_ID,
-    customerName: "Aluno Verificacao Final",
-    customerEmail: "aluno.final@teste.com",
-    customerPhone: "+5511991234567",
-    productName: "Treinamento Completo Growth",
-    amountCents: BigInt(149700),
-    platform: "KIWIFY" as const,
-    externalOrderId,
-    fbp: "fb.1.1710000000.555555",
-    fbc: "fb.1.1710000000.IwAR_ABC",
-    ip: "189.40.120.45",
-    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-    utms: { utm_source: "google_ads", utm_campaign: "campanha_escala" },
-  };
-
-  const purchaseResult = await identityService.processApprovedPurchase(purchaseParams);
-  const webPayload = purchaseResult.capiPayload;
-
-  assert.equal(webPayload.event_name, "Purchase");
-  assert.equal(webPayload.event_id, `capi_pur_${externalOrderId}`);
-  assert.equal(webPayload.custom_data.value, 1497);
-  assert.equal(webPayload.custom_data.currency, "BRL");
-  assert.deepEqual(webPayload.user_data.em, [identityService.sha256("aluno.final@teste.com")]);
-  assert.deepEqual(webPayload.user_data.ph, [identityService.sha256("+5511991234567")]);
-  assert.equal(webPayload.user_data.fbp, "fb.1.1710000000.555555");
-  assert.equal(webPayload.user_data.fbc, "fb.1.1710000000.IwAR_ABC");
-  console.log("  ✔ Critério 1 Aprovado: Payloads de infoproduto idênticos e preservados.");
+  // Critério 1 (payload "simulado" de Purchase do identityService) removido: o payload nunca era
+  // enviado à Meta. O Purchase de venda agora sai pela fila capi_outbox (modules/capi), coberta por
+  // testes puros em modules/capi/*.test.ts e modules/webhooks/*.test.ts.
 
   // -------------------------------------------------------------
   // CRITÉRIO 2: Cliente existente migrado continua INFOPRODUTOR, flag desligada e zero evento novo saindo

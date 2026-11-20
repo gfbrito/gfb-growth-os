@@ -18,6 +18,11 @@ import { leadOriginCaptureService, websiteClickTrackerService } from "./whatsapp
 import { conversionRouterService } from "./conversionRouter.service.js";
 import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
 import { canAccessClient, isScopedUser } from "../../middlewares/access.js";
+import { identityService } from "../../services/identityService.js";
+import { normalizePhoneE164 } from "../../utils/phone.js";
+import { centsToBigInt } from "../../utils/money.js";
+import { recordSaleTx } from "../crm/sales.service.js";
+import { resolveMetaTarget, describeMetaTargets } from "../capi/metaTarget.js";
 
 /**
  * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
@@ -74,12 +79,14 @@ export async function listConversionRules(req: Request, res: Response): Promise<
       wabaAccountId: client.wabaAccountId,
       wabaDatasetId: client.wabaDatasetId,
       stages: client.stages && client.stages.length > 0 ? client.stages : DEFAULT_STAGES,
+      // Alvo da Meta resolvido (sem token): mostra por que o modo real está ou não liberado (SA-6)
+      metaTargets: await describeMetaTargets(client.id),
     },
   });
 }
 
 export async function createConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
 
   // CLIENT_ATTENDANT não edita regras
   if (userGrowthRole === "CLIENT_ATTENDANT") {
@@ -135,7 +142,7 @@ export async function createConversionRule(req: Request, res: Response): Promise
 }
 
 export async function updateConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não possuem permissão para editar regras." });
     return;
@@ -178,7 +185,7 @@ export async function updateConversionRule(req: Request, res: Response): Promise
 }
 
 export async function deleteConversionRule(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não possuem permissão para excluir regras." });
     return;
@@ -210,7 +217,7 @@ export async function listReviewQueue(req: Request, res: Response): Promise<void
 }
 
 export async function approveReviewQueueItem(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   if (userGrowthRole === "CLIENT_ATTENDANT") {
     res.status(403).json({ error: "Atendentes não podem aprovar vendas na fila de revisão." });
     return;
@@ -321,7 +328,7 @@ export async function listAuditLogs(req: Request, res: Response): Promise<void> 
 }
 
 export async function updateConversionSettings(req: Request, res: Response): Promise<void> {
-  const userGrowthRole = (req.user as any)?.growthRole || "MASTER_AGENCY";
+  const userGrowthRole = (req.user as any)?.growthRole;
   const { businessType, conversionTrackingEnabled, simulationMode, wabaAccountId, wabaDatasetId } = req.body;
   const clientId = effectiveClientId(req, req.body.clientId);
 
@@ -362,12 +369,26 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
       res.status(403).json({ error: "Apenas a agência (MASTER_AGENCY) pode alternar o Modo Simulação." });
       return;
     }
-    data.simulationMode = simulationMode;
+    // Modo real só com alvo da Meta resolvido (pixel ou WABA com token do cliente): BUG-1, DRIFT-12
+    if (simulationMode === false) {
+      const [web, waba] = await Promise.all([resolveMetaTarget(client.id, "web"), resolveMetaTarget(client.id, "waba")]);
+      if (!web.ok && !waba.ok) {
+        res.status(409).json({ error: `Não dá para sair do modo simulação: ${web.reason} ${waba.reason}`.trim(), code: "META_TARGET_MISSING" });
+        return;
+      }
+    }
+    data.simulationMode = Boolean(simulationMode);
   }
 
   if (conversionTrackingEnabled !== undefined) data.conversionTrackingEnabled = conversionTrackingEnabled;
   if (wabaAccountId !== undefined) data.wabaAccountId = wabaAccountId;
   if (wabaDatasetId !== undefined) data.wabaDatasetId = wabaDatasetId;
+
+  // Quem mudou o quê (AUTO-7)
+  const audits = (["businessType", "simulationMode", "conversionTrackingEnabled", "wabaAccountId", "wabaDatasetId"] as const)
+    .filter((f) => data[f] !== undefined && String(data[f]) !== String((client as any)[f]))
+    .map((f) => ({ clientId: client.id, userId: req.user?.id ?? null, userName: req.user?.name ?? null, field: f, before: (client as any)[f] === null ? null : String((client as any)[f]), after: data[f] === null ? null : String(data[f]) }));
+  if (audits.length) await prisma.conversionConfigAudit.createMany({ data: audits });
 
   // Todas as validações acontecem antes de qualquer escrita; grava tudo de uma vez
   const updated =
@@ -465,35 +486,22 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
       return;
     }
 
-    const cleanPhone = phone.replace(/\D/g, "");
-    const e164Phone = cleanPhone.startsWith("55") ? `+${cleanPhone}` : `+55${cleanPhone}`;
-
-    // 1. Localiza ou cria o lead
-    let lead = await prisma.lead.findFirst({
-      where: { clientId, phone: e164Phone },
-      orderBy: { createdAt: "asc" },
-    });
-    if (!lead) {
-      const now = nowIso();
-      lead = await prisma.lead.create({
-        data: {
-          id: `lead_wa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          clientId,
-          name: contactName || "Novo Lead WhatsApp",
-          email: `${cleanPhone}@lead.whatsapp.com`,
-          phone: e164Phone,
-          temperature: "WARM",
-          stage: "LEAD",
-          rfmPoints: 10,
-          totalSpentCents: BigInt(0),
-          purchaseCount: 0,
-          lastSeen: now,
-          currentCycle: 1,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
+    if (!normalizePhoneE164(phone)) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
     }
+
+    // 1. Localiza ou cria o lead pelo ponto único (telefone normalizado, lock por contato; SA-3).
+    // Sem e-mail inventado: contato do WhatsApp fica com e-mail vazio.
+    const lead = await prisma.$transaction(async (tx) => {
+      const { lead: l } = await identityService.resolveOrCreateLeadTx(tx, {
+        clientId,
+        name: typeof contactName === "string" && contactName.trim() ? contactName.trim().slice(0, 120) : undefined,
+        phone,
+        sourceTag: "WhatsApp",
+      });
+      return l.currentCycle ? l : tx.lead.update({ where: { id: l.id }, data: { currentCycle: 1 } });
+    });
 
     // 2. Captura e congela a origem na primeira mensagem (CTWA vs Clique no Site vs Sem Identificador)
     const origin = await leadOriginCaptureService.captureAndLockOrigin(lead, {
@@ -534,11 +542,16 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
 // 6. BOTÃO "MARCAR VENDA" NO ATENDIMENTO
 // ==========================================
 
+/**
+ * "Marcar venda" no atendimento: o Order é a fonte única de venda (SA-5). Cria o pedido (soma no LTV
+ * pelo mesmo helper das outras vendas) e dispara a regra Purchase do cliente.
+ */
 export async function markManualSale(req: Request, res: Response): Promise<void> {
-  const { leadId, amountCents } = req.body;
+  const { leadId } = req.body;
   const clientId = effectiveClientId(req, req.body.clientId);
+  const amountCents = centsToBigInt(req.body.amountCents);
 
-  if (!leadId || !amountCents || BigInt(amountCents) <= BigInt(0)) {
+  if (!leadId || amountCents === null || amountCents <= 0n) {
     res.status(400).json({ error: "leadId e amountCents maior que zero são obrigatórios" });
     return;
   }
@@ -555,41 +568,39 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
   }
 
   const [purchaseRule] = await listClientRules(client, { metaEvent: "Purchase", isActive: true });
-
   if (!purchaseRule) {
     res.status(400).json({ error: "Nenhuma regra mapeada para Purchase ativa neste cliente." });
     return;
   }
 
   const cycle = lead.currentCycle || 1;
-  const valBigInt = BigInt(amountCents);
+  const { order } = await prisma.$transaction((tx) =>
+    recordSaleTx(tx, {
+      clientId: client.id,
+      leadId: lead.id,
+      productName: purchaseRule.name,
+      amountCents,
+      status: "CONFIRMED",
+      platform: "WHATSAPP",
+      capiStatus: "NOT_SENT",
+    })
+  );
 
-  // Marcar venda manual confirma a venda imediatamente
-  const dispatchResult = await conversionRouterService.routeAndDispatch({
-    client,
-    lead,
-    rule: purchaseRule,
-    cycle,
-    amountCents: valBigInt,
-  });
+  // Trava da regra antes do envio (mesma do motor); o envio vai pela fila da Meta
+  const claimed = await registerDispatchedRule(lead.id, purchaseRule.id, cycle);
+  const dispatchResult = claimed
+    ? await conversionRouterService.routeAndDispatch({ client, lead, rule: purchaseRule, cycle, amountCents })
+    : { reason: "ALREADY_DISPATCHED_IN_CYCLE" };
 
-  await registerDispatchedRule(lead.id, purchaseRule.id, cycle);
-
-  // Incremento atômico de compras/valor + etapa e ciclo numa única escrita
   const updatedLead = await prisma.lead.update({
     where: { id: lead.id },
-    data: {
-      stage: "BUYER",
-      purchaseCount: { increment: 1 },
-      totalSpentCents: { increment: valBigInt },
-      ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}),
-      updatedAt: nowIso(),
-    },
+    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: nowIso() },
   });
 
   res.json({
     success: true,
     message: "Venda marcada com sucesso!",
+    orderId: order.id,
     dispatchResult,
     lead: {
       id: updatedLead.id,

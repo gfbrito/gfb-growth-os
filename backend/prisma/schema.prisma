@@ -227,6 +227,14 @@ model Client {
   wabaDatasetId             String?  @map("waba_dataset_id")
   stages                    String[] @default([])
 
+  // ---- Webhooks de venda (Kiwify/Hotmart/Eduzz): /api/webhooks/<plataforma>?client=<id>&key=<segredo> ----
+  /// Segredo do cliente que vai na URL do webhook (gerado/regenerado na tela do CRM)
+  salesWebhookSecret        String?  @unique @map("sales_webhook_secret")
+  /// Verificação oficial de cada plataforma: token da Kiwify (assinatura HMAC), hottok da Hotmart, chave da Eduzz
+  kiwifyWebhookToken        String?  @map("kiwify_webhook_token")
+  hotmartHottok             String?  @map("hotmart_hottok")
+  eduzzWebhookKey           String?  @map("eduzz_webhook_key")
+
   isActive  Boolean @default(true) @map("is_active")
   createdAt String  @map("created_at")
   updatedAt String  @map("updated_at")
@@ -234,6 +242,8 @@ model Client {
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      ClientMember[]
   pixels       ClientPixel[]
+  leads        Lead[]
+  orders       Order[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -386,14 +396,20 @@ model Lead {
   fbp               String?
   fbc               String?
   currentCycle      Int?     @map("current_cycle")
+  /// Base legal do tratamento (LGPD-10): CONTRATO | CONSENTIMENTO | LEGITIMO_INTERESSE
+  legalBasis        String?  @map("legal_basis")
+  /// Quando o consentimento/base foi registrado (ISO UTC)
+  consentAt         String?  @map("consent_at")
   createdAt         String?  @map("created_at")
   updatedAt         String?  @map("updated_at")
 
   identities LeadIdentity[]
+  client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId, email])
   @@index([clientId, phone])
   @@index([clientId, temperature])
+  @@index([clientId, createdAt(sort: Desc)])
   @@map("leads")
 }
 
@@ -489,11 +505,16 @@ model Order {
   capiStatus        String  @default("PENDING") @map("capi_status")
   // ---- Campos de integração (webhooks Kiwify/Hotmart/Eduzz) ----
   leadId            String? @map("lead_id")
-  platformOrderId   String? @map("platform_order_id")
+  /// Id do pedido na plataforma (manual/CSV: id próprio). Obrigatório: é a chave de idempotência (DB-11)
+  platformOrderId   String  @map("platform_order_id")
+  /// Líquido do produtor (bruto fica em grossAmountCents)
   netAmountCents    BigInt? @map("net_amount_cents")
+  currency          String  @default("BRL")
   paymentMethod     String? @map("payment_method")
   capiIdxMatched    String? @map("capi_idx_matched")
   capiFbTraceId     String? @map("capi_fb_trace_id")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@unique([clientId, platform, platformOrderId])
   @@index([clientId, createdAt])
@@ -900,6 +921,21 @@ model ConversionReviewQueueItem {
   @@map("conversion_review_queue")
 }
 
+/// Quem mudou o quê na configuração de conversões do cliente (AUTO-7): modo simulação, rastreamento, tipo de negócio, WABA.
+model ConversionConfigAudit {
+  id        String   @id @default(cuid())
+  clientId  String   @map("client_id")
+  userId    String?  @map("user_id")
+  userName  String?  @map("user_name")
+  field     String
+  before    String?
+  after     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([clientId, createdAt])
+  @@map("conversion_config_audits")
+}
+
 /// Antigo mockDb.dispatchedRuleTracker (Set) — restrição única leadId+ruleId+cycle.
 model DispatchedRule {
   leadId    String   @map("lead_id")
@@ -1127,6 +1163,41 @@ model EventRaw {
   @@index([eventId, eventName, pixelKey])
   @@index([capiStatus, createdAt])
   @@map("events_raw")
+}
+
+/// Fila única de envio à API de Conversões da Meta (SA-1): vendas, eventos do site e conversões do
+/// WhatsApp. Mesmo padrão de ads_lead_stage_events (status, tentativas, próximo horário, aluguel).
+/// O token não é gravado: é resolvido no envio (modules/capi/metaTarget.ts).
+model CapiOutbox {
+  id          String    @id @default(cuid())
+  clientId    String    @map("client_id")
+  /// web | waba (alvo resolvido por resolveMetaTarget)
+  kind        String
+  /// ORDER | EVENT_RAW | CONVERSION (quem recebe o resultado do envio)
+  source      String
+  sourceId    String    @map("source_id")
+  /// event_id enviado à Meta (deduplicação lá): estável entre reenvios
+  eventId     String    @map("event_id")
+  eventName   String    @map("event_name")
+  /// Evento pronto (user_data já em hash), sem token
+  payload     Json
+  /// Dataset fixo (ex.: pixel do snippet); null = o do cliente para o `kind`
+  datasetId   String?   @map("dataset_id")
+  /// PENDING | SENT | ERROR (com nextAt = vai tentar de novo; sem nextAt = final)
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  nextAt      DateTime? @map("next_at") @db.Timestamptz(3)
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  error       String?
+  traceId     String?   @map("trace_id")
+  /// Hora do evento (event_time); a Meta recusa mais de 7 dias
+  eventTime   DateTime  @map("event_time") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([clientId, eventId])
+  @@index([status, nextAt])
+  @@index([source, sourceId])
+  @@map("capi_outbox")
 }
 
 model CheckoutIntent {
@@ -1468,6 +1539,8 @@ model AdsLead {
   disqualifyNote   String?   @map("disqualify_note")
   saleValue        Decimal?  @map("sale_value") @db.Decimal(14, 2)
   saleCurrency     String?   @map("sale_currency")
+  /// Contato do CRM (leads.id) ligado a este lead de anúncio (SA-4). Preenchido quando chega a VENDA.
+  crmLeadId        String?   @map("crm_lead_id")
 
   @@id([clientId, id])
   @@index([clientId, stage, createdTime(sort: Desc)])
@@ -1475,6 +1548,7 @@ model AdsLead {
   @@index([clientId, adAccountId, createdTime(sort: Desc)])
   @@index([clientId, formId])
   @@index([notifiedAt])
+  @@index([clientId, crmLeadId])
   @@map("ads_leads")
 }
 

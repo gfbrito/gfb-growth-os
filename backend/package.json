@@ -7,8 +7,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --import tsx --test $(find src -name '*.test.ts' ! -name characterization.test.ts ! -name conversion.test.ts | sort)",
-    "test:db": "ALLOW_DB_TESTS=1 tsx src/modules/capi/characterization.test.ts && ALLOW_DB_TESTS=1 tsx src/modules/conversions/conversion.test.ts",
+    "test": "node --import tsx --test $(find src -name '*.test.ts' ! -name conversion.test.ts | sort)",
+    "test:db": "ALLOW_DB_TESTS=1 tsx src/modules/conversions/conversion.test.ts",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "prisma:generate": "prisma generate",

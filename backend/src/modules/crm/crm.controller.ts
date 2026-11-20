@@ -5,7 +5,29 @@ import type { MockCrmSettings } from "../../services/domainTypes.js";
 import { csvImporterService } from "../../services/csvImporterService.js";
 import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { hasModule, isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { eraseClientData, eraseSubject, exportSubject, maskCpf } from "./privacy.service.js";
+import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
+import { reaisToCents } from "../../utils/money.js";
+import { normalizePhoneE164 } from "../../utils/phone.js";
+import { identityService } from "../../services/identityService.js";
+import { recordSaleTx } from "./sales.service.js";
+import { brtMonthDay, salesPeriodStart } from "./salesPeriod.js";
+
+const CSV_MAX_ROWS_PER_REQUEST = 1000;
+
+export const LEGAL_BASES = ["CONTRATO", "CONSENTIMENTO", "LEGITIMO_INTERESSE"] as const;
+type LegalBasis = (typeof LEGAL_BASES)[number];
+const isLegalBasis = (v: unknown): v is LegalBasis => typeof v === "string" && (LEGAL_BASES as readonly string[]).includes(v);
+
+/** Agência irrestrita (OWNER/ADMIN). */
+function isFullAccess(req: Request): boolean {
+  return !!req.user && !isScopedUser(req.user) && isUnrestrictedRole((req.user as any).role);
+}
+
+/** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
+const MANUAL_SALE_STATUSES = ["CONFIRMED", "PENDING"];
+const MANUAL_SALE_PLATFORMS = ["GENERIC", "KIWIFY", "HOTMART", "EDUZZ", "MANUAL"];
 
 /**
  * Usuário restrito (CLIENT, COLLABORATOR e GESTOR com clientes atribuídos) fica
@@ -35,15 +57,25 @@ function getWriteClientId(req: Request, bodyClientId?: string): string {
   return bodyClientId;
 }
 
+/**
+ * Papéis dentro do módulo (IAM-2): o atendente (COLLABORATOR → CLIENT_ATTENDANT) opera leads e vendas,
+ * mas não exclui, não exporta, não importa e não configura.
+ */
+function isAttendant(req: Request): boolean {
+  return (req.user as any)?.growthRole === "CLIENT_ATTENDANT";
+}
+
+function denyAttendant(req: Request, res: Response, what: string): boolean {
+  if (!isAttendant(req)) return false;
+  res.status(403).json({ error: `Atendentes não podem ${what}.`, code: "ATTENDANT_DENIED" });
+  return true;
+}
+
 /** Registro de outro cliente vira "não encontrado" para usuário restrito. */
 function outOfScope(req: Request, recordClientId: string | null | undefined): boolean {
   return isClientUser(req) && recordClientId !== (req.user as any)?.clientId;
 }
 
-function normalizeLeadPhone(phone: any): string {
-  const digitsOnly = String(phone).replace(/\D/g, "");
-  return String(phone).startsWith("+") ? String(phone) : `+${digitsOnly}`;
-}
 
 export async function listLeads(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
@@ -60,27 +92,34 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
       { name: { contains: q, mode: "insensitive" } },
       { email: { contains: q, mode: "insensitive" } },
       { phone: { contains: q } },
-      { cpf: { contains: q } },
+      // Busca por CPF só para a agência (quem vê o CPF completo)
+      ...(isScopedUser(req.user) ? [] : [{ cpf: { contains: q } }]),
     ];
   }
 
-  let leads = await prisma.lead.findMany({
-    where,
-    orderBy: { createdAt: { sort: "desc", nulls: "last" } },
-  });
+  // Tag no banco (antes era filtrada em memória)
+  if (tag) where.tags = { has: String(tag).trim() };
 
-  // Tag: busca parcial case-insensitive dentro do array (feita em memória)
-  if (tag) {
-    const t = String(tag).toLowerCase();
-    leads = leads.filter((l) => l.tags && l.tags.some((lt) => lt.toLowerCase().includes(t)));
-  }
+  // Paginação (DB-2, PERF-3): no máximo 200 por página; total por count
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const [leads, total] = await Promise.all([
+    prisma.lead.findMany({ where, orderBy: [{ createdAt: { sort: "desc", nulls: "last" } }, { id: "desc" }], take: limit, skip: offset }),
+    prisma.lead.count({ where }),
+  ]);
 
+  // LGPD-5: CPF mascarado para quem não é agência irrestrita; nascimento, endereço e campos extras só
+  // para quem opera o CRM (atendente e quem entra só pelo módulo WhatsApp não recebem).
+  const full = !isScopedUser(req.user);
+  const seesProfile = full || (!isAttendant(req) && hasModule(req.user as any, clientId, ["crm"]));
   const enriched = leads.map((l) => ({
     ...l,
+    cpf: full ? l.cpf : maskCpf(l.cpf),
+    ...(seesProfile ? {} : { birthDate: null, address: null, customFields: null }),
     totalSpent: Number(l.totalSpentCents) / 100,
   }));
 
-  res.json({ leads: enriched, total: enriched.length });
+  res.json({ leads: enriched, total, limit, offset });
 }
 
 export async function createLead(req: Request, res: Response): Promise<void> {
@@ -108,34 +147,52 @@ export async function createLead(req: Request, res: Response): Promise<void> {
 
     const clientId = getWriteClientId(req, bodyClientId);
     const now = nowIso();
+    if (!normalizePhoneE164(String(phone))) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
+    }
 
-    const lead = await prisma.lead.create({
-      data: {
-        id: genId("lead"),
+    // Contato só nasce pelo identityService (lock, telefone normalizado, SA-3). Já existe → 409 com o id,
+    // sem mesclar em silêncio.
+    const contactOr = identityService.contactFilter(String(email), String(phone), { email: "email", phone: "phone" });
+    const dup = contactOr.length ? await prisma.lead.findFirst({ where: { clientId, OR: contactOr }, select: { id: true, name: true } }) : null;
+    if (dup) {
+      res.status(409).json({ error: `Já existe um lead com este e-mail ou telefone (${dup.name}).`, leadId: dup.id });
+      return;
+    }
+    const outcome = await prisma.$transaction(async (tx) => {
+      const { lead: base, created } = await identityService.resolveOrCreateLeadTx(tx, {
         clientId,
-        name,
-        email: String(email).trim().toLowerCase(),
-        secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails : [],
-        phone: normalizeLeadPhone(phone),
-        cpf: cpf ?? null,
-        birthDate: birthDate ?? null,
-        address: address !== undefined && address !== null ? toJson(address) : undefined,
-        temperature,
-        stage,
-        rfmPoints: 50,
-        totalSpentCents: BigInt(0),
-        purchaseCount: 0,
-        lastSeen: now,
-        firstSeen: now,
-        attributionSource: "Cadastro Manual",
-        tags: Array.isArray(tags) ? tags : [],
-        origin,
-        whatsappOptOut: false,
-        customFields: toJson(customFields ?? {}),
-        createdAt: now,
-        updatedAt: now,
-      },
+        name: String(name),
+        email: String(email),
+        phone: String(phone),
+        cpf: cpf ? String(cpf) : undefined,
+        sourceTag: "Cadastro Manual",
+        legalBasis: isLegalBasis(req.body.legalBasis) ? req.body.legalBasis : undefined,
+      });
+      if (!created) return { conflict: base.id } as const;
+      const lead = await tx.lead.update({
+        where: { id: base.id },
+        data: {
+          secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails : [],
+          birthDate: birthDate ?? null,
+          address: address !== undefined && address !== null ? toJson(address) : undefined,
+          temperature,
+          stage,
+          tags: Array.isArray(tags) ? tags : [],
+          origin,
+          whatsappOptOut: false,
+          customFields: toJson(customFields ?? {}),
+          updatedAt: now,
+        },
+      });
+      return { lead } as const;
     });
+    if ("conflict" in outcome) {
+      res.status(409).json({ error: "Já existe um lead com este e-mail ou telefone.", leadId: outcome.conflict });
+      return;
+    }
+    const lead = outcome.lead;
 
     res.status(201).json({ lead: { ...lead, totalSpent: 0 } });
   } catch (err: any) {
@@ -172,7 +229,14 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (name !== undefined) data.name = name;
   if (email !== undefined) data.email = String(email).trim().toLowerCase();
   if (secondaryEmails !== undefined) data.secondaryEmails = secondaryEmails;
-  if (phone !== undefined) data.phone = normalizeLeadPhone(phone);
+  if (phone !== undefined) {
+    const norm = normalizePhoneE164(String(phone ?? ""));
+    if (phone && !norm) {
+      res.status(400).json({ error: "Telefone inválido" });
+      return;
+    }
+    data.phone = norm;
+  }
   if (cpf !== undefined) data.cpf = cpf;
   if (birthDate !== undefined) data.birthDate = birthDate;
   if (address !== undefined) data.address = address === null ? Prisma.DbNull : toJson(address);
@@ -181,8 +245,16 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (tags !== undefined) data.tags = tags;
   if (origin !== undefined) data.origin = origin;
   if (whatsappOptOut !== undefined) {
-    data.whatsappOptOut = whatsappOptOut;
-    if (whatsappOptOut) data.whatsappOptOutAt = nowIso();
+    data.whatsappOptOut = Boolean(whatsappOptOut);
+    data.whatsappOptOutAt = whatsappOptOut ? nowIso() : null;
+  }
+  if (req.body.legalBasis !== undefined) {
+    if (req.body.legalBasis !== null && !isLegalBasis(req.body.legalBasis)) {
+      res.status(400).json({ error: "Base legal inválida" });
+      return;
+    }
+    data.legalBasis = req.body.legalBasis;
+    data.consentAt = req.body.legalBasis ? nowIso() : null;
   }
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
   data.updatedAt = nowIso();
@@ -192,66 +264,108 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   res.json({ lead: { ...lead, totalSpent: Number(lead.totalSpentCents) / 100 } });
 }
 
+/**
+ * Exclusão do titular (LGPD-1): apaga ou anonimiza o contato em todas as tabelas com cópia dos
+ * dados (pedidos ficam anonimizados por obrigação fiscal). Irreversível.
+ */
 export async function deleteLead(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "excluir leads")) return;
   const id = String(req.params.id);
-  const { count } = await prisma.lead.deleteMany({
-    where: { id, ...(isClientUser(req) ? { clientId: (req.user as any)?.clientId || "__none__" } : {}) },
-  });
-
-  if (count === 0) {
+  const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
+  if (!lead || outOfScope(req, lead.clientId)) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
+  const counts = await eraseSubject(lead.clientId, id);
+  if (!counts) {
+    res.status(404).json({ error: "Lead não encontrado" });
+    return;
+  }
+  res.json({ success: true, message: "Lead e dados ligados a ele excluídos (pedidos anonimizados).", counts });
+}
 
-  res.json({ success: true, message: "Lead removido com sucesso" });
+/** GET /api/crm/leads/:id/export — tudo do titular em JSON (LGPD-10). Só OWNER/ADMIN. */
+export async function exportLeadData(req: Request, res: Response): Promise<void> {
+  if (!isFullAccess(req)) {
+    res.status(403).json({ error: "Só a agência (dono ou administrador) exporta os dados de um titular." });
+    return;
+  }
+  const id = String(req.params.id);
+  const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
+  const data = lead ? await exportSubject(lead.clientId, id) : null;
+  if (!data) {
+    res.status(404).json({ error: "Lead não encontrado" });
+    return;
+  }
+  res.setHeader("Content-Disposition", `attachment; filename="titular_${id}.json"`);
+  res.json(data);
+}
+
+/**
+ * POST /api/crm/offboard { clientId, confirm } — apaga os dados pessoais do CRM de um cliente
+ * encerrado (LGPD-12). Só OWNER/ADMIN, cliente CANCELADO e o nome do cliente digitado em `confirm`.
+ */
+export async function offboardClientData(req: Request, res: Response): Promise<void> {
+  if (!isFullAccess(req)) {
+    res.status(403).json({ error: "Só a agência (dono ou administrador) pode apagar os dados de um cliente." });
+    return;
+  }
+  const clientId = typeof req.body?.clientId === "string" ? req.body.clientId : "";
+  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true, name: true, status: true } }) : null;
+  if (!client) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  if (client.status !== "CANCELADO") {
+    res.status(409).json({ error: "Marque o cliente como CANCELADO antes de apagar os dados." });
+    return;
+  }
+  if (req.body?.confirm !== client.name) {
+    res.status(400).json({ error: "Digite o nome do cliente exatamente para confirmar." });
+    return;
+  }
+  const counts = await eraseClientData(client.id);
+  res.json({ success: true, counts });
 }
 
 export async function listSales(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
   const { status, period } = req.query;
 
-  const where: Prisma.OrderWhereInput = {};
-  if (clientId) where.clientId = clientId;
-  if (status && status !== "ALL") where.status = String(status);
+  // Período em dias de calendário de Brasília (DB-1, KPI-8); simulações (TEST) fora de tudo
+  const base: Prisma.OrderWhereInput = { status: { not: "TEST" } };
+  if (clientId) base.clientId = clientId;
+  const since = salesPeriodStart(period);
+  if (since) base.createdAt = { gte: since };
 
-  const now = new Date();
-  const daysAgoIso = (days: number) => new Date(now.getTime() - days * 24 * 3600 * 1000).toISOString();
+  const listWhere: Prisma.OrderWhereInput = { ...base };
+  if (status && status !== "ALL") listWhere.status = String(status);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
 
-  // Pré-filtro no banco (createdAt é ISO → comparação lexicográfica);
-  // TODAY / THIS_MONTH usam data local, refinados em memória abaixo.
-  if (period === "7D") where.createdAt = { gte: daysAgoIso(7) };
-  else if (period === "30D") where.createdAt = { gte: daysAgoIso(30) };
-  else if (period === "TODAY") where.createdAt = { gte: daysAgoIso(2) };
-  else if (period === "THIS_MONTH") where.createdAt = { gte: daysAgoIso(32) };
+  const [orders, totalListed, confirmed, allInPeriod] = await Promise.all([
+    prisma.order.findMany({ where: listWhere, orderBy: { createdAt: "desc" }, take: limit, skip: offset }),
+    prisma.order.count({ where: listWhere }),
+    prisma.order.aggregate({ where: { ...base, status: "CONFIRMED" }, _sum: { grossAmountCents: true }, _count: { _all: true } }),
+    // Taxa de aprovação sobre todos os pedidos do período, independente do filtro de status (KPI-9)
+    prisma.order.count({ where: base }),
+  ]);
 
-  let orders = await prisma.order.findMany({ where, orderBy: { createdAt: "desc" } });
-
-  if (period === "TODAY") {
-    orders = orders.filter((o) => new Date(o.createdAt).toDateString() === now.toDateString());
-  } else if (period === "THIS_MONTH") {
-    orders = orders.filter((o) => {
-      const orderDate = new Date(o.createdAt);
-      return orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear();
-    });
-  }
-
-  const enriched = orders.map((o) => ({
-    ...o,
-    grossAmount: Number(o.grossAmountCents) / 100,
-  }));
-
-  const confirmedOrders = enriched.filter((o) => o.status === "CONFIRMED");
-  const totalRevenue = confirmedOrders.reduce((acc, curr) => acc + curr.grossAmount, 0);
-  const averageTicket = confirmedOrders.length > 0 ? totalRevenue / confirmedOrders.length : 0;
-  const approvalRatePct = orders.length > 0 ? Math.round((confirmedOrders.length / orders.length) * 100) : 0;
-
+  const enriched = orders.map((o) => ({ ...o, grossAmount: Number(o.grossAmountCents) / 100 }));
+  const totalRevenue = Number(confirmed._sum.grossAmountCents ?? 0n) / 100;
+  const totalCount = confirmed._count._all;
   res.json({
     sales: enriched,
+    total: totalListed,
+    limit,
+    offset,
     metrics: {
       totalRevenue,
-      totalCount: confirmedOrders.length,
-      averageTicket,
-      approvalRatePct,
+      totalCount,
+      averageTicket: totalCount > 0 ? totalRevenue / totalCount : 0,
+      /** pedidos aprovados / pedidos criados no período (aprovados + pendentes + reembolsados + cancelados) */
+      approvalRatePct: allInPeriod > 0 ? Math.round((totalCount / allInPeriod) * 100) : null,
+      ordersInPeriod: allInPeriod,
     },
   });
 }
@@ -275,75 +389,33 @@ export async function createSale(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Nome, e-mail, produto e valor são obrigatórios" });
       return;
     }
+    const amountCents = reaisToCents(amount);
+    if (amountCents === null || amountCents <= 0n) {
+      res.status(422).json({ error: "Valor da venda inválido" });
+      return;
+    }
+    if (!MANUAL_SALE_STATUSES.includes(status)) {
+      res.status(400).json({ error: "Status inválido" });
+      return;
+    }
+    if (!MANUAL_SALE_PLATFORMS.includes(platform)) {
+      res.status(400).json({ error: "Plataforma inválida" });
+      return;
+    }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const amountCents = BigInt(Math.round(Number(amount) * 100));
-    const isConfirmed = status === "CONFIRMED";
-
-    const order = await prisma.$transaction(async (tx) => {
-      const now = nowIso();
-
-      // Atualiza ou cria lead automaticamente
-      const lead = await tx.lead.findFirst({
-        where: { clientId, email: { equals: String(leadEmail), mode: "insensitive" } },
-      });
-
-      if (lead) {
-        const data: Prisma.LeadUpdateInput = { lastSeen: now, updatedAt: now };
-        if (isConfirmed) {
-          const newCount = lead.purchaseCount + 1;
-          data.purchaseCount = { increment: 1 };
-          data.totalSpentCents = { increment: amountCents };
-          data.stage = newCount >= 3 ? "VIP" : "BUYER";
-          data.temperature = "HOT";
-          data.rfmPoints = { increment: 60 };
-        }
-        await tx.lead.update({ where: { id: lead.id }, data });
-      }
-
-      const leadId =
-        lead?.id ??
-        (
-          await tx.lead.create({
-            data: {
-              id: genId("lead"),
-              clientId,
-              name: leadName,
-              email: String(leadEmail).toLowerCase(),
-              phone: leadPhone || "+5511999999999",
-              temperature: "HOT",
-              stage: isConfirmed ? "BUYER" : "LEAD",
-              rfmPoints: isConfirmed ? 100 : 30,
-              totalSpentCents: isConfirmed ? amountCents : BigInt(0),
-              purchaseCount: isConfirmed ? 1 : 0,
-              lastSeen: now,
-              firstSeen: now,
-              origin: "MANUAL",
-              attributionSource: "Venda Balcão / Manual",
-              whatsappOptOut: false,
-              createdAt: now,
-            },
-          })
-        ).id;
-
-      return tx.order.create({
-        data: {
-          id: genId("ord"),
-          clientId,
-          leadId,
-          leadName,
-          leadEmail,
-          productName,
-          grossAmountCents: amountCents,
-          status,
-          platform,
-          isAttributedToAds: Boolean(isAttributedToAds),
-          adCampaignName: adCampaignName ?? null,
-          createdAt: now,
-          capiStatus: "SENT",
-        },
-      });
-    });
+    const { order } = await prisma.$transaction((tx) =>
+      recordSaleTx(tx, {
+        clientId,
+        contact: { name: String(leadName), email: String(leadEmail), phone: leadPhone ? String(leadPhone) : null, sourceTag: "Venda Manual" },
+        productName: String(productName).slice(0, 200),
+        amountCents,
+        status,
+        platform,
+        isAttributedToAds: Boolean(isAttributedToAds),
+        adCampaignName: adCampaignName ? String(adCampaignName) : null,
+      })
+    );
 
     // leadPhone não é coluna de Order, mas o mock o devolvia na resposta
     res.status(201).json({ sale: { ...order, leadPhone, grossAmount: Number(amountCents) / 100 } });
@@ -407,15 +479,25 @@ export async function updateRecoveryStatus(req: Request, res: Response): Promise
 }
 
 export async function importCsv(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "importar leads")) return;
   try {
-    const { rows, clientId: bodyClientId } = req.body;
+    const { rows, clientId: bodyClientId, legalBasis } = req.body;
+    if (!isLegalBasis(legalBasis)) {
+      res.status(400).json({ error: "Informe a base legal dos contatos da planilha (contrato, consentimento ou legítimo interesse)." });
+      return;
+    }
     if (!Array.isArray(rows) || rows.length === 0) {
       res.status(400).json({ error: "Nenhuma linha enviada para importação" });
       return;
     }
+    // Lotes pequenos por requisição (PERF-2): a tela manda a planilha em partes de até 500 linhas
+    if (rows.length > CSV_MAX_ROWS_PER_REQUEST) {
+      res.status(413).json({ error: `Envie no máximo ${CSV_MAX_ROWS_PER_REQUEST} linhas por vez.` });
+      return;
+    }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const summary = await csvImporterService.processStreamBatch(rows, clientId);
+    const summary = await csvImporterService.processStreamBatch(rows, clientId, legalBasis);
     res.json({ success: true, ...summary });
   } catch (err: any) {
     res.status(500).json({ error: "Falha na importação do CSV", message: err.message });
@@ -447,6 +529,7 @@ export async function listAutomations(req: Request, res: Response): Promise<void
 }
 
 export async function updateAutomation(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "configurar automações")) return;
   const id = String(req.params.id);
   const { isActive, delayMinutes, templateMessage } = req.body;
 
@@ -475,10 +558,8 @@ export async function updateAutomation(req: Request, res: Response): Promise<voi
 export async function checkBirthdayLeads(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const currentMonth = String(now.getMonth() + 1).padStart(2, "0");
-  const currentDay = String(now.getDate()).padStart(2, "0");
+  // Dia de hoje em Brasília (o container roda em UTC; DB-1)
+  const { year: currentYear, month: currentMonth, day: currentDay } = brtMonthDay();
 
   const isLeapYear = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const currentIsLeap = isLeapYear(currentYear);
@@ -488,7 +569,8 @@ export async function checkBirthdayLeads(req: Request, res: Response): Promise<v
   if (!currentIsLeap && currentMonth === "02" && currentDay === "28") suffixes.push("-02-29");
 
   const leads = await prisma.lead.findMany({
-    where: { clientId, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
+    // Opt-out nunca entra em lista de envio (LGPD-4, AUTO-5)
+    where: { clientId, NOT: { whatsappOptOut: true }, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
   });
 
   const birthdayLeads = leads.filter((l) => {
@@ -585,37 +667,43 @@ export async function markNotificationRead(req: Request, res: Response): Promise
 // SUBTAB 12: SETTINGS (uma linha de CrmSettings por cliente)
 // ----------------------------------------------------------------------
 
-/** Padrões equivalentes ao antigo mockDb.crmSettings (sem os campos customizados de demo). */
+/**
+ * Padrões da configuração do CRM. As URLs de webhook não moram mais aqui: vêm de
+ * GET /api/crm/webhooks (com o segredo do cliente). O campo fica vazio por compatibilidade.
+ */
 function defaultCrmSettings(clientId: string): MockCrmSettings {
-  const base = env.API_BASE_URL.replace(/\/+$/, "");
-  const q = `?clientId=${encodeURIComponent(clientId)}`;
   return {
     clientId,
     rfmWeights: { recency: 40, frequency: 30, monetary: 30 },
     temperatureDays: { warmDays: 14, coldDays: 45, inactiveDays: 90 },
-    webhookEndpoints: {
-      kiwify: `${base}/api/webhooks/kiwify${q}`,
-      hotmart: `${base}/api/webhooks/hotmart${q}`,
-      eduzz: `${base}/api/webhooks/eduzz${q}`,
-    },
+    webhookEndpoints: { kiwify: "", hotmart: "", eduzz: "" },
     customFieldKeys: [],
   };
 }
 
 export async function getCrmSettings(req: Request, res: Response): Promise<void> {
   const clientId = getEffectiveClientId(req);
+  if (!clientId) {
+    res.status(400).json({ error: "Informe o cliente (?clientId=...)" });
+    return;
+  }
   const row = await prisma.crmSettings.findUnique({ where: { clientId } });
-  res.json({ settings: row ?? defaultCrmSettings(clientId) });
+  // URLs antigas (?clientId=, sem segredo) não são mais devolvidas: a tela usa /api/crm/webhooks.
+  res.json({ settings: { ...(row ?? defaultCrmSettings(clientId)), webhookEndpoints: { kiwify: "", hotmart: "", eduzz: "" } } });
 }
 
 export async function updateCrmSettings(req: Request, res: Response): Promise<void> {
-  const clientId = getEffectiveClientId(req);
-  const { rfmWeights, temperatureDays, webhookEndpoints, customFieldKeys } = req.body;
+  if (denyAttendant(req, res, "alterar as configurações do CRM")) return;
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  if (!clientId) {
+    res.status(400).json({ error: "Informe o cliente" });
+    return;
+  }
+  const { rfmWeights, temperatureDays, customFieldKeys } = req.body;
 
   const patch: Prisma.CrmSettingsUpdateInput = {};
   if (rfmWeights) patch.rfmWeights = toJson(rfmWeights);
   if (temperatureDays) patch.temperatureDays = toJson(temperatureDays);
-  if (webhookEndpoints) patch.webhookEndpoints = toJson(webhookEndpoints);
   if (customFieldKeys) patch.customFieldKeys = toJson(customFieldKeys);
 
   const defaults = defaultCrmSettings(clientId);
@@ -626,10 +714,110 @@ export async function updateCrmSettings(req: Request, res: Response): Promise<vo
       clientId,
       rfmWeights: toJson(rfmWeights || defaults.rfmWeights),
       temperatureDays: toJson(temperatureDays || defaults.temperatureDays),
-      webhookEndpoints: toJson(webhookEndpoints || defaults.webhookEndpoints),
+      webhookEndpoints: toJson(defaults.webhookEndpoints),
       customFieldKeys: toJson(customFieldKeys || defaults.customFieldKeys),
     },
   });
 
   res.json({ success: true, settings });
+}
+
+// ----------------------------------------------------------------------
+// WEBHOOKS DE VENDA: URLs com segredo do cliente + tokens oficiais das plataformas
+// ----------------------------------------------------------------------
+
+
+/** Só os 4 últimos caracteres do token, para a tela mostrar que está cadastrado. */
+function maskSecret(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return v.length <= 4 ? "••••" : `••••${v.slice(-4)}`;
+}
+
+export function salesWebhookUrls(clientId: string, secret: string): { kiwify: string; hotmart: string; eduzz: string } {
+  const base = env.API_BASE_URL.replace(/\/+$/, "");
+  const q = `?client=${encodeURIComponent(clientId)}&key=${encodeURIComponent(secret)}`;
+  return {
+    kiwify: `${base}/api/webhooks/kiwify${q}`,
+    hotmart: `${base}/api/webhooks/hotmart${q}`,
+    eduzz: `${base}/api/webhooks/eduzz${q}`,
+  };
+}
+
+async function webhookConfigFor(clientId: string, regenerate: boolean) {
+  const client = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { id: true, salesWebhookSecret: true, kiwifyWebhookToken: true, hotmartHottok: true, eduzzWebhookKey: true },
+  });
+  if (!client) return null;
+  let secret = client.salesWebhookSecret;
+  if (!secret || regenerate) {
+    secret = generateWebhookSecret();
+    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: nowIso() } });
+  }
+  return {
+    urls: salesWebhookUrls(clientId, secret),
+    platformTokens: {
+      kiwify: maskSecret(client.kiwifyWebhookToken),
+      hotmart: maskSecret(client.hotmartHottok),
+      eduzz: maskSecret(client.eduzzWebhookKey),
+    },
+  };
+}
+
+/** GET /api/crm/webhooks?clientId= — URLs (gera o segredo na primeira vez) e quais tokens estão cadastrados. */
+export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  const clientId = getEffectiveClientId(req);
+  const cfg = clientId ? await webhookConfigFor(clientId, false) : null;
+  if (!cfg) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  res.json(cfg);
+}
+
+/** POST /api/crm/webhooks/regenerate — troca o segredo; as URLs antigas param de funcionar na hora. */
+export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  const cfg = clientId ? await webhookConfigFor(clientId, true) : null;
+  if (!cfg) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  res.json({ success: true, ...cfg });
+}
+
+/** PATCH /api/crm/webhooks — grava os tokens oficiais (texto vazio apaga). Nunca devolve o token. */
+export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
+  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  const exists = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } }) : null;
+  if (!exists) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  const data: Prisma.ClientUpdateInput = {};
+  const fields = [
+    ["kiwify", "kiwifyWebhookToken"],
+    ["hotmart", "hotmartHottok"],
+    ["eduzz", "eduzzWebhookKey"],
+  ] as const;
+  for (const [key, col] of fields) {
+    const v = req.body?.[key];
+    if (v === undefined) continue;
+    if (v !== null && typeof v !== "string") {
+      res.status(400).json({ error: `Token da plataforma ${key} inválido` });
+      return;
+    }
+    const t = (v ?? "").trim();
+    if (t.length > 300) {
+      res.status(400).json({ error: `Token da plataforma ${key} muito longo` });
+      return;
+    }
+    data[col] = t || null;
+  }
+  if (Object.keys(data).length > 0) await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+  const cfg = await webhookConfigFor(clientId, false);
+  res.json({ success: true, ...cfg });
 }

@@ -11,6 +11,7 @@
 import type { Lead, Order, RecoveryItem, Prisma } from "@prisma/client";
 import { prisma, nowIso, genId } from "./db.js";
 import crypto from "crypto";
+import { normalizePhoneE164, phoneVariants } from "../utils/phone.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -65,23 +66,33 @@ export interface ResolveLeadParams {
   userAgent?: string;
   utms?: Record<string, string>;
   sourceTag?: string;
+  /** Base legal (LGPD-10): gravada na criação e preenchida se o contato ainda não tinha */
+  legalBasis?: "CONTRATO" | "CONSENTIMENTO" | "LEGITIMO_INTERESSE";
+}
+
+/**
+ * Acha o CheckoutIntent do capiIdx, só se o pixel dele for do mesmo cliente (um capiIdx de outro
+ * cliente não empresta fbp/fbc), e o marca como convertido. Sem capiIdx ou sem intent → null.
+ */
+export async function matchCheckoutIntentTx(tx: Tx, clientId: string, capiIdx: string | null | undefined) {
+  if (!capiIdx || typeof capiIdx !== "string" || capiIdx.length > 200) return null;
+  const intent = await tx.checkoutIntent.findUnique({ where: { capiIdx } });
+  if (!intent) return null;
+  const owner =
+    (await tx.clientPixel.findFirst({ where: { pixelKey: intent.pixelKey, clientId }, select: { id: true } })) ??
+    (await tx.client.findFirst({ where: { id: clientId, pixelKey: intent.pixelKey }, select: { id: true } }));
+  if (!owner) return null;
+  if (!intent.isConverted) await tx.checkoutIntent.update({ where: { capiIdx }, data: { isConverted: true } });
+  return intent;
 }
 
 class IdentityService {
   // Timeline 360° em memória (sem model no banco ainda). Perde-se em restart.
   private timelineStore: Map<string, LeadTimelineEvent[]> = new Map();
 
-  /**
-   * Normaliza telefone para formato internacional E.164 (+55 DDD 9XXXX-XXXX)
-   */
+  /** Telefone E.164 ("+55...") pelo normalizador único (utils/phone.ts); inválido → "". */
   public normalizePhone(rawPhone: string): string {
-    if (!rawPhone) return "";
-    let clean = rawPhone.replace(/\D/g, "");
-    if (!clean) return "";
-    if (!clean.startsWith("55") && (clean.length === 10 || clean.length === 11)) {
-      clean = "55" + clean;
-    }
-    return `+${clean}`;
+    return normalizePhoneE164(rawPhone);
   }
 
   /**
@@ -98,16 +109,9 @@ class IdentityService {
     return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
   }
 
-  /**
-   * Variações de um telefone já normalizado para busca no banco
-   * (leads antigos podem ter sido gravados sem o DDI 55, ex: "+11999998888").
-   */
+  /** Variantes para achar contatos gravados antes da normalização única (utils/phone.ts). */
   private phoneVariants(normPhone: string): string[] {
-    if (!normPhone) return [];
-    const digits = normPhone.replace(/\D/g, "");
-    const variants = new Set<string>([normPhone]);
-    if (digits.startsWith("55") && digits.length > 11) variants.add(`+${digits.slice(2)}`);
-    return [...variants];
+    return phoneVariants(normPhone);
   }
 
   /** Filtro Prisma "mesmo contato" por e-mail OU telefone (vazio se não houver identificador). */
@@ -121,6 +125,11 @@ class IdentityService {
     const variants = this.phoneVariants(phone);
     if (variants.length > 0) or.push({ [fields.phone]: { in: variants } });
     return or;
+  }
+
+  /** Filtro "mesmo contato" com e-mail/telefone ainda não normalizados (usado por modules/webhooks). */
+  public contactFilter(email: string, phone: string, fields: { email: string; phone: string }): Record<string, any>[] {
+    return this.contactWhere(this.normalizeEmail(email), this.normalizePhone(phone), fields);
   }
 
   /**
@@ -170,6 +179,10 @@ class IdentityService {
       if (normEmail && !existing.email) data.email = normEmail;
       if (normPhone && !existing.phone) data.phone = normPhone;
       if (cpf && !existing.cpf) data.cpf = cpf;
+      if (params.legalBasis && !existing.legalBasis) {
+        data.legalBasis = params.legalBasis;
+        data.consentAt = now;
+      }
       if (params.fbp) data.fbp = params.fbp;
       if (params.fbc) data.fbc = params.fbc;
       // UTMs: preenche apenas o que ainda não existe (mantém a origem original)
@@ -190,6 +203,8 @@ class IdentityService {
           email: normEmail || "",
           phone: normPhone || "",
           cpf: cpf || null,
+          legalBasis: params.legalBasis ?? null,
+          consentAt: params.legalBasis ? now : null,
           temperature: "WARM",
           stage: "LEAD",
           rfmPoints: 20,
@@ -256,6 +271,11 @@ class IdentityService {
     return prisma.lead.update({ where: { id: leadId }, data: { ...data, updatedAt: nowIso() } });
   }
 
+  /** Esquece a timeline em memória do lead (exclusão do titular, LGPD-1). */
+  public forgetTimeline(leadId: string): void {
+    this.timelineStore.delete(leadId);
+  }
+
   /**
    * Adiciona um evento à timeline cronológica do Lead (em memória)
    */
@@ -272,181 +292,6 @@ class IdentityService {
     this.timelineStore.set(event.leadId, currentEvents);
 
     return fullEvent;
-  }
-
-  /**
-   * Registra compra aprovada (Kiwify, Hotmart, Eduzz) cruzando com Lead, Recuperação e CAPI.
-   * Idempotente por (clientId, platform, externalOrderId): reenvio do mesmo webhook
-   * não duplica o pedido nem soma novamente as métricas do lead.
-   */
-  public async processApprovedPurchase(params: {
-    clientId: string;
-    customerName: string;
-    customerEmail: string;
-    customerPhone: string;
-    customerCpf?: string;
-    productName: string;
-    amountCents: bigint;
-    platform: "KIWIFY" | "HOTMART" | "EDUZZ";
-    externalOrderId: string;
-    fbp?: string;
-    fbc?: string;
-    ip?: string;
-    userAgent?: string;
-    utms?: Record<string, string>;
-  }) {
-    const externalOrderId = params.externalOrderId || genId("ord");
-
-    const { lead, order, closedRecoveryItem, duplicate } = await prisma.$transaction(async (tx) => {
-      // 1. Resolver o Lead
-      const { lead: resolved } = await this.resolveOrCreateLeadTx(tx, {
-        clientId: params.clientId,
-        name: params.customerName,
-        email: params.customerEmail,
-        phone: params.customerPhone,
-        cpf: params.customerCpf,
-        fbp: params.fbp,
-        fbc: params.fbc,
-        ip: params.ip,
-        userAgent: params.userAgent,
-        utms: params.utms,
-        sourceTag: `${params.platform} Checkout`,
-      });
-
-      // Idempotência: pedido já registrado para esta plataforma/cliente
-      const existingOrder = await tx.order.findUnique({
-        where: {
-          clientId_platform_platformOrderId: {
-            clientId: params.clientId,
-            platform: params.platform,
-            platformOrderId: externalOrderId,
-          },
-        },
-      });
-      if (existingOrder) {
-        return { lead: resolved, order: existingOrder, closedRecoveryItem: undefined, duplicate: true };
-      }
-
-      const now = nowIso();
-
-      // 2. Atualizar métricas RFM do Lead
-      const updatedLead = await tx.lead.update({
-        where: { id: resolved.id },
-        data: {
-          stage: "BUYER",
-          temperature: "HOT",
-          purchaseCount: { increment: 1 },
-          totalSpentCents: { increment: params.amountCents },
-          rfmPoints: { increment: 100 },
-          lastSeen: now,
-          updatedAt: now,
-        },
-      });
-
-      // 3. Registrar o Pedido
-      const createdOrder = await tx.order.create({
-        data: {
-          id: genId("ord"),
-          clientId: params.clientId,
-          leadId: updatedLead.id,
-          leadName: updatedLead.name,
-          leadEmail: updatedLead.email,
-          productName: params.productName,
-          grossAmountCents: params.amountCents,
-          status: "CONFIRMED",
-          platform: params.platform,
-          platformOrderId: externalOrderId,
-          isAttributedToAds: !!(params.fbp || params.fbc || params.utms?.utm_campaign),
-          adCampaignName: params.utms?.utm_campaign || "[CBO] Escala Geral",
-          createdAt: now,
-          capiStatus: "SENT",
-        },
-      });
-
-      // 4. Fechar automaticamente qualquer recuperação aberta para esse contato (Anti-Duplicação)
-      let closed: RecoveryItem | undefined;
-      const or = this.contactWhere(
-        this.normalizeEmail(updatedLead.email),
-        this.normalizePhone(updatedLead.phone),
-        { email: "customerEmail", phone: "customerPhone" }
-      );
-      if (or.length > 0) {
-        const pendingRecovery = await tx.recoveryItem.findFirst({
-          where: { clientId: params.clientId, status: { in: ["PENDING", "CONTACTED"] }, OR: or },
-          orderBy: { createdAt: "desc" },
-        });
-        if (pendingRecovery) {
-          closed = await tx.recoveryItem.update({
-            where: { id: pendingRecovery.id },
-            data: { status: "RECOVERED" },
-          });
-        }
-      }
-
-      return { lead: updatedLead, order: createdOrder, closedRecoveryItem: closed, duplicate: false };
-    });
-
-    // 5. Registrar eventos na Timeline 360° (apenas na primeira vez)
-    if (!duplicate) {
-      this.addTimelineEvent({
-        leadId: lead.id,
-        clientId: params.clientId,
-        type: "ORDER_APPROVED",
-        title: `Compra Aprovada (${params.platform}): ${params.productName}`,
-        description: `Valor R$ ${(Number(params.amountCents) / 100).toFixed(2)} aprovado com sucesso. Lead promovido para COMPRADOR QUENTE.`,
-        channel: params.platform,
-        metadata: { orderId: order.id, amountCents: params.amountCents.toString() },
-        timestamp: nowIso(),
-      });
-
-      if (closedRecoveryItem) {
-        this.addTimelineEvent({
-          leadId: lead.id,
-          clientId: params.clientId,
-          type: "ORDER_APPROVED",
-          title: "Recuperação de Vendas Concluída Automaticamente",
-          description: `O item de recuperação #${closedRecoveryItem.id} (${closedRecoveryItem.type}) foi marcado como RECUPERADO e as réguas foram interrompidas.`,
-          channel: params.platform,
-          timestamp: nowIso(),
-        });
-      }
-    }
-
-    // 6. Simular despacho Meta CAPI com Hash SHA-256
-    // event_id usa o id externo do pedido (estável entre reenvios → deduplicação na Meta)
-    const capiPayload = {
-      event_name: "Purchase",
-      event_time: Math.floor(Date.now() / 1000),
-      event_id: `capi_pur_${order.platformOrderId || order.id}`,
-      user_data: {
-        em: params.customerEmail ? [this.sha256(params.customerEmail)] : [],
-        ph: params.customerPhone ? [this.sha256(this.normalizePhone(params.customerPhone))] : [],
-        fbp: params.fbp,
-        fbc: params.fbc,
-        client_ip_address: params.ip || "189.40.120.45",
-        client_user_agent: params.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-      },
-      custom_data: {
-        currency: "BRL",
-        value: Number(params.amountCents) / 100,
-        content_name: params.productName,
-      },
-    };
-
-    if (!duplicate) {
-      this.addTimelineEvent({
-        leadId: lead.id,
-        clientId: params.clientId,
-        type: "CAPI_DISPATCH",
-        title: "Meta Conversions API (CAPI) Disparado",
-        description: `Evento Purchase enviado à Meta Graph API v20+ com Event Match Quality (EMQ) 9.4. Dados em hash SHA-256.`,
-        channel: "CAPI",
-        metadata: capiPayload,
-        timestamp: nowIso(),
-      });
-    }
-
-    return { lead, order, closedRecoveryItem, capiPayload };
   }
 
   /**
@@ -486,7 +331,8 @@ class IdentityService {
       const existing =
         or.length > 0
           ? await tx.recoveryItem.findFirst({
-              where: { clientId: params.clientId, productName: params.productName, OR: or },
+              // Só itens abertos: um carrinho já recuperado/perdido não engole um abandono novo (BUG-4)
+              where: { clientId: params.clientId, productName: params.productName, status: { in: ["PENDING", "CONTACTED"] }, OR: or },
               orderBy: { createdAt: "desc" },
             })
           : null;

@@ -18,6 +18,7 @@ import { prisma } from "../../services/db.js";
 import { isDisqualifyReason, isLeadStage, LEAD_STAGES } from "./traffic.stages.js";
 import { planMetaEvent, kickLeadsMetaSender, holdPurchaseWithoutValue, MSG_SAIU_DA_VENDA, MSG_SUBSTITUIDO } from "./traffic.leadsMeta.js";
 import type { DisqualifyReason, LeadStage, MetaEnvioStatus, MetaEventName } from "./traffic.types.js";
+import { syncAdsLeadSaleTx } from "../crm/adsLeadLink.js";
 
 export const NOTA_MAX = 300;
 export const VALOR_MAX = 1_000_000_000; // R$ 1 bilhão: acima disso é erro de digitação
@@ -244,7 +245,7 @@ export async function aplicarMudanca(
     } else if (!plano.correcao && meta.metaEvent === "Purchase" && (meta.metaStatus === "PENDENTE" || meta.metaStatus === "AGUARDANDO_VALOR")) {
       await tx.adsLeadStageEvent.updateMany({ where: aguardando, data: { metaStatus: "IGNORADO", metaError: MSG_SUBSTITUIDO } });
     }
-    await tx.adsLeadStageEvent.create({
+    const ev = await tx.adsLeadStageEvent.create({
       data: {
         clientId,
         leadId,
@@ -262,6 +263,18 @@ export async function aplicarMudanca(
         value: plano.evento.value,
         currency: plano.evento.currency,
       },
+    });
+    // Venda do funil vira Order no CRM, ligado ao contato (SA-4; crm/adsLeadLink.ts)
+    await syncAdsLeadSaleTx(tx as Prisma.TransactionClient, {
+      clientId,
+      adsLeadId: leadId,
+      from: plano.from,
+      to: plano.to,
+      correcao: plano.correcao,
+      value: plano.evento.value,
+      currency: plano.evento.currency,
+      stageEventId: ev.id,
+      metaStatus: liberada ? "PENDENTE" : meta.metaStatus,
     });
     return { resultado: "ATUALIZADO" as const, pendente: meta.metaStatus === "PENDENTE" || liberada };
   });

@@ -6,316 +6,96 @@
 
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { prisma } from "../../services/db.js";
+import { centsToBigInt } from "../../utils/money.js";
+import { authenticateSalesWebhook, type SalesPlatform } from "./webhookAuth.js";
+import { parseEduzz, parseHotmart, parseKiwify, validateSaleEvent, type SaleEvent } from "./platforms.js";
+import { ingestSaleEvent } from "./salesIngest.js";
+import { logger } from "../../utils/logger.js";
 
-/**
- * Cliente dono do webhook. Os endpoints legados não carregam o cliente na URL,
- * então aceitamos ?clientId=... (ou header x-client-id) e caímos no cliente
- * padrão histórico — agora responde 400 quando nada é informado.
- */
-function resolveWebhookClientId(req: Request): string {
-  return (
-    (req.query.clientId as string) ||
-    (req.headers["x-client-id"] as string) ||
-    (req.body && typeof req.body.clientId === "string" ? req.body.clientId : "")
-  );
+/** Simulação (usuário logado): cliente só pela URL (?clientId=), nunca pelo corpo. */
+function resolveSimulationClientId(req: Request): string {
+  return typeof req.query.clientId === "string" ? req.query.clientId : "";
 }
 
-export const handleKiwifyWebhook = async (req: Request, res: Response) => {
-  try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
+/**
+ * Webhook de venda (único caminho, SA-2): autentica, lê o payload da plataforma num formato
+ * único, valida sem inventar nada e grava. Responde depois de gravar; erro nosso vira 5xx para a
+ * plataforma reenviar (o pedido é idempotente por cliente + plataforma + id do pedido).
+ */
+function salesWebhookHandler(platform: SalesPlatform, parse: (body: any) => SaleEvent) {
+  return async (req: Request, res: Response) => {
+    const auth = await authenticateSalesWebhook(req, platform);
+    if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error });
+    const ev = parse(req.body || {});
+    const valid = validateSaleEvent(ev);
+    if (!valid.ok) {
+      logger.warn({ clientId: auth.clientId, platform, rawStatus: ev.rawStatus, orderId: ev.externalOrderId }, `Webhook de venda recusado: ${valid.error}`);
+      return res.status(valid.status).json({ success: false, error: valid.error });
     }
-    const payload = req.body || {};
-    const status = payload.order_status || payload.event;
-    const customer = payload.Customer || payload.customer || {};
-    const product = payload.Product || payload.product || {};
-    const tracking = payload.TrackingParameters || payload.tracking_parameters || {};
-    const orderId = payload.order_id || payload.order_ref || `kiw_${Date.now()}`;
-    const amountCents = BigInt(payload.Commissions?.charge_amount_cents || payload.order_amount || 99700);
-
-    const utms = {
-      utm_source: tracking.utm_source || "",
-      utm_medium: tracking.utm_medium || "",
-      utm_campaign: tracking.utm_campaign || "",
-      utm_content: tracking.utm_content || "",
-      utm_term: tracking.utm_term || "",
-    };
-
-    if (status === "paid" || status === "approved") {
-      const result = await identityService.processApprovedPurchase({
-        clientId,
-        customerName: customer.full_name || "Cliente Kiwify",
-        customerEmail: customer.email || "",
-        customerPhone: customer.mobile || "",
-        customerCpf: customer.CPF || "",
-        productName: product.product_name || "Produto Digital",
-        amountCents,
-        platform: "KIWIFY",
-        externalOrderId: orderId,
-        utms,
-      });
-
-      return res.status(200).json({
-        success: true,
-        event: "PURCHASE_PROCESSED",
-        leadId: result.lead.id,
-        orderId: result.order.id,
-        recoveryClosed: !!result.closedRecoveryItem,
-        capiSent: true,
-      });
+    try {
+      const result = await ingestSaleEvent(auth.clientId, ev);
+      if (result.action === "IGNORED") logger.warn({ clientId: auth.clientId, platform, rawStatus: ev.rawStatus, orderId: ev.externalOrderId }, `Webhook de venda ignorado: ${result.reason}`);
+      return res.status(200).json({ success: true, ...result });
+    } catch (error: any) {
+      logger.error({ clientId: auth.clientId, platform, orderId: ev.externalOrderId, err: error?.message }, "Erro no webhook de venda");
+      return res.status(500).json({ success: false, error: "Erro ao processar a venda; tente de novo." });
     }
+  };
+}
 
-    if (status === "cart_abandoned" || status === "abandoned_cart") {
-      const result = await identityService.processAbandonedCart({
-        clientId,
-        customerName: customer.full_name || "Lead Carrinho Kiwify",
-        customerEmail: customer.email || "",
-        customerPhone: customer.mobile || "",
-        productName: product.product_name || "Produto Digital",
-        amountCents,
-        platform: "KIWIFY",
-        utms,
-      });
-
-      return res.status(200).json({
-        success: true,
-        event: "CART_ABANDONED_RECORDED",
-        leadId: result.lead.id,
-        recoveryId: result.recoveryItem.id,
-        deduplicated: result.isDuplicate,
-      });
-    }
-
-    if (status === "waiting_payment") {
-      const lead = await identityService.resolveOrCreateLead({
-        clientId,
-        name: customer.full_name,
-        email: customer.email,
-        phone: customer.mobile,
-        cpf: customer.CPF,
-        utms,
-      });
-
-      identityService.addTimelineEvent({
-        leadId: lead.id,
-        clientId,
-        type: "PIX_GENERATED",
-        title: `Pix/Boleto Gerado: ${product.product_name || "Produto Digital"}`,
-        description: `Aguardando liquidação de R$ ${(Number(amountCents) / 100).toFixed(2)}.`,
-        channel: "KIWIFY",
-        timestamp: new Date().toISOString(),
-      });
-
-      return res.status(200).json({ success: true, event: "PENDING_PAYMENT_LOGGED" });
-    }
-
-    return res.status(200).json({ success: true, status: "IGNORED_OR_ACKNOWLEDGED" });
-  } catch (error: any) {
-    console.error("Erro no webhook Kiwify:", error);
-    return res.status(500).json({ success: false, error: error.message });
-  }
-};
-
-export const handleHotmartWebhook = async (req: Request, res: Response) => {
-  try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
-    const payload = req.body || {};
-    const event = payload.event;
-    const data = payload.data || {};
-    const buyer = data.buyer || {};
-    const product = data.product || {};
-    const purchase = data.purchase || {};
-    const amountCents = BigInt(Math.round((purchase.price?.value || 147.0) * 100));
-
-    if (event === "PURCHASE_APPROVED") {
-      const result = await identityService.processApprovedPurchase({
-        clientId,
-        customerName: buyer.name || "Cliente Hotmart",
-        customerEmail: buyer.email || "",
-        customerPhone: buyer.checkout_phone || "",
-        customerCpf: buyer.document || "",
-        productName: product.name || "Curso Hotmart",
-        amountCents,
-        platform: "HOTMART",
-        externalOrderId: purchase.transaction || `hot_${Date.now()}`,
-      });
-
-      return res.status(200).json({
-        success: true,
-        event: "PURCHASE_PROCESSED",
-        leadId: result.lead.id,
-        recoveryClosed: !!result.closedRecoveryItem,
-      });
-    }
-
-    if (event === "PURCHASE_REFUNDED") {
-      const lead = await identityService.resolveOrCreateLead({
-        clientId,
-        name: buyer.name,
-        email: buyer.email,
-        phone: buyer.checkout_phone,
-      });
-
-      await identityService.updateLeadFields(lead.id, {
-        temperature: "COLD",
-        rfmPoints: Math.max(0, lead.rfmPoints - 50),
-      });
-
-      identityService.addTimelineEvent({
-        leadId: lead.id,
-        clientId,
-        type: "ORDER_REFUNDED",
-        title: `Reembolso Efetuado: ${product.name}`,
-        description: `Transação ${purchase.transaction} reembolsada. Score RFM reduzido.`,
-        channel: "HOTMART",
-        timestamp: new Date().toISOString(),
-      });
-
-      return res.status(200).json({ success: true, event: "REFUND_LOGGED" });
-    }
-
-    return res.status(200).json({ success: true, event: "ACK" });
-  } catch (error: any) {
-    console.error("Erro no webhook Hotmart:", error);
-    return res.status(500).json({ success: false, error: error.message });
-  }
-};
-
-export const handleEduzzWebhook = async (req: Request, res: Response) => {
-  try {
-    const clientId = resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
-    const payload = req.body || {};
-    const status = payload.trans_status; // "3" = Pago
-    const amountCents = BigInt(Math.round((parseFloat(payload.val_liquid || "97") || 97) * 100));
-
-    if (status === "3" || status === 3) {
-      const result = await identityService.processApprovedPurchase({
-        clientId,
-        customerName: payload.cus_name || "Cliente Eduzz",
-        customerEmail: payload.cus_email || "",
-        customerPhone: payload.cus_cel || "",
-        customerCpf: payload.cus_taxnumber || "",
-        productName: payload.pro_name || "Produto Eduzz",
-        amountCents,
-        platform: "EDUZZ",
-        externalOrderId: payload.trans_id || `edz_${Date.now()}`,
-      });
-
-      return res.status(200).json({
-        success: true,
-        event: "PURCHASE_PROCESSED",
-        leadId: result.lead.id,
-        recoveryClosed: !!result.closedRecoveryItem,
-      });
-    }
-
-    return res.status(200).json({ success: true, event: "ACK" });
-  } catch (error: any) {
-    console.error("Erro no webhook Eduzz:", error);
-    return res.status(500).json({ success: false, error: error.message });
-  }
-};
+export const handleKiwifyWebhook = salesWebhookHandler("KIWIFY", parseKiwify);
+export const handleHotmartWebhook = salesWebhookHandler("HOTMART", parseHotmart);
+export const handleEduzzWebhook = salesWebhookHandler("EDUZZ", parseEduzz);
 
 /**
- * Endpoint de Simulação em 1 Clique para Teste da Agência/Cliente
+ * Simulação de venda (botão do CRM). Só agência irrestrita (OWNER/ADMIN): grava um pedido com
+ * status TEST, que não entra em receita, não soma no LTV e não vai para a Meta (PAY-10, IAM-3).
  */
 export const simulateWebhook = async (req: Request, res: Response) => {
+  if (!req.user || isScopedUser(req.user) || !isUnrestrictedRole(req.user.role)) {
+    return res.status(403).json({ success: false, error: "Só a agência (dono ou administrador) pode simular vendas." });
+  }
+  const clientId = resolveSimulationClientId(req);
+  if (!clientId) return res.status(400).json({ success: false, error: "Informe o cliente (?clientId=...)" });
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } });
+  if (!client) return res.status(404).json({ success: false, error: "Cliente não encontrado" });
+
+  const b = req.body || {};
+  const type = b.type === "CART_ABANDONED" ? "CART_ABANDONED" : b.type === "PURCHASE" || b.type === undefined ? "PURCHASE" : null;
+  if (!type) return res.status(400).json({ success: false, error: "Tipo de simulação desconhecido" });
+  const platform = b.platform ?? "KIWIFY";
+  if (!["KIWIFY", "HOTMART", "EDUZZ"].includes(platform)) return res.status(400).json({ success: false, error: "Plataforma inválida" });
+  const amountCents = centsToBigInt(b.amountCents ?? 0);
+  if (amountCents === null || amountCents <= 0n) return res.status(422).json({ success: false, error: "Valor da simulação inválido" });
+  const str = (v: unknown, fallback: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : fallback);
+
+  const ev: SaleEvent = {
+    platform,
+    kind: type === "PURCHASE" ? "ORDER" : "ABANDONED",
+    externalOrderId: `sim_ord_${Date.now()}`,
+    status: type === "PURCHASE" ? "CONFIRMED" : null,
+    rawStatus: "simulado",
+    grossCents: amountCents,
+    netCents: null,
+    currency: "BRL",
+    customer: { name: str(b.customerName, "Contato de teste"), email: str(b.customerEmail, ""), phone: str(b.customerPhone, ""), cpf: null },
+    productName: `[TESTE] ${str(b.productName, "Produto de teste")}`,
+    paymentMethod: null,
+    approvedAt: null,
+    utms: {},
+    capiIdx: null,
+    checkoutUrl: null,
+  };
+  const valid = validateSaleEvent(ev);
+  if (!valid.ok) return res.status(valid.status).json({ success: false, error: valid.error });
   try {
-    // Usuário restrito só simula no cliente-alvo (ignora header/body)
-    const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : resolveWebhookClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente na URL do webhook (?clientId=...)" });
-    }
-    const {
-      type = "PURCHASE",
-      customerName = "Marcos Vinicius Teste",
-      customerEmail = "marcos.teste@gmail.com",
-      customerPhone = "+5511995544332",
-      productName = "Programa Primeira Página (PPP)",
-      amountCents = 99700,
-      platform = "KIWIFY",
-    } = req.body;
-
-    if (type === "PURCHASE") {
-      const result = await identityService.processApprovedPurchase({
-        clientId,
-        customerName,
-        customerEmail,
-        customerPhone,
-        productName,
-        amountCents: BigInt(amountCents),
-        platform: platform as any,
-        externalOrderId: `sim_ord_${Date.now()}`,
-        utms: {
-          utm_source: "instagram",
-          utm_medium: "stories",
-          utm_campaign: "[CBO] Escala Simulada",
-        },
-      });
-
-      return res.status(200).json({
-        success: true,
-        action: "COMPRA_SIMULADA_COM_SUCESSO",
-        lead: {
-          id: result.lead.id,
-          name: result.lead.name,
-          stage: result.lead.stage,
-          temperature: result.lead.temperature,
-          rfmPoints: result.lead.rfmPoints,
-          totalSpent: Number(result.lead.totalSpentCents) / 100,
-        },
-        order: {
-          id: result.order.id,
-          product: result.order.productName,
-          value: Number(result.order.grossAmountCents) / 100,
-          platform: result.order.platform,
-        },
-        recoveryClosed: result.closedRecoveryItem
-          ? {
-              id: result.closedRecoveryItem.id,
-              type: result.closedRecoveryItem.type,
-              status: result.closedRecoveryItem.status,
-            }
-          : null,
-        capiEvent: result.capiPayload,
-      });
-    }
-
-    if (type === "CART_ABANDONED") {
-      const result = await identityService.processAbandonedCart({
-        clientId,
-        customerName,
-        customerEmail,
-        customerPhone,
-        productName,
-        amountCents: BigInt(amountCents),
-        platform: platform as any,
-        utms: {
-          utm_source: "google_ads",
-          utm_campaign: "Search_PPP",
-        },
-      });
-
-      return res.status(200).json({
-        success: true,
-        action: "CARRINHO_ABANDONADO_SIMULADO",
-        lead: result.lead,
-        recoveryItem: result.recoveryItem,
-        deduplicated: result.isDuplicate,
-      });
-    }
-
-    return res.status(400).json({ success: false, message: "Tipo de simulação desconhecido" });
+    const result = await ingestSaleEvent(clientId, ev, { forceStatus: "TEST" });
+    return res.status(200).json({ success: true, simulated: true, result });
   } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
+    logger.error({ clientId, err: error?.message }, "Erro na simulação de venda");
+    return res.status(500).json({ success: false, error: "Erro ao simular a venda." });
   }
 };
 

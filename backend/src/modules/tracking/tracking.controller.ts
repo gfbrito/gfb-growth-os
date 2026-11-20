@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import { prisma } from "../../services/prisma.js";
 import { generateSnippet } from "./snippet/snippetBuilder.js";
-import { metaCapiService } from "./capi/metaCapiService.js";
+import { enqueueCapiEventTx, kickCapiSender } from "../capi/capi.outbox.js";
+import { buildUserData } from "../capi/capi.userData.js";
 import { logger } from "../../utils/logger.js";
 
 /**
@@ -94,72 +95,47 @@ export async function receiveEvent(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 1. Record raw event in database
-    await prisma.eventRaw.create({
-      data: {
-        pixelKey,
-        eventName,
-        eventId,
-        eventSource: "website",
-        url,
-        referrer,
-        fbp,
-        fbc,
-        capiUid: capiIdx,
-        externalId,
-        ipAddress,
-        userAgent,
-        customData: customData || {},
-        userData: userData || {},
-        capiStatus: "PENDING",
-      },
-    });
-
-    // 2. Dispatch to Meta Conversions API (server-side)
-    try {
-      const response = await metaCapiService.sendEventsBatch(
-        pixel.pixelId,
-        pixel.capiToken,
-        [
-          {
-            eventName,
-            eventId,
-            eventSourceUrl: url,
-            actionSource: "website",
-            userData: {
-              email: userData?.email,
-              phone: userData?.phone,
-              fbp,
-              fbc,
-              ipAddress,
-              userAgent,
-              externalId,
-            },
-            customData,
-          },
-        ],
-        pixel.testCode || undefined
-      );
-
-      if (response) {
-        await prisma.eventRaw.updateMany({
-          where: { eventId, pixelKey },
-          data: {
-            capiStatus: "SENT",
-            fbTraceId: response.fbtrace_id,
-            capiResponse: response as any,
-          },
-        });
-      }
-    } catch (capiErr: any) {
-      await prisma.eventRaw.updateMany({
-        where: { eventId, pixelKey },
+    // 1. Evento bruto + 2. linha na fila única da Meta (SA-1), na mesma transação.
+    // O envio sai pelo worker de modules/capi (timeout, reenvio, disjuntor por pixel).
+    const clientId = pixel.client.id;
+    await prisma.$transaction(async (tx) => {
+      const raw = await tx.eventRaw.create({
         data: {
-          capiStatus: "FAILED",
-          capiResponse: { error: capiErr.message },
+          pixelKey,
+          eventName,
+          eventId,
+          eventSource: "website",
+          url,
+          referrer,
+          fbp,
+          fbc,
+          capiUid: capiIdx,
+          externalId,
+          ipAddress,
+          userAgent,
+          customData: customData || {},
+          userData: userData || {},
+          capiStatus: "PENDING",
         },
       });
-    }
+      await enqueueCapiEventTx(tx, {
+        clientId,
+        kind: "web",
+        source: "EVENT_RAW",
+        sourceId: raw.id,
+        eventId: String(eventId),
+        eventName: String(eventName),
+        eventTime: new Date(),
+        datasetId: pixel.pixelId,
+        event: {
+          action_source: "website",
+          ...(url ? { event_source_url: url } : {}),
+          user_data: buildUserData({ email: userData?.email, phone: userData?.phone, fbp, fbc, ip: ipAddress, userAgent, externalId }),
+          ...(customData && typeof customData === "object" ? { custom_data: customData } : {}),
+        },
+      });
+    });
+    kickCapiSender(clientId);
   } catch (err: any) {
     logger.error({ err: err.message, eventId, pixelKey }, "Background event storage error");
   }
