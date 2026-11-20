@@ -200,6 +200,10 @@ model Client {
   reportFrequency         String  @default("MENSAL") @map("report_frequency")
   reportChannel           String  @default("WHATSAPP") @map("report_channel")
   internalNotes           String? @map("internal_notes")
+  /// Aviso de novo lead do Meta Lead Ads (modules/notifications/leadNotify.ts)
+  leadNotifyEnabled       Boolean @default(false) @map("lead_notify_enabled")
+  leadNotifyWhatsapp      String? @map("lead_notify_whatsapp")
+  leadNotifyEmail         String? @map("lead_notify_email")
   /// Array<{ serviceId, serviceName, negotiatedPriceCents, startDate, isActive }>
   services                Json    @default("[]")
 
@@ -1366,6 +1370,8 @@ model AdsLead {
   email        String?
   phone        String?
   syncedAt     DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
+  /// Quando o aviso de novo lead foi tratado (enviado ou descartado por ser antigo). null = pendente.
+  notifiedAt   DateTime? @map("notified_at") @db.Timestamptz(3)
 
   // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
   /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO
@@ -1383,6 +1389,7 @@ model AdsLead {
   @@index([clientId, createdTime(sort: Desc)])
   @@index([clientId, adAccountId, createdTime(sort: Desc)])
   @@index([clientId, formId])
+  @@index([notifiedAt])
   @@map("ads_leads")
 }
 
@@ -1446,4 +1453,32 @@ model AdsSyncLog {
 
   @@index([clientId, adAccountId, job, startedAt(sort: Desc)])
   @@map("ads_sync_log")
+}
+
+/// Configurações da organização editadas no painel admin (ex.: canais do aviso de novo lead).
+/// Segredos ficam aqui e nunca voltam inteiros para o navegador.
+model AppSetting {
+  organizationId String   @map("organization_id")
+  key            String
+  value          Json     @default("{}")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by")
+
+  @@id([organizationId, key])
+  @@map("app_settings")
+}
+
+/// Como chegam os avisos de cada formulário do Meta Lead Ads. Sem linha = padrão (ativo, todos os canais).
+model LeadNotifyForm {
+  clientId  String   @map("client_id")
+  formId    String   @map("form_id")
+  enabled   Boolean  @default(true)
+  /// { app, whatsapp, email }
+  channels  Json     @default("{\"app\": true, \"whatsapp\": true, \"email\": true}")
+  /// Array<{ key, emoji, label, hidden }> na ordem da mensagem
+  fields    Json     @default("[]")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([clientId, formId])
+  @@map("lead_notify_forms")
 }

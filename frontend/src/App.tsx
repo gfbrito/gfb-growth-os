@@ -9,9 +9,11 @@ import {
   KeyRound,
   Menu,
   ListChecks,
+  Bell,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
 import { UsersAdmin, ChangePasswordModal } from './components/UsersAdmin';
+import { LeadNotifyAdmin } from './components/LeadNotifyAdmin';
 import { ClientRegistration } from './components/ClientRegistration';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
@@ -58,7 +60,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
-type AgencyView = 'clients' | 'users' | 'tasks' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'new-client' | 'edit-client' | 'client-portal';
 
 const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
 
@@ -133,6 +135,8 @@ export function App({ user }: { user: AuthUser }) {
   const [agencyView, setAgencyView] = useState<AgencyView>(clientUser ? 'client-portal' : 'clients');
   const [showChangePassword, setShowChangePassword] = useState(false);
   const canManageUsers = ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(user.role);
+  // Avisos de leads: canais (EvoGo/SMTP) e destinos — só o proprietário
+  const isOwner = ['SUPER_ADMIN', 'OWNER'].includes(user.role);
   // Usuário restrito (equipe com acesso escolhido ou usuário de cliente): só os clientes/áreas liberados
   const restricted = isRestrictedUser(user);
   const accessClients = user.clients ?? [];
@@ -483,6 +487,7 @@ export function App({ user }: { user: AuthUser }) {
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
                 { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
+                { id: 'lead-notify' as AgencyView, label: 'Avisos de leads', icon: Bell, show: isOwner && !clientUser },
               ]
                 .filter((t) => t.show)
                 .map((t) => {
@@ -687,6 +692,7 @@ export function App({ user }: { user: AuthUser }) {
               />
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
+            {agencyView === 'lead-notify' && isOwner && !clientUser && <LeadNotifyAdmin />}
             {agencyView === 'tasks' && !clientUser && !restricted && (
               <TaskBoard scope={AGENCY_TASK_SCOPE} viewerRole={userRole} canManageRoutines={!restricted} />
             )}

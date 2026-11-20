@@ -20,6 +20,8 @@ import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
 import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
 import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
+import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
+import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
@@ -189,6 +191,7 @@ app.use(clientRoutes);
 app.use(organicRoutes);
 app.use(trafficRoutes);
 app.use(userRoutes);
+app.use(leadNotifyAdminRoutes);
 app.use(apiRoutes);
 
 // Static frontend serving fallback (both ports 3000 and 3001 work seamlessly)
@@ -236,6 +239,7 @@ server.listen(PORT, () => {
   startOrganicSyncScheduler();
   startTrafficSyncScheduler();
   startLeadsMetaSender();
+  startLeadNotifier();
 });
 
 // Graceful shutdown
