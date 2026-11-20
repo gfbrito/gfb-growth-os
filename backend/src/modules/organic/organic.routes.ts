@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { logger } from "../../utils/logger.js";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { prisma } from "../../services/prisma.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
@@ -1010,7 +1011,7 @@ router.post(`${BASE}/sync`, naoAtendente, asyncHandler(async (req, res) => {
   });
   if (!liberado) return;
   syncInstagramAccount(ctx.clientId, ctx.igUserId, { trigger: "manual" }).catch((e) => {
-    console.error("[organic] sync manual falhou", e instanceof Error ? e.message : e);
+    logger.error({ err: e instanceof Error ? e.message : e }, "[organic] sync manual falhou");
   });
   const body: SyncStartResponse = { started: true };
   res.status(202).json(body);

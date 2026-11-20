@@ -3,6 +3,7 @@
  * e aplica as funções puras de traffic.metrics / traffic.alerts.
  */
 
+import { logger } from "../../utils/logger.js";
 import * as repo from "./traffic.repo.js";
 import type { CampaignRow, AdsetRow, AdRow, CreativeUniqueRow, AdsAccountRow, InsightRow } from "./traffic.repo.js";
 import { fetchLiveToday, fetchPeriodReach, fetchBreakdown, getAdsSyncStatus, isAdsSyncRunning } from "./traffic.sync.js";
@@ -110,7 +111,7 @@ async function liveSafe(ctx: TrafficCtx): Promise<LiveToday | null> {
   try {
     return await fetchLiveToday(ctx.clientId, ctx.conta);
   } catch (e) {
-    console.warn("[traffic] ao vivo indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] ao vivo indisponível");
     return null;
   }
 }
@@ -179,7 +180,7 @@ async function periodReach(ctx: TrafficCtx, since: string, until: string, level:
     const rows = await fetchPeriodReach(ctx.clientId, ctx.conta, since, until, level);
     return new Map(rows.map((r) => [level === "account" ? "conta" : r.id, r.reach]));
   } catch (e) {
-    console.warn("[traffic] alcance do período indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] alcance do período indisponível");
     return null;
   }
 }
@@ -215,7 +216,7 @@ async function entityReachFetch(ctx: TrafficCtx, node: string, level: "adset" | 
     reachCache.set(key, { at: Date.now(), data });
     return data;
   } catch (e) {
-    console.warn("[traffic] alcance por", level, "indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e), level }, "[traffic] alcance por nível indisponível");
     return null;
   }
 }
@@ -338,7 +339,7 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
         Object.assign(kpis, q);
       }
     } catch (e) {
-      console.warn("[traffic] leads qualificados indisponível:", safeMessage(e));
+      logger.warn({ err: safeMessage(e) }, "[traffic] leads qualificados indisponível");
     }
     // ADS-7: custo por venda e ROAS do CRM (Orders ligados aos leads de anúncio por crm_lead_id)
     try {
@@ -350,7 +351,7 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
       const avisoMoeda = crmCurrencyNotice(sCur);
       if (avisoMoeda) kpis.aviso_moeda_crm = avisoMoeda;
     } catch (e) {
-      console.warn("[traffic] vendas do CRM indisponível:", safeMessage(e));
+      logger.warn({ err: safeMessage(e) }, "[traffic] vendas do CRM indisponível");
     }
   }
 
@@ -608,7 +609,7 @@ async function hourlyFetch(ctx: TrafficCtx, since: string, until: string, T: Res
     hourlyCache.set(key, { at: Date.now(), rows });
     return rows;
   } catch (e) {
-    console.warn("[traffic] insights por hora indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] insights por hora indisponível");
     return null;
   }
 }
@@ -901,7 +902,7 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
   const metas = resolveMetas(account?.settings, ctx.client);
   const live = P.inclui_hoje ? await liveSafe(ctx) : null;
   const qualP: Promise<QualCounts | null> = loadLeadCounts(ctx.clientId, ctx.conta, P.inicio, P.fim).catch((e) => {
-    console.warn("[traffic] leads qualificados indisponível:", safeMessage(e));
+    logger.warn({ err: safeMessage(e) }, "[traffic] leads qualificados indisponível");
     return null;
   });
   const by = nivel === "campanha" ? "campaignId" : nivel === "conjunto" ? "adsetId" : "adId";
