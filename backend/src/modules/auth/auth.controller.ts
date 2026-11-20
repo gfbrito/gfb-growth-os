@@ -19,7 +19,7 @@ import {
   sessionVersionMatches,
   verifyRefreshToken,
 } from "./session.js";
-import { LoginThrottle } from "./loginThrottle.js";
+import { LoginThrottle, Semaphore, ipKey } from "./loginThrottle.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { audit, emailRef } from "../../utils/audit.js";
 
@@ -68,6 +68,9 @@ async function buildUserPayload(authUser: AuthenticatedUser) {
 const throttle = new LoginThrottle();
 trackTimer(setInterval(() => throttle.prune(), 10 * 60 * 1000)).unref();
 
+// bcryptjs roda no event loop: poucos compare simultâneos, fila curta e 429 acima dela
+const bcryptSlots = new Semaphore(4, 32);
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 // Hash fictício (mesmo custo 12 de users.routes): e-mail inexistente gasta o mesmo
@@ -99,7 +102,11 @@ export async function login(req: Request, res: Response): Promise<void> {
     const ip = req.ip || "unknown";
     logProxyCheckOnce(req);
 
-    if (throttle.isIpBlocked(ip)) {
+    const ipK = ipKey(ip);
+
+    // Reserva síncrona: a tentativa conta ANTES do bcrypt (rajada em paralelo não escapa)
+    const slot = throttle.reserve(ipK, email);
+    if (!slot.allowed) {
       audit("auth.login.blocked", { ip, emailRef: emailRef(email) });
       res.status(429).json({
         error: "Muitas tentativas de login. Tente novamente em alguns minutos.",
@@ -109,14 +116,30 @@ export async function login(req: Request, res: Response): Promise<void> {
     }
 
     // Atraso progressivo por e-mail (sem bloqueio: o dono da conta sempre consegue entrar)
-    const delay = throttle.emailDelayMs(email);
+    const delay = slot.delayMs;
     if (delay > 0) await sleep(delay);
 
-    const user = await prisma.user.findUnique({ where: { email } });
-    const passwordMatch = await bcrypt.compare(parsed.password, user ? user.passwordHash : await getDummyHash());
+    const acquiring = bcryptSlots.tryAcquire();
+    if (!acquiring) {
+      audit("auth.login.busy", { ip, emailRef: emailRef(email) });
+      res.status(429).json({
+        error: "Muitas tentativas de login. Tente novamente em alguns instantes.",
+        code: "TOO_MANY_ATTEMPTS",
+      });
+      return;
+    }
+    const release = await acquiring;
+    let user: Awaited<ReturnType<typeof prisma.user.findUnique>>;
+    let passwordMatch: boolean;
+    try {
+      user = await prisma.user.findUnique({ where: { email } });
+      passwordMatch = await bcrypt.compare(parsed.password, user ? user.passwordHash : await getDummyHash());
+    } finally {
+      release();
+    }
 
     if (!user || !user.isActive || !passwordMatch) {
-      throttle.registerFailure(ip, email);
+      // A falha já foi contada na reserva
       audit("auth.login.fail", {
         ip,
         emailRef: emailRef(email),
@@ -128,7 +151,7 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    throttle.registerSuccess(email);
+    throttle.registerSuccess(email, ipK);
     const authUser = await loadAuthenticatedUser(user.id, requestedClientId(req));
     if (!authUser) {
       res.status(401).json({ error: "E-mail ou senha inválidos", code: "INVALID_CREDENTIALS" });

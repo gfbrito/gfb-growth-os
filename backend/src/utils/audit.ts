@@ -10,6 +10,7 @@ export type AuditEvent =
   | "auth.login.ok"
   | "auth.login.fail"
   | "auth.login.blocked"
+  | "auth.login.busy"
   | "auth.logout"
   | "auth.password.changed"
   | "auth.password.fail"
