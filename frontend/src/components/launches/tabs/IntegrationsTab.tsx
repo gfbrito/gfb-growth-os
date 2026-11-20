@@ -80,9 +80,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTestingId(webhookId);
       const delivery = await testWebhook(launch.id, webhookId);
       setRecentDeliveries((prev) => [delivery, ...prev]);
-      const ok = delivery.status >= 200 && delivery.status < 300;
-      const err = (delivery.payload && (delivery.payload as { deliveryError?: string }).deliveryError) || '';
-      alert(ok ? `Entregue: o destino respondeu HTTP ${delivery.status}.` : `Não entregue${delivery.status ? ` (HTTP ${delivery.status})` : ''}${err ? `: ${err}` : ''}.`);
+      alert(delivery.ok ? 'Entregue: o destino confirmou o recebimento.' : 'Não entregue. Confira a URL e se o destino responde com sucesso (2xx).');
     } catch (err: any) {
       alert(err.message || 'Erro ao testar webhook');
     } finally {
@@ -248,8 +246,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                     <tr key={del.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                       <td style={{ padding: '8px', color: 'var(--accent-cyan)', fontWeight: 600 }}>{del.event}</td>
                       <td style={{ padding: '8px' }}>
-                        <span className={del.status >= 200 && del.status < 300 ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
-                          {del.status === 0 ? 'sem resposta' : del.status >= 200 && del.status < 300 ? `${del.status} OK` : `${del.status} erro`}
+                        <span className={del.ok ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
+                          {del.ok ? 'entregue' : 'falhou'}
                         </span>
                       </td>
                       <td style={{ padding: '8px', color: 'var(--text-dim)' }}>

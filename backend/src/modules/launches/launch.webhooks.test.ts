@@ -11,7 +11,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
 process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
-const { newWebhookSecret, signPayload, isPrivateAddress, webhookUrlProblem } = await import("./launch.webhooks.js");
+const { newWebhookSecret, signPayload, isPrivateAddress, webhookUrlProblem, checkWebhookUrl, pinnedLookup, deliveryView } = await import("./launch.webhooks.js");
 
 test("segredo forte e diferente a cada criação", () => {
   const a = newWebhookSecret();
@@ -37,4 +37,49 @@ test("URL: só https público", async () => {
   assert.equal(await webhookUrlProblem("http://hooks.exemplo.com/x", pub), "Use uma URL https://");
   assert.match(String(await webhookUrlProblem("https://grupos_evogo:8080/x", async () => ["10.0.1.5"])), /privada/);
   assert.match(String(await webhookUrlProblem("https://localhost/x", pub)), /interno/);
+});
+
+test("SSRF: IPv4 mapeado em IPv6, NAT64, faixas reservadas e IPv6 não global bloqueados", () => {
+  for (const ip of [
+    "::ffff:7f00:1", "::ffff:127.0.0.1", "::ffff:a00:1", "::ffff:ac11:1", "::ffff:a9fe:a9fe", "::ffff:8.8.8.8",
+    "64:ff9b::a00:1", "64:ff9b::8.8.8.8", "198.18.0.1", "198.19.255.255", "192.0.0.8", "0.0.0.0",
+    "255.255.255.255", "224.0.0.1", "fe80::1", "fc00::1", "fd12:3456::1", "::", "ff02::1",
+    "2002:7f00:1::1", "2001:0:4136:e378::1", "2001:db8::1", "[::1]", "fe80::1%eth0", "não-é-ip",
+  ]) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ["8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "2a03:2880:f12f:83:face:b00c:0:25de"]) {
+    assert.equal(isPrivateAddress(ip), false, ip);
+  }
+});
+
+test("URL com IP mapeado literal é recusada", async () => {
+  assert.match(String(await webhookUrlProblem("https://[::ffff:127.0.0.1]:3001/")), /privada/);
+  assert.match(String(await webhookUrlProblem("https://[::ffff:a9fe:a9fe]/")), /privada/);
+  assert.match(String(await webhookUrlProblem("https://app.localhost/x", async () => ["93.184.216.34"])), /interno/);
+});
+
+test("conexão usa só o IP validado (sem nova resolução) e recusa privado na hora de conectar", async () => {
+  const ok = await checkWebhookUrl("https://hooks.exemplo.com/x", async () => ["93.184.216.34"]);
+  assert.equal(ok.problem, null);
+  assert.deepEqual(ok.ips, ["93.184.216.34"]);
+  const one = await new Promise<[unknown, unknown, unknown]>((r) =>
+    pinnedLookup("93.184.216.34")("hooks.exemplo.com", {}, (e, a, f) => r([e, a, f])),
+  );
+  assert.deepEqual(one, [null, "93.184.216.34", 4]);
+  const all = await new Promise<[unknown, unknown]>((r) =>
+    pinnedLookup("2606:4700:4700::1111")("hooks.exemplo.com", { all: true }, (e, a) => r([e, a])),
+  );
+  assert.deepEqual(all, [null, [{ address: "2606:4700:4700::1111", family: 6 }]]);
+  const blocked = await new Promise<unknown>((r) => pinnedLookup("10.0.0.5")("x", {}, (e) => r(e)));
+  assert.ok(blocked instanceof Error);
+});
+
+test("usuário vê só entregue/falhou, sem status HTTP nem erro de rede", () => {
+  const base = { id: "d", webhookId: "w", launchId: "l", event: "test", occurredAt: "t" };
+  const fail = deliveryView({ ...base, status: 502, payload: { event: "test", deliveryError: "connect ECONNREFUSED 10.0.0.5:5432" } });
+  assert.equal(fail.ok, false);
+  assert.ok(!("status" in fail));
+  assert.ok(!JSON.stringify(fail).includes("ECONNREFUSED"));
+  assert.equal(deliveryView({ ...base, status: 204, payload: {} }).ok, true);
 });

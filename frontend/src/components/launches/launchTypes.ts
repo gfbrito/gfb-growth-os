@@ -169,7 +169,8 @@ export interface LaunchWebhookDelivery {
   webhookId: string;
   launchId: string;
   event: string;
-  status: number;
+  /** Só entregue/falhou: o status HTTP do destino não é exposto. */
+  ok: boolean;
   occurredAt: string;
   payload: any;
 }

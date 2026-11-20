@@ -7,7 +7,7 @@ import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
 import { participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
-import { WEBHOOK_EVENTS, deliverWebhook, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
+import { WEBHOOK_EVENTS, deliverWebhook, deliveryView, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -1384,9 +1384,10 @@ export async function testWebhook(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Webhook não encontrado" });
     return;
   }
-  // Envio real e assinado; a resposta traz o status HTTP que o destino devolveu (0 = sem resposta)
-  const delivery = await deliverWebhook(webhook, "test", { message: "Teste de envio de webhook do Growth OS" });
-  res.json({ success: delivery.status >= 200 && delivery.status < 300, delivery });
+  // Envio real e assinado. Ao usuário só volta entregue/falhou: status HTTP e erro de
+  // rede do destino ficam no log (não viram oráculo de portas/serviços internos).
+  const delivery = deliveryView(await deliverWebhook(webhook, "test", { message: "Teste de envio de webhook do Growth OS" }));
+  res.json({ success: delivery.ok, delivery });
 }
 
 export async function listWebhookDeliveries(req: Request, res: Response): Promise<void> {
@@ -1398,7 +1399,7 @@ export async function listWebhookDeliveries(req: Request, res: Response): Promis
     orderBy: { occurredAt: "desc" },
     take: 20,
   });
-  res.json({ deliveries });
+  res.json({ deliveries: deliveries.map(deliveryView) });
 }
 
 // ----------------------------------------------------------------------
