@@ -6,6 +6,7 @@ import { graphGetWithToken, graphGetAllWithToken } from "../traffic/traffic.grap
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import { isScopedUser } from "../../middlewares/access.js";
+import { SCOPED_CLIENT_FIELDS, SCOPED_CLIENT_LIST_FIELDS, pickFields } from "./clientFields.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -68,6 +69,11 @@ function serializeClient(client: Record<string, unknown>): Record<string, unknow
     out.metaTokenLast4 = hasMetaToken && metaToken.length >= 8 ? metaToken.slice(-4) : null;
   }
   return out;
+}
+
+/** Item da listagem: completo para irrestrito, lista branca para restrito. */
+function serializeListItem(scope: ClientScope, item: Record<string, unknown>): Record<string, unknown> {
+  return scope.isClientUser ? pickFields(item, SCOPED_CLIENT_LIST_FIELDS) : serializeClient(item);
 }
 
 function forbidClientUser(res: Response): void {
@@ -218,7 +224,7 @@ router.get("/api/clients", asyncHandler(async (req: Request, res: Response) => {
   });
 
   res.json({
-    clients: filtered.map((c) => serializeClient({
+    clients: filtered.map((c) => serializeListItem(scope, {
       id: c.id,
       name: c.name,
       tradeName: c.tradeName,
@@ -255,7 +261,8 @@ router.get("/api/clients/:id", asyncHandler(async (req: Request, res: Response, 
   if (!client) {
     return res.status(404).json({ error: "Cliente não encontrado" });
   }
-  res.json({ client: serializeClient(client) });
+  // Usuário restrito recebe só a lista branca (sem notas internas, contrato e cobrança)
+  res.json({ client: scope.isClientUser ? pickFields(client, SCOPED_CLIENT_FIELDS) : serializeClient(client) });
 }));
 
 // POST /api/clients — Cadastra novo cliente

@@ -1,0 +1,86 @@
+/**
+ * Testes unitários (puros) do portão de rotas públicas e da flag PUBLIC_INGEST_ENABLED.
+ *   cd backend && node --import tsx --test src/middlewares/auth.test.ts
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Request, Response } from "express";
+
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+process.env.COOKIE_SECRET ||= "z".repeat(20);
+delete process.env.PUBLIC_INGEST_ENABLED;
+
+const { isPublicRoute, parsePublicIngest, requireApiAuth, setPublicIngestForTests } = await import("./auth.js");
+
+function run(method: string, path: string, user?: object) {
+  const req = { method, path, user } as unknown as Request;
+  let status = 0;
+  let nextCalled = false;
+  const res = {
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json() {
+      return this;
+    },
+  } as unknown as Response;
+  requireApiAuth(req, res, () => {
+    nextCalled = true;
+  });
+  return nextCalled ? "next" : status;
+}
+
+test("parsePublicIngest: lista separada por vírgula, ignora vazios e desconhecidos", () => {
+  const r = parsePublicIngest(" sales_webhooks, TRACKING,,foo ");
+  assert.deepEqual([...r.enabled].sort(), ["sales_webhooks", "tracking"]);
+  assert.deepEqual(r.unknown, ["foo"]);
+  assert.equal(parsePublicIngest(undefined).enabled.size, 0);
+  assert.equal(parsePublicIngest("").enabled.size, 0);
+});
+
+test("sem a flag: só /health, login e /l continuam públicos", () => {
+  setPublicIngestForTests(undefined);
+  assert.equal(isPublicRoute("GET", "/health"), true);
+  assert.equal(isPublicRoute("POST", "/api/auth/login"), true);
+  assert.equal(isPublicRoute("GET", "/l/abc"), true);
+  assert.equal(isPublicRoute("POST", "/api/webhook/kiwify/pk1"), false);
+  assert.equal(isPublicRoute("POST", "/api/webhooks/hotmart"), false);
+  assert.equal(isPublicRoute("POST", "/api/events"), false);
+  assert.equal(isPublicRoute("POST", "/api/launches/participant-webhook"), false);
+  assert.equal(isPublicRoute("POST", "/api/whatsapp/inbound-webhook"), false);
+  assert.equal(run("POST", "/api/webhook/kiwify/pk1"), 401);
+  assert.equal(run("POST", "/api/webhooks/kiwify"), 401);
+  assert.equal(run("POST", "/api/checkout-intent"), 401);
+  // snippet fora de /api: some com o grupo desligado
+  assert.equal(run("GET", "/s/pk1.js"), 404);
+  // SPA e /l seguem
+  assert.equal(run("GET", "/l/abc"), "next");
+  assert.equal(run("GET", "/painel"), "next");
+});
+
+test("flag por grupo: liga só o grupo pedido", () => {
+  setPublicIngestForTests("sales_webhooks");
+  assert.equal(run("POST", "/api/webhook/kiwify/pk1"), "next");
+  assert.equal(run("POST", "/api/webhooks/eduzz"), "next");
+  assert.equal(run("POST", "/api/events"), 401);
+  assert.equal(run("GET", "/s/pk1.js"), 404);
+  assert.equal(run("POST", "/api/whatsapp/click-redirect"), 401);
+
+  setPublicIngestForTests("tracking,whatsapp_inbound,launch_webhooks");
+  assert.equal(run("GET", "/s/pk1.js"), "next");
+  assert.equal(run("POST", "/api/events"), "next");
+  assert.equal(run("POST", "/api/whatsapp/click-redirect"), "next");
+  assert.equal(run("POST", "/api/launches/participant-webhook"), "next");
+  assert.equal(run("POST", "/api/webhooks/kiwify"), 401);
+  // método errado não é público
+  assert.equal(run("GET", "/api/events"), 401);
+  setPublicIngestForTests(undefined);
+});
+
+test("rota fechada com usuário logado segue para os próximos portões", () => {
+  setPublicIngestForTests(undefined);
+  assert.equal(run("POST", "/api/webhooks/kiwify", { id: "u1" }), "next");
+});

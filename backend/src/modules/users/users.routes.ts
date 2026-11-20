@@ -17,6 +17,8 @@ import { z } from "zod";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { issueSession } from "../auth/session.js";
+import { audit } from "../../utils/audit.js";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_TABS, TAB_LABELS, isAccessKey, isTabModule, isUnrestrictedRole, sanitizeModules, type AccessKey } from "../../middlewares/access.js";
 
 const router = wrapAsyncRouter(Router());
@@ -198,6 +200,13 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     return u;
   });
 
+  audit("user.created", {
+    actorId: req.user!.id,
+    targetId: user.id,
+    organizationId: orgId,
+    role,
+    access: resolved.access.map((a) => ({ clientId: a.clientId, modules: a.modules })),
+  });
   const [serialized] = await serializeUsers(orgId, [user.id]);
   res.status(201).json({ user: serialized });
 });
@@ -239,6 +248,14 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
   }
   if (isSelf && (data.role !== undefined || data.isActive === false)) {
     res.status(400).json({ error: "Você não pode alterar o próprio perfil nem se desativar" });
+    return;
+  }
+  // A própria senha só muda em /api/auth/change-password, que exige a senha atual
+  if (isSelf && data.password !== undefined) {
+    res.status(400).json({
+      error: "Para trocar a sua senha, use \"Alterar senha\" (pede a senha atual)",
+      code: "USE_CHANGE_PASSWORD",
+    });
     return;
   }
 
@@ -289,6 +306,8 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
         ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
         ...(data.password ? { passwordHash: await bcrypt.hash(data.password, 12) } : {}),
+        // Senha redefinida ou usuário desativado: derruba todas as sessões abertas dele
+        ...(data.password || data.isActive === false ? { sessionVersion: { increment: 1 } } : {}),
       },
     });
     if (data.role !== undefined && newRole !== membership.role) {
@@ -304,6 +323,16 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
     }
   });
 
+  audit("user.updated", {
+    actorId: req.user!.id,
+    targetId,
+    organizationId: orgId,
+    ...(roleChanged ? { roleFrom: membership.role, roleTo: newRole } : {}),
+    ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+    ...(data.password ? { passwordReset: true, sessionsRevoked: true } : {}),
+    ...(accessToSet !== undefined ? { access: accessToSet.map((a) => ({ clientId: a.clientId, modules: a.modules })) } : {}),
+    ...(data.name !== undefined ? { nameChanged: true } : {}),
+  });
   const [serialized] = await serializeUsers(orgId, [targetId]);
   res.json({ user: serialized });
 });
@@ -326,13 +355,18 @@ router.post("/api/auth/change-password", async (req: Request, res: Response) => 
   }
   const user = await prisma.user.findUnique({ where: { id: req.user.id } });
   if (!user || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    audit("auth.password.fail", { userId: req.user.id, ip: req.ip, reason: "bad_current_password" });
     res.status(400).json({ error: "Senha atual incorreta" });
     return;
   }
-  await prisma.user.update({
+  // Senha nova derruba as outras sessões; este dispositivo recebe cookies novos
+  const updated = await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) },
+    data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12), sessionVersion: { increment: 1 } },
+    select: { sessionVersion: true },
   });
+  issueSession(res, user.id, updated.sessionVersion);
+  audit("auth.password.changed", { userId: user.id, ip: req.ip, sessionsRevoked: true });
   res.json({ success: true });
 });
 

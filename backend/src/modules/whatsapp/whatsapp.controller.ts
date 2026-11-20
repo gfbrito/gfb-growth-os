@@ -5,7 +5,6 @@ import { prisma, toJson, fromJson } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
 import { sendGateService } from "../../services/sendGateService.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
-import { eventBus } from "../../services/eventBus.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { isScopedUser } from "../../middlewares/access.js";
 
@@ -73,11 +72,6 @@ export async function createInstance(req: Request, res: Response): Promise<void>
     throw err;
   }
 
-  eventBus.broadcast({
-    type: "INSTANCE_STATUS_CHANGED",
-    payload: { action: "CREATED", instance: newInst },
-  });
-
   res.status(201).json({ success: true, instance: newInst });
 }
 
@@ -113,11 +107,6 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
   } else if (inst.status === "CONNECTED") {
     await resolveSystemTask(`instance-down:${instanceKey}`);
   }
-
-  eventBus.broadcast({
-    type: "INSTANCE_STATUS_CHANGED",
-    payload: { action: "STATUS_UPDATED", instanceKey, status: inst.status },
-  });
 
   res.json({ success: true, instance: inst });
 }

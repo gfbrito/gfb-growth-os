@@ -10,7 +10,6 @@
 
 import type { Lead, Order, RecoveryItem, Prisma } from "@prisma/client";
 import { prisma, nowIso, genId } from "./db.js";
-import { eventBus } from "./eventBus.js";
 import crypto from "crypto";
 
 type Tx = Prisma.TransactionClient;
@@ -445,16 +444,6 @@ class IdentityService {
         metadata: capiPayload,
         timestamp: nowIso(),
       });
-
-      // 7. Emitir evento em tempo real via EventBus (SSE)
-      eventBus.broadcast({
-        type: "PURCHASE_APPROVED",
-        payload: {
-          lead: { id: lead.id, name: lead.name, email: lead.email, phone: lead.phone, rfmPoints: lead.rfmPoints },
-          order: { id: order.id, product: order.productName, value: Number(order.grossAmountCents) / 100 },
-          recoveryClosed: closedRecoveryItem ? { id: closedRecoveryItem.id, type: closedRecoveryItem.type } : null,
-        },
-      });
     }
 
     return { lead, order, closedRecoveryItem, capiPayload };
@@ -539,16 +528,6 @@ class IdentityService {
       channel: params.platform,
       metadata: { recoveryId: recoveryItem.id, deduplicated: isDuplicate },
       timestamp: nowIso(),
-    });
-
-    // Emitir evento em tempo real via EventBus (SSE)
-    eventBus.broadcast({
-      type: "CART_ABANDONED",
-      payload: {
-        recoveryItem,
-        lead: { id: lead.id, name: lead.name, phone: lead.phone },
-        isDuplicate,
-      },
     });
 
     return { lead, recoveryItem, isDuplicate };

@@ -2,6 +2,7 @@ server {
     listen 80;
     listen [::]:80;
     server_name localhost;
+    server_tokens off;
 
     root /usr/share/nginx/html;
 
@@ -16,36 +17,56 @@ server {
     # Gzip compression
     gzip on;
     gzip_vary on;
+    gzip_comp_level 5;
     gzip_min_length 1024;
-    gzip_proxied expired no-cache no-store private auth;
-    gzip_types text/plain text/css text/xml text/javascript application/x-javascript application/xml application/javascript application/json image/svg+xml;
+    gzip_proxied any;
+    gzip_types text/plain text/css text/csv text/xml text/javascript application/x-javascript application/xml application/javascript application/json image/svg+xml;
     gzip_disable "MSIE [1-6]\.";
 
-    # Cache static assets
-    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+    # Cabeçalhos de segurança do SPA. Ficam repetidos em cada location que serve
+    # arquivo do SPA porque um add_header dentro de location descarta os herdados.
+    # As respostas do backend (/api, /l, /s, /health) levam os cabeçalhos do helmet
+    # e, no /l, a CSP própria com nonce; por isso não recebem os daqui.
+    # CSP: scripts e estilos do próprio build, fontes do Google Fonts (index.html),
+    # imagens https (miniaturas do Instagram/Meta, avatares), estilos inline do React.
+
+    # Assets com hash no nome: cache longo e imutável
+    location ^~ /assets/ {
         expires 1y;
-        add_header Cache-Control "public, no-transform";
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        try_files $uri =404;
     }
 
     # Proxy API requests to backend container
-    location /api/ {
+    location ^~ /api/ {
         proxy_pass $backend_upstream;
         proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # Server-Sent Events (/api/events/stream) não podem ser bufferizados
-        proxy_buffering off;
-        proxy_read_timeout 1h;
+        # Importações e exportações longas (o padrão do nginx é 60 s)
+        proxy_read_timeout 300s;
     }
 
-    # Rotas públicas servidas pelo backend: redirect de lançamento (/l/:slug),
-    # snippet de tracking (/s/:pixel.js) e health check
-    location ~ ^/(l|s)/ {
+    # Rotas públicas servidas pelo backend: redirect de lançamento (/l/:slug) e
+    # snippet de tracking (/s/:pixel.js). `^~` vence as regex de arquivos estáticos:
+    # sem ele, /s/<pixel>.js ia procurar o arquivo no disco e dava 404 (TRK-1).
+    location ^~ /l/ {
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ^~ /s/ {
         proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -58,26 +79,33 @@ server {
         proxy_pass $backend_upstream;
     }
 
-    # Proxy WebSockets & SSE
-    location /socket.io/ {
-        proxy_pass $backend_upstream;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "Upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    # Arquivos estáticos fora de /assets (favicon.svg, icons.svg): sem hash, cache curto
+    location ~* \.(png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+        expires 1d;
+        add_header Cache-Control "public" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
     # Single Page Application fallback
     location / {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
         try_files $uri $uri/ /index.html;
     }
 
     # index.html nunca fica em cache: depois de um deploy o navegador pega os arquivos novos
     location = /index.html {
-        add_header Cache-Control "no-cache, no-store, must-revalidate";
         expires off;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
     }
 
     error_page 500 502 503 504 /50x.html;

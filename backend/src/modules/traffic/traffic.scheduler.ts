@@ -14,6 +14,7 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { pauseRemainingMs, redactToken } from "./traffic.graph.js";
 import { syncAdAccount, isAnyAdsSyncRunning, isAdsSyncRunning, isLeadsOnlyRun, unlockStaleSyncLogs, cleanupTrafficData, pendingGaps, type AdsJob, type SyncOpts } from "./traffic.sync.js";
+import { trackTimer } from "../../utils/shutdown.js";
 
 const TICK_MS = 5 * 60_000;
 const GAP_RETRY_MS = 30 * 60_000;
@@ -208,13 +209,13 @@ export function startTrafficSyncScheduler(): void {
   if (process.env.NODE_ENV === "test" || process.env.TRAFFIC_SYNC_DISABLED === "1") return;
   started = true;
   void unlockStaleSyncLogs();
-  setTimeout(() => {
+  trackTimer(setTimeout(() => {
     void tick();
-    setInterval(() => void tick(), TICK_MS);
+    trackTimer(setInterval(() => void tick(), TICK_MS));
     // offset so both loops do not hit the Graph API in the same second
-    setTimeout(() => {
+    trackTimer(setTimeout(() => {
       void leadsTick();
-      setInterval(() => void leadsTick(), TICK_MS);
-    }, 30_000);
-  }, FIRST_TICK_MS);
+      trackTimer(setInterval(() => void leadsTick(), TICK_MS));
+    }, 30_000));
+  }, FIRST_TICK_MS));
 }

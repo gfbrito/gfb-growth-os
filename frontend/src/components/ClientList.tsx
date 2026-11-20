@@ -193,7 +193,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
   const totalOnboarding = clients.filter((c) => c.status === 'ONBOARDING').length;
   const totalRevenue = clients
     .filter((c) => c.status === 'ATIVO')
-    .reduce((sum, c) => sum + c.contractTotalCents, 0);
+    .reduce((sum, c) => sum + (c.contractTotalCents || 0), 0);
 
   return (
     <div style={{ maxWidth: '1100px', margin: '0 auto' }}>

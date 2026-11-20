@@ -6,7 +6,6 @@
 
 import { prisma, nowIso } from "./db.js";
 import { identityService } from "./identityService.js";
-import { eventBus } from "./eventBus.js";
 
 export interface LeadRadarResult {
   id: string;
@@ -197,14 +196,6 @@ export class LeadRadarService {
 
       importedLeads.push(lead);
     }
-
-    eventBus.broadcast({
-      type: "TASK_UPDATED",
-      payload: {
-        action: "LEADRADAR_IMPORTED",
-        count: items.length,
-      },
-    });
 
     return {
       importedCount: importedLeads.length,

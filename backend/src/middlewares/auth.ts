@@ -34,6 +34,8 @@ declare global {
 
 export const ACCESS_COOKIE = "access_token";
 export const REFRESH_COOKIE = "refresh_token";
+/** Único algoritmo aceito nos JWT de sessão (nada de depender do default da lib). */
+export const JWT_ALGORITHMS: jwt.Algorithm[] = ["HS256"];
 
 /** Mapeia o papel do banco (UserRole) para o perfil RBAC do Growth OS. */
 export function toGrowthRole(role: UserRole): GrowthOsRole {
@@ -68,11 +70,13 @@ export function extractToken(req: Request): string | undefined {
 /**
  * Carrega o usuário a partir do id do token, já resolvendo organização, papel
  * e — para usuários de cliente — o cliente vinculado.
- * Retorna null se o usuário não existe ou está inativo.
+ * Retorna null se o usuário não existe, está inativo ou — quando `sessionVersion`
+ * é informado (claim `sv` do JWT) — se a sessão foi revogada.
  */
 export async function loadAuthenticatedUser(
   userId: string,
   preferredClientId?: string | null,
+  sessionVersion?: number,
 ): Promise<AuthenticatedUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -86,6 +90,7 @@ export async function loadAuthenticatedUser(
   });
 
   if (!user || !user.isActive) return null;
+  if (sessionVersion !== undefined && sessionVersion !== user.sessionVersion) return null;
 
   const membership = user.memberships[0];
   const role = membership?.role ?? UserRole.CLIENT;
@@ -146,9 +151,11 @@ export async function authUserMiddleware(req: Request, _res: Response, next: Nex
   if (!token) return next();
 
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { sub: string };
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: JWT_ALGORITHMS }) as { sub: string; sv?: unknown };
     const wanted = requestedClientId(req);
-    const user = await loadAuthenticatedUser(decoded.sub, wanted);
+    // Token sem `sv` (anterior às sessões revogáveis) vale como versão 0
+    const sv = typeof decoded.sv === "number" ? decoded.sv : 0;
+    const user = await loadAuthenticatedUser(decoded.sub, wanted, sv);
     if (user) {
       // Irrestrito: o header escolhe o cliente da visão (o cookie só vale para restritos)
       if (user.access === null) {
@@ -173,31 +180,73 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 }
 
 /**
+ * Grupos de rotas públicas de ingestão (webhooks e coleta de dados vindos de fora).
+ * Cada grupo só fica aberto se estiver listado em `PUBLIC_INGEST_ENABLED`
+ * (ex.: `PUBLIC_INGEST_ENABLED=sales_webhooks,tracking`). Vazio = tudo fechado:
+ * as rotas /api caem no portão de login (401) e o snippet /s/*.js responde 404.
+ * Assim cada equipe religa o próprio grupo quando o módulo estiver pronto.
+ */
+export const PUBLIC_INGEST_GROUPS = ["sales_webhooks", "tracking", "launch_webhooks", "whatsapp_inbound"] as const;
+export type PublicIngestGroup = (typeof PUBLIC_INGEST_GROUPS)[number];
+
+/** Lê a lista da variável de ambiente. Nomes desconhecidos são ignorados (e devolvidos em `unknown`). */
+export function parsePublicIngest(raw: string | undefined): { enabled: Set<PublicIngestGroup>; unknown: string[] } {
+  const enabled = new Set<PublicIngestGroup>();
+  const unknown: string[] = [];
+  for (const part of (raw ?? "").split(",")) {
+    const name = part.trim().toLowerCase();
+    if (!name) continue;
+    if ((PUBLIC_INGEST_GROUPS as readonly string[]).includes(name)) enabled.add(name as PublicIngestGroup);
+    else unknown.push(name);
+  }
+  return { enabled, unknown };
+}
+
+let ingestConfig = parsePublicIngest(process.env.PUBLIC_INGEST_ENABLED);
+
+/** Grupos abertos agora (para o log de boot). */
+export function publicIngestStatus(): { enabled: PublicIngestGroup[]; unknown: string[] } {
+  return { enabled: [...ingestConfig.enabled], unknown: ingestConfig.unknown };
+}
+
+/** Só para testes: troca a configuração sem reiniciar o processo. */
+export function setPublicIngestForTests(raw: string | undefined): void {
+  ingestConfig = parsePublicIngest(raw);
+}
+
+/**
  * Rotas que continuam públicas (chamadas por sites de clientes, plataformas de
  * pagamento, Evolution API ou pelo lead clicando num link).
  * Flag `i`: a comparação não depende de maiúsculas (o roteamento é case-sensitive
  * em server.ts, então "/API/..." nunca chega a um handler público por engano).
+ * Rotas com `group` só valem quando o grupo está em PUBLIC_INGEST_ENABLED.
  */
-const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp }> = [
+const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicIngestGroup }> = [
   { method: "GET", pattern: /^\/health$/i },
   { method: "POST", pattern: /^\/api\/auth\/(login|logout|refresh)$/i },
-  // Tracking / CAPI (snippet instalado no site do cliente)
-  { method: "GET", pattern: /^\/s\/[^/]+\.js$/i },
-  { method: "POST", pattern: /^\/api\/events$/i },
-  { method: "POST", pattern: /^\/api\/checkout-intent$/i },
-  // Webhooks de plataformas de venda
-  { method: "POST", pattern: /^\/api\/webhook\/kiwify\/[^/]+$/i },
-  { method: "POST", pattern: /^\/api\/webhooks\/(kiwify|hotmart|eduzz)$/i },
-  // Lançamentos: redirect do lead e webhook de participantes (Evolution)
+  // Lançamentos: redirect do lead (página escapada; ver launch.controller)
   { method: "GET", pattern: /^\/l\/[^/]+$/i },
-  { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i },
+  // Tracking / CAPI (snippet instalado no site do cliente)
+  { method: "GET", pattern: /^\/s\/[^/]+\.js$/i, group: "tracking" },
+  { method: "POST", pattern: /^\/api\/events$/i, group: "tracking" },
+  { method: "POST", pattern: /^\/api\/checkout-intent$/i, group: "tracking" },
+  // Webhooks de plataformas de venda
+  { method: "POST", pattern: /^\/api\/webhook\/kiwify\/[^/]+$/i, group: "sales_webhooks" },
+  { method: "POST", pattern: /^\/api\/webhooks\/(kiwify|hotmart|eduzz)$/i, group: "sales_webhooks" },
+  // Lançamentos: webhook de participantes (Evolution)
+  { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i, group: "launch_webhooks" },
   // WhatsApp: clique rastreado do site e mensagens recebidas (Evolution)
-  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i },
-  { method: "POST", pattern: /^\/api\/whatsapp\/inbound-webhook$/i },
+  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_inbound" },
+  { method: "POST", pattern: /^\/api\/whatsapp\/inbound-webhook$/i, group: "whatsapp_inbound" },
 ];
 
+function matchPublicRoute(method: string, path: string) {
+  return PUBLIC_ROUTES.find((r) => r.method === method && r.pattern.test(path));
+}
+
 export function isPublicRoute(method: string, path: string): boolean {
-  return PUBLIC_ROUTES.some((r) => r.method === method && r.pattern.test(path));
+  const route = matchPublicRoute(method, path);
+  return !!route && (!route.group || ingestConfig.enabled.has(route.group));
 }
 
 /**
@@ -206,7 +255,13 @@ export function isPublicRoute(method: string, path: string): boolean {
  */
 export function requireApiAuth(req: Request, res: Response, next: NextFunction): void {
   if (req.method === "OPTIONS") return next();
-  if (isPublicRoute(req.method, req.path)) return next();
+  const route = matchPublicRoute(req.method, req.path);
+  if (route && (!route.group || ingestConfig.enabled.has(route.group))) return next();
+  // Rota pública fora de /api (snippet /s/*.js) com o grupo desligado: some (404)
+  if (route && !req.path.toLowerCase().startsWith("/api")) {
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+    return;
+  }
   // Prefixo checado sem caixa: "/API/..." também exige login
   if (!req.path.toLowerCase().startsWith("/api")) return next();
   if (!req.user) {

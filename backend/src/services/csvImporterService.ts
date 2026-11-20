@@ -6,7 +6,6 @@
 
 import { prisma, nowIso, genId } from "./db.js";
 import { identityService } from "./identityService.js";
-import { eventBus } from "./eventBus.js";
 
 export interface CsvImportRow {
   name?: string;
@@ -293,19 +292,6 @@ export class CsvImporterService {
         await new Promise((resolve) => setTimeout(resolve, 1));
       }
     }
-
-    // Emite evento em tempo real via SSE
-    eventBus.broadcast({
-      type: "CSV_IMPORTED",
-      payload: {
-        clientId,
-        totalProcessed: rows.length,
-        createdCount,
-        mergedCount,
-        ordersCreatedCount,
-        detectedPlatform,
-      },
-    });
 
     return {
       totalProcessed: rows.length,

@@ -1,11 +1,13 @@
 import { Router } from "express";
+import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import {
   serveSnippet,
   receiveEvent,
   receiveCheckoutIntent,
 } from "./tracking.controller.js";
 
-const router = Router();
+// Erros async (rejeições) vão para o handler global em vez de derrubar o processo
+const router = wrapAsyncRouter(Router());
 
 // Public Snippet Route
 router.get("/s/:pixel_key.js", serveSnippet);

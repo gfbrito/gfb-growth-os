@@ -47,6 +47,9 @@ model User {
   avatarUrl    String?  @map("avatar_url")
   phone        String?
   isActive     Boolean  @default(true) @map("is_active")
+  /// Versão da sessão: vai no JWT (claim `sv`). Incrementar derruba todas as sessões
+  /// do usuário (logout, troca/redefinição de senha, desativação).
+  sessionVersion Int    @default(0) @map("session_version")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
