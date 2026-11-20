@@ -6,9 +6,12 @@ export interface MonthOption {
   /** AAAA-MM */
   value: string;
   label: string;
-  /** Chave de período aceita pela API de tráfego (só mês atual e mês passado existem lá). */
-  trafficPeriod: 'este_mes' | 'mes_passado';
+  /** Recorte aceito pela API de tráfego: 'este_mes' (mês em andamento) ou 'mes:AAAA-MM'. */
+  trafficPeriod: string;
 }
+
+/** Quantos meses o seletor oferece (o atual e os 11 anteriores). */
+export const MONTHS_OFFERED = 12;
 
 function currentMonthBRT(now: Date): { year: number; month: number } {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: BRT, year: 'numeric', month: '2-digit' }).formatToParts(now);
@@ -18,17 +21,36 @@ function currentMonthBRT(now: Date): { year: number; month: number } {
 export function monthOptions(now: Date = new Date()): MonthOption[] {
   const { year, month } = currentMonthBRT(now);
   const fmt = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-  return [0, 1].map((i) => {
+  return Array.from({ length: MONTHS_OFFERED }, (_, i) => {
     const d = new Date(Date.UTC(year, month - 1 - i, 15));
     const value = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     const name = fmt.format(d);
     return {
       value,
       label: (name.charAt(0).toLocaleUpperCase('pt-BR') + name.slice(1)) + (i === 0 ? ' (em andamento)' : ''),
-      trafficPeriod: i === 0 ? 'este_mes' : 'mes_passado',
+      trafficPeriod: i === 0 ? 'este_mes' : `mes:${value}`,
     };
   });
 }
+
+/** Dias em que a Meta ainda reprocessa os números (conversões e gasto atribuídos). */
+export const META_REPROCESS_DAYS = 28;
+
+/**
+ * O mês tem dias dentro dos últimos 28 dias (BRT)? Então os números de tráfego dele ainda podem mudar.
+ * Mês futuro nunca chega aqui; mês em andamento sempre é true.
+ */
+export function trafficMayChange(month: string, now: Date = new Date()): boolean {
+  const [y, m] = month.split('-').map(Number);
+  const lastDay = Date.UTC(y, m, 0); // meia-noite UTC do último dia do mês
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: BRT, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const today = Date.UTC(g('year'), g('month') - 1, g('day'));
+  return lastDay >= today - (META_REPROCESS_DAYS - 1) * 86_400_000;
+}
+
+export const TRAFFIC_REPROCESS_NOTE =
+  'Os números de tráfego dos últimos 28 dias ainda podem mudar: a Meta reprocessa o gasto e as conversões atribuídas por até 28 dias. Valores fechados só depois disso.';
 
 /** AAAA-MM (Brasília) de um instante ISO. */
 export function monthOfIso(iso: string | null | undefined): string | null {
