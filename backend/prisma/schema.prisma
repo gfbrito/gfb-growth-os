@@ -636,7 +636,11 @@ model WhatsAppOutbox {
   recipient         String
   recipientKind     String    @map("recipient_kind")
   recipientName     String?   @map("recipient_name")
+  /// Texto; com mídia, é a legenda
   text              String
+  /// Mídia (só Evolution API): URL https pública e IMAGE | VIDEO | AUDIO | DOCUMENT. null = texto puro
+  mediaUrl          String?   @map("media_url")
+  mediaType         String?   @map("media_type")
   /// PENDING | SENDING | RETRY | SENT | FAILED | NOT_SENT | SKIPPED | CANCELED
   status            String    @default("PENDING")
   statusReason      String?   @map("status_reason")
@@ -1128,6 +1132,8 @@ model ClientPixel {
   capiToken String   @map("capi_token")
   testCode  String?  @map("test_code")
   isActive  Boolean  @default(true) @map("is_active")
+  /// TRK-10: false = o site já tem o pixel base; o snippet não chama fbq('init') nem dispara PageView
+  firePageView Boolean @default(true) @map("fire_page_view")
   createdAt DateTime @default(now()) @map("created_at")
 
   client Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)

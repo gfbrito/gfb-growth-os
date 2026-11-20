@@ -18,7 +18,7 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
-import { GatewayUnsupportedError } from "./gateway.js";
+import { GatewayUnsupportedError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
 import { gateDecision, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
@@ -54,6 +54,8 @@ interface OutboxRow {
   recipientKind: string;
   recipientName: string | null;
   text: string;
+  mediaUrl?: string | null;
+  mediaType?: string | null;
   status: string;
   attempts: number;
   expiresAt: Date;
@@ -138,7 +140,10 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
 
   try {
     const text = renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
-    const r = await gateway!.sendText(row.instanceKey!, row.recipient, text);
+    const r =
+      row.mediaUrl && isMediaKind(row.mediaType)
+        ? await gateway!.sendMedia(row.instanceKey!, row.recipient, { kind: row.mediaType, url: row.mediaUrl, caption: text })
+        : await gateway!.sendText(row.instanceKey!, row.recipient, text);
     await recordInstanceResult(row.instanceKey!, true);
     await settle(row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: r.providerMessageId }, { nextAttemptAt: lease });
     logger.info({ outboxId: row.id, clientId: row.clientId, source: row.sourceType, tentativa: attempt }, "WhatsApp: enviado");
@@ -177,7 +182,7 @@ export async function runOutboxOnce(now = new Date()): Promise<Record<string, nu
     take: BATCH,
     select: {
       id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
-      recipientName: true, text: true, status: true, attempts: true, expiresAt: true,
+      recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
     },
   });
   const ctx = new TickContext();

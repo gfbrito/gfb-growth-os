@@ -105,7 +105,32 @@ export async function loadLeadCounts(clientId: string, conta: string, since: str
 // ---------------------------------------------------------------------------
 // ADS-7: vendas do CRM (Orders ligados aos leads de anúncio por ads_leads.crm_lead_id)
 // ---------------------------------------------------------------------------
-export interface CrmSales { vendas: number; receita: number; }
+export interface CrmSales { vendas: number; receita: number; /** pedidos em outra moeda, fora do cálculo (ADS-7) */ foraDaMoeda?: number; }
+
+/**
+ * Soma só os pedidos na moeda da conta de anúncios (ADS-7). Não há tabela de câmbio no sistema:
+ * pedido em outra moeda fica fora do cálculo e é contado em `foraDaMoeda`. Conta sem moeda
+ * conhecida = BRL (default da conta e do pedido). Pura.
+ */
+export function crmSalesInCurrency(groups: Array<{ currency: string | null; n: number; grossCents: bigint | number | null }>, accountCurrency: string | null | undefined): CrmSales {
+  const target = (accountCurrency || "BRL").trim().toUpperCase();
+  const out: CrmSales = { vendas: 0, receita: 0, foraDaMoeda: 0 };
+  for (const g of groups) {
+    if ((g.currency || "BRL").trim().toUpperCase() === target) {
+      out.vendas += g.n;
+      out.receita += Number(g.grossCents ?? 0) / 100;
+    } else out.foraDaMoeda! += g.n;
+  }
+  out.receita = Math.round(out.receita * 100) / 100;
+  return out;
+}
+
+/** Aviso dos pedidos que ficaram fora do ROAS do CRM por estarem em outra moeda. Pura. */
+export function crmCurrencyNotice(s: CrmSales | null): string | null {
+  const n = s?.foraDaMoeda ?? 0;
+  if (n <= 0) return null;
+  return n === 1 ? "1 pedido em outra moeda fora do cálculo" : `${n} pedidos em outra moeda fora do cálculo`;
+}
 
 /** vendas, receita (R$), custo por venda = investimento ÷ vendas, ROAS = receita ÷ investimento. Pura. */
 export function crmSalesKpis(cur: CrmSales, curSpend: number, prev: CrmSales | null, prevSpend: number | null) {
@@ -121,12 +146,13 @@ export function crmSalesKpis(cur: CrmSales, curSpend: number, prev: CrmSales | n
 
 /**
  * Pedidos CONFIRMED do período (data do pedido, dias BRT) cujo contato veio de um lead de anúncio desta
- * conta (escopo de formulários igual ao de loadLeadCounts). Receita = bruto em reais.
+ * conta (escopo de formulários igual ao de loadLeadCounts). Receita = bruto, só dos pedidos na moeda da
+ * conta de anúncios (os demais ficam em `foraDaMoeda`).
  */
 export async function loadCrmSales(clientId: string, conta: string, since: string, until: string): Promise<CrmSales> {
   const [{ prisma }, repo] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js")]);
   if (since > until) return { vendas: 0, receita: 0 };
-  const [acc, all] = await Promise.all([repo.listLeadForms(clientId, conta), repo.listLeadForms(clientId)]);
+  const [acc, all, account] = await Promise.all([repo.listLeadForms(clientId, conta), repo.listLeadForms(clientId), repo.getAccount(clientId, conta)]);
   const ids = new Set(acc.map((f) => f.id));
   if (ids.size === 0) return { vendas: 0, receita: 0 };
   const allIds = new Set(all.map((f) => f.id));
@@ -138,7 +164,8 @@ export async function loadCrmSales(clientId: string, conta: string, since: strin
   });
   const leadIds = linked.map((l) => l.crmLeadId).filter((x): x is string => !!x);
   if (!leadIds.length) return { vendas: 0, receita: 0 };
-  const agg = await prisma.order.aggregate({
+  const groups = await prisma.order.groupBy({
+    by: ["currency"],
     where: {
       clientId,
       status: "CONFIRMED",
@@ -149,5 +176,5 @@ export async function loadCrmSales(clientId: string, conta: string, since: strin
     _count: { _all: true },
     _sum: { grossAmountCents: true },
   });
-  return { vendas: agg._count._all, receita: Number(agg._sum.grossAmountCents ?? 0n) / 100 };
+  return crmSalesInCurrency(groups.map((g) => ({ currency: g.currency, n: g._count._all, grossCents: g._sum.grossAmountCents })), account?.currency);
 }

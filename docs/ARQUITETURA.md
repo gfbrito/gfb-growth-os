@@ -34,8 +34,10 @@ Regra para código novo: fica em `modules/<domínio>/`, com função pura testá
   `POST /api/checkout-intent`. CORS próprio (qualquer origem, sem credenciais), corpo JSON ou `text/plain`
   (beacon), allowlist de eventos do navegador (sem `Purchase`: a compra vem do webhook da plataforma), rate limit
   por IP e por pixel, só `ClientPixel` ativo, dedupe por (pixel, event_id, evento). Em `events_raw` o IP e o
-  e-mail/telefone ficam só em hash; o IP em claro vai só na fila da Meta e no `checkout_intents` até 7 dias.
-  Retenção diária (`tracking.retention.ts`): apaga `events_raw` e `checkout_intents` com mais de 90 dias e
+  e-mail/telefone ficam só em hash (IP: HMAC-SHA256 com chave, `utils/ipHash.ts`; hashes SHA-256 antigos ficam
+  como estão); o IP em claro vai só na fila da Meta e no `checkout_intents` até 7 dias. Pixel com
+  `firePageView=false` (site que já tem o pixel base): o snippet não chama `fbq('init')` nem dispara PageView
+  (o snippet fica 1 h em cache). Retenção diária (`tracking.retention.ts`): apaga `events_raw` e `checkout_intents` com mais de 90 dias e
   avisa (`alertOps`) pixel com código de teste ativo.
 - **Alertas ao operador** (`ops/`): agendador parado, token Meta inválido e aviso FAILED viram `alertOps`
   (1 por chave a cada 6 h); às 08:00 BRT sai o resumo dos alertas crítico/alto novos de tráfego.
@@ -59,6 +61,7 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `OPS_ALERT_EMAIL`, `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
 | `TRAFFIC_SYNC_DISABLED`, `LEAD_NOTIFY_DISABLED`, `LEADS_META_SENDER_DISABLED`, `OPS_MONITOR_DISABLED`, `TRAFFIC_DIGEST_DISABLED` | backend | `1` desliga o agendador correspondente |
 | `TRUST_PROXY` | backend | Saltos de proxy (Traefik → nginx = 2). O IP do visitante enviado à Meta é `req.ip` |
+| `TRACKING_HASH_KEY` | backend | Chave do HMAC do IP do visitante; vazio = derivada de `APP_ENCRYPTION_KEY` (HKDF) |
 | `PUBLIC_BASE_URL` | backend | Domínio público do `/l/<slug>` e do snippet do site (vazio = `API_BASE_URL`) |
 | `TRACKING_RATE_IP_PER_MIN`, `TRACKING_RATE_PIXEL_PER_MIN` | backend | Rate limit da coleta do site (120 por IP, 3000 por pixel, por minuto) |
 | `CAPI_OUTBOX_DISABLED`, `TRACKING_RETENTION_DISABLED` | backend | `1` desliga o envio à Meta (fica PENDING) / a retenção diária |
@@ -90,6 +93,27 @@ Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo
   `clients.whatsapp_sends_paused_at`. O freio é para WhatsApp de campanha (disparos aos contatos do cliente);
   o aviso de lead vai para o próprio cliente/equipe e continua saindo com o cliente pausado. Para calar o aviso,
   use `leadNotifyEnabled` do cliente ou `LEAD_NOTIFY_DISABLED=1`.
+
+- **Mídia em mensagem de lançamento**: imagem, vídeo, áudio e documento saem só pela Evolution API
+  (`/message/sendMedia`, `/message/sendWhatsAppAudio`), com URL https pública. A EvoGo recusa no agendamento e no
+  envio. Enquete (POLL) não é enviada. O formato do corpo segue a Evolution v2 e não foi testado contra uma
+  instância real: conferir no primeiro uso.
+- **ROAS do CRM e moeda**: só entram pedidos na moeda da conta de anúncios (não há tabela de câmbio);
+  os outros viram o aviso `aviso_moeda_crm` ("N pedidos em outra moeda fora do cálculo").
+- **Status do chip pela EvoGo (pendente, só documentado)**: a EvoGo tem `GET {url}/instance/status`
+  (já usado no teste do aviso de lead), mas o token da EvoGo define UM chip e o formato da resposta não foi
+  confirmado sem rede; não há como ligar a resposta a um `whatsapp_instances.instance_key` com segurança.
+  Hoje o status do chip muda pelas falhas de envio (quarentena) e pela tela. Para automatizar: confirmar o
+  JSON de `/instance/status` e definir qual chip a configuração da EvoGo representa; com a Evolution API o
+  equivalente é `GET /instance/connectionState/<instância>` (`state`: open/close/connecting).
+
+## Scripts de manutenção (`backend/scripts/`)
+
+Todos idempotentes, com `--dry-run`, rodados dentro do container (`node scripts/<nome>.mjs`) depois do `pg_dump`:
+- `backfill-ads-crm-lead.mjs [--client <id>]`: liga `ads_leads.crm_lead_id` vazio ao contato existente do CRM
+  por telefone normalizado e e-mail; só grava quando o casamento é único, lista os ambíguos e não cria contato.
+- `report-duplicate-leads.mjs [--client <id>] [--json]`: só lista leads do mesmo cliente com o mesmo telefone
+  normalizado, para a fusão manual. A saída tem dados pessoais.
 
 ## Segredos em repouso
 
@@ -125,5 +149,6 @@ Volume persistente: `/app/data/uploads` (uid 1001). O `docker-compose.yml` da ra
 
 ## Testes
 
-`cd backend && npm test` (lista explícita dos testes puros, sem banco e sem rede; teste novo entra na lista
-do `package.json`). `npm run test:db` roda os de integração com `ALLOW_DB_TESTS=1` contra um banco de teste.
+`cd backend && npm test` (todos os `src/**/*.test.ts` puros, sem banco e sem rede; só `conversion.test.ts` fica de fora). `npm run test:db` roda os de integração com `ALLOW_DB_TESTS=1` contra um banco de teste.
+CI (`.github/workflows/ci.yml`, Node 22): backend `npm ci`, `tsc` e `npm test`; frontend `npm ci` e `npm run build`;
+gitleaks no histórico inteiro com `.gitleaks.toml`. Pre-commit opcional: `.pre-commit-config.yaml`.

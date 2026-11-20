@@ -93,3 +93,23 @@ test("ADS-7: custo por venda e ROAS do CRM", async () => {
   assert.equal(z.roas_crm.valor, null);
   assert.equal(z.vendas_crm.anterior, null);
 });
+
+test("ADS-7: ROAS do CRM só com pedidos na moeda da conta; os outros viram aviso", async () => {
+  const { crmSalesInCurrency, crmCurrencyNotice } = await import("./traffic.qualificados.js");
+  const s = crmSalesInCurrency(
+    [
+      { currency: "BRL", n: 3, grossCents: 30000n },
+      { currency: "USD", n: 2, grossCents: 5000n },
+      { currency: null, n: 1, grossCents: 1050 },
+    ],
+    "BRL",
+  );
+  assert.deepEqual(s, { vendas: 4, receita: 310.5, foraDaMoeda: 2 });
+  assert.equal(crmCurrencyNotice(s), "2 pedidos em outra moeda fora do cálculo");
+  assert.equal(crmCurrencyNotice({ vendas: 1, receita: 1, foraDaMoeda: 1 }), "1 pedido em outra moeda fora do cálculo");
+  assert.equal(crmCurrencyNotice({ vendas: 1, receita: 1, foraDaMoeda: 0 }), null);
+  const usd = crmSalesInCurrency([{ currency: "BRL", n: 3, grossCents: 30000n }, { currency: "usd", n: 2, grossCents: 5000n }], "USD");
+  assert.deepEqual(usd, { vendas: 2, receita: 50, foraDaMoeda: 3 });
+  // conta sem moeda conhecida = BRL
+  assert.equal(crmSalesInCurrency([{ currency: "BRL", n: 1, grossCents: 100 }], null).vendas, 1);
+});

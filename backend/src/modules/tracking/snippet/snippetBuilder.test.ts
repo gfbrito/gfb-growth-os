@@ -44,8 +44,8 @@ function fakeBrowser(search: string, cookies: Record<string, string>) {
   return { window, document, navigator, sessionStorage: store(), localStorage: store(), jar, beacons, fbqCalls };
 }
 
-async function run(search: string, cookies: Record<string, string>) {
-  const js = generateSnippet("px_test", "123456789", "https://painel.exemplo.com");
+async function run(search: string, cookies: Record<string, string>, opts: { firePageView?: boolean } = {}) {
+  const js = generateSnippet("px_test", "123456789", "https://painel.exemplo.com", opts);
   const b = fakeBrowser(search, cookies);
   // eslint-disable-next-line no-new-func
   const fn = new Function("window", "document", "navigator", "sessionStorage", "localStorage", js);
@@ -78,4 +78,20 @@ test("Purchase manual vai só ao pixel do navegador, não ao servidor", async ()
   r.window.gfbSendConversion("Purchase", { value: 10 });
   assert.equal(r.beacons.length, before);
   assert.ok(r.fbqCalls.some((c) => c[0] === "track" && c[1] === "Purchase"));
+});
+
+test("padrão: chama fbq('init') e dispara PageView", async () => {
+  const r = await run("", { _fbp: "fb.1.1732100000000.1" });
+  assert.ok(r.fbqCalls.some((c) => c[0] === "init" && c[1] === "123456789"));
+  assert.ok(r.fbqCalls.some((c) => c[0] === "track" && c[1] === "PageView"));
+});
+
+test("firePageView=false (TRK-10): sem init e sem PageView; os outros eventos seguem", async () => {
+  const r = await run("", { _fbp: "fb.1.1732100000000.1" }, { firePageView: false });
+  assert.ok(!r.fbqCalls.some((c) => c[0] === "init"));
+  assert.ok(!r.fbqCalls.some((c) => c[1] === "PageView"));
+  assert.equal(r.beacons.length, 0);
+  r.window.gfbSendConversion("Lead");
+  assert.equal(r.beacons.length, 1);
+  assert.ok(r.fbqCalls.some((c) => c[0] === "track" && c[1] === "Lead"));
 });

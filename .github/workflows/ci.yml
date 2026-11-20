@@ -1,0 +1,69 @@
+# CI do GFB Growth OS: backend (tipos + testes puros), frontend (build) e varredura de segredos.
+# Sem banco e sem rede externa nos testes: npm test roda só os *.test.ts puros (ver backend/package.json).
+name: CI
+
+on:
+  push:
+    branches: [main, master, "audit*/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Os testes puros importam config/env.ts; valores falsos, nenhum serviço é contatado.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      JWT_ACCESS_SECRET: ci-access-secret-0000000000000000000000
+      JWT_REFRESH_SECRET: ci-refresh-secret-000000000000000000000
+      COOKIE_SECRET: ci-cookie-secret-0000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit -p .
+      - run: npm test
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # histórico inteiro: segredo apagado num commit posterior continua vazado
+      # Imagem oficial (a gitleaks-action exige licença para contas de organização)
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            detect --source /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1

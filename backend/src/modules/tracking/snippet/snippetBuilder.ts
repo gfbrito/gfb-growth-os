@@ -5,8 +5,12 @@ import { BROWSER_EVENT_ALLOWLIST, UTM_KEYS } from "../tracking.ingest.js";
  * v3.1 (D-6): beacon em text/plain (sem preflight de CORS), _fbc regravado quando o fbclid muda,
  * UTMs + gclid + fbclid enviados, envio imediato quando o _fbp já existe, só eventos da allowlist
  * vão ao servidor (Purchase nunca: a venda chega pelo webhook da plataforma).
+ * `firePageView: false` (TRK-10): o site já tem o pixel base da Meta, que faz o init e o PageView;
+ * o snippet não chama fbq('init') nem dispara PageView (nem ao navegador nem ao servidor, para não
+ * contar em dobro sem dedupe) e só cuida dos demais eventos, do _fbc e do checkout.
  */
-export function generateSnippet(pixelKey: string, pixelId: string, apiBaseUrl: string): string {
+export function generateSnippet(pixelKey: string, pixelId: string, apiBaseUrl: string, opts: { firePageView?: boolean } = {}): string {
+  const firePageView = opts.firePageView !== false;
   const allow = JSON.stringify(BROWSER_EVENT_ALLOWLIST);
   const utmKeys = JSON.stringify(UTM_KEYS);
 
@@ -21,6 +25,7 @@ export function generateSnippet(pixelKey: string, pixelId: string, apiBaseUrl: s
   var SNIPPET_WAIT_FBP_MS = 2000;
   var SERVER_EVENTS = ${allow};
   var UTM_KEYS = ${utmKeys};
+  var FIRE_PAGE_VIEW = ${firePageView ? "true" : "false"};
 
   // 1. Storage Helpers
   function getCookie(name) {
@@ -128,7 +133,7 @@ export function generateSnippet(pixelKey: string, pixelId: string, apiBaseUrl: s
     if (s && s.parentNode) s.parentNode.insertBefore(t, s);
   }
 
-  window.fbq('init', PIXEL_ID, { external_id: externalId });
+  if (FIRE_PAGE_VIEW) window.fbq('init', PIXEL_ID, { external_id: externalId });
 
   // 4. Send Event to Browser Pixel and CAPI Server-Side Simultaneously
   function sendEvent(eventName, customData, userParams) {
@@ -170,8 +175,8 @@ export function generateSnippet(pixelKey: string, pixelId: string, apiBaseUrl: s
   // Global helper for manual dispatch
   window.gfbSendConversion = sendEvent;
 
-  // 5. Fire Initial PageView
-  sendEvent('PageView');
+  // 5. Fire Initial PageView (desligado quando o pixel base do site já dispara)
+  if (FIRE_PAGE_VIEW) sendEvent('PageView');
 
   // 6. Checkout Link Decorator & Intent Tracker
   function decorateCheckoutLinks() {

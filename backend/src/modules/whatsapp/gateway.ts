@@ -4,8 +4,9 @@
  * Configuração (por organização, app_settings "whatsapp.gateway", editada só por OWNER):
  *   { provider: "evogo" | "evolution", url, token }
  *   - evogo:     POST {url}/send/text, cabeçalho apikey = token da instância (o token define o chip).
- *                Só envia texto; criar/alterar/listar grupos não é suportado por este adaptador.
+ *                Só envia texto; mídia e criar/alterar/listar grupos não são suportados por este adaptador.
  *   - evolution: Evolution API v2, cabeçalho apikey = chave global; o chip é o instanceKey do lançamento/conversa.
+ *                Mídia: POST /message/sendMedia (imagem, vídeo, documento) e /message/sendWhatsAppAudio (áudio).
  * Sem linha em app_settings, vale EVOLUTION_API_URL + EVOLUTION_API_KEY do ambiente (provider evolution).
  * Sem nenhum dos dois: null = "WhatsApp não configurado" (ninguém marca envio como feito).
  *
@@ -35,9 +36,18 @@ export type GroupChange =
   | { kind: "picture"; value: string }
   | { kind: "announce"; value: boolean };
 
+export type MediaKind = "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT";
+export const MEDIA_KINDS: readonly MediaKind[] = ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"];
+export const isMediaKind = (v: unknown): v is MediaKind => typeof v === "string" && (MEDIA_KINDS as readonly string[]).includes(v);
+
+/** Recusa clara da EvoGo para mídia (usada também na hora de agendar). */
+export const EVOGO_NO_MEDIA =
+  "A EvoGo configurada só envia texto pelo Growth OS: imagem, vídeo, áudio e documento precisam da Evolution API. Envie como texto (com o link) ou troque o gateway.";
+
 export interface WhatsAppGateway {
   readonly provider: GatewayProvider;
   sendText(instanceKey: string, to: string, text: string): Promise<{ providerMessageId: string | null }>;
+  sendMedia(instanceKey: string, to: string, media: { kind: MediaKind; url: string; caption: string }): Promise<{ providerMessageId: string | null }>;
   createGroup(instanceKey: string, subject: string, description: string): Promise<{ jid: string; inviteUrl: string | null }>;
   listGroups(instanceKey: string): Promise<GroupInfo[]>;
   updateGroup(instanceKey: string, jid: string, change: GroupChange): Promise<void>;
@@ -89,6 +99,16 @@ export function createGateway(cfg: GatewayConfig, fetchFn: typeof fetch = fetch)
   return cfg.provider === "evolution" ? evolutionGateway(cfg, fetchFn) : evoGoGateway(cfg, fetchFn);
 }
 
+/** Nome do arquivo para documento: último trecho do caminho da URL (ou "documento"). Pura. */
+export function mediaFileName(url: string): string {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+    return last.replace(/[^\w.\- ]+/g, "").slice(0, 100) || "documento";
+  } catch {
+    return "documento";
+  }
+}
+
 /** Telefone só com dígitos; JID de grupo (…@g.us) fica como está. */
 export function gatewayNumber(to: string): string {
   return /@g\.us$/i.test(to) ? to : to.replace(/\D/g, "");
@@ -130,6 +150,7 @@ function evoGoGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGatewa
       });
       return { providerMessageId: pickId(body) };
     },
+    sendMedia: () => Promise.reject(new GatewayUnsupportedError(EVOGO_NO_MEDIA)),
     createGroup: () => unsupported("cria grupos"),
     listGroups: () => unsupported("lista grupos"),
     updateGroup: () => unsupported("altera grupos"),
@@ -146,6 +167,26 @@ function evolutionGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGa
         method: "POST",
         body: { number: gatewayNumber(to), text },
       });
+      return { providerMessageId: pickId(body) };
+    },
+    async sendMedia(instanceKey, to, media) {
+      const number = gatewayNumber(to);
+      const body =
+        media.kind === "AUDIO"
+          ? await call(fetchFn, "Evolution", `${cfg.url}/message/sendWhatsAppAudio/${inst(instanceKey)}`, cfg.token, {
+              method: "POST",
+              body: { number, audio: media.url },
+            })
+          : await call(fetchFn, "Evolution", `${cfg.url}/message/sendMedia/${inst(instanceKey)}`, cfg.token, {
+              method: "POST",
+              body: {
+                number,
+                mediatype: media.kind.toLowerCase(),
+                media: media.url,
+                caption: media.caption,
+                ...(media.kind === "DOCUMENT" ? { fileName: mediaFileName(media.url) } : {}),
+              },
+            });
       return { providerMessageId: pickId(body) };
     },
     async createGroup(instanceKey, subject, description) {

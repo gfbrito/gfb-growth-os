@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { participantTransition } from "./launch.participants.js";
+import { nextParticipantsCursor, parseParticipantsPage, participantTransition } from "./launch.participants.js";
 
 test("entrada nova cria e soma 1; repetir não soma de novo", () => {
   const t1 = participantTransition(null, "g1", "join");
@@ -28,4 +28,17 @@ test("reentrada de quem saiu volta a ACTIVE e soma 1", () => {
   const t = participantTransition({ groupIds: [], status: "LEFT" }, "g1", "join");
   assert.deepEqual(t.next, { groupIds: ["g1"], status: "ACTIVE" });
   assert.equal(t.counterDelta, 1);
+});
+
+test("paginação: default 200, teto 1000, cursor inválido volta ao início", () => {
+  assert.deepEqual(parseParticipantsPage({}), { skip: 0, take: 200 });
+  assert.deepEqual(parseParticipantsPage({ limit: "50", cursor: "400" }), { skip: 400, take: 50 });
+  assert.deepEqual(parseParticipantsPage({ limit: "99999" }), { skip: 0, take: 1000 });
+  assert.deepEqual(parseParticipantsPage({ limit: "-3", cursor: "abc" }), { skip: 0, take: 200 });
+});
+
+test("proximo: só quando veio mais do que a página", () => {
+  assert.equal(nextParticipantsCursor(0, 200, 201), "200");
+  assert.equal(nextParticipantsCursor(200, 200, 200), null);
+  assert.equal(nextParticipantsCursor(0, 200, 5), null);
 });

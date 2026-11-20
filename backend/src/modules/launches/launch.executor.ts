@@ -14,7 +14,8 @@ import { Prisma } from "@prisma/client";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { refreshLaunchCounters } from "../../services/launchRouterService.js";
-import { GatewayUnsupportedError, type GroupChange } from "../whatsapp/gateway.js";
+import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange } from "../whatsapp/gateway.js";
+import { parseLaunchMessageBody } from "./launch.media.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, NOT_CONFIGURED, optedOutSet, reserveSlot, sendsGloballyDisabled } from "../whatsapp/sendGate.js";
 import { TickContext } from "../whatsapp/tickContext.js";
 
@@ -103,7 +104,13 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
       else await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { statusReason: `segurada: ${pre.reason}` } });
       continue;
     }
-    if (m.type !== "TEXT") { await stop(`não enviado — mensagens do tipo ${m.type} ainda não são enviadas (só texto)`); continue; }
+    // Mídia: só pela Evolution API e com URL válida (a EvoGo recusa com mensagem clara)
+    const media = m.type === "TEXT" ? null : parseLaunchMessageBody(m.type, m.content, m.mediaUrl);
+    if (media && !media.ok) { await stop(`não enviado — ${media.error}`); continue; }
+    if (media && media.kind !== "TEXT" && (await ctx.gateway(pre.gatewayOrg))?.provider === "evogo") { await stop(`não enviado — ${EVOGO_NO_MEDIA}`); continue; }
+    const mediaUrl = media && media.ok && media.kind !== "TEXT" ? media.url : null;
+    const mediaType = media && media.ok && media.kind !== "TEXT" ? media.kind : null;
+    const msgText = media && media.ok && media.kind !== "TEXT" ? media.caption : m.content;
 
     // Destinatários resolvidos na hora do envio
     let recipients: Array<{ recipient: string; kind: "CONTACT" | "GROUP"; name: string | null }>;
@@ -160,7 +167,9 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
           recipient: r.recipient,
           recipientKind: r.kind,
           recipientName: r.name,
-          text: m.content,
+          text: msgText,
+          mediaUrl,
+          mediaType,
           expiresAt,
           createdByUserId: m.createdByUserId,
         })),

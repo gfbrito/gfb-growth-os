@@ -10,6 +10,7 @@
  *   (o IP em claro só vai na fila da Meta, que precisa dele, e no checkout_intent até a venda).
  */
 import { createHash, randomBytes } from "node:crypto";
+import { hashIpKeyed } from "../../utils/ipHash.js";
 import { buildUserData } from "../capi/capi.userData.js";
 
 /** Eventos aceitos do navegador. Sem Purchase, Subscribe, StartTrial e Donate. */
@@ -126,11 +127,9 @@ export function sha256(s: string): string {
   return createHash("sha256").update(s, "utf8").digest("hex");
 }
 
-/** IP para guardar no banco: hash (nunca o IP em claro). */
+/** IP para guardar no banco: HMAC-SHA256 com chave (nunca o IP em claro). Ver utils/ipHash.ts. */
 export function hashIp(ip: string | null | undefined): string | null {
-  const s = typeof ip === "string" ? ip.trim() : "";
-  if (!s) return null;
-  return /^[0-9a-f]{64}$/.test(s) ? s : sha256(s);
+  return hashIpKeyed(ip);
 }
 
 /** E-mail/telefone do navegador só como hash (em/ph), para guardar em events_raw.user_data. */

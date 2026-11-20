@@ -14,7 +14,6 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "lint": "eslint src --ext .ts",
     "db:bootstrap": "node scripts/bootstrap.mjs",
     "user:create": "node scripts/create-user.mjs",
     "start:prod": "prisma migrate deploy && node scripts/bootstrap.mjs && node dist/server.js"

@@ -27,7 +27,7 @@ export interface KpisDTO {
   resultados_site: Metric | null; custo_site: Metric | null; // only for tipo 'leads' when pixel leads exist
   receita: Metric | null; roas: Metric | null;               // only for tipo 'compras'
   qualificados?: Metric | null; custo_qualificado?: Metric | null; taxa_qualificacao?: Metric | null; // funil: só para tipo 'leads' quando há leads qualificados no período (taxa em %)
-  vendas_crm?: Metric | null; receita_crm?: Metric | null; custo_venda_crm?: Metric | null; roas_crm?: Metric | null; // ADS-7: pedidos CONFIRMED do CRM ligados a leads de anúncio da conta, no período (só quando há venda)
+  vendas_crm?: Metric | null; receita_crm?: Metric | null; custo_venda_crm?: Metric | null; roas_crm?: Metric | null; aviso_moeda_crm?: string | null; // ADS-7: pedidos CONFIRMED do CRM ligados a leads de anúncio da conta, no período (só quando há venda), só na moeda da conta; aviso_moeda_crm = "N pedidos em outra moeda fora do cálculo"
   escopo_resultado: string; // e.g. "CPL, CTR e CPM consideram só as 12 campanhas de leads (R$ 4.210 de R$ 5.540 investidos)."
 }
 export interface DiaDTO { data: string; investimento: number; resultados: number; custo: number | null; faixa: { min: number; max: number } | null; parcial: boolean; }

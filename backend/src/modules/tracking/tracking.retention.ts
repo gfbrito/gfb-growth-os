@@ -2,7 +2,7 @@
  * Retenção da coleta do site (DB-4, LGPD-2, LGPD-3). Job diário dentro do processo:
  * - apaga events_raw e checkout_intents com mais de 90 dias (em lotes, pelo índice de created_at);
  * - checkout_intents com mais de 7 dias (prazo em que a Meta ainda aceita o Purchase) ficam sem PII
- *   em claro: IP vira hash, lead_email/lead_phone viram hash;
+ *   em claro: IP vira HMAC com chave (utils/ipHash.ts), lead_email/lead_phone viram SHA-256;
  * - events_raw que ainda tenha IP em claro (gravado antes desta versão) vira hash;
  * - avisa o operador (alertOps) se algum pixel ativo está com código de teste da Meta: com ele,
  *   os eventos reais entram como teste e não otimizam a campanha (TRK-14).
@@ -13,6 +13,7 @@ import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
+import { hashIpKeyed } from "../../utils/ipHash.js";
 
 export const RETENTION_DAYS = 90;
 export const INTENT_PII_DAYS = 7;
@@ -51,23 +52,48 @@ async function deleteInBatches(table: "events_raw" | "checkout_intents", before:
   return total;
 }
 
+const IP_BATCH = 1000;
+
+/**
+ * Troca o IP em claro pelo hash com chave (utils/ipHash.ts), em lotes. Hash antigo (hex de 64,
+ * inclusive o SHA-256 puro de antes) fica como está. `before` null = a tabela inteira.
+ */
+async function hashIpsInBatches(table: "events_raw" | "checkout_intents", before: Date | null): Promise<number> {
+  const hex = "^[0-9a-f]{64}$";
+  let total = 0;
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const rows: Array<{ id: string; ip_address: string }> =
+      table === "events_raw"
+        ? await prisma.$queryRaw`SELECT "id", "ip_address" FROM "events_raw" WHERE "ip_address" IS NOT NULL AND "ip_address" !~ ${hex} LIMIT ${IP_BATCH}`
+        : await prisma.$queryRaw`SELECT "id", "ip_address" FROM "checkout_intents" WHERE "created_at" < ${before ?? new Date(0)} AND "ip_address" IS NOT NULL AND "ip_address" !~ ${hex} LIMIT ${IP_BATCH}`;
+    if (!rows.length) break;
+    const ids = rows.map((r) => r.id);
+    const hashes = rows.map((r) => hashIpKeyed(r.ip_address) ?? "");
+    const n =
+      table === "events_raw"
+        ? await prisma.$executeRaw`UPDATE "events_raw" AS t SET "ip_address" = v.h FROM unnest(${ids}::text[], ${hashes}::text[]) AS v(id, h) WHERE t."id" = v.id`
+        : await prisma.$executeRaw`UPDATE "checkout_intents" AS t SET "ip_address" = v.h FROM unnest(${ids}::text[], ${hashes}::text[]) AS v(id, h) WHERE t."id" = v.id`;
+    total += n;
+    if (rows.length < IP_BATCH) break;
+  }
+  return total;
+}
+
 export async function runTrackingRetentionOnce(now = new Date()): Promise<Record<string, number>> {
   const { purgeBefore, anonymizeIntentsBefore } = retentionCutoffs(now);
   const eventsDeleted = await deleteInBatches("events_raw", purgeBefore);
   const intentsDeleted = await deleteInBatches("checkout_intents", purgeBefore);
   const hex = "^[0-9a-f]{64}$";
+  // IP: HMAC com chave calculado aqui (o Postgres não tem a chave); e-mail/telefone: SHA-256 (formato da Meta)
+  const intentsIpHashed = await hashIpsInBatches("checkout_intents", anonymizeIntentsBefore);
   const intentsAnonymized = await prisma.$executeRaw`
     UPDATE "checkout_intents" SET
-      "ip_address" = CASE WHEN "ip_address" IS NULL OR "ip_address" ~ ${hex} THEN "ip_address" ELSE encode(sha256(convert_to("ip_address", 'UTF8')), 'hex') END,
       "lead_email" = CASE WHEN "lead_email" IS NULL OR "lead_email" ~ ${hex} THEN "lead_email" ELSE encode(sha256(convert_to(lower(trim("lead_email")), 'UTF8')), 'hex') END,
       "lead_phone" = CASE WHEN "lead_phone" IS NULL OR "lead_phone" ~ ${hex} THEN "lead_phone" ELSE encode(sha256(convert_to(regexp_replace("lead_phone", ${"[^0-9]"}, '', 'g'), 'UTF8')), 'hex') END
     WHERE "created_at" < ${anonymizeIntentsBefore}
-      AND (("ip_address" IS NOT NULL AND "ip_address" !~ ${hex})
-        OR ("lead_email" IS NOT NULL AND "lead_email" !~ ${hex})
+      AND (("lead_email" IS NOT NULL AND "lead_email" !~ ${hex})
         OR ("lead_phone" IS NOT NULL AND "lead_phone" !~ ${hex}))`;
-  const eventsIpHashed = await prisma.$executeRaw`
-    UPDATE "events_raw" SET "ip_address" = encode(sha256(convert_to("ip_address", 'UTF8')), 'hex')
-    WHERE "ip_address" IS NOT NULL AND "ip_address" !~ ${hex}`;
+  const eventsIpHashed = await hashIpsInBatches("events_raw", null);
 
   const pixels = await prisma.clientPixel.findMany({
     where: { isActive: true, testCode: { not: null } },
@@ -76,7 +102,7 @@ export async function runTrackingRetentionOnce(now = new Date()): Promise<Record
   const warn = testCodeAlertText(pixels.filter((p) => p.testCode?.trim()).map((p) => ({ pixelId: p.pixelId, testCode: p.testCode, clientName: p.client.name })));
   if (warn) void alertOps("tracking-test-code", warn);
 
-  return { eventsDeleted, intentsDeleted, intentsAnonymized, eventsIpHashed, pixelsWithTestCode: pixels.length };
+  return { eventsDeleted, intentsDeleted, intentsAnonymized, intentsIpHashed, eventsIpHashed, pixelsWithTestCode: pixels.length };
 }
 
 let started = false;

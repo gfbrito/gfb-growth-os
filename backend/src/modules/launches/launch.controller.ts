@@ -1,11 +1,12 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
-import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
+import { loadGateway, GatewayUnsupportedError, EVOGO_NO_MEDIA } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
-import { participantTransition } from "./launch.participants.js";
+import { parseLaunchMessageBody } from "./launch.media.js";
+import { nextParticipantsCursor, parseParticipantsPage, participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
 import { WEBHOOK_EVENTS, deliverWebhook, deliveryView, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
@@ -764,11 +765,13 @@ export async function removeGroup(req: Request, res: Response): Promise<void> {
 export async function getGroupParticipants(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const groupId = String(req.params.groupId);
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id, groupIds: { has: groupId } },
-    orderBy: { joinedAt: "asc" },
-  });
-  res.json({ participants, total: participants.length });
+  const where = { launchId: id, groupIds: { has: groupId } };
+  const { skip, take } = parseParticipantsPage(req.query as Record<string, unknown>);
+  const [rows, total] = await Promise.all([
+    prisma.launchParticipant.findMany({ where, orderBy: [{ joinedAt: "asc" }, { id: "asc" }], skip, take: take + 1 }),
+    prisma.launchParticipant.count({ where }),
+  ]);
+  res.json({ participants: rows.slice(0, take), total, proximo: nextParticipantsCursor(skip, take, rows.length) });
 }
 
 // ----------------------------------------------------------------------
@@ -807,8 +810,10 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
   else if (sort === "oldest") orderBy = { joinedAt: "asc" };
   else orderBy = { joinedAt: "desc" };
 
-  const [participants, statusCounts] = await Promise.all([
-    prisma.launchParticipant.findMany({ where, orderBy }),
+  // DB-2: página de até 200 (default) com `proximo`; busca uma linha a mais para saber se há outra página
+  const { skip, take } = parseParticipantsPage(req.query as Record<string, unknown>);
+  const [rows, statusCounts] = await Promise.all([
+    prisma.launchParticipant.findMany({ where, orderBy: [orderBy, { id: "asc" }], skip, take: take + 1 }),
     prisma.launchParticipant.groupBy({
       by: ["status"],
       where: { launchId: id },
@@ -827,7 +832,7 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
     blocked,
   };
 
-  res.json({ leads: participants, counts });
+  res.json({ leads: rows.slice(0, take), counts, proximo: nextParticipantsCursor(skip, take, rows.length) });
 }
 
 export async function enrichLeads(req: Request, res: Response): Promise<void> {
@@ -919,15 +924,13 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
     return;
   }
 
-  if (type !== "TEXT") {
-    res.status(422).json({ error: "Por enquanto só mensagens de texto são enviadas pelo WhatsApp.", code: "TYPE_NOT_SUPPORTED" });
+  // Texto ou mídia (imagem, vídeo, áudio, documento). Mídia só pela Evolution API; a EvoGo recusa aqui.
+  const body = parseLaunchMessageBody(type, content, mediaUrl);
+  if (!body.ok) {
+    res.status(body.status).json({ error: body.error, code: body.code });
     return;
   }
-  const text = typeof content === "string" ? content.trim() : "";
-  if (!text || text.length > 4096) {
-    res.status(400).json({ error: "Escreva o texto da mensagem (até 4096 caracteres).", code: "INVALID_CONTENT" });
-    return;
-  }
+  const text = body.kind === "TEXT" ? body.text : body.caption;
   const sched = parseSchedule(req.body.scheduledAt);
   if (!sched.ok) {
     res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
@@ -968,6 +971,10 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
 
   const now = nowIso();
   const gateway = await gatewayForClient(launch.clientId);
+  if (body.kind !== "TEXT" && gateway?.provider === "evogo") {
+    res.status(422).json({ error: EVOGO_NO_MEDIA, code: "MEDIA_NOT_SUPPORTED" });
+    return;
+  }
   const newMsg = await prisma.launchMessage.create({
     data: {
       id: genId(kind === "PRIVATE" ? "pmsg" : "msg"),
@@ -975,7 +982,7 @@ async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS"
       title: String(title || (kind === "PRIVATE" ? "Mensagem Privada" : "Mensagem")).slice(0, 200),
       type,
       content: text,
-      mediaUrl: mediaUrl || null,
+      mediaUrl: body.kind === "TEXT" ? null : body.url,
       pollOptions: Array.isArray(pollOptions) ? pollOptions.map(String) : [],
       pollMaxAnswers: Number(pollMaxAnswers) || 1,
       scheduledAt: sched.iso,
