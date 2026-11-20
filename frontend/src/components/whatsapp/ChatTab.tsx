@@ -1,4 +1,4 @@
-import { MessageSquare, Search, Send, Zap, CheckCheck } from 'lucide-react';
+import { MessageSquare, Search, Send, Zap, CheckCheck, Flame, Snowflake, AlertTriangle } from 'lucide-react';
 import { sendStatusLabel } from '../launches/shared/sendStatus';
 import { activateOnKey } from '../ui/clickable';
 import type { CrmLead } from './types';
@@ -248,9 +248,9 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             <div>
               <span style={{ color: 'var(--text-dim)' }}>Temperatura & Estágio:</span>
               <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-1)' }}>
-                {linkedLead.temperature === 'HOT' && <span className="badge badge-rose">🔥 Quente</span>}
-                {linkedLead.temperature === 'WARM' && <span className="badge badge-amber">⚡ Morno</span>}
-                {linkedLead.temperature === 'COLD' && <span className="badge badge-cyan">❄️ Frio</span>}
+                {linkedLead.temperature === 'HOT' && <span className="badge badge-rose"><Flame size={14} aria-hidden="true" /> Quente</span>}
+                {linkedLead.temperature === 'WARM' && <span className="badge badge-amber"><Zap size={14} aria-hidden="true" /> Morno</span>}
+                {linkedLead.temperature === 'COLD' && <span className="badge badge-cyan"><Snowflake size={14} aria-hidden="true" /> Frio</span>}
                 {linkedLead.temperature === 'INACTIVE' && <span className="badge" style={{ background: 'rgba(255,255,255,0.06)' }}>Inativo</span>}
                 <span className="badge badge-green">{linkedLead.stage}</span>
               </div>
@@ -287,7 +287,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
         ) : activeConversation ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 'var(--fs-md)' }}>
             <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', color: 'var(--accent-amber)' }}>
-              ⚠️ Contato não vinculado a um lead existente no CRM.
+              <AlertTriangle size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Contato não vinculado a um lead existente no CRM.
             </div>
             <div>
               <span style={{ color: 'var(--text-dim)' }}>Contato:</span>

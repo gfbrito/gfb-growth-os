@@ -22,6 +22,8 @@ import {
   DollarSign,
   Send,
   Lock,
+  MapPin,
+  Package,
 } from 'lucide-react';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { toast } from './ui/Toast';
@@ -376,7 +378,7 @@ export function ConversionRulesView({
                   border: `1px solid ${clientData?.businessType === 'NEGOCIO_LOCAL' ? 'rgba(34, 197, 94, 0.4)' : 'rgba(99, 102, 241, 0.4)'}`,
                 }}
               >
-                {clientData?.businessType === 'NEGOCIO_LOCAL' ? '📍 NEGÓCIO LOCAL' : '📦 INFOPRODUTOR'}
+                {clientData?.businessType === 'NEGOCIO_LOCAL' ? <><MapPin size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> NEGÓCIO LOCAL</> : <><Package size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> INFOPRODUTOR</>}
               </span>
             </div>
             <p style={{ margin: 'var(--space-1) 0 0 0', fontSize: 'var(--fs-base)', color: '#94a3b8' }}>

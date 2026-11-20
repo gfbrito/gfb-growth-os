@@ -13,6 +13,7 @@ import {
   Sparkles,
   ToggleLeft,
   ToggleRight,
+  CheckSquare,
 } from 'lucide-react';
 import {
   type TaskRoutine,
@@ -549,7 +550,7 @@ export function TaskRoutinesModal({
                                       </span>
                                       {tpl.defaultChecklists && tpl.defaultChecklists.length > 0 && (
                                         <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
-                                          ☑ {tpl.defaultChecklists.length} itens
+                                          <CheckSquare size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {tpl.defaultChecklists.length} itens
                                         </span>
                                       )}
                                     </div>

@@ -1444,7 +1444,7 @@ function TabIntegracoes({
                               transition: 'all 0.15s',
                             }}
                           >
-                            {isSelected ? '✓ Marcada' : 'Marcar'}
+                            {isSelected ? <><Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Marcada</> : 'Marcar'}
                           </span>
                         </div>
                       );
@@ -1616,7 +1616,7 @@ function TabIntegracoes({
                               transition: 'all 0.15s',
                             }}
                           >
-                            {isSelected ? '✓ Marcado' : 'Marcar'}
+                            {isSelected ? <><Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Marcado</> : 'Marcar'}
                           </span>
                         </div>
                       );

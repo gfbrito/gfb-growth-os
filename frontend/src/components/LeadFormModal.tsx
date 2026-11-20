@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check } from 'lucide-react';
+import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check, Flame, Settings } from 'lucide-react';
 import { Modal } from './organic/ui/Modal';
 import type { Lead } from '../types/crm';
 import { Button } from './ui/Button';
@@ -321,7 +321,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
           {/* Section 2: Temperatura & Qualificação */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
             <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-green)', marginBottom: 'var(--space-3)' }}>
-              🔥 Temperatura & Estágio no Funil
+              <Flame size={16} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Temperatura & Estágio no Funil
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
               <Field label="Temperatura">
@@ -497,7 +497,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
           {/* Section 4: Campos Customizados */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
             <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-amber)', marginBottom: 'var(--space-3)' }}>
-              ⚙️ Campos Customizados
+              <Settings size={16} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Campos Customizados
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
               <Field label="Instagram (@)">

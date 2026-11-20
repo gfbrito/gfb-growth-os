@@ -32,7 +32,7 @@ function MetaStatus({ e }: { e: LeadEtapaEventoDTO }) {
     case 'PENDENTE':
       return <span className="t-lead-meta t-lead-meta--wait"><Clock size={14} aria-hidden="true" />Pendente de envio para a Meta</span>;
     case 'ERRO':
-      return <span className="t-lead-meta t-lead-meta--err"><AlertTriangle size={14} aria-hidden="true" />⚠ Erro no envio{e.meta_erro ? `: ${e.meta_erro}` : ''} (o sistema tenta de novo automaticamente, se for possível)</span>;
+      return <span className="t-lead-meta t-lead-meta--err"><AlertTriangle size={14} aria-hidden="true" />Erro no envio{e.meta_erro ? `: ${e.meta_erro}` : ''} (o sistema tenta de novo automaticamente, se for possível)</span>;
     case 'NAO_ENVIA':
       return e.meta_evento ? <span className="o-xs o-muted">não enviado (sem conjunto de dados)</span> : null;
     case 'AGUARDANDO_VALOR':

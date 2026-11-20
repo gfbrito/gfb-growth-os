@@ -17,6 +17,9 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
+  Check,
+  Lock,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   type Task,
@@ -403,7 +406,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
     return (
       <div className="glass-panel" style={{ padding: 'var(--space-7)', textAlign: 'center' }}>
         <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-base)' }}>
-          🔒 O perfil de atendente não possui permissão para visualizar o quadro de tarefas.
+          <Lock size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> O perfil de atendente não possui permissão para visualizar o quadro de tarefas.
         </p>
       </div>
     );
@@ -567,7 +570,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           title="Clique para filtrar tarefas atrasadas"
         >
           <div style={{ fontSize: 'var(--fs-sm)', color: '#F43F5E', marginBottom: 'var(--space-1)', fontWeight: 700 }}>
-            Atrasadas {filterOverdue && '✓'}
+            Atrasadas {filterOverdue && <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} />}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : 'var(--white)' }}>
             {counts.overdue}
@@ -591,7 +594,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           title="Clique para filtrar tarefas aguardando aprovação"
         >
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
-            Aguardando Aprovação {filterStatus === 'AWAITING_APPROVAL' && '✓'}
+            Aguardando Aprovação {filterStatus === 'AWAITING_APPROVAL' && <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} />}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.awaitingApproval}</div>
         </div>
@@ -612,7 +615,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           title="Clique para filtrar tarefas que vencem hoje"
         >
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
-            Vencendo Hoje {filterDueToday && '✓'}
+            Vencendo Hoje {filterDueToday && <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} />}
           </div>
           <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.dueToday}</div>
         </div>
@@ -1100,7 +1103,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                 >
                                   {task.dueDate ? (
                                     <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                                      {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800 }}>⚠️ Atrasada:</span>}
+                                      {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}><AlertTriangle size={14} aria-hidden="true" /> Atrasada:</span>}
                                       <span>{task.dueDate.split('-').reverse().join('/')}</span>
                                     </span>
                                   ) : '—'}
@@ -1228,7 +1231,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         >
                           {task.dueDate ? (
                             <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                              {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800 }}>⚠️ Atrasada:</span>}
+                              {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}><AlertTriangle size={14} aria-hidden="true" /> Atrasada:</span>}
                               <span>{task.dueDate.split('-').reverse().join('/')}</span>
                             </span>
                           ) : '—'}

@@ -24,6 +24,7 @@ import {
   Check,
   CheckCircle2,
   Repeat,
+  Lock,
 } from 'lucide-react';
 import {
   type Task,
@@ -1382,7 +1383,7 @@ export function TaskDetailDrawer({
                       <span style={{ fontWeight: 700, color: 'var(--white)' }}>{cmt.authorName}</span>
                       {cmt.internal && (
                         <span className="badge badge-gray" style={{ fontSize: 'var(--fs-xs)' }}>
-                          🔒 Interno Agência
+                          <Lock size={14} aria-hidden="true" /> Interno Agência
                         </span>
                       )}
                     </div>

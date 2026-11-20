@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, CheckSquare, AlertCircle, Building2, User, MessageSquare, Repeat } from 'lucide-react';
+import { Clock, CheckSquare, AlertCircle, Building2, User, MessageSquare, Repeat, Lock } from 'lucide-react';
 import {
   type Task,
   type TaskScope,
@@ -127,7 +127,7 @@ export function TaskCard({
                 borderRadius: '4px',
               }}
             >
-              🔒 Interna
+              <Lock size={14} aria-hidden="true" /> Interna
             </span>
           )}
 

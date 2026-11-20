@@ -102,7 +102,7 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)' }}>{item.businessName}</span>
-                    {item.hasWhatsApp && <span className="badge badge-green">✓ WhatsApp Válido</span>}
+                    {item.hasWhatsApp && <span className="badge badge-green"><Check size={14} aria-hidden="true" /> WhatsApp Válido</span>}
                     <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: '2px' }}>
                       <Star size={14} fill="currentColor" /> {item.rating} ({item.reviewCount})
                     </span>
