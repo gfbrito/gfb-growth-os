@@ -98,8 +98,9 @@ model ClientMember {
   clientId        String   @map("client_id")
   userId          String   @map("user_id")
   isPrimaryGestor Boolean  @default(false) @map("is_primary_gestor")
-  /// Módulos liberados neste cliente: dashboard, organic, traffic, tasks, reports, crm, whatsapp, media
-  modules         String[] @default(["dashboard", "organic", "traffic", "tasks", "reports", "crm", "whatsapp", "media"])
+  /// Módulos liberados neste cliente: dashboard, organic, traffic, tasks, reports, crm, whatsapp, media.
+  /// Vínculo novo nasce só com o que está pronto para o cliente (CS-7/IAM-9); o resto se libera na tela de Usuários.
+  modules         String[] @default(["organic", "traffic", "tasks"])
   createdAt       DateTime @default(now()) @map("created_at")
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
