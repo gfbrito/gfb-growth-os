@@ -87,6 +87,11 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     pattern: /^\/api\/dashboard\/client\/([^/]+)/i,
     resolve: async (clientId) => clientId,
   },
+  {
+    // Comentário da agência no relatório do mês
+    pattern: /^\/api\/reports\/([^/]+)\/notes\//i,
+    resolve: async (clientId) => clientId,
+  },
 ];
 
 export async function clientResourceGuard(req: Request, res: Response, next: NextFunction): Promise<void> {

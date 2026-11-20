@@ -259,6 +259,7 @@ const CLIENT_IN_PATH: RegExp[] = [
   /^\/api\/organic\/([^/]+)/i,
   /^\/api\/traffic\/([^/]+)/i,
   /^\/api\/dashboard\/client\/([^/]+)/i,
+  /^\/api\/reports\/([^/]+)\/notes\//i,
   /^\/api\/clients\/([^/]+)\/?$/i,
 ];
 

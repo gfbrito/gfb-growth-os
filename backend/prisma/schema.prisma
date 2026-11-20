@@ -1705,3 +1705,18 @@ model LeadNotifyForm {
   @@id([clientId, formId])
   @@map("lead_notify_forms")
 }
+
+/// Comentário da agência no relatório do mês (um por cliente e mês). Escrevem OWNER/ADMIN/GESTOR; CLIENT só lê.
+model ClientReportNote {
+  id        String   @id @default(cuid())
+  clientId  String   @map("client_id")
+  mes       String // AAAA-MM
+  texto     String
+  autor     String // nome de quem salvou por último
+  autorId   String?  @map("autor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([clientId, mes])
+  @@map("client_report_notes")
+}
