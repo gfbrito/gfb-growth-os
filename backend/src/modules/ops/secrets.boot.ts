@@ -54,10 +54,6 @@ export async function secretsInventory(): Promise<SecretsInventory> {
   const rows = await prismaBase.$queryRaw<Array<{ enc: bigint; plain: bigint; sample: string | null }>>`
     WITH v AS (
       SELECT meta_token AS s FROM clients WHERE meta_token IS NOT NULL AND meta_token <> ''
-      UNION ALL SELECT sales_webhook_secret FROM clients WHERE coalesce(sales_webhook_secret, '') <> ''
-      UNION ALL SELECT kiwify_webhook_token FROM clients WHERE coalesce(kiwify_webhook_token, '') <> ''
-      UNION ALL SELECT hotmart_hottok FROM clients WHERE coalesce(hotmart_hottok, '') <> ''
-      UNION ALL SELECT eduzz_webhook_key FROM clients WHERE coalesce(eduzz_webhook_key, '') <> ''
       UNION ALL SELECT capi_token FROM client_pixels WHERE capi_token <> ''
       UNION ALL SELECT secret FROM launch_webhooks WHERE secret <> ''
       UNION ALL SELECT value->>'token' FROM app_settings WHERE coalesce(value->>'token', '') <> ''
