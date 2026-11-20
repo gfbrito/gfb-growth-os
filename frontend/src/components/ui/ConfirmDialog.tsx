@@ -58,8 +58,8 @@ function ConfirmBody({ p }: { p: Extract<Pending, { kind: 'confirm' }> }) {
   return (
     <Modal open onClose={() => close(false)} title={p.opts.title} size="md">
       {/* Botões no corpo: o Modal foca o primeiro controle do corpo (Cancelar, a opção segura) */}
-      {p.opts.message && <p style={{ whiteSpace: 'pre-line', fontSize: 'var(--fs-base)', lineHeight: 1.5, color: 'var(--text-muted)', margin: '0 0 16px' }}>{p.opts.message}</p>}
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      {p.opts.message && <p style={{ whiteSpace: 'pre-line', fontSize: 'var(--fs-base)', lineHeight: 1.5, color: 'var(--text-muted)', margin: '0 0 var(--space-4)' }}>{p.opts.message}</p>}
+      <div style={{ display: 'flex', gap: 'var(--space-3)', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <Button type="button" onClick={() => close(false)}>{p.opts.cancelLabel ?? 'Cancelar'}</Button>
         <Button
           type="button"
@@ -84,13 +84,13 @@ function PromptBody({ p }: { p: Extract<Pending, { kind: 'prompt' }> }) {
   };
   return (
     <Modal open onClose={() => close(null)} title={p.opts.title} size="md">
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         {p.opts.message && <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 0 }}>{p.opts.message}</p>}
         <label htmlFor={id} className="gfb-field__label">
           {p.opts.label}{p.opts.required ? ' (obrigatório)' : ''}
         </label>
         <input id={id} className="gfb-input" value={value} onChange={(e) => setValue(e.target.value)} required={p.opts.required} />
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', justifyContent: 'flex-end' }}>
           <Button type="button" onClick={() => close(null)}>Cancelar</Button>
           <Button type="submit" variant="primary" disabled={p.opts.required && !value.trim()}>{p.opts.confirmLabel ?? 'Confirmar'}</Button>
         </div>

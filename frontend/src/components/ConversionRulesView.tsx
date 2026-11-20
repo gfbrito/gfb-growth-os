@@ -331,27 +331,27 @@ export function ConversionRulesView({
   });
 
   return (
-    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* HEADER: Tipo de Negócio & Controles Globais */}
       <div
         style={{
           background: 'rgba(30, 41, 59, 0.7)',
           border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: '16px',
-          padding: '20px 24px',
+          borderRadius: 'var(--radius-xl)',
+          padding: 'var(--space-5) var(--space-6)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '46px',
               height: '46px',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
               display: 'flex',
               alignItems: 'center',
@@ -361,7 +361,7 @@ export function ConversionRulesView({
             <Sparkles size={24} color="#fff" />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 700, margin: 0, color: '#f8fafc' }}>
                 Rastreamento de Conversões por Conversa de WhatsApp
               </h2>
@@ -379,16 +379,16 @@ export function ConversionRulesView({
                 {clientData?.businessType === 'NEGOCIO_LOCAL' ? '📍 NEGÓCIO LOCAL' : '📦 INFOPRODUTOR'}
               </span>
             </div>
-            <p style={{ margin: '4px 0 0 0', fontSize: 'var(--fs-base)', color: '#94a3b8' }}>
+            <p style={{ margin: 'var(--space-1) 0 0 0', fontSize: 'var(--fs-base)', color: '#94a3b8' }}>
               Leitura inteligente de mensagens, detecção de etapas do funil e envio direto à Meta CAPI via Business Messaging & Web.
             </p>
           </div>
         </div>
 
         {/* CONTROLES: Toggle de Rastreamento & Modo Simulação */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           {/* Módulo Ativo/Desligado */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
             <span style={{ fontSize: 'var(--fs-md)', color: '#cbd5e1' }}>Módulo de Gatilhos:</span>
             <button
               onClick={handleToggleTracking}
@@ -404,7 +404,7 @@ export function ConversionRulesView({
                 cursor: canEditRules ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: 'var(--space-2)',
               }}
             >
               {clientData?.conversionTrackingEnabled ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
@@ -417,9 +417,9 @@ export function ConversionRulesView({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
+              gap: 'var(--space-2)',
               padding: '6px 14px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(15, 23, 42, 0.6)',
               border: '1px solid rgba(255, 255, 255, 0.08)',
             }}
@@ -434,13 +434,13 @@ export function ConversionRulesView({
                 border: 'none',
                 color: '#0f172a',
                 padding: '4px 10px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 'var(--fs-xs)',
                 fontWeight: 800,
                 cursor: isAgency ? 'pointer' : 'not-allowed',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '5px',
+                gap: 'var(--space-1)',
               }}
             >
               {!isAgency && <Lock size={12} />}
@@ -463,11 +463,11 @@ export function ConversionRulesView({
           style={{
             background: 'rgba(234, 179, 8, 0.1)',
             border: '1px solid rgba(234, 179, 8, 0.3)',
-            borderRadius: '12px',
+            borderRadius: 'var(--radius-lg)',
             padding: '14px 20px',
             display: 'flex',
             alignItems: 'center',
-            gap: '12px',
+            gap: 'var(--space-3)',
             color: '#fef08a',
             fontSize: 'var(--fs-base)',
           }}
@@ -480,7 +480,7 @@ export function ConversionRulesView({
       )}
 
       {/* SUB-ABAS INTERNAS */}
-      <div style={{ display: 'flex', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', gap: '8px' }}>
+      <div style={{ display: 'flex', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', gap: 'var(--space-2)' }}>
         <button
           onClick={() => setActiveSubTab('rules')}
           style={{
@@ -494,7 +494,7 @@ export function ConversionRulesView({
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-2)',
           }}
         >
           <Layers size={16} />
@@ -514,7 +514,7 @@ export function ConversionRulesView({
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-2)',
           }}
         >
           <ShieldAlert size={16} />
@@ -526,7 +526,7 @@ export function ConversionRulesView({
                 color: 'var(--white)',
                 fontSize: 'var(--fs-xs)',
                 padding: '2px 7px',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 fontWeight: 700,
               }}
             >
@@ -548,7 +548,7 @@ export function ConversionRulesView({
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-2)',
           }}
         >
           <Clock size={16} />
@@ -568,7 +568,7 @@ export function ConversionRulesView({
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-2)',
           }}
         >
           <Play size={16} />
@@ -578,7 +578,7 @@ export function ConversionRulesView({
 
       {/* ABA 1: REGRAS & GATILHOS */}
       {activeSubTab === 'rules' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-base)', color: '#94a3b8' }}>
               Travas Ativas: Máximo de 1 disparo por lead por ciclo • No máximo 1 Purchase por funil • Confirmação de valor obrigatória.
@@ -597,7 +597,7 @@ export function ConversionRulesView({
             style={{
               background: 'rgba(15, 23, 42, 0.6)',
               border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               overflow: 'hidden',
             }}
           >
@@ -605,21 +605,21 @@ export function ConversionRulesView({
 <caption className="sr-only">Regras de conversão</caption>
               <thead>
                 <tr style={{ background: 'rgba(30, 41, 59, 0.8)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', color: '#94a3b8' }}>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Nome da Regra</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Etapa Vinculada</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Evento Meta</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Palavras-Chave (Pré-Filtro)</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Emissor</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Valor</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Confirmação</th>
-                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Nome da Regra</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Etapa Vinculada</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Evento Meta</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Palavras-Chave (Pré-Filtro)</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Emissor</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Valor</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Confirmação</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', textAlign: 'right' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {rules.map((rule) => (
                   <tr key={rule.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)', color: '#f1f5f9' }}>
                     <td style={{ padding: '14px 16px', fontWeight: 600 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         {rule.name}
                         {rule.isPrimaryForStage && (
                           <span style={{ fontSize: 'var(--fs-xs)', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '2px 6px', borderRadius: '4px' }}>
@@ -629,7 +629,7 @@ export function ConversionRulesView({
                       </div>
                     </td>
                     <td style={{ padding: '14px 16px' }}>
-                      <span style={{ background: 'rgba(255, 255, 255, 0.08)', padding: '4px 8px', borderRadius: '6px', fontSize: 'var(--fs-sm)' }}>
+                      <span style={{ background: 'rgba(255, 255, 255, 0.08)', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--fs-sm)' }}>
                         {rule.stage}
                       </span>
                     </td>
@@ -647,7 +647,7 @@ export function ConversionRulesView({
                       {rule.keywords?.length === 0 ? (
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Primeiro contato (sem palavras)</span>
                       ) : (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)' }}>
                           {rule.keywords.slice(0, 3).map((kw: string, i: number) => (
                             <span key={i} style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '2px 6px', borderRadius: '4px', fontSize: 'var(--fs-xs)' }}>
                               {kw}
@@ -673,7 +673,7 @@ export function ConversionRulesView({
                     </td>
                     <td style={{ padding: '14px 16px' }}>
                       {rule.requiresConfirmation ? (
-                        <span style={{ color: '#f59e0b', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ color: '#f59e0b', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
                           <ShieldAlert size={12} /> Exige Aprovação
                         </span>
                       ) : (
@@ -682,7 +682,7 @@ export function ConversionRulesView({
                     </td>
                     <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                       {canEditRules ? (
-                        <div style={{ display: 'inline-flex', gap: '8px' }}>
+                        <div style={{ display: 'inline-flex', gap: 'var(--space-2)' }}>
                           <Button variant="ghost" size="sm" iconOnly
                             onClick={() => handleOpenEditModal(rule)}
                             title="Editar"
@@ -711,7 +711,7 @@ export function ConversionRulesView({
 
       {/* ABA 2: FILA DE REVISÃO HUMANA */}
       {activeSubTab === 'review' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-base)', color: '#94a3b8' }}>
             Itens retidos com indícios de venda ou baixa confiança da IA (&lt; 80%). Revise antes do disparo para garantir qualidade máxima na Meta.
           </div>
@@ -722,7 +722,7 @@ export function ConversionRulesView({
                 padding: '48px',
                 textAlign: 'center',
                 background: 'rgba(15, 23, 42, 0.4)',
-                borderRadius: '12px',
+                borderRadius: 'var(--radius-lg)',
                 color: '#94a3b8',
               }}
             >
@@ -731,23 +731,23 @@ export function ConversionRulesView({
               <p style={{ fontSize: 'var(--fs-base)', margin: 0 }}>Nenhuma conversa retida aguardando revisão humana no momento.</p>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               {reviewQueue.map((item) => (
                 <div
                   key={item.id}
                   style={{
                     background: 'rgba(30, 41, 59, 0.7)',
                     border: '1px solid rgba(255, 255, 255, 0.1)',
-                    borderRadius: '12px',
-                    padding: '16px 20px',
+                    borderRadius: 'var(--radius-lg)',
+                    padding: 'var(--space-4) var(--space-5)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    gap: '16px',
+                    gap: 'var(--space-4)',
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                       <span style={{ fontWeight: 700, color: '#f8fafc' }}>{item.leadName}</span>
                       <span style={{ fontSize: 'var(--fs-sm)', background: 'rgba(234, 179, 8, 0.2)', color: '#fde047', padding: '2px 8px', borderRadius: '4px' }}>
                         Confiança IA: {Math.round(item.confidenceScore * 100)}%
@@ -761,7 +761,7 @@ export function ConversionRulesView({
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <div style={{ textAlign: 'right' }}>
                       <span style={{ fontSize: 'var(--fs-xs)', color: '#94a3b8', display: 'block' }}>Valor Detectado:</span>
                       <span style={{ fontWeight: 700, color: '#34d399', fontSize: 'var(--fs-lg)' }}>
@@ -770,7 +770,7 @@ export function ConversionRulesView({
                     </div>
 
                     {canApprove && (
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                         <Button variant="primary"
                           onClick={() => handleApproveReview(item)}
                         >
@@ -793,9 +793,9 @@ export function ConversionRulesView({
 
       {/* ABA 3: LOG DE AUDITORIA */}
       {activeSubTab === 'audit' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <Filter size={16} color="#94a3b8" />
               <span style={{ fontSize: 'var(--fs-base)', color: '#94a3b8' }}>Filtrar por trilho:</span>
               {(['ALL', 'BUSINESS_MESSAGING', 'WEB_REUSED', 'UNTRACKED'] as const).map((r) => (
@@ -807,7 +807,7 @@ export function ConversionRulesView({
                     color: railFilter === r ? '#0f172a' : '#cbd5e1',
                     border: 'none',
                     padding: '4px 10px',
-                    borderRadius: '6px',
+                    borderRadius: 'var(--radius-sm)',
                     fontSize: 'var(--fs-sm)',
                     fontWeight: 600,
                     cursor: 'pointer',
@@ -823,7 +823,7 @@ export function ConversionRulesView({
             style={{
               background: 'rgba(15, 23, 42, 0.6)',
               border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               overflow: 'hidden',
             }}
           >
@@ -843,7 +843,7 @@ export function ConversionRulesView({
               <tbody>
                 {filteredLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
+                    <td colSpan={7} style={{ padding: 'var(--space-7)', textAlign: 'center', color: '#64748b' }}>
                       Nenhum evento registrado no log com o filtro selecionado.
                     </td>
                   </tr>
@@ -911,19 +911,19 @@ export function ConversionRulesView({
 
       {/* ABA 4: SIMULADOR INTERATIVO */}
       {activeSubTab === 'simulator' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-5)' }}>
           <div
             style={{
               background: 'rgba(30, 41, 59, 0.7)',
               border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '12px',
-              padding: '20px',
+              borderRadius: 'var(--radius-lg)',
+              padding: 'var(--space-5)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '16px',
+              gap: 'var(--space-4)',
             }}
           >
-            <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <Play size={18} color="#06b6d4" />
               Simulador de Mensagem de WhatsApp
             </h3>
@@ -953,7 +953,7 @@ export function ConversionRulesView({
 
             <div>
               <label style={{ fontSize: 'var(--fs-sm)', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Origem da Conversa (Anúncio)</label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={simHasCtwa}
@@ -985,11 +985,11 @@ export function ConversionRulesView({
             style={{
               background: 'rgba(15, 23, 42, 0.8)',
               border: '1px solid rgba(255, 255, 255, 0.1)',
-              borderRadius: '12px',
-              padding: '20px',
+              borderRadius: 'var(--radius-lg)',
+              padding: 'var(--space-5)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '12px',
+              gap: 'var(--space-3)',
             }}
           >
             <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, margin: 0, color: '#f8fafc' }}>Resultado da Simulação</h3>
@@ -998,19 +998,19 @@ export function ConversionRulesView({
                 Clique em &quot;Disparar Mensagem de Teste&quot; para visualizar o processamento e a decisão do roteador aqui.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: 'var(--fs-md)' }}>
-                <div style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 'var(--fs-md)' }}>
+                <div style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: 'var(--radius-md)' }}>
                   <strong>Origem Detectada:</strong>{' '}
                   <span style={{ color: '#38bdf8' }}>{simResult.origin?.originType}</span>
                 </div>
-                <div style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px' }}>
+                <div style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: 'var(--radius-md)' }}>
                   <strong>Regras Avaliadas:</strong> {simResult.evaluationResults?.length || 0}
                 </div>
                 <pre
                   style={{
                     background: '#090d16',
-                    padding: '12px',
-                    borderRadius: '8px',
+                    padding: 'var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
                     color: '#a5f3fc',
                     fontSize: 'var(--fs-sm)',
                     overflowX: 'auto',
@@ -1027,7 +1027,7 @@ export function ConversionRulesView({
 
       {/* MODAL DE CRIAÇÃO / EDIÇÃO DE REGRA */}
       <Modal open={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingRule ? 'Editar Regra de Conversão' : 'Nova Regra de Conversão WhatsApp'} size="lg">
-            <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               <Field label="Nome da Regra">
                 <input id="conversion-4"
                   type="text"
@@ -1039,7 +1039,7 @@ export function ConversionRulesView({
                 />
               </Field>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <Field label="Etapa do Funil">
                   <select id="conversion-5"
                     value={formStage}
@@ -1076,7 +1076,7 @@ export function ConversionRulesView({
                 />
               </Field>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
                 <Field label="Quem pode disparar?">
                   <select id="conversion-8"
                     value={formAllowedSender}
@@ -1100,8 +1100,8 @@ export function ConversionRulesView({
                 </Field>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: '6px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={formExtractValue}
@@ -1110,7 +1110,7 @@ export function ConversionRulesView({
                   Extrair valor monetário automaticamente do texto da mensagem
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={formRequiresConfirmation}
@@ -1119,7 +1119,7 @@ export function ConversionRulesView({
                   Exigir confirmação humana antes de enviar à Meta (Fila de Revisão)
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={formClosesCycle}
@@ -1128,7 +1128,7 @@ export function ConversionRulesView({
                   Encerra ciclo de atendimento do lead ao disparar
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#cbd5e1', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={formIsPrimary}
@@ -1138,7 +1138,7 @@ export function ConversionRulesView({
                 </label>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
                 <Button
                   type="button"
                   onClick={() => setIsModalOpen(false)}

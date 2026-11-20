@@ -185,7 +185,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
   return (
     <Modal open={isOpen} onClose={onClose} title={isEditing ? 'Editar Lead' : 'Novo Lead do CRM'} description={isEditing ? `Atualizando informações de ${lead?.name}` : 'Cadastre um novo contato na esteira de qualificação e vendas'} size="xl">
-        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           {errorMessage && (
             <div
               role="alert"
@@ -195,7 +195,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                 border: '1px solid rgba(239, 68, 68, 0.3)',
                 color: '#f87171',
                 padding: '10px 14px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 fontSize: 'var(--fs-md)',
               }}
             >
@@ -205,10 +205,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 1: Dados Principais */}
           <div>
-            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <User size={15} /> Dados Principais
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
               <Field label="Nome Completo *">
                 <input id="leadformmo-1"
                   type="text"
@@ -277,11 +277,11 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
             </div>
 
             {/* E-mails Secundários */}
-            <div style={{ marginTop: '12px' }}>
-              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: 'var(--space-1)' }}>
                 E-mails Secundários
               </label>
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
                 <input
                   type="email"
                   value={secEmailInput}
@@ -297,12 +297,12 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                   <Plus size={14} /> Adicionar
                 </Button>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {secondaryEmails.map((em) => (
                   <span
                     key={em}
                     className="badge badge-cyan"
-                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-xs)' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)' }}
                   >
                     {em}
                     <button
@@ -320,10 +320,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 2: Temperatura & Qualificação */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-green)', marginBottom: '12px' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-green)', marginBottom: 'var(--space-3)' }}>
               🔥 Temperatura & Estágio no Funil
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
               <Field label="Temperatura">
                 <select id="leadformmo-7"
                   value={temperature}
@@ -350,7 +350,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                 </select>
               </Field>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-5)' }}>
                 <input
                   type="checkbox"
                   id="optout"
@@ -366,10 +366,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
             {/* Tags */}
             <div style={{ marginTop: '14px' }}>
-              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: 'var(--space-1)' }}>
                 Tags de Segmentação
               </label>
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
                 <input
                   type="text"
                   value={tagInput}
@@ -391,12 +391,12 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                   <Plus size={14} /> Tag
                 </Button>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {tags.map((t) => (
                   <span
                     key={t}
                     className="badge badge-green"
-                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-xs)' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)' }}
                   >
                     #{t}
                     <button
@@ -414,10 +414,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 3: Endereço */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-purple)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-purple)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <MapPin size={15} /> Endereço Completo
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
               <Field label="CEP">
                 <input id="leadformmo-9"
                   type="text"
@@ -496,10 +496,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 4: Campos Customizados */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-amber)', marginBottom: '12px' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-amber)', marginBottom: 'var(--space-3)' }}>
               ⚙️ Campos Customizados
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
               <Field label="Instagram (@)">
                 <input id="leadformmo-16"
                   type="text"
@@ -535,11 +535,11 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
           {/* Action buttons */}
           <div
             style={{
-              paddingTop: '16px',
+              paddingTop: 'var(--space-4)',
               borderTop: '1px solid var(--border-subtle)',
               display: 'flex',
               justifyContent: 'flex-end',
-              gap: '10px',
+              gap: 'var(--space-3)',
             }}
           >
             <Button type="button" onClick={onClose}>

@@ -67,9 +67,9 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Registrar Venda Manual / Balcão" description="Cadastre vendas fechadas via WhatsApp, Pix direto ou balcão" size="md">
-        <form onSubmit={handleSubmit} style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form onSubmit={handleSubmit} style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {error && (
-            <div role="alert" ref={errorRef} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: '8px', fontSize: 'var(--fs-md)' }}>
+            <div role="alert" ref={errorRef} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--fs-md)' }}>
               {error}
             </div>
           )}
@@ -85,7 +85,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             />
           </Field>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
             <Field label="E-mail *">
               <input id="salemodal-2"
                 type="email"
@@ -118,7 +118,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             />
           </Field>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
             <Field label="Valor Total (R$) *">
               <input id="salemodal-5"
                 type="text"
@@ -154,7 +154,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             </select>
           </Field>
 
-          <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+          <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>

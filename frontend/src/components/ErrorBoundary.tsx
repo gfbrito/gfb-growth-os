@@ -58,21 +58,21 @@ export class ErrorBoundary extends Component<Props, State> {
             className="glass-panel"
             style={{
               maxWidth: '560px',
-              padding: '32px',
-              borderRadius: '16px',
+              padding: 'var(--space-7)',
+              borderRadius: 'var(--radius-xl)',
               border: '1px solid rgba(244, 63, 94, 0.3)',
               background: 'linear-gradient(135deg, rgba(244, 63, 94, 0.08), rgba(8, 12, 21, 0.9))',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '16px',
+              gap: 'var(--space-4)',
             }}
           >
             <div
               style={{
                 width: '56px',
                 height: '56px',
-                borderRadius: '14px',
+                borderRadius: 'var(--radius-lg)',
                 background: 'rgba(244, 63, 94, 0.15)',
                 display: 'flex',
                 alignItems: 'center',
@@ -87,12 +87,12 @@ export class ErrorBoundary extends Component<Props, State> {
               <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                 {this.props.fallbackTitle || 'Ops! Ocorreu uma instabilidade nesta seção'}
               </h3>
-              <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginTop: '8px', lineHeight: 1.5 }}>
+              <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginTop: 'var(--space-2)', lineHeight: 1.5 }}>
                 {this.state.error?.message || 'Um erro inesperado impediu o carregamento completo deste componente.'}
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
               <Button
                 onClick={this.handleReload}
                 style={{ display: 'flex' }}

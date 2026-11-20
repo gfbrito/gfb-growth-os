@@ -208,16 +208,16 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: 'var(--space-4)' }}>
       <form
         onSubmit={submit}
         className="glass-panel"
-        style={{ width: '100%', maxWidth: '380px', padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}
+        style={{ width: '100%', maxWidth: '380px', padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
           <div
             style={{
-              width: '36px', height: '36px', borderRadius: '8px', background: '#0F1626',
+              width: '36px', height: '36px', borderRadius: 'var(--radius-md)', background: '#0F1626',
               border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
           >

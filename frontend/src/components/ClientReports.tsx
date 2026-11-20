@@ -126,17 +126,17 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
 
   return (
     <div className="organic o-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
         <div>
           <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>Relatório do mês</h2>
-          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 'var(--space-1) 0 0' }}>
             {clientName ? `${clientName} · ` : ''}
             {month.label}. Números das integrações do cliente; nada é estimado.
           </p>
         </div>
 
-        <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-base)' }}>
+        <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)' }}>
             Mês
             <select
               value={monthKey}
@@ -145,7 +145,7 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
                 setNotice(null);
                 setMonthKey(e.target.value);
               }}
-              style={{ minHeight: 36, background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 8, padding: '4px 8px' }}
+              style={{ minHeight: 36, background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', padding: 'var(--space-1) var(--space-2)' }}
             >
               {months.map((m) => (
                 <option key={m.value} value={m.value}>{m.label}</option>

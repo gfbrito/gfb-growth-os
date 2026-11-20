@@ -264,18 +264,18 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
   const usagePct = info && info.usage.quotaBytes > 0 ? Math.min(100, Math.round((info.usage.usedBytes / info.usage.quotaBytes) * 100)) : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
       {/* Cabeçalho: enviar + espaço usado */}
-      <div className="glass-panel" style={{ padding: '16px', display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-4)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0, flex: '1 1 260px' }}>
           <h2 style={{ margin: 0, fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--text-main)' }}>Arquivos do cliente</h2>
-          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+          <p style={{ margin: 'var(--space-1) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
             {info
               ? `Aceita ${info.limits.allowedTypes}, até ${formatBytes(info.limits.maxFileBytes)} por arquivo.`
               : 'Imagens, vídeos, áudios e PDF.'}
           </p>
           {info && (
-            <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+            <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
               <HardDrive size={14} aria-hidden />
               <span>
                 {formatBytes(info.usage.usedBytes)} de {formatBytes(info.usage.quotaBytes)} usados
@@ -293,7 +293,7 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
           <input ref={inputRef} type="file" multiple accept={ACCEPT} style={{ display: 'none' }} onChange={(e) => onPick(e.target.files)} />
           <Button type="button" variant="primary" onClick={() => inputRef.current?.click()} disabled={uploading}>
             <Upload size={16} aria-hidden /> Enviar arquivos
@@ -308,9 +308,9 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
 
       {/* Fila de envio */}
       {queue.length > 0 && (
-        <div className="glass-panel" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           {queue.map((it) => (
-            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--fs-md)' }}>
+            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--fs-md)' }}>
               <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-main)' }} title={it.file.name}>
                 {it.file.name}
               </span>
@@ -337,7 +337,7 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       )}
 
       {/* Filtros */}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
         {KIND_FILTERS.map((f) => (
           <Button
             key={f.id}
@@ -355,29 +355,29 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       </div>
 
       {actionError && (
-        <div role="alert" style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', color: 'var(--accent-rose)', fontSize: 'var(--fs-md)' }}>
+        <div role="alert" style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', color: 'var(--accent-rose)', fontSize: 'var(--fs-md)' }}>
           {actionError}
         </div>
       )}
 
       {/* Lista */}
       {loading && files.length === 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: 'var(--fs-md)', padding: '24px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--fs-md)', padding: 'var(--space-6) 0' }}>
           <Loader2 size={16} className="animate-spin" aria-hidden /> Carregando arquivos...
         </div>
       ) : loadError ? (
-        <div role="alert" className="glass-panel" style={{ padding: '16px', fontSize: 'var(--fs-md)', color: 'var(--accent-rose)' }}>
+        <div role="alert" className="glass-panel" style={{ padding: 'var(--space-4)', fontSize: 'var(--fs-md)', color: 'var(--accent-rose)' }}>
           {loadError}{' '}
           <Button type="button" onClick={() => void load()}>
             Tentar de novo
           </Button>
         </div>
       ) : files.length === 0 ? (
-        <div className="glass-panel" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-md)' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-7) var(--space-4)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-md)' }}>
           {kind === 'ALL' ? 'Nenhum arquivo enviado ainda. Use "Enviar arquivos" para começar.' : 'Nenhum arquivo deste tipo.'}
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: 'var(--space-3)' }}>
           {files.map((f) => {
             const Icon = KIND_ICON[f.kind] ?? FileText;
             const showThumb = f.kind === 'IMAGE' && f.sizeBytes <= THUMB_MAX_BYTES && THUMB_TYPES.includes(f.mimeType) && !brokenThumbs[f.id];
@@ -403,13 +403,13 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
                     <Icon size={40} aria-hidden style={{ color: 'var(--text-muted)' }} />
                   )}
                 </div>
-                <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+                <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: 1 }}>
                   <div title={f.name} style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {f.name}
                   </div>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{details.join(' · ')}</div>
                   <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatDate(f.createdAt)}</div>
-                  <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'auto', paddingTop: 'var(--space-2)', flexWrap: 'wrap' }}>
                     {INLINE_TYPES.test(f.mimeType) && (
                       <a className="o-btn" href={`${f.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${f.name}`}>
                         <ExternalLink size={14} aria-hidden /> Abrir

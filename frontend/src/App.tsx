@@ -73,7 +73,7 @@ const TaskBoard = lazyWithReload(() => import('./components/tasks/TaskBoard').th
 /** Fallback único das telas carregadas sob demanda. */
 function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
   return (
-    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
       {label}
     </div>
   );
@@ -425,11 +425,11 @@ export function App({ user }: { user: AuthUser }) {
   // Usuário restrito sem nenhum cliente liberado
   if (restricted && accessClients.length === 0) {
     return (
-      <div className="app-root" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
-        <main className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '28px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
+      <div className="app-root" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: 'var(--space-4)' }}>
+        <main className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '28px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', alignItems: 'center' }}>
           <div
             style={{
-              width: '40px', height: '40px', borderRadius: '10px', background: '#0F1626',
+              width: '40px', height: '40px', borderRadius: 'var(--radius-md)', background: '#0F1626',
               border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
             aria-hidden="true"
@@ -479,7 +479,7 @@ export function App({ user }: { user: AuthUser }) {
           justifyContent: 'space-between',
         }}
       >
-        <div className="app-header__left" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="app-header__left" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           {/* Hamburger (só aparece no layout mobile, dentro do portal do cliente) */}
           {agencyView === 'client-portal' && activeClient && (
             <button
@@ -498,13 +498,13 @@ export function App({ user }: { user: AuthUser }) {
           <div tabIndex={0} onKeyDown={activateOnKey} role="button"
             className="app-header__brand"
             onClick={goToAgency}
-            style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer' }}
           >
             <div
               style={{
                 width: '32px',
                 height: '32px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 background: '#0F1626',
                 border: '1px solid rgba(16, 185, 129, 0.4)',
                 display: 'flex',
@@ -516,7 +516,7 @@ export function App({ user }: { user: AuthUser }) {
               <TrendingUp size={17} color="var(--accent-green)" />
             </div>
             <div className="app-header__wordmark">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                 <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
@@ -534,7 +534,7 @@ export function App({ user }: { user: AuthUser }) {
 
           {/* Active Section Indicator & Breadcrumbs */}
           {agencyView === 'client-portal' && activeClient ? (
-            <div className="app-crumbs" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="app-crumbs" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               {!clientUser && (<>
               <button
                 className="app-crumbs__back"
@@ -543,11 +543,11 @@ export function App({ user }: { user: AuthUser }) {
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: 'var(--space-1)',
                   background: 'rgba(255, 255, 255, 0.05)',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
                   color: '#94A3B8',
-                  borderRadius: '6px',
+                  borderRadius: 'var(--radius-sm)',
                   padding: '4px 10px',
                   fontSize: 'var(--fs-sm)',
                   fontWeight: 600,
@@ -594,7 +594,7 @@ export function App({ user }: { user: AuthUser }) {
               </span>
             </div>
           ) : !clientUser ? (
-            <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
+            <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }} aria-label="Seções da agência">
               {[
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
                 { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
@@ -615,9 +615,9 @@ export function App({ user }: { user: AuthUser }) {
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: 'var(--space-2)',
                         padding: '5px 12px',
-                        borderRadius: '6px',
+                        borderRadius: 'var(--radius-sm)',
                         fontSize: 'var(--fs-sm)',
                         fontWeight: 600,
                         cursor: 'pointer',
@@ -646,9 +646,9 @@ export function App({ user }: { user: AuthUser }) {
         </div>
 
         {/* Right Status & Profile */}
-        <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           {/* Usuário logado */}
-          <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
+          <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', paddingLeft: 'var(--space-2)', borderLeft: '1px solid var(--border-subtle)' }}>
             <div className="app-header__user-text" style={{ textAlign: 'right', lineHeight: 1.2 }}>
               <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{user.email}</div>
@@ -710,7 +710,7 @@ export function App({ user }: { user: AuthUser }) {
               {shownTab === 'organic' && (
                 <Suspense
                   fallback={
-                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
                       Carregando painel orgânico…
                     </div>
                   }
@@ -721,7 +721,7 @@ export function App({ user }: { user: AuthUser }) {
               {shownTab === 'traffic' && (
                 <Suspense
                   fallback={
-                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
                       Carregando painel de tráfego…
                     </div>
                   }
@@ -786,7 +786,7 @@ export function App({ user }: { user: AuthUser }) {
               </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                  <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
+                  <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>Nenhuma área liberada</h2>
                   <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                     Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
                   </p>
@@ -801,7 +801,7 @@ export function App({ user }: { user: AuthUser }) {
             <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
+                <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
                 </h2>
                 {!user.clientId && (

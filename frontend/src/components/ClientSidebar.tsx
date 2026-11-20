@@ -278,7 +278,7 @@ export function ClientSidebar({
     >
       {/* Client Brand & Status Header */}
       <div style={{ padding: '20px 18px', borderBottom: '1px solid var(--border-subtle)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
           {isDrawer && (
             <button
               ref={closeBtnRef}
@@ -293,7 +293,7 @@ export function ClientSidebar({
           <img
             src={`https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(clientName)}`}
             alt={clientName}
-            style={{ width: '42px', height: '42px', borderRadius: '12px', border: '2px solid var(--accent-cyan)' }}
+            style={{ width: '42px', height: '42px', borderRadius: 'var(--radius-lg)', border: '2px solid var(--accent-cyan)' }}
           />
           <div style={{ overflow: 'hidden', minWidth: 0, flex: 1 }}>
             <div style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -304,7 +304,7 @@ export function ClientSidebar({
       </div>
 
       {/* Main Navigation List */}
-      <nav style={{ flex: 1, padding: '16px 12px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <nav style={{ flex: 1, padding: 'var(--space-4) var(--space-3)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
         <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-dim)', padding: '0 8px 6px 8px', letterSpacing: '0.06em' }}>
           MENU DO CLIENTE
         </div>
@@ -327,7 +327,7 @@ export function ClientSidebar({
                   background: isActive ? 'var(--bg-surface-elevated)' : 'transparent',
                   border: isActive ? '1px solid var(--border-default)' : '1px solid transparent',
                   borderLeft: isActive ? '3px solid var(--accent-cyan)' : '3px solid transparent',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-md)',
                   padding: '9px 12px',
                   display: 'flex',
                   alignItems: 'center',
@@ -338,12 +338,12 @@ export function ClientSidebar({
                   transition: 'all 0.12s ease',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                   <div
                     style={{
                       width: '28px',
                       height: '28px',
-                      borderRadius: '6px',
+                      borderRadius: 'var(--radius-sm)',
                       background: isActive ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255, 255, 255, 0.03)',
                       display: 'flex',
                       alignItems: 'center',
@@ -361,7 +361,7 @@ export function ClientSidebar({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                   {item.badge && (
                     <span
                       className={`badge ${'badgeDanger' in item && item.badgeDanger ? 'badge-rose' : isActive ? 'badge-cyan' : 'badge-green'}`}
@@ -422,7 +422,7 @@ export function ClientSidebar({
                           width: '100%',
                           background: isSubActive ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
                           border: isSubActive ? '1px solid rgba(6, 182, 212, 0.35)' : '1px solid transparent',
-                          borderRadius: '8px',
+                          borderRadius: 'var(--radius-md)',
                           padding: '7px 10px',
                           display: 'flex',
                           alignItems: 'center',
@@ -435,7 +435,7 @@ export function ClientSidebar({
                           fontWeight: isSubActive ? 700 : 500,
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                           <SubIcon size={14} color={isSubActive ? 'var(--accent-cyan)' : 'currentColor'} />
                           <span style={{ color: isSubActive ? 'var(--white)' : 'inherit' }}>{sub.label}</span>
                         </div>
@@ -485,7 +485,7 @@ export function ClientSidebar({
                           width: '100%',
                           background: isSubActive ? 'rgba(16, 185, 129, 0.15)' : 'transparent',
                           border: isSubActive ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid transparent',
-                          borderRadius: '8px',
+                          borderRadius: 'var(--radius-md)',
                           padding: '7px 10px',
                           display: 'flex',
                           alignItems: 'center',
@@ -498,7 +498,7 @@ export function ClientSidebar({
                           fontWeight: isSubActive ? 700 : 500,
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                           <SubIcon size={14} color={isSubActive ? 'var(--accent-green)' : 'currentColor'} />
                           <span style={{ color: isSubActive ? 'var(--white)' : 'inherit' }}>{sub.label}</span>
                         </div>
@@ -529,7 +529,7 @@ export function ClientSidebar({
               width: '100%',
               background: 'rgba(16, 185, 129, 0.12)',
               border: '1px solid rgba(16, 185, 129, 0.3)',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-md)',
               padding: '8px 10px',
               color: 'var(--accent-green)',
               fontSize: 'var(--fs-sm)',
@@ -541,7 +541,7 @@ export function ClientSidebar({
               marginBottom: '10px',
             }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <ArrowLeft size={13} color="var(--accent-green)" />
               Voltar à Agência Master
             </span>
@@ -550,7 +550,7 @@ export function ClientSidebar({
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <div
               style={{
                 width: '8px',
@@ -581,7 +581,7 @@ export function ClientSidebar({
               border: 'none',
               color: 'var(--text-dim)',
               cursor: userRole === 'MASTER_AGENCY' ? 'pointer' : 'default',
-              padding: '4px',
+              padding: 'var(--space-1)',
             }}
             title={userRole === 'MASTER_AGENCY' ? 'Voltar ao portal da agência' : 'Sessão ativa'}
           >

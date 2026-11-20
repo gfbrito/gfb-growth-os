@@ -73,10 +73,10 @@ export function AgencyNote({ clientId, month, onRows }: {
   };
 
   return (
-    <section className="o-card" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 10 }} aria-labelledby="rep-note">
+    <section className="o-card" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-labelledby="rep-note">
       <h4 id="rep-note" className="o-label" style={{ margin: 0 }}>Comentário da agência</h4>
       {editing ? (
-        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <label htmlFor="rep-note-text" className="gfb-field__label">
             Texto do mês (aparece no topo do relatório, no PDF e no CSV). Deixe vazio para apagar.
           </label>
@@ -89,7 +89,7 @@ export function AgencyNote({ clientId, month, onRows }: {
             className="gfb-input"
             style={{ resize: 'vertical' }}
           />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
             <Button type="button" variant="primary" onClick={save} disabled={busy}>
               {busy ? 'Salvando…' : 'Salvar comentário'}
             </Button>
