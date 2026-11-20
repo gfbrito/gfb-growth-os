@@ -64,6 +64,8 @@ import { CrmSubscriptionsTab } from './crm/CrmSubscriptionsTab';
 import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
 import { CrmImportTab } from './crm/CrmImportTab';
+import { CrmRecoveryTab } from './crm/CrmRecoveryTab';
+import { useRecovery } from './crm/useRecovery';
 import { CrmAutomationsTab } from './crm/CrmAutomationsTab';
 import { useAutomations } from './crm/useAutomations';
 import { useCsvImport } from './crm/useCsvImport';
@@ -107,6 +109,7 @@ function ClientCrmInner({
   };
   const scope: CrmDataScope = { clientId, currentTab, reloadKey, setLoadError, onLoadError };
 
+  const recoveryData = useRecovery(scope);
   const automationsData = useAutomations(scope, reloadCrmData);
   const subscriptionsData = useCrmSubscriptions(scope);
   const notificationsData = useCrmNotifications(scope);
@@ -152,12 +155,6 @@ function ClientCrmInner({
   const [salePeriod, setSalePeriod] = useState<string>('ALL');
   const [saleStatusFilter, setSaleStatusFilter] = useState<string>('ALL');
   const [isSaleModalOpen, setIsSaleModalOpen] = useState(false);
-
-  // -------------------------------------------------------------
-  // STATE: RECOVERY
-  // -------------------------------------------------------------
-  const [recoveryItems, setRecoveryItems] = useState<any[]>([]);
-  const [recoveryFilter, setRecoveryFilter] = useState<'ALL' | 'ABANDONED_CART' | 'PAYMENT_REFUSED' | 'PENDING_PIX_BOLETO' | 'REFUND'>('ALL');
 
   // -------------------------------------------------------------
   // LOAD DATA
@@ -207,7 +204,6 @@ function ClientCrmInner({
     const sig = ctrl.signal;
     setLoadError(null);
     if (currentTab === 'products') getJson(`/api/crm/products?clientId=${enc}`, sig).then((d) => setProducts(d.products || [])).catch(onLoadError);
-    if (currentTab === 'recovery') getJson(`/api/crm/recovery?clientId=${enc}`, sig).then((d) => setRecoveryItems(d.recoveryItems || [])).catch(onLoadError);
     return () => ctrl.abort();
   }, [clientId, currentTab, reloadKey]);
 
@@ -370,27 +366,6 @@ function ClientCrmInner({
   };
 
   // -------------------------------------------------------------
-  // HANDLERS: RECOVERY
-  // -------------------------------------------------------------
-  const handleUpdateRecovery = (id: string, newStatus: string) => {
-    fetch(`/api/crm/recovery/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus }),
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          const d = await res.json().catch(() => ({}));
-          throw new Error(d.error || 'Não foi possível atualizar o item.');
-        }
-        setRecoveryItems(
-          recoveryItems.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
-        );
-      })
-      .catch((err) => toast.error(err.message));
-  };
-
-  // -------------------------------------------------------------
   // HANDLERS: WEBHOOK SIMULATOR
   // -------------------------------------------------------------
   const handleRunSimulation = (eventType: 'PURCHASE' | 'CART_ABANDON') => {
@@ -438,11 +413,6 @@ function ClientCrmInner({
   const filteredLeads = leads;
   const totalPages = Math.ceil(leadsTotal / leadsPerPage) || 1;
   const paginatedLeads = leads;
-
-  const filteredRecovery = recoveryItems.filter((i) => {
-    if (recoveryFilter === 'ALL') return true;
-    return i.type === recoveryFilter;
-  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -1120,133 +1090,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 4: RECUPERAÇÃO DE VENDAS */}
       {/* ======================================================== */}
-      {currentTab === 'recovery' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              {[
-                { id: 'ALL', label: 'Todos' },
-                { id: 'ABANDONED_CART', label: '🛒 Carrinhos' },
-                { id: 'PENDING_PIX_BOLETO', label: '⚡ PIX Pendente' },
-                { id: 'PAYMENT_REFUSED', label: '💳 Recusados' },
-                { id: 'REFUND', label: '🔄 Reembolsos' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setRecoveryFilter(f.id as any)}
-                  className={recoveryFilter === f.id ? 'btn btn-primary' : 'btn btn-secondary'}
-                  style={{ padding: '6px 12px', fontSize: '0.75rem' }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-dim)' }}>
-              Total recuperável:{' '}
-              <strong style={{ color: 'var(--accent-green)' }}>
-                R$ {(recoveryItems.reduce((acc, c) => acc + Number(c.amountCents), 0) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-              </strong>
-            </div>
-          </div>
-
-          <div className="glass-panel" style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-<caption className="sr-only">Recuperação de vendas</caption>
-              <thead>
-                <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>TIPO</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
-                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>ABORDAGEM</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRecovery.map((item) => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)' }}>
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 700, color: 'var(--white)' }}>{item.customerName}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{item.customerPhone}</div>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontWeight: 600 }}>{item.productName}</td>
-                    <td style={{ padding: '14px 16px', fontWeight: 800, color: 'var(--accent-amber)' }}>
-                      R$ {(Number(item.amountCents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      {item.type === 'ABANDONED_CART' && <span className="badge badge-amber">🛒 Carrinho</span>}
-                      {item.type === 'PAYMENT_REFUSED' && <span className="badge badge-rose">💳 Negado</span>}
-                      {item.type === 'PENDING_PIX_BOLETO' && <span className="badge badge-cyan">⚡ PIX Pendente</span>}
-                      {item.type === 'REFUND' && <span className="badge" style={{ background: 'rgba(255,255,255,0.08)' }}>🔄 Reembolso</span>}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <select
-                        value={item.status}
-                        onChange={(e) => handleUpdateRecovery(item.id, e.target.value)}
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.08)',
-                          color: 'var(--white)',
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: '6px',
-                          padding: '4px 8px',
-                          fontSize: '0.75rem',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <option value="PENDING">🟡 Pendente</option>
-                        <option value="CONTACTED">🔵 Em Contato</option>
-                        <option value="RECOVERED">🟢 Recuperado</option>
-                        <option value="LOST">🔴 Perdido</option>
-                      </select>
-                    </td>
-                    <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const firstName = item.customerName.split(' ')[0] || item.customerName;
-                          const formattedValue = (Number(item.amountCents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                          let text = '';
-                          if (item.type === 'ABANDONED_CART') {
-                            text = `Olá ${firstName}, vi que você deixou o ${item.productName} no carrinho. Posso te ajudar a concluir sua inscrição?`;
-                          } else if (item.type === 'PENDING_PIX_BOLETO') {
-                            text = `Olá ${firstName}, vi que seu pedido do ${item.productName} de R$ ${formattedValue} gerou um PIX/boleto pendente. Posso te enviar a chave ou tirar dúvidas?`;
-                          } else if (item.type === 'PAYMENT_REFUSED') {
-                            text = `Olá ${firstName}, notamos que o pagamento do ${item.productName} não foi aprovado. Gostaria de tentar outro método ou PIX parcelado?`;
-                          } else {
-                            text = `Olá ${firstName}, vi seu contato referente ao ${item.productName}. Como posso te ajudar hoje?`;
-                          }
-
-                          onOpenChat?.({
-                            name: item.customerName,
-                            phone: item.customerPhone,
-                            prefillText: text,
-                            returnTo: { crmSubTab: 'recovery' },
-                          });
-                        }}
-                        disabled={!item.customerPhone}
-                        title={!item.customerPhone ? 'Lead sem WhatsApp cadastrado' : undefined}
-                        className="btn btn-secondary"
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: '0.72rem',
-                          color: item.customerPhone ? 'var(--accent-green)' : 'var(--text-dim)',
-                          borderColor: item.customerPhone ? 'rgba(16, 185, 129, 0.3)' : 'rgba(255,255,255,0.1)',
-                          cursor: item.customerPhone ? 'pointer' : 'not-allowed',
-                          opacity: item.customerPhone ? 1 : 0.6,
-                        }}
-                      >
-                        <MessageCircle size={13} />
-                        Abordar no chat
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {currentTab === 'recovery' && <CrmRecoveryTab recovery={recoveryData} onOpenChat={onOpenChat} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 5: AUTOMAÇÕES & RÉGUAS DE DISPARO */}
