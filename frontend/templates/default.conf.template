@@ -1,8 +1,16 @@
+# Access log sem query string: $uri (caminho) no lugar de $request/$request_uri.
+# A query leva segredos (?key= dos webhooks de venda e do /health/ready,
+# ?signature= da Kiwify, ?hottok= da Hotmart) e o stdout vai para os logs do
+# Easypanel. Fica no nível http (este arquivo é incluído dentro de http {}).
+log_format noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
+                   '$status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 80;
     listen [::]:80;
     server_name localhost;
     server_tokens off;
+    access_log /var/log/nginx/access.log noquery;
 
     root /usr/share/nginx/html;
 
