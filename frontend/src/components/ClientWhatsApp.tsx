@@ -53,8 +53,8 @@ export function ClientWhatsApp({
 
   // Dados e estado de cada sub-aba
   const { reloadGroups } = useLaunchGroups(clientId);
-  const chat = useChats();
-  const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances();
+  const chat = useChats(clientId);
+  const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances(clientId);
   const spintax = useSpintaxPreview(activeInstanceKey);
   const radar = useLeadRadar(clientId);
 
@@ -69,7 +69,7 @@ export function ClientWhatsApp({
   // O LeadRadar só busca quando o usuário clica em Buscar (nada de chamada no carregamento da tela)
   useEffect(() => {
     loadData();
-  }, []);
+  }, [clientId]);
 
   const allLeads = useLeads(clientId);
 

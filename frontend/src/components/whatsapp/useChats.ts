@@ -7,7 +7,7 @@ import { findConversationByPhone } from './helpers';
 // contêiner para sobreviver à troca de sub-aba e porque a aba de Grupos também
 // abre conversas. Os efeitos ficam em hooks separados (useChatTarget e
 // useChatMessages) para o contêiner manter a mesma ordem de efeitos de antes.
-export function useChats() {
+export function useChats(clientId: string) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeChatId, setActiveChatId] = useState<string>('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -19,7 +19,7 @@ export function useChats() {
   const [isLinkingOpen, setIsLinkingOpen] = useState(false);
 
   const reloadChats = () => {
-    fetch('/api/whatsapp/chats')
+    fetch(`/api/whatsapp/chats?clientId=${encodeURIComponent(clientId)}`)
       .then((res) => res.json())
       .then((data) => setConversations(data.conversations || []))
       .catch((err) => console.error(err));
@@ -108,7 +108,7 @@ export function useChatTarget({ chatTarget, clientId, chat, openChatTab, onChatT
         setMessageInput(chatTarget.prefillText);
       }
 
-      fetch(`/api/whatsapp/chats?clientId=${clientId}`)
+      fetch(`/api/whatsapp/chats?clientId=${encodeURIComponent(clientId)}`)
         .then((res) => res.json())
         .then((data) => {
           if (data.conversations) {

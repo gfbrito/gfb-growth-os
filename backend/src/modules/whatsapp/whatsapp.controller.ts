@@ -37,7 +37,12 @@ export function maskProxy(proxy: string | null, scoped: boolean): string | null 
 
 export async function listInstances(req: Request, res: Response): Promise<void> {
   const scoped = isScopedUser(req.user);
-  const rows = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
+  // ?clientId= filtra pelos chips do cliente + os compartilhados da agência (restrito já é preso ao próprio cliente)
+  const wantedClientId = scopedClientId(req, req.query.clientId);
+  const where: Prisma.WhatsAppInstanceWhereInput = wantedClientId
+    ? { AND: [instanceScope(req), { OR: [{ clientId: wantedClientId }, { clientId: null }] }] }
+    : instanceScope(req);
+  const rows = await prisma.whatsAppInstance.findMany({ where, orderBy: { id: "asc" } });
   const gwCfg = await loadGatewayConfig(req.user?.organizationId ?? "").catch(() => null);
   // statusSource: "gateway" = o status vem da EvoGo/Evolution (atualiza sozinho); "manual" = só pelo botão
   const instances = rows.map((i) => ({
