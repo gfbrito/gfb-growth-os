@@ -1,45 +1,29 @@
-import { Request, Response, CookieOptions } from "express";
+import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { prisma } from "../../services/prisma.js";
 import { env } from "../../config/env.js";
 import { logger } from "../../utils/logger.js";
 import {
-  ACCESS_COOKIE,
   REFRESH_COOKIE,
   AuthenticatedUser,
   loadAuthenticatedUser,
   requestedClientId,
 } from "../../middlewares/auth.js";
+import {
+  clearSessionCookies,
+  issueSession,
+  revokeSessions,
+  sessionAuthTime,
+  sessionRemainingSeconds,
+  sessionVersionMatches,
+  verifyRefreshToken,
+} from "./session.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
 });
-
-const ACCESS_TTL_SECONDS = 8 * 60 * 60; // 8h
-const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 dias
-
-function cookieOptions(maxAgeSeconds: number): CookieOptions {
-  return {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: maxAgeSeconds * 1000,
-  };
-}
-
-function issueSession(res: Response, userId: string): string {
-  const accessToken = jwt.sign({ sub: userId }, env.JWT_ACCESS_SECRET, { expiresIn: ACCESS_TTL_SECONDS });
-  const refreshToken = jwt.sign({ sub: userId, typ: "refresh" }, env.JWT_REFRESH_SECRET, {
-    expiresIn: REFRESH_TTL_SECONDS,
-  });
-  res.cookie(ACCESS_COOKIE, accessToken, cookieOptions(ACCESS_TTL_SECONDS));
-  res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions(REFRESH_TTL_SECONDS));
-  return accessToken;
-}
 
 async function buildUserPayload(authUser: AuthenticatedUser) {
   const user = await prisma.user.findUnique({
@@ -137,10 +121,11 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const token = issueSession(res, user.id);
-    logger.info({ userId: user.id, email: user.email }, "User logged in successfully");
+    issueSession(res, user.id, user.sessionVersion);
+    logger.info({ userId: user.id }, "User logged in successfully");
 
-    res.json({ user: await buildUserPayload(authUser), token });
+    // O token fica só no cookie httpOnly (nada no corpo, fora do alcance de script)
+    res.json({ user: await buildUserPayload(authUser) });
   } catch (err: any) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: "Informe um e-mail válido e a senha", details: err.format() });
@@ -151,7 +136,10 @@ export async function login(req: Request, res: Response): Promise<void> {
   }
 }
 
-/** Renova a sessão a partir do refresh_token (cookie). */
+/**
+ * Renova a sessão a partir do refresh_token (cookie). Recusa token revogado
+ * (session_version mudou) e sessão com mais de 30 dias desde o login.
+ */
 export async function refresh(req: Request, res: Response): Promise<void> {
   const token = req.cookies?.[REFRESH_COOKIE];
   if (!token) {
@@ -159,22 +147,46 @@ export async function refresh(req: Request, res: Response): Promise<void> {
     return;
   }
   try {
-    const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET) as { sub: string; typ?: string };
-    if (decoded.typ !== "refresh") throw new Error("wrong token type");
-    const authUser = await loadAuthenticatedUser(decoded.sub, requestedClientId(req));
-    if (!authUser) throw new Error("user inactive");
-    issueSession(res, authUser.id);
+    const decoded = verifyRefreshToken(token);
+    const authTime = sessionAuthTime(decoded);
+    if (sessionRemainingSeconds(authTime) <= 0) throw new Error("session too old");
+    const sv = typeof decoded.sv === "number" ? decoded.sv : 0;
+    const authUser = await loadAuthenticatedUser(decoded.sub, requestedClientId(req), sv);
+    if (!authUser) throw new Error("user inactive or session revoked");
+    issueSession(res, authUser.id, sv, authTime);
     res.json({ user: await buildUserPayload(authUser) });
   } catch {
-    res.clearCookie(ACCESS_COOKIE, { path: "/" });
-    res.clearCookie(REFRESH_COOKIE, { path: "/" });
+    clearSessionCookies(res);
     res.status(401).json({ error: "Sessão expirada", code: "UNAUTHORIZED" });
   }
 }
 
-export async function logout(_req: Request, res: Response): Promise<void> {
-  res.clearCookie(ACCESS_COOKIE, { path: "/" });
-  res.clearCookie(REFRESH_COOKIE, { path: "/" });
+/**
+ * Sai e derruba todas as sessões do usuário (todos os dispositivos), identificando-o
+ * pelo access token (req.user) ou, se ele já expirou, pelo refresh token.
+ */
+export async function logout(req: Request, res: Response): Promise<void> {
+  let userId = req.user?.id;
+  if (!userId) {
+    const token = req.cookies?.[REFRESH_COOKIE];
+    if (token) {
+      try {
+        const decoded = verifyRefreshToken(token);
+        const u = await prisma.user.findUnique({ where: { id: decoded.sub }, select: { sessionVersion: true } });
+        if (u && sessionVersionMatches(decoded.sv, u.sessionVersion)) userId = decoded.sub;
+      } catch {
+        // token inválido: só limpa os cookies
+      }
+    }
+  }
+  if (userId) {
+    try {
+      await revokeSessions(userId);
+    } catch (err: any) {
+      logger.warn({ err: err?.message, userId }, "Falha ao revogar sessões no logout");
+    }
+  }
+  clearSessionCookies(res);
   res.json({ message: "Logged out successfully" });
 }
 

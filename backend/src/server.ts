@@ -24,7 +24,7 @@ import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
-import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, publicIngestStatus } from "./middlewares/auth.js";
+import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, JWT_ALGORITHMS, publicIngestStatus } from "./middlewares/auth.js";
 import { enforceAccess, canAccessClient } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
 
@@ -71,12 +71,11 @@ function readCookie(header: string | undefined, name: string): string | undefine
 
 io.use(async (socket, next) => {
   try {
-    const token =
-      readCookie(socket.handshake.headers.cookie, ACCESS_COOKIE) ||
-      (typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : undefined);
+    // Só o cookie httpOnly (nenhum cliente usa handshake.auth.token)
+    const token = readCookie(socket.handshake.headers.cookie, ACCESS_COOKIE);
     if (!token) return next(new Error("UNAUTHORIZED"));
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { sub: string };
-    const user = await loadAuthenticatedUser(decoded.sub);
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: JWT_ALGORITHMS }) as { sub: string; sv?: unknown };
+    const user = await loadAuthenticatedUser(decoded.sub, undefined, typeof decoded.sv === "number" ? decoded.sv : 0);
     if (!user) return next(new Error("UNAUTHORIZED"));
     socket.data.user = user;
     next();

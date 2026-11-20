@@ -34,6 +34,8 @@ declare global {
 
 export const ACCESS_COOKIE = "access_token";
 export const REFRESH_COOKIE = "refresh_token";
+/** Único algoritmo aceito nos JWT de sessão (nada de depender do default da lib). */
+export const JWT_ALGORITHMS: jwt.Algorithm[] = ["HS256"];
 
 /** Mapeia o papel do banco (UserRole) para o perfil RBAC do Growth OS. */
 export function toGrowthRole(role: UserRole): GrowthOsRole {
@@ -68,11 +70,13 @@ export function extractToken(req: Request): string | undefined {
 /**
  * Carrega o usuário a partir do id do token, já resolvendo organização, papel
  * e — para usuários de cliente — o cliente vinculado.
- * Retorna null se o usuário não existe ou está inativo.
+ * Retorna null se o usuário não existe, está inativo ou — quando `sessionVersion`
+ * é informado (claim `sv` do JWT) — se a sessão foi revogada.
  */
 export async function loadAuthenticatedUser(
   userId: string,
   preferredClientId?: string | null,
+  sessionVersion?: number,
 ): Promise<AuthenticatedUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -86,6 +90,7 @@ export async function loadAuthenticatedUser(
   });
 
   if (!user || !user.isActive) return null;
+  if (sessionVersion !== undefined && sessionVersion !== user.sessionVersion) return null;
 
   const membership = user.memberships[0];
   const role = membership?.role ?? UserRole.CLIENT;
@@ -146,9 +151,11 @@ export async function authUserMiddleware(req: Request, _res: Response, next: Nex
   if (!token) return next();
 
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { sub: string };
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: JWT_ALGORITHMS }) as { sub: string; sv?: unknown };
     const wanted = requestedClientId(req);
-    const user = await loadAuthenticatedUser(decoded.sub, wanted);
+    // Token sem `sv` (anterior às sessões revogáveis) vale como versão 0
+    const sv = typeof decoded.sv === "number" ? decoded.sv : 0;
+    const user = await loadAuthenticatedUser(decoded.sub, wanted, sv);
     if (user) {
       // Irrestrito: o header escolhe o cliente da visão (o cookie só vale para restritos)
       if (user.access === null) {

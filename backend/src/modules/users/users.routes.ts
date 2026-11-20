@@ -17,6 +17,7 @@ import { z } from "zod";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { issueSession } from "../auth/session.js";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_TABS, TAB_LABELS, isAccessKey, isTabModule, isUnrestrictedRole, sanitizeModules, type AccessKey } from "../../middlewares/access.js";
 
 const router = wrapAsyncRouter(Router());
@@ -289,6 +290,8 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
         ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
         ...(data.password ? { passwordHash: await bcrypt.hash(data.password, 12) } : {}),
+        // Senha redefinida ou usuário desativado: derruba todas as sessões abertas dele
+        ...(data.password || data.isActive === false ? { sessionVersion: { increment: 1 } } : {}),
       },
     });
     if (data.role !== undefined && newRole !== membership.role) {
@@ -329,10 +332,13 @@ router.post("/api/auth/change-password", async (req: Request, res: Response) => 
     res.status(400).json({ error: "Senha atual incorreta" });
     return;
   }
-  await prisma.user.update({
+  // Senha nova derruba as outras sessões; este dispositivo recebe cookies novos
+  const updated = await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) },
+    data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12), sessionVersion: { increment: 1 } },
+    select: { sessionVersion: true },
   });
+  issueSession(res, user.id, updated.sessionVersion);
   res.json({ success: true });
 });
 
