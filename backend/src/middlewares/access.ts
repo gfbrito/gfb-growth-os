@@ -183,6 +183,7 @@ const TAB_PATHS: { [M in TabModule]: TabRule[] } = {
     { pattern: /^\/leads\/[^/]+\/?$/i, tabs: ["leads"], methods: ["GET"] },
     { pattern: /^\/leads\/[^/]+\/etapa\/?$/i, tabs: ["leads"], methods: ["PATCH"] },
     { pattern: /^\/leads\/etapas\/?$/i, tabs: ["leads"], methods: ["POST"] },
+    { pattern: /^\/leads\/avisos\/reenviar\/?$/i, tabs: ["leads"], methods: ["POST"] },
     { pattern: /^\/leads-meta-status\/?$/i, tabs: ["status"], methods: ["GET"] },
     { pattern: /^\/status\/?$/i, tabs: ["status"], methods: ["GET"] },
     { pattern: /^\/publicos\/?$/i, tabs: ["publicos"], methods: ["GET"] },

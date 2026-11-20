@@ -25,6 +25,7 @@ import { toCsv, fmtDateTimeBRT } from "./traffic.csv.js";
 import { LEAD_STAGES, STAGE_LABEL, REASON_LABEL, isLeadStage, isDisqualifyReason } from "./traffic.stages.js";
 import { validarEtapa, validarIdsLote, aplicarMudanca, avisarEnvio, podeMover } from "./traffic.pipeline.js";
 import { listDatasets, sendTestEvent, leadsMetaStatus } from "./traffic.leadsMeta.js";
+import { enqueueResend, resendPending, RESEND_GAP_MS } from "../notifications/leadNotify.resend.js";
 import type {
   TrafficPeriodKey, ContaDTO, ContasResponse, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
   LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsCampanhasResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
@@ -461,6 +462,40 @@ async function leadDaConta(ctx: TrafficCtx, id: string): Promise<LeadRowDb | nul
   const [l, sc] = await Promise.all([repo.getLead(ctx.clientId, id), leadScope(ctx)]);
   return l && sc.ids.has(l.formId) ? l : null;
 }
+
+// ==========================================
+// Avisos de novo lead: reenvio manual (modules/notifications/leadNotify.resend.ts)
+// ==========================================
+const reenvioLimiter = rateLimit({
+  windowMs: 60_000, max: 10, key: (req) => `traffic-aviso-reenvio:${req.user?.id ?? ""}`,
+  code: "AVISO_LIMITE", message: "Muitos reenvios em pouco tempo. Espere 1 minuto e tente de novo.",
+});
+
+router.get(`${BASE}/leads/avisos`, withConta, asyncHandler(async (req, res) => {
+  const ctx = ctxOf(res);
+  const c = await prisma.client.findUnique({ where: { id: ctx.clientId }, select: { leadNotifyEnabled: true } });
+  res.json({ ativo: !!c?.leadNotifyEnabled, podeReenviar: podeMover(req.user), naFila: resendPending(ctx.clientId), intervaloSegundos: RESEND_GAP_MS / 1000 });
+}));
+
+router.post(`${BASE}/leads/avisos/reenviar`, withConta, (req, res, next) => (podeMover(req.user) ? next() : fail(res, 403, "ACESSO_NEGADO", "Seu perfil não pode reenviar avisos.")), reenvioLimiter, asyncHandler(async (req, res) => {
+  const b = req.body;
+  if (!b || typeof b !== "object" || Array.isArray(b)) return fail(res, 400, "CORPO_INVALIDO", "Corpo inválido.");
+  const ids = validarIdsLote(b.ids);
+  if (!ids.ok) return fail(res, 400, "PARAMETRO_INVALIDO", ids.error, { campo: ids.campo });
+  const ctx = ctxOf(res);
+  const c = await prisma.client.findUnique({ where: { id: ctx.clientId }, select: { leadNotifyEnabled: true } });
+  if (!c?.leadNotifyEnabled) return fail(res, 409, "AVISOS_DESLIGADOS", "Os avisos de novo lead estão desligados para este cliente.");
+  const [sc, forms] = await Promise.all([leadScope(ctx), repo.leadFormsByIds(ctx.clientId, ids.value)]);
+  const validos = ids.value.filter((id) => { const f = forms.get(id); return !!f && sc.ids.has(f); });
+  const r = enqueueResend(ctx.clientId, validos);
+  res.json({
+    enfileirados: r.enfileirados,
+    ignorados: ids.value.length - validos.length,
+    jaNaFila: r.repetidos,
+    naFila: resendPending(ctx.clientId),
+    previsaoSegundos: Math.max(0, r.posicaoFinal - 1) * (RESEND_GAP_MS / 1000),
+  });
+}));
 
 router.get(`${BASE}/leads/:id`, withConta, asyncHandler(async (req, res) => {
   const id = String(req.params.id);

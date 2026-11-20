@@ -73,3 +73,32 @@ export async function moverLeadsEmLote(clientId: string, conta: string, ids: str
   }
   return total;
 }
+
+/** Avisos de novo lead: estado do cliente (GET leads/avisos). */
+export interface LeadsAvisosStatus {
+  ativo: boolean;
+  podeReenviar: boolean;
+  naFila: number;
+  intervaloSegundos: number;
+}
+export interface LeadsReenvioResponse {
+  enfileirados: number;
+  ignorados: number;
+  jaNaFila: number;
+  naFila: number;
+  previsaoSegundos: number;
+}
+
+/** Reenvio de avisos (POST leads/avisos/reenviar), em blocos de 100 ids. Soma os resultados. Throws ApiFailure. */
+export async function reenviarAvisos(clientId: string, conta: string, ids: string[]): Promise<LeadsReenvioResponse> {
+  const total: LeadsReenvioResponse = { enfileirados: 0, ignorados: 0, jaNaFila: 0, naFila: 0, previsaoSegundos: 0 };
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await trafficRequest<LeadsReenvioResponse>(clientId, 'leads/avisos/reenviar', { method: 'POST', body: { ids: ids.slice(i, i + 100) }, conta });
+    total.enfileirados += r.enfileirados;
+    total.ignorados += r.ignorados;
+    total.jaNaFila += r.jaNaFila;
+    total.naFila = r.naFila;
+    total.previsaoSegundos = r.previsaoSegundos;
+  }
+  return total;
+}

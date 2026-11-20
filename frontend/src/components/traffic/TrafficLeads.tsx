@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Download, Search, Send } from 'lucide-react';
 import type { ApiFailure } from '../organic/ui/api';
 import { Card } from '../organic/ui/Card';
 import { InfoTip } from '../organic/ui/InfoTip';
@@ -10,7 +10,7 @@ import type { LeadsCampanhasResponse, LeadDTO, LeadStage, LeadsResponse } from '
 import { trafficUrl, useTraffic, useTrafficApi } from './ui/api';
 import { LeadDetail } from './leads/LeadDetail';
 import { LeadsFunnel } from './leads/LeadsFunnel';
-import { asFailure, getTrafficJson, LoteParcialError, moverLeadsEmLote, plataformaLabel } from './leads/leadsApi';
+import { asFailure, getTrafficJson, LoteParcialError, moverLeadsEmLote, plataformaLabel, reenviarAvisos, type LeadsAvisosStatus } from './leads/leadsApi';
 import { LEAD_STAGES, STAGE_LABEL } from './leads/stages';
 import { StageChanger, useStageChange } from './leads/StageChanger';
 
@@ -168,6 +168,7 @@ export function TrafficLeads() {
   const [loteDestino, setLoteDestino] = useState<LeadStage | ''>('');
   const [loteBusy, setLoteBusy] = useState(false);
   const [loteMsg, setLoteMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [reenvioBusy, setReenvioBusy] = useState(false);
   const etapaId = useId();
   const loteId = useId();
   const buscaId = useId();
@@ -238,6 +239,38 @@ export function TrafficLeads() {
   const aplicarMudanca = (l: LeadDTO) => setPatches((m) => ({ ...m, [l.id]: l }));
   const alternar = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const alternarTodos = () => setSel((s) => (lista.length > 0 && lista.every((l) => s.has(l.id)) ? new Set() : new Set(lista.map((l) => l.id))));
+
+  // Reenvio de avisos: o botão só aparece com os avisos do cliente ligados (painel admin → Avisos de leads)
+  const avisos = useTrafficApi<LeadsAvisosStatus>('leads/avisos', undefined, { withPeriod: false });
+  const podeReenviar = !!(avisos.data?.ativo && avisos.data.podeReenviar);
+  const reenviar = async () => {
+    if (sel.size === 0 || reenvioBusy || loteBusy) return;
+    const ids = [...sel];
+    const gap = avisos.data?.intervaloSegundos ?? 10;
+    const minutos = Math.ceil(((ids.length - 1) * gap) / 60);
+    const ok = window.confirm(
+      `Reenviar o aviso de ${ids.length} ${ids.length === 1 ? 'lead' : 'leads'} para os contatos do cliente?\n` +
+        `Os envios saem um a cada ${gap} segundos${ids.length > 1 ? ` (cerca de ${minutos} min no total)` : ''}.`,
+    );
+    if (!ok) return;
+    setReenvioBusy(true);
+    setLoteMsg(null);
+    try {
+      const r = await reenviarAvisos(ctx.clientId, ctx.conta, ids);
+      const partes = [`${fmtInt(r.enfileirados)} ${r.enfileirados === 1 ? 'aviso entrou' : 'avisos entraram'} na fila de reenvio`];
+      if (r.jaNaFila) partes.push(`${fmtInt(r.jaNaFila)} já ${r.jaNaFila === 1 ? 'estava' : 'estavam'} na fila`);
+      if (r.ignorados) partes.push(`${fmtInt(r.ignorados)} não ${r.ignorados === 1 ? 'pertence' : 'pertencem'} a esta conta`);
+      const fim = r.previsaoSegundos > 0 ? ` Um a cada ${gap} s; o último sai em cerca de ${Math.max(1, Math.ceil(r.previsaoSegundos / 60))} min.` : '';
+      setLoteMsg({ ok: true, texto: `${partes.join('; ')}.${fim}` });
+      setSel(new Set());
+      avisos.reload();
+    } catch (e) {
+      setLoteMsg({ ok: false, texto: `Não foi possível reenviar os avisos. ${asFailure(e).message}` });
+      avisos.reload();
+    } finally {
+      setReenvioBusy(false);
+    }
+  };
 
   const lote = useStageChange(ctx.moeda);
   const moverLote = async () => {
@@ -423,7 +456,13 @@ export function TrafficLeads() {
                       <button type="button" className="o-btn o-btn--primary" onClick={moverLote} disabled={!loteDestino || loteBusy} aria-busy={loteBusy || undefined}>
                         {loteBusy ? 'Movendo…' : 'Mover'}
                       </button>
-                      <button type="button" className="o-btn o-btn--ghost" onClick={() => setSel(new Set())} disabled={loteBusy}>Limpar seleção</button>
+                      {podeReenviar && (
+                        <button type="button" className="o-btn o-btn--ghost" onClick={reenviar} disabled={reenvioBusy || loteBusy} aria-busy={reenvioBusy || undefined} title={`Reenvia o aviso de novo lead aos contatos do cliente, um a cada ${avisos.data?.intervaloSegundos ?? 10} segundos`}>
+                          <Send size={14} aria-hidden="true" />
+                          {reenvioBusy ? 'Enfileirando…' : 'Reenviar aviso'}
+                        </button>
+                      )}
+                      <button type="button" className="o-btn o-btn--ghost" onClick={() => setSel(new Set())} disabled={loteBusy || reenvioBusy}>Limpar seleção</button>
                     </>
                   )}
                   {loteMsg && <span className={loteMsg.ok ? 'o-small' : 'o-small t-stage-err'} role={loteMsg.ok ? 'status' : 'alert'} style={{ margin: 0 }}>{loteMsg.texto}</span>}
