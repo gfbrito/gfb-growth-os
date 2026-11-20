@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type React from 'react';
+import { toast } from '../ui/Toast';
 
 interface ChipActionsDeps {
   /** Recarrega grupos, conversas e chips (o loadData do contêiner). */
@@ -66,11 +67,12 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não foi possível alterar o status do chip');
         reloadAll();
       })
-      .catch((err) => console.error(err));
+      .catch((err) => toast.error(err?.message || 'Não foi possível alterar o status do chip'));
   };
 
   // Create Instance
@@ -86,14 +88,15 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
         phone: newInstancePhone || undefined,
       }),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não foi possível criar a instância');
         setShowAddInstanceModal(false);
         setNewInstanceName('');
         setNewInstancePhone('');
         reloadAll();
       })
-      .catch((err) => console.error(err));
+      .catch((err) => toast.error(err?.message || 'Não foi possível criar a instância'));
   };
 
   return {
