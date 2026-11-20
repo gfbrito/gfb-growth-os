@@ -28,6 +28,7 @@ import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKI
 import { enforceAccess, canAccessClient } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
+import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -56,7 +57,7 @@ const server = http.createServer(app);
 // Realtime Socket.IO configuration
 export const io = new SocketIOServer(server, {
   cors: {
-    origin: [env.FRONTEND_URL, "http://localhost:3000"],
+    origin: env.NODE_ENV === "production" ? [env.FRONTEND_URL] : [env.FRONTEND_URL, "http://localhost:3000"],
     credentials: true,
   },
 });
@@ -111,13 +112,21 @@ io.on("connection", (socket) => {
 // Middleware stack
 app.use(
   helmet({
-    contentSecurityPolicy: false, // Customized in production or per-route
+    contentSecurityPolicy: false, // SPA: CSP no nginx; /l/:slug: CSP própria com nonce
   })
 );
+// O snippet /s/<pixel>.js é carregado por <script> no site do cliente (outra origem)
+app.use("/s", (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  next();
+});
+
+// localhost só fora de produção (dev do Vite)
+const CORS_ORIGINS = env.NODE_ENV === "production" ? [env.FRONTEND_URL] : [env.FRONTEND_URL, "http://localhost:3000"];
 
 app.use(
   cors({
-    origin: [env.FRONTEND_URL, "http://localhost:3000"],
+    origin: CORS_ORIGINS,
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Client-Id"],
@@ -125,8 +134,15 @@ app.use(
 );
 
 app.use(cookieParser(env.COOKIE_SECRET));
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+// Corpo JSON: 1 MB no geral, 10 MB só nas importações, 100 KB nas rotas públicas de
+// ingestão. O primeiro parser que casa consome o corpo; os seguintes o ignoram.
+app.use(LARGE_JSON_PATHS, express.json({ limit: "10mb" }));
+app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb" }));
+// Formulário (urlencoded) só nos webhooks de venda (Hotmart/Eduzz podem mandar assim).
+// Em qualquer outra rota /api, corpo de formulário é recusado (CSRF por <form>).
+app.use(FORM_WEBHOOK_PATHS, express.urlencoded({ extended: false, limit: "100kb" }));
+app.use(express.json({ limit: "1mb" }));
+app.use(rejectFormBodies);
 // Routers criados com Router() não herdam "case sensitive routing": prefixo /api com
 // caixa diferente (ex.: "/API/organic/...") é recusado antes de chegar a qualquer router.
 app.use((req: Request, res: Response, next: NextFunction) => {
