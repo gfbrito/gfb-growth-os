@@ -5,7 +5,8 @@ import { redact } from "../organic/organic.graph.js";
 import { graphGetWithToken, graphGetAllWithToken } from "../traffic/traffic.graph.js";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { resolveMetaTarget } from "../capi/metaTarget.js";
 import { SCOPED_CLIENT_FIELDS, SCOPED_CLIENT_LIST_FIELDS, pickFields } from "./clientFields.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
@@ -399,10 +400,35 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
     return res.status(404).json({ error: "Cliente não encontrado" });
   }
 
+  // Modo simulação das conversões (AUTO-7): só OWNER/ADMIN, modo real só com alvo da Meta
+  // resolvido (mesma regra de PATCH /api/conversions/config) e quem mudou fica em conversion_config_audits.
+  const updateData = buildUpdateData(body);
+  const simChange = typeof updateData.simulationMode === "boolean" && updateData.simulationMode !== existing.simulationMode;
+  if (typeof updateData.simulationMode === "boolean" && !simChange) delete updateData.simulationMode;
+  if (simChange) {
+    if (!req.user || !isUnrestrictedRole(req.user.role)) {
+      return res.status(403).json({ error: "Apenas OWNER ou ADMIN pode alternar o Modo Simulação.", code: "FORBIDDEN" });
+    }
+    if (updateData.simulationMode === false) {
+      const [web, waba] = await Promise.all([resolveMetaTarget(existing.id, "web"), resolveMetaTarget(existing.id, "waba")]);
+      if (!web.ok && !waba.ok) {
+        return res.status(409).json({ error: `Não dá para sair do modo simulação: ${web.reason} ${waba.reason}`.trim(), code: "META_TARGET_MISSING" });
+      }
+    }
+  }
+
   // Merge parcial: id, organizationId, slug e createdAt são imutáveis
-  const updated = await prisma.client.update({
-    where: { id: existing.id },
-    data: { ...buildUpdateData(body), updatedAt: nowIso() },
+  const updated = await prisma.$transaction(async (tx) => {
+    const u = await tx.client.update({
+      where: { id: existing.id },
+      data: { ...updateData, updatedAt: nowIso() },
+    });
+    if (simChange) {
+      await tx.conversionConfigAudit.create({
+        data: { clientId: existing.id, userId: req.user?.id ?? null, userName: req.user?.name ?? null, field: "simulationMode", before: String(existing.simulationMode), after: String(u.simulationMode) },
+      });
+    }
+    return u;
   });
 
   // Sincroniza de novo só com token novo ou quando o conjunto de contas do Instagram mudou
