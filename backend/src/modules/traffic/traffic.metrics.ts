@@ -17,6 +17,7 @@ import type {
   EntityStatus,
   Aprendizado,
   FadigaStatus,
+  MesTipoDTO,
 } from "./traffic.types.js";
 
 // ==========================================
@@ -742,4 +743,74 @@ export function classifyFatigue(days: FatigueDay[], fim: string): { status: Fadi
     return out("atencao", `${ctrTxt} (−${fmtNum(queda, 0)}%; ${porque}). Vale acompanhar.`);
   }
   return out("sem_sinal", `${ctrTxt}; sem queda relevante.`);
+}
+
+
+// ==========================================
+// Histórico mensal por tipo de resultado (ADS-5)
+// ==========================================
+export interface MonthCampaignRow { month: string; campaignId: string; sums: Sums }
+
+/** Campanha sem objetivo conhecido (já arquivada/removida): o tipo vem do que ela de fato entregou. */
+function inferTypeFromSums(s: Sums | undefined): ResultType {
+  if (!s) return "cliques";
+  if (s.purchases > 0) return "compras";
+  if (s.leads > 0) return "leads";
+  if (s.messages > 0) return "mensagens";
+  if (s.registrations > 0) return "cadastros";
+  return "cliques";
+}
+
+/**
+ * Agrupa insights mensais por campanha em custo por tipo de resultado. O tipo da campanha vem de `typeOf`;
+ * campanha sem tipo conhecido é classificada pelo que entregou (compras > leads > conversas > cadastros > cliques).
+ * Alcance: soma dos alcances diários (não é o alcance único do mês), por isso o rótulo da tela avisa.
+ */
+export function splitMonthlyByType(rows: MonthCampaignRow[], typeOf: (campaignId: string) => ResultType | undefined): Map<string, MesTipoDTO[]> {
+  const life = new Map<string, Sums>();
+  for (const r of rows) {
+    const cur = life.get(r.campaignId) ?? emptySums();
+    addInto(cur, r.sums);
+    life.set(r.campaignId, cur);
+  }
+  const tipoDe = (id: string): ResultType => typeOf(id) ?? inferTypeFromSums(life.get(id));
+  const acc = new Map<string, Map<ResultType, { spend: number; results: number; ids: Set<string> }>>();
+  for (const r of rows) {
+    const t = tipoDe(r.campaignId);
+    const m = acc.get(r.month) ?? new Map();
+    const a = m.get(t) ?? { spend: 0, results: 0, ids: new Set<string>() };
+    a.spend += r.sums.spend;
+    a.results += resultsOf(r.sums, t);
+    if (r.sums.spend > 0) a.ids.add(r.campaignId);
+    m.set(t, a);
+    acc.set(r.month, m);
+  }
+  const out = new Map<string, MesTipoDTO[]>();
+  for (const [month, m] of acc) {
+    const list: MesTipoDTO[] = [];
+    for (const [tipo, a] of m) {
+      if (a.spend <= 0 && a.results <= 0) continue;
+      const info = RESULT_LABELS[tipo];
+      list.push({
+        tipo, label: info.label, custo_label: info.custo_label, campanhas: a.ids.size,
+        investimento: Math.round(a.spend * 100) / 100, resultados: a.results,
+        custo: (() => { const c = costPerResult(a.spend, a.results, tipo); return c == null ? null : Math.round(c * 100) / 100; })(),
+      });
+    }
+    list.sort((x, y) => y.investimento - x.investimento);
+    out.set(month, list);
+  }
+  return out;
+}
+
+/**
+ * Primeiro mês inteiro coberto pelos insights diários (o mês de `firstDay` só conta se começa no dia 1)
+ * e, para o histórico mensal, quais meses podem usar o recorte por campanha.
+ */
+export function firstFullMonth(firstDay: string | null): string | null {
+  if (!firstDay) return null;
+  const m = firstDay.slice(0, 7);
+  if (firstDay.endsWith("-01")) return m;
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
 }

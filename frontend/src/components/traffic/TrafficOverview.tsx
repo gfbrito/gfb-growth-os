@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, CalendarRange, Radio } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarRange, Info, Radio } from 'lucide-react';
 import { Card } from '../organic/ui/Card';
 import { InfoTip } from '../organic/ui/InfoTip';
 import { EmptyState, ErrorState, LoadingState } from '../organic/ui/StateViews';
@@ -51,6 +51,19 @@ function GapsNotice(p: { lacunas: LacunaDTO[]; r: ResultadoInfo }) {
         <strong>Faltam dados em {fmtInt(dias)} {dias === 1 ? 'dia' : 'dias'} do período</strong>{' '}
         <span className="o-muted">({lista}{p.lacunas.length > 4 ? ` e mais ${p.lacunas.length - 4}` : ''}). Os totais desses dias ficam de fora até a sincronização completar.</span>{' '}
         <InfoTip text={cardInfo(p.r).lacunas} label="O que é uma lacuna?" />
+      </div>
+    </div>
+  );
+}
+
+/** A Meta reprocessa conversões atrasadas: os últimos N dias ainda podem mudar (RESTATE_DAYS no backend). */
+function RestateNotice(p: { dias: number }) {
+  return (
+    <div className="t-banner t-banner--info" role="note">
+      <Info size={16} aria-hidden="true" />
+      <div>
+        <strong>Os últimos {p.dias} dias ainda podem mudar.</strong>{' '}
+        <span className="o-muted">A Meta reprocessa conversões atrasadas (leads, conversas e compras) por cerca de {p.dias} dias, então os números recentes, nos gráficos e nos indicadores, podem ser ajustados nas próximas sincronizações.</span>
       </div>
     </div>
   );
@@ -123,7 +136,47 @@ function MonthlyCard(p: { d: VisaoGeralResponse; moeda: string }) {
       ) : (
         <SpendCostChart title="Investimento e custo por mês" pontos={pontos} r={r} moeda={p.moeda} unidade="mês" showBand={false} />
       )}
+      <MonthlyOrigin d={p.d} moeda={p.moeda} />
     </Card>
+  );
+}
+
+function MonthlyOrigin(p: { d: VisaoGeralResponse; moeda: string }) {
+  const { mensal, resultado: r, mensal_campanhas_desde: desde } = p.d;
+  const comTipo = [...mensal].filter((m) => m.fonte === 'campanhas' && m.por_tipo && m.por_tipo.length > 0).sort((a, b) => b.mes.localeCompare(a.mes));
+  const nConta = mensal.filter((m) => m.fonte === 'conta').length;
+  if (mensal.length === 0) return null;
+  return (
+    <div className="o-stack" style={{ gap: 'var(--o-s2)', marginTop: 'var(--o-s3)' }}>
+      <p className="o-xs o-dim" style={{ margin: 0 }}>
+        {desde
+          ? <>De onde vem cada número: a partir de {fmtMesLongo(desde)} o {r.custo_label} do mês usa só as campanhas de {r.label.toLowerCase()} (insights diários por campanha, mesma base dos indicadores).{nConta > 0 ? ` Nos ${nConta} ${nConta === 1 ? 'mês anterior' : 'meses anteriores'}, só existe o total da conta (a Meta não guarda o histórico por campanha aqui): o custo é o investimento da conta toda ÷ ${r.label.toLowerCase()}, e pode ficar acima do real.` : ''}</>
+          : <>Ainda não há insights diários por campanha: o custo de todos os meses é o investimento da conta toda ÷ {r.label.toLowerCase()} da conta.</>}
+        {' '}As barras sempre mostram o investimento da conta inteira.
+      </p>
+      {comTipo.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="o-table" style={{ minWidth: 560 }}>
+            <caption className="o-sr-only">Investimento e custo por tipo de resultado, por mês (dados por campanha)</caption>
+            <thead>
+              <tr><th scope="col">Mês</th><th scope="col">Tipo de resultado</th><th scope="col">Campanhas</th><th scope="col">Investimento</th><th scope="col">Resultados</th><th scope="col">Custo</th></tr>
+            </thead>
+            <tbody>
+              {comTipo.flatMap((m) => (m.por_tipo ?? []).map((t, i) => (
+                <tr key={`${m.mes}-${t.tipo}`}>
+                  <td>{i === 0 ? `${fmtMesLongo(m.mes.slice(0, 7))}${m.mes.slice(0, 7) === new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7) ? ' (em andamento)' : ''}` : ''}</td>
+                  <td>{t.label}{t.tipo === 'alcance' ? ' (soma dos dias)' : ''}</td>
+                  <td>{fmtInt(t.campanhas)}</td>
+                  <td>{fmtMoneyLocal(t.investimento, p.moeda)}</td>
+                  <td>{fmtInt(t.resultados)}</td>
+                  <td>{t.custo == null ? '—' : `${fmtMoneyLocal(t.custo, p.moeda)}${t.tipo === 'alcance' ? ' /mil' : ''}`}</td>
+                </tr>
+              )))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -154,6 +207,7 @@ export function TrafficOverview() {
           {st.stale && <span role="status" className="o-sr-only">Atualizando…</span>}
           <PeriodHeader d={d} />
           <GapsNotice lacunas={d.lacunas} r={d.resultado} />
+          <RestateNotice dias={d.restate_dias ?? 28} />
           <TrafficKpis kpis={d.kpis} periodo={d.periodo} r={d.resultado} moeda={moeda} metas={d.metas} avisoMoedaCrm={d.aviso_moeda_crm ?? (d.kpis as { aviso_moeda_crm?: string | null }).aviso_moeda_crm ?? null} />
           {periodNote(d.periodo) && <p className="o-xs o-dim" style={{ margin: 0 }}>{periodNote(d.periodo)}{d.atualizado_em ? ` Dados salvos atualizados em ${fmtDateTimeBRT(d.atualizado_em)}.` : ''}</p>}
           <DailyCard d={d} moeda={moeda} />

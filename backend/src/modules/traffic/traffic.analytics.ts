@@ -5,13 +5,13 @@
 
 import * as repo from "./traffic.repo.js";
 import type { CampaignRow, AdsetRow, AdRow, CreativeUniqueRow, AdsAccountRow, InsightRow } from "./traffic.repo.js";
-import { fetchLiveToday, fetchPeriodReach, fetchBreakdown, getAdsSyncStatus, isAdsSyncRunning } from "./traffic.sync.js";
+import { RESTATE_DAYS, fetchLiveToday, fetchPeriodReach, fetchBreakdown, getAdsSyncStatus, isAdsSyncRunning } from "./traffic.sync.js";
 import type { LiveToday, LiveRow, AdsSyncStatus, AdsJob } from "./traffic.sync.js";
 import { adsGetAll, lastUsage, listManagedPages } from "./traffic.graph.js";
 import {
   resolvePeriodo, todayBRT, brtNow, addDays, diffDays, eachDay, dowOf, daysInMonth, fmtDate,
   emptySums, addInto, sumAll, ratio, round, metric, metricasLinha, pct, cpmOf, resultsOf, costPerResult,
-  campaignResultType, primaryResultType, resultadoInfo, isResultType, objectiveLabel,
+  campaignResultType, primaryResultType, splitMonthlyByType, firstFullMonth, resultadoInfo, isResultType, objectiveLabel,
   buildDaily, decompose, ritmo as ritmoOf, groupGaps, projectMonth, mapStatus, mapLearning, classifyFatigue,
 } from "./traffic.metrics.js";
 import type { Sums, DayInput, FatigueDay } from "./traffic.metrics.js";
@@ -21,7 +21,7 @@ import { leadsEveryMs } from "./traffic.scheduler.js";
 import { evaluateAlerts, accountStatusLabel, DISABLE_REASON_LABEL } from "./traffic.alerts.js";
 import type { AlertCreative } from "./traffic.alerts.js";
 import type {
-  TrafficPeriodKey, ResultType, PeriodoDTO, Metric, ResultadoInfo, MetasDTO, KpisDTO, DiaDTO, RitmoDTO, MapaCalorDTO, MesDTO,
+  TrafficPeriodKey, ResultType, PeriodoDTO, Metric, ResultadoInfo, MetasDTO, KpisDTO, DiaDTO, RitmoDTO, MapaCalorDTO, MesDTO, MesTipoDTO,
   MesAtualDTO, VisaoGeralResponse, AlertasResponse, EntidadeLinha, CampanhasResponse, MetricasLinha, CriativoCard,
   CriativosResponse, CriativoDetalheResponse, Recorte, PublicoLinha, PublicosResponse, StatusResponse, FadigaStatus,
 } from "./traffic.types.js";
@@ -414,22 +414,35 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
 
   const mapa_calor = T === "leads" ? await heatmap(ctx, P, T, today) : await within(heatmap(ctx, P, T, today));
 
-  // Mensal: histórico + mês corrente pelos dados diários
+  // Mensal: histórico da conta (24 meses) + recorte por campanha onde há insights diários (ADS-5)
+  const fullFrom = firstFullMonth(coverage.firstDay);
+  const porTipo = fullFrom && fullFrom <= today.slice(0, 7) && y >= `${fullFrom}-01`
+    ? splitMonthlyByType(await repo.sumInsightsByMonthCampaign(ctx.clientId, ctx.conta, `${fullFrom}-01`, y), (id) => types.get(id))
+    : new Map<string, MesTipoDTO[]>();
   const mensal: MesDTO[] = monthly
     .filter((mm) => mm.month < today.slice(0, 7))
     .sort((a, b) => a.month.localeCompare(b.month))
     .slice(-23)
-    .map((mm) => {
+    .map((mm): MesDTO => {
+      const lista = porTipo.get(mm.month);
+      if (lista && fullFrom && mm.month >= fullFrom) {
+        // mesmo recorte dos KPIs: só campanhas do tipo principal (custo = gasto do tipo ÷ resultados do tipo)
+        const t = lista.find((x) => x.tipo === T);
+        return { mes: mm.month, investimento: round(mm.spend, 2)!, resultados: t?.resultados ?? 0, custo: t?.custo ?? null, fonte: "campanhas", por_tipo: lista };
+      }
       const r = resultsOf({ ...mm, reach: mm.reach ?? undefined }, T); // alcance: o alcance mensal da conta vem da Meta (único no mês)
-      return { mes: mm.month, investimento: round(mm.spend, 2)!, resultados: r, custo: round(costPerResult(mm.spend, r, T), 2) };
+      return { mes: mm.month, investimento: round(mm.spend, 2)!, resultados: r, custo: round(costPerResult(mm.spend, r, T), 2), fonte: "conta" };
     });
   if (coverage.firstDay) {
     const sp = mc.spendToY + mc.spendToday;
-    // Mês corrente: resultados de todas as campanhas no histórico mensal são de conta; aqui usamos a mesma base (conta inteira)
-    let rAll = 0;
-    for (const r of dayAll) if (r.date >= monthStart) rAll += resultsOf(r, T);
-    if (liveAllToday) rAll += resultsOf(liveAllToday, T);
-    mensal.push({ mes: today.slice(0, 7), investimento: round(sp, 2)!, resultados: rAll, custo: round(costPerResult(sp, rAll, T), 2) });
+    // Mês corrente: gasto e resultados só das campanhas do tipo principal (mesma base dos KPIs)
+    let spT = 0;
+    for (const [d, v] of days) if (d >= monthStart && d <= today) spT += v.spendTipo;
+    const rT = mc.resultsToY + mc.resultsToday;
+    mensal.push({
+      mes: today.slice(0, 7), investimento: round(sp, 2)!, resultados: rT, custo: round(costPerResult(spT, rT, T), 2),
+      fonte: "campanhas", por_tipo: porTipo.get(today.slice(0, 7)),
+    });
   }
 
   return {
@@ -442,6 +455,8 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
     decomposicao,
     mapa_calor,
     mensal,
+    mensal_campanhas_desde: fullFrom,
+    restate_dias: RESTATE_DAYS,
     lacunas: groupGaps(coverage.missingDays, P.inicio, P.fim),
     mes_atual,
     metas,

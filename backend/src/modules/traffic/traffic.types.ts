@@ -39,14 +39,16 @@ export interface DecomposicaoDTO {
   principal: 'cpm' | 'ctr' | 'conversao' | null; texto: string;
 }
 export interface MapaCalorDTO { fonte: 'formularios' | 'insights_hora'; celulas: Array<{ dow: number; faixa: number; valor: number }>; total: number; } // dow 0=domingo..6, faixa 0..7 = 00-03h..21-24h
-export interface MesDTO { mes: string; investimento: number; resultados: number | null; custo: number | null; }
+export interface MesTipoDTO { tipo: ResultType; label: string; custo_label: string; campanhas: number; investimento: number; resultados: number; custo: number | null; }
+/** fonte 'campanhas': mês coberto pelos insights diários por campanha (custo do gráfico = só campanhas do tipo principal, como nos KPIs); 'conta': histórico mensal da conta inteira (custo = conta toda ÷ resultados) */
+export interface MesDTO { mes: string; investimento: number; resultados: number | null; custo: number | null; fonte?: 'campanhas' | 'conta'; por_tipo?: MesTipoDTO[]; }
 export interface LacunaDTO { inicio: string; fim: string; dias: number; }
 export interface MesAtualDTO { investido: number; verba_mes: number | null; projecao_gasto: number | null; resultados: number; meta_resultados: number | null; projecao_resultados: number | null; dias_passados: number; dias_no_mes: number; }
 export interface VisaoGeralResponse {
   periodo: PeriodoDTO; resultado: ResultadoInfo; kpis: KpisDTO;
   diario: DiaDTO[]; marcos: Array<{ id: string; data: string; texto: string }>;
   ritmo: RitmoDTO | null; decomposicao: DecomposicaoDTO | null; mapa_calor: MapaCalorDTO | null;
-  mensal: MesDTO[]; lacunas: LacunaDTO[]; mes_atual: MesAtualDTO; metas: MetasDTO;
+  mensal: MesDTO[]; mensal_campanhas_desde?: string | null; restate_dias?: number; lacunas: LacunaDTO[]; mes_atual: MesAtualDTO; metas: MetasDTO;
   atualizado_em: string | null; ao_vivo_em: string | null;
 }
 

@@ -74,7 +74,7 @@ export function cardInfo(r: ResultadoInfo) {
     mapaCalor: r.tipo === 'leads'
       ? 'Leads de formulário pelo horário em que foram criados, por dia da semana e faixa de 3 horas (horário de Brasília). Leads do site não entram.'
       : `${r.label} por dia da semana e faixa de 3 horas (horário de Brasília), segundo o recorte por hora da Meta.`,
-    mensal: `Investimento de cada mês (barras) e ${r.custo_label} do mês (linha), até 24 meses. O mês atual ainda está em andamento. Aqui o custo usa o investimento da conta toda (todas as campanhas) ÷ ${r.label.toLowerCase()} da conta, por isso pode ficar acima do ${r.custo_label} dos indicadores, que considera só as campanhas de ${r.label.toLowerCase()}.`,
+    mensal: `Investimento de cada mês (barras, conta inteira) e ${r.custo_label} do mês (linha), até 24 meses. O mês atual ainda está em andamento. Nos meses com dados por campanha, o custo considera só as campanhas de ${r.label.toLowerCase()}, como os indicadores; nos meses mais antigos só existe o total da conta (investimento da conta toda ÷ ${r.label.toLowerCase()}), por isso pode ficar acima. A tabela abaixo separa o custo por tipo de resultado.`,
     mesAtual: `Projeção = valor até agora ÷ dias passados × dias do mês. Compara o investimento com a verba do mês e os ${res} com a meta do mês, definidas em Configurações ou no cadastro do cliente.`,
     lacunas: 'Dias sem dado baixado da Meta. Os totais desses dias ficam de fora até a próxima sincronização completar.',
   };
