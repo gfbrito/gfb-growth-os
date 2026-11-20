@@ -3,6 +3,7 @@ import type { Launch, LaunchMetrics } from '../launchTypes';
 import { fetchLaunchDashboard, updateLaunch } from '../launchApi';
 import { SimpleBarChart } from '../shared/SimpleBarChart';
 import { SimpleLineChart } from '../shared/SimpleLineChart';
+import { fmtPct, launchPublicUrl } from '../shared/format';
 import {
   Users,
   MousePointerClick,
@@ -45,7 +46,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
     loadData();
   }, [launch.id]);
 
-  const publicUrl = `http://localhost:3000/l/${launch.slug}`;
+  const publicUrl = launchPublicUrl(launch.slug, metrics?.publicLink);
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(publicUrl);
@@ -247,10 +248,10 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <Percent size={18} color="var(--accent-amber)" />
           </div>
           <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-amber)' }}>
-            {m.conversionRatePct}%
+            {fmtPct(m.conversionRatePct)}
           </div>
           <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-            Cliques que entraram no grupo
+            Entradas ÷ visitantes únicos do link
           </div>
         </div>
       </div>
@@ -281,7 +282,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
                 {(m.totalOccupied ?? 0).toLocaleString('pt-BR')} ocupadas de {(m.totalCapacity ?? 0).toLocaleString('pt-BR')} vagas
               </span>
               <strong style={{ color: (m.totalOccupiedPct ?? 0) > 90 ? 'var(--accent-rose)' : 'var(--accent-green)' }}>
-                {m.totalOccupiedPct ?? 0}%
+                {fmtPct(m.totalOccupiedPct)}
               </strong>
             </div>
             <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.06)', borderRadius: '4px', overflow: 'hidden' }}>

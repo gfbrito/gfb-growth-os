@@ -25,7 +25,8 @@ export interface Launch {
   maxMembers: number;
   groupCount: number;
   totalLeads: number;
-  conversionRatePct: number;
+  /** entradas ÷ visitantes únicos; null sem visitantes */
+  conversionRatePct: number | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -73,15 +74,18 @@ export interface LaunchMetrics {
   totalEntries: number;
   todayEntries: number;
   todayExits: number;
-  conversionRatePct: number;
+  uniqueVisitors?: number;
+  conversionRatePct: number | null;
   entriesPerDay: Array<{ date: string; count: number }>;
-  entryRatePerDay: Array<{ date: string; rate: number }>;
-  exitRatePerDay: Array<{ date: string; rate: number }>;
+  /** null = dia sem visitante / sem base ativa (não é 0%) */
+  entryRatePerDay: Array<{ date: string; rate: number | null }>;
+  exitRatePerDay: Array<{ date: string; rate: number | null }>;
   totalCapacity: number;
   totalOccupied: number;
-  totalOccupiedPct: number;
+  totalOccupiedPct: number | null;
   creationQueueCount: number;
-  publicLink: string;
+  publicLink: string | null;
+  publicPath?: string;
   recentActivity: {
     entries7d: number;
     clicks7d: number;
@@ -171,10 +175,11 @@ export interface LaunchAnalytics {
   leads7d: number;
   entriesToday: number;
   exitsToday: number;
-  conversionRatePct: number;
+  conversionRatePct: number | null;
   hourlyFlow: Array<{ hour: string; count: number }>;
-  utmSources: Array<{ source: string; count: number; pct: number }>;
-  groupPerformance: Array<{ id: string; name: string; memberCount: number; maxMembers: number; occupancyPct: number; exitsCount: number }>;
+  /** count = visitantes únicos; pct = participação nos visitantes */
+  utmSources: Array<{ source: string; count: number; pct: number | null }>;
+  groupPerformance: Array<{ id: string; name: string; memberCount: number; maxMembers: number; occupancyPct: number | null }>;
 }
 
 export type LaunchDetailTab =

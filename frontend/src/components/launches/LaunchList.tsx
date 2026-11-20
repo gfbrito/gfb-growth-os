@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch } from './launchTypes';
+import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';
 import { LaunchCreateModal } from './modals/LaunchCreateModal';
 import {
@@ -288,7 +289,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                   </div>
                   <div>
                     <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>CONVERSÃO</div>
-                    <strong style={{ color: 'var(--accent-green)', fontSize: '0.9rem' }}>{l.conversionRatePct ?? 0}%</strong>
+                    <strong style={{ color: 'var(--accent-green)', fontSize: '0.9rem' }}>{fmtPct(l.conversionRatePct)}</strong>
                   </div>
                 </div>
               </div>

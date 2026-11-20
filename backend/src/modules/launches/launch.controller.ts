@@ -6,6 +6,7 @@ import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSe
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
 import { participantTransition } from "./launch.participants.js";
+import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -129,7 +130,7 @@ interface LaunchAggregates {
   maxMembers: number;
   groupCount: number;
   totalLeads: number;
-  conversionRatePct: number;
+  conversionRatePct: number | null;
 }
 
 async function computeAggregates(launchIds: string[]): Promise<Map<string, LaunchAggregates>> {
@@ -143,11 +144,10 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
       _sum: { memberCount: true, maxMembers: true },
       _count: { _all: true },
     }),
-    prisma.launchClick.groupBy({
-      by: ["launchId"],
-      where: { launchId: { in: launchIds } },
-      _count: { _all: true },
-    }),
+    // Visitantes únicos (não cliques brutos): recarregar a página não derruba a taxa
+    prisma.$queryRaw<Array<{ launchId: string; n: number }>>`
+      SELECT launch_id AS "launchId", count(DISTINCT visitor_id)::int AS n
+        FROM launch_clicks WHERE launch_id = ANY(${launchIds}) GROUP BY 1`,
     prisma.launchParticipant.groupBy({
       by: ["launchId"],
       where: { launchId: { in: launchIds } },
@@ -156,7 +156,7 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
   ]);
 
   const groupsBy = new Map(groupAgg.map((g) => [g.launchId, g]));
-  const clicksBy = new Map(clickAgg.map((c) => [c.launchId, c._count._all]));
+  const clicksBy = new Map(clickAgg.map((c) => [c.launchId, c.n]));
   const partsBy = new Map(partAgg.map((p) => [p.launchId, p._count._all]));
 
   for (const id of launchIds) {
@@ -168,7 +168,7 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
       maxMembers: g?._sum.maxMembers ?? 0,
       groupCount: g?._count._all ?? 0,
       totalLeads: participants,
-      conversionRatePct: clicks > 0 ? Number(((participants / clicks) * 100).toFixed(1)) : 0,
+      conversionRatePct: ratePct(participants, clicks),
     });
   }
   return result;
@@ -476,6 +476,37 @@ export async function deleteLaunch(req: Request, res: Response): Promise<void> {
 // ----------------------------------------------------------------------
 // 3. DASHBOARD DO LANÇAMENTO (spec 12.5 & 15.1)
 // ----------------------------------------------------------------------
+interface DayRow { day: string; entries: number; exits: number; clicks: number; visitors: number; base: number }
+
+/**
+ * Séries diárias em BRT: entradas, saídas, cliques, visitantes únicos e a base ativa no início do dia
+ * (entrou antes do dia e não tinha saído antes dele). Uma consulta, só a janela pedida.
+ */
+async function dailySeries(launchId: string, fromDay: string, toDay: string): Promise<DayRow[]> {
+  return prisma.$queryRaw<DayRow[]>`
+    WITH days AS (SELECT generate_series(${fromDay}::date, ${toDay}::date, interval '1 day')::date AS d),
+    p AS (SELECT (joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS jd,
+                 (left_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS ld
+            FROM launch_participants WHERE launch_id = ${launchId}),
+    c AS (SELECT (created_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS cd, visitor_id
+            FROM launch_clicks
+           WHERE launch_id = ${launchId} AND created_at >= ${new Date(Date.parse(fromDay) - 86_400_000).toISOString()})
+    SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
+           (SELECT count(*) FROM p WHERE p.jd = days.d)::int AS entries,
+           (SELECT count(*) FROM p WHERE p.ld = days.d)::int AS exits,
+           (SELECT count(*) FROM c WHERE c.cd = days.d)::int AS clicks,
+           (SELECT count(DISTINCT visitor_id) FROM c WHERE c.cd = days.d)::int AS visitors,
+           (SELECT count(*) FROM p WHERE p.jd < days.d AND (p.ld IS NULL OR p.ld >= days.d))::int AS base
+      FROM days ORDER BY days.d`;
+}
+
+/** Visitantes únicos do link (um visitor_id conta uma vez; recarregar não infla a taxa). */
+async function uniqueVisitors(launchId: string): Promise<number> {
+  const r = await prisma.$queryRaw<Array<{ n: number }>>`
+    SELECT count(DISTINCT visitor_id)::int AS n FROM launch_clicks WHERE launch_id = ${launchId}`;
+  return r[0]?.n ?? 0;
+}
+
 export async function getLaunchDashboard(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const launch = await findScopedLaunch(req, id);
@@ -484,89 +515,46 @@ export async function getLaunchDashboard(req: Request, res: Response): Promise<v
     return;
   }
 
-  // Janela das séries diárias (últimos 14 dias) — mesma regra de datas do mock
-  const days: Array<{ dateStr: string; label: string }> = [];
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    days.push({
-      dateStr: d.toISOString().split("T")[0],
-      label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
-    });
-  }
-  const windowStart = days[0].dateStr;
-  const todayStr = new Date().toISOString().split("T")[0];
-  const sinceStart = windowStart < todayStr ? windowStart : todayStr;
-
-  // Contagens agregadas no banco; apenas a janela recente é carregada para as séries
-  const [groupAgg, totalEntries, activeLeads, totalClicksCount, recentClicks, recentParticipants, queueCount] =
-    await Promise.all([
-      prisma.launchGroup.aggregate({
-        where: { launchId: id },
-        _sum: { memberCount: true, maxMembers: true },
-      }),
-      prisma.launchParticipant.count({ where: { launchId: id } }),
-      prisma.launchParticipant.count({ where: { launchId: id, status: "ACTIVE" } }),
-      prisma.launchClick.count({ where: { launchId: id } }),
-      prisma.launchClick.findMany({
-        where: { launchId: id, createdAt: { gte: sinceStart } },
-        select: { createdAt: true },
-      }),
-      prisma.launchParticipant.findMany({
-        where: {
-          launchId: id,
-          OR: [{ joinedAt: { gte: sinceStart } }, { leftAt: { gte: sinceStart } }],
-        },
-        select: { joinedAt: true, leftAt: true },
-      }),
-      prisma.launchQueueItem.count({ where: { launchId: id, status: "PENDING" } }),
-    ]);
+  const days = lastDaysBrt(14);
+  const [groupAgg, totalEntries, activeLeads, totalClicksCount, visitors, series, queueCount] = await Promise.all([
+    prisma.launchGroup.aggregate({ where: { launchId: id }, _sum: { memberCount: true, maxMembers: true } }),
+    prisma.launchParticipant.count({ where: { launchId: id } }),
+    prisma.launchParticipant.count({ where: { launchId: id, status: "ACTIVE" } }),
+    prisma.launchClick.count({ where: { launchId: id } }),
+    uniqueVisitors(id),
+    dailySeries(id, days[0].key, days[days.length - 1].key),
+    prisma.launchQueueItem.count({ where: { launchId: id, status: { in: ["PENDING", "CREATING"] } } }),
+  ]);
 
   const totalCapacity = groupAgg._sum.maxMembers ?? 0;
   const totalOccupied = groupAgg._sum.memberCount ?? 0;
-  const totalOccupiedPct = totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : 0;
-
-  const conversionRate = totalClicksCount > 0 ? Number(((totalEntries / totalClicksCount) * 100).toFixed(1)) : 0;
-
-  const todayClicks = recentClicks.filter((c) => c.createdAt.startsWith(todayStr)).length;
-  const todayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(todayStr)).length;
-  const todayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(todayStr)).length;
-
-  // Séries diárias dos últimos 14 dias
-  const entriesPerDay: Array<{ date: string; count: number }> = [];
-  const entryRatePerDay: Array<{ date: string; rate: number }> = [];
-  const exitRatePerDay: Array<{ date: string; rate: number }> = [];
-
-  for (const { dateStr, label } of days) {
-    const dayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(dateStr)).length;
-    const dayClicks = recentClicks.filter((c) => c.createdAt.startsWith(dateStr)).length;
-    const dayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(dateStr)).length;
-
-    entriesPerDay.push({ date: label, count: dayEntries });
-    entryRatePerDay.push({ date: label, rate: dayClicks > 0 ? Number(((dayEntries / dayClicks) * 100).toFixed(1)) : 0 });
-    exitRatePerDay.push({ date: label, rate: activeLeads > 0 ? Number(((dayExits / activeLeads) * 100).toFixed(1)) : 0 });
-  }
+  const byDay = new Map(series.map((r) => [r.day, r]));
+  const row = (k: string): DayRow => byDay.get(k) ?? { day: k, entries: 0, exits: 0, clicks: 0, visitors: 0, base: 0 };
+  const today = row(days[days.length - 1].key);
+  const last7 = days.slice(-7).map((d) => row(d.key));
 
   res.json({
     totalLeads: totalEntries,
     activeLeads,
     totalClicks: totalClicksCount,
-    todayClicks,
+    uniqueVisitors: visitors,
+    todayClicks: today.clicks,
     totalEntries,
-    todayEntries,
-    todayExits,
-    conversionRatePct: conversionRate,
-    entriesPerDay,
-    entryRatePerDay,
-    exitRatePerDay,
+    todayEntries: today.entries,
+    todayExits: today.exits,
+    // entradas ÷ visitantes únicos do link (entradas sem clique, como grupo vinculado, também contam)
+    conversionRatePct: ratePct(totalEntries, visitors),
+    entriesPerDay: days.map((d) => ({ date: d.label, count: row(d.key).entries })),
+    entryRatePerDay: days.map((d) => ({ date: d.label, rate: ratePct(row(d.key).entries, row(d.key).visitors) })),
+    exitRatePerDay: days.map((d) => ({ date: d.label, rate: ratePct(row(d.key).exits, row(d.key).base) })),
     totalCapacity,
     totalOccupied,
-    totalOccupiedPct,
+    totalOccupiedPct: totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : null,
     creationQueueCount: queueCount,
-    publicLink: `http://localhost:3000/l/${launch.slug}`,
+    ...publicLaunchLink(launch.slug),
     recentActivity: {
-      entries7d: totalEntries,
-      clicks7d: totalClicksCount,
+      entries7d: last7.reduce((a, r) => a + r.entries, 0),
+      clicks7d: last7.reduce((a, r) => a + r.clicks, 0),
     },
   });
 }
@@ -1152,106 +1140,69 @@ export async function getLaunchAnalytics(req: Request, res: Response): Promise<v
     return;
   }
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-
-  const [groups, statusCounts, totalClicks, utmAgg, entriesToday] = await Promise.all([
+  const periodDays = req.query.period === "30d" ? 30 : req.query.period === "14d" ? 14 : 7;
+  const days = lastDaysBrt(periodDays);
+  const since7d = new Date(Date.now() - periodDays * 86_400_000).toISOString();
+  const [groups, statusCounts, totalClicks, visitors, series, utmRows, hourly] = await Promise.all([
     prisma.launchGroup.findMany({ where: { launchId: id }, orderBy: { createdAt: "asc" } }),
-    prisma.launchParticipant.groupBy({
-      by: ["status"],
-      where: { launchId: id },
-      _count: { _all: true },
-    }),
+    prisma.launchParticipant.groupBy({ by: ["status"], where: { launchId: id }, _count: { _all: true } }),
     prisma.launchClick.count({ where: { launchId: id } }),
-    prisma.launchClick.groupBy({
-      by: ["utmSource", "utmMedium", "utmCampaign"],
-      where: { launchId: id },
-      _count: { _all: true },
-      _min: { createdAt: true },
-    }),
-    prisma.launchParticipant.count({
-      where: { launchId: id, joinedAt: { gte: todayStart.toISOString() } },
-    }),
+    uniqueVisitors(id),
+    dailySeries(id, days[0].key, days[days.length - 1].key),
+    prisma.$queryRaw<Array<{ source: string | null; medium: string | null; campaign: string | null; clicks: number; visitors: number; first: string }>>`
+      SELECT NULLIF(utm_source, '') AS source, NULLIF(utm_medium, '') AS medium, NULLIF(utm_campaign, '') AS campaign,
+             count(*)::int AS clicks, count(DISTINCT visitor_id)::int AS visitors, min(created_at) AS first
+        FROM launch_clicks WHERE launch_id = ${id}
+       GROUP BY 1, 2, 3 ORDER BY first`,
+    prisma.$queryRaw<Array<{ h: number; n: number }>>`
+      SELECT extract(hour FROM joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::int AS h, count(*)::int AS n
+        FROM launch_participants WHERE launch_id = ${id} AND joined_at >= ${since7d}
+       GROUP BY 1`,
   ]);
 
   const totalEntries = statusCounts.reduce((acc, c) => acc + c._count._all, 0);
   const activeLeads = statusCounts.find((c) => c.status === "ACTIVE")?._count._all ?? 0;
   const totalExits = statusCounts.find((c) => c.status === "LEFT")?._count._all ?? 0;
-  const conversionRate = totalClicks > 0 ? Number(((totalEntries / totalClicks) * 100).toFixed(1)) : 0;
+  const today = series.find((r) => r.day === days[days.length - 1].key);
+  const byHour = new Map(hourly.map((r) => [r.h, r.n]));
 
-  // UTM breakdown (ordem de primeira aparição, como no mock; null e "" caem no mesmo balde)
-  utmAgg.sort((a, b) => (a._min.createdAt || "").localeCompare(b._min.createdAt || ""));
-  const utmGroups: Record<string, { source: string; medium: string; campaign: string; clicks: number; entries: number }> = {};
-  for (const c of utmAgg) {
-    const key = `${c.utmSource || "(direto)"}|${c.utmMedium || "(nenhum)"}|${c.utmCampaign || "(nenhuma)"}`;
-    if (!utmGroups[key]) {
-      utmGroups[key] = {
-        source: c.utmSource || "(direto)",
-        medium: c.utmMedium || "(nenhum)",
-        campaign: c.utmCampaign || "(nenhuma)",
-        clicks: 0,
-        entries: 0,
-      };
-    }
-    utmGroups[key].clicks += c._count._all;
-    // se visitorId virou participante
-    utmGroups[key].entries += c._count._all;
-  }
-
-  const utmTable = Object.values(utmGroups).map((u) => ({
-    ...u,
-    conversion: u.clicks > 0 ? Number(((u.entries / u.clicks) * 100).toFixed(1)) : 0,
+  // UTM: só cliques e visitantes únicos. Entrada não carrega o visitante até o grupo, então não há
+  // "conversão por UTM" medida (o código antigo somava cliques como entradas: sempre 100%).
+  const utmTable = utmRows.map((u) => ({
+    source: u.source || "(direto)",
+    medium: u.medium || "(nenhum)",
+    campaign: u.campaign || "(nenhuma)",
+    clicks: u.clicks,
+    visitors: u.visitors,
   }));
 
   res.json({
     totalLeads: totalEntries,
     totalClicks,
+    uniqueVisitors: visitors,
     totalEntries,
-    conversionRatePct: conversionRate,
+    conversionRatePct: ratePct(totalEntries, visitors),
     activeLeads,
     totalExits,
-    retentionRatePct: totalEntries > 0 ? Number(((activeLeads / totalEntries) * 100).toFixed(1)) : 0,
-    quickBounceCount: 1, // saiu em menos de 10 min
-    avgTimeToJoinMinutes: 8,
-    activeSpoken7d: Math.round(activeLeads * 0.4),
-    activeSpoken7dPct: 40,
-    leads7d: totalEntries,
-    entriesToday,
-    exitsToday: totalExits,
-    hourlyFlow: [
-      { hour: "08h", count: 12 },
-      { hour: "10h", count: 34 },
-      { hour: "12h", count: 48 },
-      { hour: "14h", count: 32 },
-      { hour: "16h", count: 28 },
-      { hour: "18h", count: 56 },
-      { hour: "20h", count: 72 },
-      { hour: "22h", count: 40 },
-    ],
-    groupsBreakdown: groups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      memberCount: g.memberCount,
-      maxMembers: g.maxMembers,
-      retentionRate: 92.5,
-      entries7d: g.memberCount,
-      exits7d: 2,
-      speedPerHour: 4.2,
-      fillProjectionDate: "15/10/2026",
-    })),
+    retentionRatePct: ratePct(activeLeads, totalEntries),
+    leads7d: series.reduce((a, r) => a + r.entries, 0),
+    entriesToday: today?.entries ?? 0,
+    exitsToday: today?.exits ?? 0,
+    periodDays,
+    // Entradas do período por hora do dia (BRT)
+    hourlyFlow: Array.from({ length: 24 }, (_, h) => ({ hour: `${String(h).padStart(2, "0")}h`, count: byHour.get(h) ?? 0 })),
     groupPerformance: groups.map((g) => ({
       id: g.id,
       name: g.name,
       memberCount: g.memberCount,
       maxMembers: g.maxMembers,
-      occupancyPct: Math.round((g.memberCount / g.maxMembers) * 100),
-      exitsCount: 2,
+      occupancyPct: g.maxMembers > 0 ? Math.round((g.memberCount / g.maxMembers) * 100) : null,
     })),
     utmTable,
     utmSources: utmTable.map((u) => ({
       source: u.source,
-      count: u.entries,
-      pct: u.conversion,
+      count: u.visitors,
+      pct: ratePct(u.visitors, visitors), // participação nos visitantes únicos
     })),
   });
 }
