@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchGroup, LaunchScheduledGroupAction } from '../launchTypes';
 import { createLaunchAction } from '../launchApi';
-import { X, Lock, Unlock, Type, FileText, Image as ImageIcon, Calendar, Clock, Check } from 'lucide-react';
+import { Lock, Unlock, Type, FileText, Image as ImageIcon, Calendar, Clock, Check } from 'lucide-react';
 
 interface ScheduleActionModalProps {
   launch: Launch;
@@ -64,15 +65,7 @@ export function ScheduleActionModal({
   ];
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '560px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Agendar Ação nos Grupos</h3>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Agendar Ação nos Grupos" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Action Type Selector */}
           <div>
@@ -236,7 +229,6 @@ export function ScheduleActionModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

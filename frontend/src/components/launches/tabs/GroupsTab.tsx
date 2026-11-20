@@ -327,7 +327,8 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                       <>
                         <button
                           onClick={() => handleCopyInvite(group)}
-                          title="Copiar Link de Convite"
+                          title="Copiar link de convite"
+                          aria-label={`Copiar link de convite de ${group.name}`}
                           className="btn-icon"
                           style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', padding: '6px' }}
                         >
@@ -338,6 +339,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           target="_blank"
                           rel="noreferrer"
                           title="Abrir no WhatsApp"
+                          aria-label={`Abrir ${group.name} no WhatsApp`}
                           className="btn-icon"
                           style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', padding: '6px', display: 'flex', alignItems: 'center' }}
                         >
@@ -373,7 +375,8 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
 
                     <button
                       onClick={() => handleRemove(group)}
-                      title="Desvincular Grupo"
+                      title="Desvincular grupo"
+                      aria-label={`Desvincular ${group.name}`}
                       className="btn-icon"
                       style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
                     >

@@ -274,7 +274,8 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                         {onOpenChatWithPhone && (
                           <button
                             onClick={() => onOpenChatWithPhone(lead.phone, lead.name || undefined)}
-                            title="Conversar no Chat Privado"
+                            title="Conversar no chat privado"
+                            aria-label={`Conversar com ${lead.name || lead.phone} no chat privado`}
                             className="btn-icon"
                             style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--accent-cyan)', padding: '6px' }}
                           >

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import './launches.css';
 import type { Launch } from './launchTypes';
 import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchWebhook } from '../launchTypes';
 import { createWebhook } from '../launchApi';
-import { X, Webhook as WebhookIcon, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -61,18 +62,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '540px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <WebhookIcon size={20} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Novo Webhook de Saída</h3>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Novo Webhook de Saída" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
@@ -142,7 +132,6 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -149,6 +149,8 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
           <button
             onClick={handleToggleAutoReply}
             className="btn-icon"
+            aria-label="Resposta automática da IA"
+            aria-pressed={launch.aiAutoReply}
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
           >
             {launch.aiAutoReply ? (

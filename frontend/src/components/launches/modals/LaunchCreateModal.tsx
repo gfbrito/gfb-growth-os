@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { createLaunch, fetchConnectedInstances } from '../launchApi';
-import { X, Rocket, Sparkles, Plus } from 'lucide-react';
+import { Sparkles, Plus } from 'lucide-react';
 
 interface LaunchCreateModalProps {
   clientId: string;
@@ -77,18 +78,7 @@ export function LaunchCreateModal({
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '580px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Rocket size={20} color="var(--accent-green)" />
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Criar Novo Lançamento</h3>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Criar Novo Lançamento" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
@@ -190,7 +180,6 @@ export function LaunchCreateModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { enqueueGroups } from '../launchApi';
-import { X, Plus, Sparkles, Layers } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 
 interface CreateGroupsModalProps {
   launch: Launch;
@@ -46,18 +47,7 @@ export function CreateGroupsModal({
   });
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '520px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Layers size={20} color="var(--accent-green)" />
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Criar Grupos em Lote</h3>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Criar Grupos em Lote" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
@@ -116,7 +106,6 @@ export function CreateGroupsModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

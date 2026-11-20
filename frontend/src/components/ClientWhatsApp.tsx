@@ -33,6 +33,7 @@ import {
 import type { WhatsAppSubTab } from '../types/crm';
 import { sendStatusLabel } from './launches/shared/sendStatus';
 import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
+import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 
@@ -1100,22 +1101,8 @@ export function ClientWhatsApp({
       )}
 
       {/* QR Code Reconnect Modal */}
-      {showQrModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.8)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 110,
-          }}
-          onClick={() => setShowQrModal(false)}
-        >
-          <div className="glass-panel-elevated" style={{ width: '380px', padding: '28px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>Conectar Instância WhatsApp</h3>
+      <Modal open={showQrModal} onClose={() => setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
+          <div style={{ textAlign: 'center' }}>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
@@ -1140,34 +1127,22 @@ export function ClientWhatsApp({
               Fechar
             </button>
           </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Add Instance Modal */}
-      {showAddInstanceModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.8)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 110,
-          }}
-          onClick={() => setShowAddInstanceModal(false)}
-        >
-          <div className="glass-panel-elevated" style={{ width: '420px', padding: '28px' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>Nova Instância de WhatsApp</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Cadastre um novo número para a esteira de atendimento.
-            </p>
+      <Modal
+        open={showAddInstanceModal}
+        onClose={() => setShowAddInstanceModal(false)}
+        title="Nova instância de WhatsApp"
+        description="Cadastre o chip; ele nasce desconectado até ser pareado no gateway."
+        size="md"
+      >
 
             <form onSubmit={handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
+                <label htmlFor="wa-new-instance-name" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
                 <input
+                  id="wa-new-instance-name"
                   type="text"
                   placeholder="Ex: Atendimento Suporte #03"
                   value={newInstanceName}
@@ -1186,9 +1161,10 @@ export function ClientWhatsApp({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
+                <label htmlFor="wa-new-instance-phone" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
                 <input
-                  type="text"
+                  id="wa-new-instance-phone"
+                  type="tel"
                   placeholder="+55 11 98888-0003"
                   value={newInstancePhone}
                   onChange={(e) => setNewInstancePhone(e.target.value)}
@@ -1213,9 +1189,7 @@ export function ClientWhatsApp({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }
