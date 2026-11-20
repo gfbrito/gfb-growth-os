@@ -31,7 +31,7 @@ import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
 import { startOpsMonitor } from "./modules/ops/monitor.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
-import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
+import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -72,13 +72,18 @@ app.use("/s", (_req: Request, res: Response, next: NextFunction) => {
 // localhost só fora de produção (dev do Vite)
 const CORS_ORIGINS = env.NODE_ENV === "production" ? [env.FRONTEND_URL] : [env.FRONTEND_URL, "http://localhost:3000"];
 
-app.use(
-  cors({
-    origin: CORS_ORIGINS,
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Client-Id"],
-  })
+// Coleta do snippet (/api/events e /api/checkout-intent): roda no site do cliente, então aceita
+// qualquer origem, SEM credenciais (cookie do painel nunca vale ali) (TRK-2). Responde o preflight
+// aqui e não passa pelo CORS do painel.
+const trackingCors = cors({ origin: "*", credentials: false, methods: ["POST", "OPTIONS"], allowedHeaders: ["Content-Type"], maxAge: 86400 });
+const panelCors = cors({
+  origin: CORS_ORIGINS,
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-Client-Id"],
+});
+app.use((req: Request, res: Response, next: NextFunction) =>
+  TRACKING_INGEST_PATHS.includes(req.path) ? trackingCors(req, res, next) : panelCors(req, res, next)
 );
 
 app.use(cookieParser(env.COOKIE_SECRET));
@@ -89,6 +94,8 @@ app.use(LARGE_JSON_PATHS, express.json({ limit: "10mb" }));
 app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb", verify: keepRawBodyForWebhooks }));
 // Formulário (urlencoded) só nos webhooks de venda (Hotmart/Eduzz podem mandar assim).
 // Em qualquer outra rota /api, corpo de formulário é recusado (CSRF por <form>).
+// sendBeacon do snippet manda text/plain (sem preflight); o controller faz o JSON.parse.
+app.use(TRACKING_INGEST_PATHS, express.text({ type: "text/plain", limit: "100kb" }));
 app.use(FORM_WEBHOOK_PATHS, express.urlencoded({ extended: false, limit: "100kb", verify: keepRawBodyForWebhooks }));
 app.use(express.json({ limit: "1mb" }));
 app.use(rejectFormBodies);
