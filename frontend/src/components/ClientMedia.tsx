@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, FileText, HardDrive, Image, Loader2, Music, RefreshCw, Trash2, Upload, Video, X } from 'lucide-react';
+import { Button } from './ui/Button';
 
 /**
  * Biblioteca de mídia do cliente: envio em partes (gravado no servidor), lista, abrir/baixar e apagar.
@@ -294,13 +295,13 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input ref={inputRef} type="file" multiple accept={ACCEPT} style={{ display: 'none' }} onChange={(e) => onPick(e.target.files)} />
-          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()} disabled={uploading}>
+          <Button type="button" variant="primary" onClick={() => inputRef.current?.click()} disabled={uploading}>
             <Upload size={16} aria-hidden /> Enviar arquivos
-          </button>
+          </Button>
           {uploading && (
-            <button type="button" className="btn btn-secondary" onClick={cancelUploads}>
+            <Button type="button" onClick={cancelUploads}>
               <X size={16} aria-hidden /> Cancelar envio
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -328,9 +329,9 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
             </div>
           ))}
           {!uploading && (
-            <button type="button" className="btn btn-secondary" style={{ alignSelf: 'flex-start' }} onClick={() => setQueue([])}>
+            <Button type="button" style={{ alignSelf: 'flex-start' }} onClick={() => setQueue([])}>
               Limpar lista
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -338,19 +339,19 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       {/* Filtros */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         {KIND_FILTERS.map((f) => (
-          <button
+          <Button
             key={f.id}
             type="button"
-            className={kind === f.id ? 'btn btn-primary' : 'btn btn-secondary'}
+            variant={kind === f.id ? 'primary' : 'secondary'}
             aria-pressed={kind === f.id}
             onClick={() => setKind(f.id)}
           >
             {f.label}
-          </button>
+          </Button>
         ))}
-        <button type="button" className="btn btn-secondary" onClick={() => void load()} disabled={loading} aria-label="Atualizar lista">
+        <Button type="button" onClick={() => void load()} disabled={loading} aria-label="Atualizar lista">
           <RefreshCw size={14} aria-hidden /> Atualizar
-        </button>
+        </Button>
       </div>
 
       {actionError && (
@@ -367,9 +368,9 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       ) : loadError ? (
         <div role="alert" className="glass-panel" style={{ padding: '16px', fontSize: '13px', color: 'var(--accent-rose)' }}>
           {loadError}{' '}
-          <button type="button" className="btn btn-secondary" onClick={() => void load()}>
+          <Button type="button" onClick={() => void load()}>
             Tentar de novo
-          </button>
+          </Button>
         </div>
       ) : files.length === 0 ? (
         <div className="glass-panel" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
@@ -410,27 +411,27 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatDate(f.createdAt)}</div>
                   <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
                     {INLINE_TYPES.test(f.mimeType) && (
-                      <a className="btn btn-secondary" href={`${f.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${f.name}`}>
+                      <a className="o-btn" href={`${f.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${f.name}`}>
                         <ExternalLink size={14} aria-hidden /> Abrir
                       </a>
                     )}
-                    <a className="btn btn-secondary" href={f.url} download aria-label={`Baixar ${f.name}`}>
+                    <a className="o-btn" href={f.url} download aria-label={`Baixar ${f.name}`}>
                       <Download size={14} aria-hidden /> Baixar
                     </a>
                     {canDelete &&
                       (confirmDelete === f.id ? (
                         <>
-                          <button type="button" className="btn btn-secondary" style={{ color: 'var(--accent-rose)' }} disabled={deleting === f.id} onClick={() => void removeFile(f.id)}>
+                          <Button variant="danger" type="button" disabled={deleting === f.id} onClick={() => void removeFile(f.id)}>
                             {deleting === f.id ? 'Apagando...' : 'Confirmar'}
-                          </button>
-                          <button type="button" className="btn btn-secondary" disabled={deleting === f.id} onClick={() => setConfirmDelete(null)}>
+                          </Button>
+                          <Button type="button" disabled={deleting === f.id} onClick={() => setConfirmDelete(null)}>
                             Não
-                          </button>
+                          </Button>
                         </>
                       ) : (
-                        <button type="button" className="btn btn-secondary" aria-label={`Apagar ${f.name}`} onClick={() => setConfirmDelete(f.id)}>
+                        <Button type="button" aria-label={`Apagar ${f.name}`} onClick={() => setConfirmDelete(f.id)}>
                           <Trash2 size={14} aria-hidden />
-                        </button>
+                        </Button>
                       ))}
                   </div>
                 </div>

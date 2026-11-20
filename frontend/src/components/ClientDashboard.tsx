@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { TrendingUp, DollarSign, Target, Flame, ArrowRight, Clock, Layers, Info, Inbox } from 'lucide-react';
+import { Button } from './ui/Button';
 
 /** Resposta de GET /api/dashboard/client/:clientId. */
 interface DashboardPayload {
@@ -131,7 +132,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
       <div className="glass-panel" role="alert" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
         <strong>Não foi possível carregar o painel.</strong>
         <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{error}</span>
-        <button type="button" className="btn btn-secondary" onClick={retry}>Tentar de novo</button>
+        <Button type="button" onClick={retry}>Tentar de novo</Button>
       </div>
     );
   }
@@ -323,9 +324,9 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
               Últimas vendas confirmadas
             </h3>
             {showCrmLink && (
-              <button onClick={() => onNavigateToTab('crm', 'sales')} className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.75rem' }}>
+              <Button onClick={() => onNavigateToTab('crm', 'sales')} size="sm">
                 Ver todas no CRM <ArrowRight size={13} />
-              </button>
+              </Button>
             )}
           </div>
 

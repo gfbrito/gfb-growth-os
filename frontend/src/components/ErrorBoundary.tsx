@@ -1,6 +1,7 @@
 import React, { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import { Button } from './ui/Button';
 
 interface Props {
   children: ReactNode;
@@ -92,20 +93,19 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
-              <button
+              <Button
                 onClick={this.handleReload}
-                className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}
+                style={{ display: 'flex' }}
               >
                 <RefreshCw size={14} /> Tentar Novamente
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={this.handleHardReset}
-                className="btn btn-primary"
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}
+                variant="primary"
+                style={{ display: 'flex' }}
               >
                 <Home size={14} /> Recarregar Página
-              </button>
+              </Button>
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, DollarSign } from 'lucide-react';
 import { Modal } from './organic/ui/Modal';
+import { Button } from './ui/Button';
 
 interface SaleModalProps {
   isOpen: boolean;
@@ -174,13 +175,13 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
           </div>
 
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.82rem' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={isSaving} className="btn btn-primary" style={{ padding: '8px 20px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={isSaving} variant="primary" style={{ display: 'flex' }}>
               <Check size={16} />
               {isSaving ? 'Registrando...' : 'Confirmar Venda'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

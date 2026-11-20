@@ -5,6 +5,7 @@ const MonthlyReport = lazy(() => import('./reports/MonthlyReport').then((m) => (
 import { buildCsv, monthOptions } from './reports/reportModel';
 import { toast } from './ui/Toast';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { Button } from './ui/Button';
 
 interface ClientReportsProps {
   clientId?: string;
@@ -151,15 +152,15 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
               ))}
             </select>
           </label>
-          <button type="button" onClick={handlePrint} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          <Button type="button" onClick={handlePrint} style={{ display: 'flex' }}>
             <Printer size={14} aria-hidden="true" /> Imprimir / salvar PDF
-          </button>
-          <button type="button" onClick={handleCsv} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          </Button>
+          <Button type="button" onClick={handleCsv} style={{ display: 'flex' }}>
             <Download size={14} aria-hidden="true" /> Exportar CSV
-          </button>
-          <button type="button" onClick={handleSales} disabled={busy === 'sales' || !clientId} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          </Button>
+          <Button type="button" onClick={handleSales} disabled={busy === 'sales' || !clientId} style={{ display: 'flex' }}>
             <FileText size={14} aria-hidden="true" /> {busy === 'sales' ? 'Gerando…' : 'Extrato de vendas (CSV)'}
-          </button>
+          </Button>
         </div>
       </div>
 

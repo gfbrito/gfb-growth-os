@@ -26,6 +26,7 @@ import {
 import { confirmDialog } from './ui/ConfirmDialog';
 import { toast } from './ui/Toast';
 import { Modal } from './organic/ui/Modal';
+import { Button } from './ui/Button';
 
 interface ConversionRulesViewProps {
   clientId?: string;
@@ -582,25 +583,12 @@ export function ConversionRulesView({
               Travas Ativas: Máximo de 1 disparo por lead por ciclo • No máximo 1 Purchase por funil • Confirmação de valor obrigatória.
             </span>
             {canEditRules && (
-              <button
+              <Button variant="primary"
                 onClick={handleOpenCreateModal}
-                style={{
-                  background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
-                  color: 'var(--white)',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '8px 16px',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  cursor: 'pointer',
-                }}
               >
                 <Plus size={16} />
                 Nova Regra
-              </button>
+              </Button>
             )}
           </div>
 
@@ -694,20 +682,19 @@ export function ConversionRulesView({
                     <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                       {canEditRules ? (
                         <div style={{ display: 'inline-flex', gap: '8px' }}>
-                          <button
+                          <Button variant="ghost" size="sm" iconOnly
                             onClick={() => handleOpenEditModal(rule)}
-                            style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
                             title="Editar"
                           >
                             <Edit2 size={15} />
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="ghost" size="sm" iconOnly
                             onClick={() => handleDeleteRule(rule.id)}
-                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}
+                            style={{ color: '#ef4444' }}
                             title="Excluir"
                           >
                             <Trash2 size={15} />
-                          </button>
+                          </Button>
                         </div>
                       ) : (
                         <span style={{ color: '#64748b', fontSize: '0.75rem' }}>Visualização</span>
@@ -783,36 +770,16 @@ export function ConversionRulesView({
 
                     {canApprove && (
                       <div style={{ display: 'flex', gap: '8px' }}>
-                        <button
+                        <Button variant="primary"
                           onClick={() => handleApproveReview(item)}
-                          style={{
-                            background: '#10b981',
-                            color: 'var(--white)',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '8px 14px',
-                            fontWeight: 600,
-                            fontSize: '0.8rem',
-                            cursor: 'pointer',
-                          }}
                         >
                           Aprovar Disparo
-                        </button>
-                        <button
+                        </Button>
+                        <Button variant="danger"
                           onClick={() => handleRejectReview(item)}
-                          style={{
-                            background: 'rgba(239, 68, 68, 0.15)',
-                            color: '#ef4444',
-                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                            borderRadius: '8px',
-                            padding: '8px 14px',
-                            fontWeight: 600,
-                            fontSize: '0.8rem',
-                            cursor: 'pointer',
-                          }}
                         >
                           Rejeitar
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1007,27 +974,13 @@ export function ConversionRulesView({
               />
             </div>
 
-            <button
+            <Button variant="primary"
               onClick={handleRunSimulator}
               disabled={isSimulating}
-              style={{
-                background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)',
-                color: 'var(--white)',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '10px 18px',
-                fontWeight: 700,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
             >
               {isSimulating ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
               Disparar Mensagem de Teste
-            </button>
+            </Button>
           </div>
 
           <div
@@ -1196,19 +1149,17 @@ export function ConversionRulesView({
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  style={{ background: '#334155', color: 'var(--white)', border: 'none', padding: '8px 16px', borderRadius: '8px', fontSize: '0.85rem', cursor: 'pointer' }}
                 >
                   Cancelar
-                </button>
-                <button
+                </Button>
+                <Button variant="primary"
                   type="submit"
-                  style={{ background: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)', color: 'var(--white)', border: 'none', padding: '8px 18px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer' }}
                 >
                   Salvar Regra
-                </button>
+                </Button>
               </div>
             </form>
       </Modal>

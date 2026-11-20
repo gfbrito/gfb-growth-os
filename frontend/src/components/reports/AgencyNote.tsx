@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useJson } from './useJson';
+import { Button } from '../ui/Button';
 
 interface NoteDTO {
   mes: string;
@@ -88,12 +89,12 @@ export function AgencyNote({ clientId, month, onRows }: {
             style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 8, padding: 8, font: 'inherit' }}
           />
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" onClick={save} disabled={busy} style={{ fontSize: '0.78rem' }}>
+            <Button type="button" variant="primary" onClick={save} disabled={busy}>
               {busy ? 'Salvando…' : 'Salvar comentário'}
-            </button>
-            <button type="button" className="btn btn-secondary" disabled={busy} style={{ fontSize: '0.78rem' }} onClick={() => { setDraft(texto); setEditing(false); setErr(null); }}>
+            </Button>
+            <Button type="button" disabled={busy} onClick={() => { setDraft(texto); setEditing(false); setErr(null); }}>
               Cancelar
-            </button>
+            </Button>
             <span className="o-muted" style={{ fontSize: 'var(--o-fs-sm, 0.8rem)' }}>{draft.length}/{MAX}</span>
           </div>
           {err && <p role="alert" style={{ margin: 0, color: 'var(--o-warn, #f59e0b)', fontSize: 'var(--o-fs-md, 0.9rem)' }}>{err}</p>}
@@ -113,9 +114,9 @@ export function AgencyNote({ clientId, month, onRows }: {
           )}
           {canEdit && (
             <div className="no-print">
-              <button type="button" className="btn btn-secondary" style={{ fontSize: '0.78rem' }} onClick={() => setEditing(true)}>
+              <Button type="button" onClick={() => setEditing(true)}>
                 {texto ? 'Editar comentário' : 'Escrever comentário'}
-              </button>
+              </Button>
             </div>
           )}
         </>

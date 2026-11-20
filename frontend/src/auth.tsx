@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { TrendingUp, LogIn, Loader2 } from 'lucide-react';
+import { Button } from './components/ui/Button';
 
 export type GrowthRole = 'MASTER_AGENCY' | 'AGENCY_OPERATOR' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
 
@@ -254,10 +255,10 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           </div>
         )}
 
-        <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center', padding: '10px' }}>
+        <Button type="submit" variant="primary" disabled={loading} style={{ justifyContent: 'center' }}>
           {loading ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
           {loading ? 'Entrando…' : 'Entrar'}
-        </button>
+        </Button>
       </form>
     </div>
   );

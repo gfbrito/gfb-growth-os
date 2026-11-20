@@ -32,6 +32,7 @@ import {
   logout,
 } from './auth';
 import { activateOnKey } from './components/ui/clickable';
+import { Button } from './components/ui/Button';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -439,10 +440,10 @@ export function App({ user }: { user: AuthUser }) {
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
           </p>
-          <button type="button" className="btn btn-secondary" onClick={() => logout()}>
+          <Button type="button" onClick={() => logout()}>
             <LogOut size={14} />
             Sair
-          </button>
+          </Button>
         </main>
       </div>
     );
@@ -652,26 +653,24 @@ export function App({ user }: { user: AuthUser }) {
               <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
               <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary"
+              iconOnly
               onClick={() => setShowChangePassword(true)}
               title="Trocar minha senha"
               aria-label="Trocar minha senha"
-              style={{ padding: '5px 8px' }}
             >
               <KeyRound size={14} />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary"
+              iconOnly
               onClick={() => logout()}
               title="Sair"
               aria-label="Sair"
-              style={{ padding: '5px 8px' }}
             >
               <LogOut size={14} />
-            </button>
+            </Button>
           </div>
         </div>
       </header>

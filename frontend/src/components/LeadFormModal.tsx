@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check } from 'lucide-react';
 import { Modal } from './organic/ui/Modal';
 import type { Lead } from '../types/crm';
+import { Button } from './ui/Button';
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -361,14 +362,13 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     fontSize: '0.8rem',
                   }}
                 />
-                <button
+                <Button
                   type="button"
                   onClick={handleAddSecondaryEmail}
-                  className="btn btn-secondary"
-                  style={{ padding: '0 12px', fontSize: '0.75rem' }}
+                  size="sm"
                 >
                   <Plus size={14} /> Adicionar
-                </button>
+                </Button>
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {secondaryEmails.map((em) => (
@@ -486,14 +486,13 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     fontSize: '0.8rem',
                   }}
                 />
-                <button
+                <Button
                   type="button"
                   onClick={handleAddTag}
-                  className="btn btn-secondary"
-                  style={{ padding: '0 12px', fontSize: '0.75rem' }}
+                  size="sm"
                 >
                   <Plus size={14} /> Tag
-                </button>
+                </Button>
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {tags.map((t) => (
@@ -753,18 +752,18 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
               gap: '10px',
             }}
           >
-            <button type="button" onClick={onClose} className="btn btn-secondary" style={{ padding: '8px 18px', fontSize: '0.85rem' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={isSaving}
-              className="btn btn-primary"
-              style={{ padding: '8px 24px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              variant="primary"
+              style={{ display: 'flex' }}
             >
               <Check size={16} />
               {isSaving ? 'Salvando...' : isEditing ? 'Atualizar Lead' : 'Cadastrar Lead'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>
