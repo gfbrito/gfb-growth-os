@@ -36,13 +36,13 @@ const stats = { cifrados: 0, jaCifrados: 0, falhasVerify: 0, corrida: 0 };
 /** Colunas texto: tabela por tabela, linha por linha (poucas linhas). */
 async function columns() {
   const targets = [
-    { model: prisma.client, idField: "id", col: "metaToken", label: "clients.meta_token" },
-    { model: prisma.client, idField: "id", col: "salesWebhookSecret", label: "clients.sales_webhook_secret" },
-    { model: prisma.client, idField: "id", col: "kiwifyWebhookToken", label: "clients.kiwify_webhook_token" },
-    { model: prisma.client, idField: "id", col: "hotmartHottok", label: "clients.hotmart_hottok" },
-    { model: prisma.client, idField: "id", col: "eduzzWebhookKey", label: "clients.eduzz_webhook_key" },
-    { model: prisma.clientPixel, idField: "id", col: "capiToken", label: "client_pixels.capi_token" },
-    { model: prisma.launchWebhook, idField: "id", col: "secret", label: "launch_webhooks.secret" },
+    { model: prisma.client, idField: "id", col: "metaToken", aad: "Client.metaToken", label: "clients.meta_token" },
+    { model: prisma.client, idField: "id", col: "salesWebhookSecret", aad: "Client.salesWebhookSecret", label: "clients.sales_webhook_secret" },
+    { model: prisma.client, idField: "id", col: "kiwifyWebhookToken", aad: "Client.kiwifyWebhookToken", label: "clients.kiwify_webhook_token" },
+    { model: prisma.client, idField: "id", col: "hotmartHottok", aad: "Client.hotmartHottok", label: "clients.hotmart_hottok" },
+    { model: prisma.client, idField: "id", col: "eduzzWebhookKey", aad: "Client.eduzzWebhookKey", label: "clients.eduzz_webhook_key" },
+    { model: prisma.clientPixel, idField: "id", col: "capiToken", aad: "ClientPixel.capiToken", label: "client_pixels.capi_token" },
+    { model: prisma.launchWebhook, idField: "id", col: "secret", aad: "LaunchWebhook.secret", label: "launch_webhooks.secret" },
   ];
   for (const t of targets) {
     const rows = await t.model.findMany({ where: { [t.col]: { not: "" } }, select: { [t.idField]: true, [t.col]: true } });
@@ -58,7 +58,7 @@ async function columns() {
       if (VERIFY) continue;
       n++;
       if (DRY) continue;
-      const res = await t.model.updateMany({ where: { [t.idField]: r[t.idField], [t.col]: v }, data: { [t.col]: encryptSecret(v, key) } });
+      const res = await t.model.updateMany({ where: { [t.idField]: r[t.idField], [t.col]: v }, data: { [t.col]: encryptSecret(v, key, t.aad) } });
       if (res.count) stats.cifrados++;
       else stats.corrida++;
     }
@@ -82,7 +82,7 @@ async function appSettings() {
         if (VERIFY) verifyOne(s, `app_settings ${r.organizationId}/${r.key}.${p}`);
         continue;
       }
-      next[p] = encryptSecret(s, key);
+      next[p] = encryptSecret(s, key, `AppSetting.value.${p}`);
       changed = true;
     }
     if (!changed || VERIFY) continue;
