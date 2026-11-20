@@ -7,6 +7,17 @@ import {
   acquireTxLock,
   refreshLaunchCounters,
 } from "../../services/launchRouterService.js";
+import {
+  isSafeHttpsUrl,
+  isValidMetaPixelId,
+  isWhatsAppInviteUrl,
+  newNonce,
+  optionalField,
+  publicPageCsp,
+  renderNotFoundPage,
+  renderPausedPage,
+  renderRedirectPage,
+} from "./launch.publicPage.js";
 
 // Helper: Gera slug amigável e único (consulta os slugs já usados com o mesmo prefixo)
 async function generateUniqueSlug(name: string, excludeId?: string): Promise<string> {
@@ -60,35 +71,14 @@ export async function handleLaunchRedirect(req: Request, res: Response): Promise
   });
 
   if (routeResult.type === "NOT_FOUND") {
-    res.status(404).send(`<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><title>Link não encontrado</title><style>body{background:#090d16;color:#fff;font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}</style></head>
-<body><div><h1>404 — Link não encontrado</h1><p>O link solicitado não existe ou foi removido.</p></div></body></html>`);
+    res.setHeader("Content-Security-Policy", publicPageCsp(newNonce()));
+    res.status(404).send(renderNotFoundPage());
     return;
   }
 
   if (routeResult.type === "PAUSED") {
-    const launch = routeResult.launch;
-    res.send(`<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <title>${launch?.name || "Lançamento"} — Inscrições Pausadas</title>
-  <style>
-    body { background: #090d16; color: #fff; font-family: system-ui; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; }
-    .card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 40px; max-width: 450px; }
-    h1 { font-size: 1.4rem; margin-bottom: 12px; }
-    p { color: #94a3b8; font-size: 0.95rem; line-height: 1.5; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    ${launch?.logoUrl ? `<img src="${launch.logoUrl}" alt="" style="width:72px;height:72px;border-radius:12px;margin-bottom:16px;" />` : ""}
-    <h1>${launch?.name || "Lançamento"}</h1>
-    <p>As inscrições estão pausadas no momento.</p>
-  </div>
-</body>
-</html>`);
+    res.setHeader("Content-Security-Policy", publicPageCsp(newNonce()));
+    res.send(renderPausedPage(routeResult.launch));
     return;
   }
 
@@ -111,35 +101,17 @@ export async function handleLaunchRedirect(req: Request, res: Response): Promise
     return;
   }
 
-  // Página intermediária rápida com rastreamento Pixel / GTM
-  const pixelSnippet = routeResult.metaPixelId
-    ? `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init', '${routeResult.metaPixelId}');fbq('track', 'PageView');fbq('track', 'Lead');`
-    : "";
-
-  res.send(`<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <title>Entrando no Grupo VIP...</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  ${pixelSnippet ? `<script>${pixelSnippet}</script>` : ""}
-  <style>
-    body { background: #090d16; color: #fff; font-family: system-ui; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; }
-    .spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,0.1); border-top-color: #25D366; border-radius: 50%; animation: spin 0.7s linear infinite; margin-bottom: 20px; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-  </style>
-</head>
-<body>
-  <div class="spinner"></div>
-  <h2>Conectando ao grupo exclusivo...</h2>
-  <p>Você está sendo direcionado para o <strong>${routeResult.targetGroup?.name || "Grupo VIP"}</strong>.</p>
-  <script>
-    setTimeout(function() {
-      window.location.href = "${routeResult.targetUrl}";
-    }, 350);
-  </script>
-</body>
-</html>`);
+  // Página intermediária rápida com rastreamento Pixel (tudo escapado; CSP com nonce)
+  const nonce = newNonce();
+  res.setHeader("Content-Security-Policy", publicPageCsp(nonce));
+  res.send(
+    renderRedirectPage({
+      nonce,
+      metaPixelId: routeResult.metaPixelId,
+      groupName: routeResult.targetGroup?.name,
+      targetUrl: routeResult.targetUrl,
+    }),
+  );
 }
 
 // ----------------------------------------------------------------------
@@ -256,6 +228,11 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: "Nome do lançamento é obrigatório" });
     return;
   }
+  const logo = optionalField(logoUrl, isSafeHttpsUrl);
+  if (!logo.ok) {
+    res.status(400).json({ error: "Logo inválido: informe uma URL https://", code: "INVALID_LOGO_URL" });
+    return;
+  }
 
   const isClientUser = isScopedUser(user);
   const effectiveClientId = isClientUser ? user?.clientId : clientId || user?.clientId;
@@ -284,7 +261,7 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
       name: name.trim(),
       slug,
       status: "DRAFT",
-      logoUrl: logoUrl || null,
+      logoUrl: logo.value ?? null,
       description: description || "",
       instanceKey: instanceKey || null,
       memberLimitPerGroup: memberLimit,
@@ -404,6 +381,17 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
     aiAutoReply,
   } = req.body;
 
+  const logo = optionalField(logoUrl, isSafeHttpsUrl);
+  if (!logo.ok) {
+    res.status(400).json({ error: "Logo inválido: informe uma URL https://", code: "INVALID_LOGO_URL" });
+    return;
+  }
+  const pixel = optionalField(metaPixelId, isValidMetaPixelId);
+  if (!pixel.ok) {
+    res.status(400).json({ error: "ID do Pixel inválido: use só os números do Pixel do Meta", code: "INVALID_PIXEL_ID" });
+    return;
+  }
+
   if (!(await instanceUsableBy(req, launch.clientId, instanceKey))) {
     res.status(403).json({ error: "Chip de WhatsApp de outro cliente", code: "CLIENT_ACCESS_DENIED" });
     return;
@@ -412,7 +400,7 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
   const data: Prisma.LaunchUpdateInput = compact({
     name: name !== undefined ? name.trim() : undefined,
     status,
-    logoUrl,
+    logoUrl: logo.value,
     description,
     instanceKey,
     memberLimitPerGroup: memberLimitPerGroup !== undefined ? Number(memberLimitPerGroup) : undefined,
@@ -422,7 +410,7 @@ export async function updateLaunch(req: Request, res: Response): Promise<void> {
     fillOrder,
     groupNamePattern,
     groupDescription,
-    metaPixelId,
+    metaPixelId: pixel.value,
     gtmContainerId,
     aiEnabled: aiEnabled !== undefined ? Boolean(aiEnabled) : undefined,
     aiSystemPrompt,
@@ -636,6 +624,11 @@ export async function enqueueGroups(req: Request, res: Response): Promise<void> 
 export async function linkExistingGroup(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const { whatsappGroupId, name, inviteUrl } = req.body;
+  const invite = optionalField(inviteUrl, isWhatsAppInviteUrl);
+  if (!invite.ok) {
+    res.status(400).json({ error: "Link de convite inválido: use um link https://chat.whatsapp.com/...", code: "INVALID_INVITE_URL" });
+    return;
+  }
 
   const newGroup = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-groups:${id}`);
@@ -650,7 +643,7 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
         memberCount: 0,
         maxMembers: 1000,
         status: "RECEIVING",
-        inviteUrl: inviteUrl || `https://chat.whatsapp.com/linked_${nextNumber}`,
+        inviteUrl: invite.value || `https://chat.whatsapp.com/linked_${nextNumber}`,
         whatsappGroupId: whatsappGroupId || `1203630_linked_${nextNumber}@g.us`,
         position: nextNumber,
         createdAt: nowIso(),
