@@ -11,7 +11,7 @@
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import {
-  LEAD_SELECT, formQuestionKeys, loadOrgChannels, parseChannels, parseFieldCfg, sendLeadNotification,
+  LEAD_SELECT, MAX_ATTEMPTS, formQuestionKeys, loadOrgChannels, notifyOutcome, parseChannels, parseFieldCfg, sendLeadNotification,
 } from "./leadNotify.js";
 
 export const RESEND_GAP_MS = 10_000;
@@ -72,7 +72,13 @@ async function sendOne(it: Item): Promise<void> {
     { ...lead, formName: form?.name ?? null, formQuestions: qs },
     { channels: parseChannels(cfg?.channels), fields: parseFieldCfg(cfg?.fields), org }
   );
-  logger.info({ clientId: c.id, leadId: lead.id, ...r }, "Aviso de lead reenviado");
+  // Grava o resultado para a tela de Leads (sem nova tentativa automática: é uma ação manual)
+  const o = notifyOutcome(r, MAX_ATTEMPTS);
+  await prisma.adsLead.updateMany({
+    where: { clientId: lead.clientId, id: lead.id },
+    data: { notifyStatus: o.status, notifyError: o.error, notifyNextAt: null },
+  });
+  logger.info({ clientId: c.id, leadId: lead.id, status: o.status, ...r }, "Aviso de lead reenviado");
 }
 
 async function drain(): Promise<void> {

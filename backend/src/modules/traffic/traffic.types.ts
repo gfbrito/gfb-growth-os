@@ -108,7 +108,9 @@ export type DisqualifyReason = 'NAO_ATENDE' | 'SEM_PERFIL' | 'SEM_ORCAMENTO' | '
 export type MetaEventName = 'Contact' | 'QualifiedLead' | 'Purchase' | 'DisqualifiedLead';
 export type MetaEnvioStatus = 'NAO_ENVIA' | 'PENDENTE' | 'ENVIADO' | 'ERRO' | 'IGNORADO';
 /** Campos de etapa presentes em todo LeadDTO */
-export interface LeadEtapaCampos { etapa: LeadStage; etapa_em: string | null; motivo: DisqualifyReason | null; motivo_nota: string | null; valor_venda: number | null; moeda_venda: string | null; }
+export interface LeadEtapaCampos { etapa: LeadStage; etapa_em: string | null; motivo: DisqualifyReason | null; motivo_nota: string | null; valor_venda: number | null; moeda_venda: string | null; aviso?: LeadAvisoDTO | null; }
+/** Aviso de novo lead (WhatsApp/e-mail). Só vem quando há algo a mostrar: falha, nova tentativa, envio parcial ou descarte. */
+export interface LeadAvisoDTO { status: 'SENDING' | 'RETRY' | 'FAILED' | 'PARTIAL' | 'SENT' | 'SKIPPED'; erro: string | null; tentativas: number; proxima_em: string | null; }
 export interface LeadEtapaEventoDTO { id: string; de: LeadStage; para: LeadStage; por: string | null; em: string; meta_evento: MetaEventName | null; meta_status: MetaEnvioStatus; meta_erro: string | null; meta_enviado_em: string | null; motivo: DisqualifyReason | null; nota: string | null; valor: number | null; moeda: string | null; }
 // PATCH leads/:id/etapa?conta=  body LeadEtapaInput → { lead: LeadDTO }  (400 PARAMETRO_INVALIDO | 403 | 404 LEAD_NAO_ENCONTRADO)
 export interface LeadEtapaInput { etapa: LeadStage; motivo?: DisqualifyReason; nota?: string; valor?: number | null; }

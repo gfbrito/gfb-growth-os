@@ -5,7 +5,7 @@ import { Card } from '../organic/ui/Card';
 import { InfoTip } from '../organic/ui/InfoTip';
 import { useElementWidth } from '../organic/ui/charts';
 import { DataGate, EmptyState, ErrorState, PartialBadge } from '../organic/ui/StateViews';
-import { DASH, fmtDateTimeBRT, fmtInt } from '../organic/ui/format';
+import { DASH, fmtDateTimeBRT, fmtInt, fmtTimeBRT } from '../organic/ui/format';
 import type { LeadsCampanhasResponse, LeadDTO, LeadStage, LeadsResponse } from './traffic.types';
 import { trafficUrl, useTraffic, useTrafficApi } from './ui/api';
 import { LeadDetail } from './leads/LeadDetail';
@@ -43,6 +43,25 @@ function Contato({ l }: { l: LeadDTO }) {
     <span style={{ display: 'flex', flexDirection: 'column', gap: 2, overflowWrap: 'anywhere' }}>
       {l.telefone && <span className="o-num">{l.telefone}</span>}
       {l.email && <span className="o-muted">{l.email}</span>}
+    </span>
+  );
+}
+
+/** Estado do aviso de novo lead (WhatsApp/e-mail): só aparece quando há algo a dizer. */
+function AvisoStatus({ l }: { l: LeadDTO }) {
+  const a = l.aviso;
+  if (!a) return null;
+  const erro = a.erro?.trim() || null;
+  let texto: string;
+  let tone: 'warn' | 'info' = 'warn';
+  if (a.status === 'SENDING') { texto = 'Aviso sendo enviado'; tone = 'info'; }
+  else if (a.status === 'RETRY') texto = `${erro ?? 'Aviso falhou'} · nova tentativa às ${fmtTimeBRT(a.proxima_em)}`;
+  else if (a.status === 'FAILED') texto = `${erro ?? 'Aviso falhou'} · ${a.tentativas} tentativas; use "Reenviar aviso"`;
+  else if (a.status === 'SKIPPED') { texto = erro ?? 'Não avisado'; tone = 'info'; }
+  else texto = erro ?? 'Aviso com ressalva';
+  return (
+    <span className="o-xs" style={{ display: 'block', marginTop: 4, overflowWrap: 'anywhere' }} title={erro ?? undefined}>
+      <PartialBadge tone={tone}>{texto}</PartialBadge>
     </span>
   );
 }
@@ -99,7 +118,7 @@ function LeadsTable({ leads, onOpen, onChanged, sel, onToggle, onToggleAll, moed
                 <input type="checkbox" className="t-lead-check" checked={sel.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Selecionar ${l.nome?.trim() || 'lead sem nome'}`} />
               </td>
               <td className="o-num" style={{ whiteSpace: 'nowrap' }}>{fmtDateTimeBRT(l.criado_em)}</td>
-              <td><NomeBtn l={l} onOpen={onOpen} /></td>
+              <td><NomeBtn l={l} onOpen={onOpen} /><AvisoStatus l={l} /></td>
               <td><StageChanger lead={l} onChanged={onChanged} moeda={moeda} /></td>
               <td><Contato l={l} /></td>
               <td style={{ minWidth: 140 }}>{dash(l.formulario)}</td>
@@ -136,6 +155,7 @@ function LeadsCards({ leads, onOpen, onChanged, sel, onToggle, onToggleAll, moed
             </span>
             <OrigemBadge organico={l.organico} />
           </div>
+          <AvisoStatus l={l} />
           <div><StageChanger lead={l} onChanged={onChanged} moeda={moeda} /></div>
           <div className="o-xs o-muted o-num">{fmtDateTimeBRT(l.criado_em)} · {plataformaLabel(l.plataforma)}</div>
           <div className="o-small"><Contato l={l} /></div>

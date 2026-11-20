@@ -27,7 +27,7 @@ import { validarEtapa, validarIdsLote, aplicarMudanca, avisarEnvio, podeMover } 
 import { listDatasets, sendTestEvent, leadsMetaStatus } from "./traffic.leadsMeta.js";
 import { enqueueResend, resendPending, RESEND_GAP_MS } from "../notifications/leadNotify.resend.js";
 import type {
-  TrafficPeriodKey, ContaDTO, ContasResponse, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
+  TrafficPeriodKey, ContaDTO, ContasResponse, LeadAvisoDTO, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
   LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsCampanhasResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
 } from "./traffic.types.js";
 
@@ -314,7 +314,17 @@ function leadDTO(l: LeadRowDb): LeadDTO {
     motivo_nota: l.disqualifyNote,
     valor_venda: l.saleValue,
     moeda_venda: l.saleCurrency,
+    aviso: avisoDTO(l),
   };
+}
+
+/** Estado do aviso de novo lead. null = nada a mostrar (enviado sem ressalva, pendente ou registro antigo). */
+function avisoDTO(l: LeadRowDb): LeadAvisoDTO | null {
+  const s = l.notifyStatus;
+  if (s === "SENDING" || s === "RETRY" || s === "FAILED" || s === "PARTIAL" || ((s === "SENT" || s === "SKIPPED") && l.notifyError)) {
+    return { status: s, erro: l.notifyError, tentativas: l.notifyAttempts, proxima_em: s === "RETRY" ? l.notifyNextAt : null };
+  }
+  return null;
 }
 
 const zeroEtapas = (): Record<LeadStage, number> => ({ NOVO: 0, CONTATO: 0, QUALIFICADO: 0, VENDA: 0, DESQUALIFICADO: 0 });

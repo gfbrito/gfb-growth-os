@@ -1375,6 +1375,14 @@ model AdsLead {
   syncedAt     DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
   /// Quando o aviso de novo lead foi tratado (enviado ou descartado por ser antigo). null = pendente.
   notifiedAt   DateTime? @map("notified_at") @db.Timestamptz(3)
+  /// Estado do aviso (leadNotify.ts): PENDING | SENDING | RETRY | SENT | PARTIAL | FAILED | SKIPPED.
+  /// Linhas antigas (antes desta coluna) ficam PENDING com notified_at preenchido: já tratadas.
+  notifyStatus   String    @default("PENDING") @map("notify_status")
+  notifyAttempts Int       @default(0) @map("notify_attempts")
+  /// Aluguel (SENDING) ou próxima tentativa (RETRY). null = pode pegar já.
+  notifyNextAt   DateTime? @map("notify_next_at") @db.Timestamptz(3)
+  /// Último erro ou motivo legível ("WhatsApp falhou: ...", "Não avisado: lead antigo ...").
+  notifyError    String?   @map("notify_error")
 
   // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
   /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO

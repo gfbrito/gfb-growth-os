@@ -2,11 +2,19 @@
  * Aviso de novo lead do Meta Lead Ads.
  *
  * - A sincronização (traffic.sync.ts → jobLeads) grava os leads em ads_leads com notified_at = null.
- * - Este despachante roda a cada minuto, pega os pendentes e, para cada um, "reserva" a linha
- *   (UPDATE ... SET notified_at WHERE notified_at IS NULL) antes de enviar: cada lead é avisado no máximo uma vez,
- *   mesmo com duas réplicas.
- * - Leads criados há mais de MAX_AGE_MS (ex.: 1ª carga de 90 dias de um cliente novo) são só marcados, sem aviso.
- * - Cliente com aviso desligado ou formulário desativado: os leads também são só marcados (ligar depois não dispara o histórico).
+ * - Este despachante roda a cada minuto, pega até BATCH pendentes e, para cada um, "aluga" a linha com um UPDATE
+ *   atômico (notify_status = SENDING, notify_next_at = agora + LEASE_MS, notify_attempts + 1). Outra réplica que já
+ *   pegou → count 0 → pula. Só depois do envio grava o resultado:
+ *     - algum canal externo (WhatsApp/e-mail) saiu, ou nenhum falhou → notified_at + SENT (ou PARTIAL, com o erro);
+ *     - todos os canais externos pedidos falharam → RETRY em 1, 5 e 15 min; na 4ª falha, FAILED (sai da fila, fica
+ *       na tela de Leads com "WhatsApp falhou: <erro>"; o reenvio manual continua disponível).
+ *   Reinício no meio do envio: o aluguel vence e o lead volta (pode repetir o aviso; é melhor que perder).
+ * - Lead pulado por regra (notified_at + SKIPPED, sem envio):
+ *     - cliente com aviso desligado ou formulário desativado (ligar depois não dispara o histórico);
+ *     - lead que chegou ao sistema mais de MAX_LAG_MS depois de criado (1ª carga de 90 dias de um cliente novo);
+ *     - lead que está há mais de MAX_AGE_MS na fila desde o sync (synced_at). Os dois últimos ficam registrados
+ *       em notify_error e no log (warn).
+ * - Envios pelo WhatsApp (despachante e reenvio) passam por um único portão com WA_GAP_MS entre um e outro.
  * - Configuração no painel admin (leadNotify.admin.routes.ts, só OWNER):
  *     app_settings "leadNotify.whatsapp" { url, token }  — EvoGo (POST {url}/send/text, cabeçalho apikey = token da instância)
  *     app_settings "leadNotify.smtp"     { host, port, secure, user, pass, from }
@@ -20,8 +28,21 @@ import { logger } from "../../utils/logger.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
+/** Idade máxima na fila, contada desde o sync (synced_at). */
 export const MAX_AGE_MS = 6 * 3600_000;
-const BATCH = 200;
+/** Lead que chega ao sistema mais tarde que isto depois de criado no Meta é histórico (1ª carga), não aviso. */
+export const MAX_LAG_MS = 48 * 3600_000;
+/** Leads por ciclo (o resto fica para o minuto seguinte). */
+export const BATCH = 20;
+/** Intervalo mínimo entre dois envios pela EvoGo, em todo o processo. */
+export const WA_GAP_MS = 3_000;
+/** Aluguel do lead durante o envio. Maior que o pior envio (vários números × 30 s + e-mail). */
+export const LEASE_MS = 10 * 60_000;
+export const MAX_ATTEMPTS = 4;
+/** Espera depois da 1ª, 2ª e 3ª falha. */
+export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+/** Nome de exibição do remetente do e-mail. */
+export const MAIL_FROM_NAME = "GFB Growth OS";
 
 export interface LeadForNotify {
   name: string | null;
@@ -112,11 +133,17 @@ export function questionLines(fieldData: unknown, cfg: LeadFieldCfg[] = [], form
   return out;
 }
 
-/** Só dígitos; número BR sem DDI ganha 55. Retorna null se não parecer telefone. */
+/**
+ * Só dígitos; número BR sem DDI ganha 55. Retorna null se não parecer telefone.
+ * Decide pelo tamanho, não pelo texto: 10 ou 11 dígitos = DDD + número (inclusive DDD 55, RS) → ganha 55;
+ * 12 ou mais = já tem DDI. Com "+" na frente, o número já vem com DDI e fica como está.
+ */
 export function normalizePhone(raw: string | null | undefined): string | null {
-  const d = String(raw ?? "").replace(/\D/g, "");
+  const t = String(raw ?? "").trim();
+  const d = t.replace(/\D/g, "");
   if (d.length < 10) return null;
-  if (d.length <= 11 && !d.startsWith("55")) return `55${d}`;
+  if (t.startsWith("+")) return d;
+  if (d.length <= 11) return `55${d}`;
   return d;
 }
 
@@ -170,7 +197,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 /** Mesmo conteúdo da mensagem do WhatsApp; negrito vira <strong> no HTML. */
 export function buildEmail(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = []): { subject: string; text: string; html: string } {
-  const subject = `Novo lead — ${l.formName || clientName}${l.name ? `: ${l.name}` : ""}`;
+  // Nome do lead logo no começo: é o que aparece na prévia do celular
+  const subject = l.name ? `Novo lead: ${l.name} — ${l.formName || clientName}` : `Novo lead — ${l.formName || clientName}`;
   const wa = buildWhatsappText(clientName, l, cfg);
   const text = wa.replace(/\*([^*\n]+)\*/g, "$1");
   const html =
@@ -260,7 +288,37 @@ export async function loadOrgChannels(organizationId: string): Promise<{ whatsap
 }
 
 export const whatsappReady = (w: WhatsappSettings) => !!(w.url && w.token);
-export const smtpReady = (s: SmtpSettings) => !!(s.host && (s.from || s.user));
+/** Com usuário, a senha é obrigatória (sem ela todo envio falha na autenticação). */
+export const smtpReady = (s: SmtpSettings) => !!(s.host && (s.from || s.user) && (!s.user || s.pass));
+
+/** Remetente com nome de exibição; se o "De" já vier como "Nome <endereço>", fica como está. */
+export function mailFrom(s: SmtpSettings): string | { name: string; address: string } {
+  const raw = s.from || s.user;
+  return /<[^>]+>\s*$/.test(raw) ? raw : { name: MAIL_FROM_NAME, address: raw };
+}
+
+/**
+ * Portão de ritmo: cada chamada espera até WA_GAP_MS depois da anterior (chamadas simultâneas saem em fila).
+ * Exportado com relógio injetável para o teste.
+ */
+export function createPacer(gapMs: number, clock: { now: () => number; sleep: (ms: number) => Promise<void> } = {
+  now: Date.now,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+}): () => Promise<void> {
+  let next = 0;
+  let chain: Promise<void> = Promise.resolve();
+  return () => {
+    const p = chain.then(async () => {
+      const w = next - clock.now();
+      if (w > 0) await clock.sleep(w);
+      next = clock.now() + gapMs;
+    });
+    chain = p.catch(() => undefined);
+    return p;
+  };
+}
+/** Único portão do processo para a EvoGo (despachante automático e reenvio manual). */
+export const waPace = createPacer(WA_GAP_MS);
 
 // ---------------------------------------------------------------------------
 // Canais
@@ -300,6 +358,8 @@ export function getMailer(s: SmtpSettings): Transporter {
       port: s.port,
       secure: s.secure,
       auth: s.user ? { user: s.user, pass: s.pass } : undefined,
+      // Porta 587/25: exige STARTTLS (sem isto, servidor que não anuncia TLS recebe a senha em claro)
+      requireTLS: !s.secure,
       connectionTimeout: 15_000,
       greetingTimeout: 15_000,
       socketTimeout: 30_000,
@@ -328,7 +388,7 @@ export interface NotifyResult {
 export async function sendLeadNotification(
   client: ClientCfg,
   lead: LeadForNotify,
-  opts: { channels: Channels; fields: LeadFieldCfg[]; org: { whatsapp: WhatsappSettings; smtp: SmtpSettings } }
+  opts: { channels: Channels; fields: LeadFieldCfg[]; org: { whatsapp: WhatsappSettings; smtp: SmtpSettings }; pace?: () => Promise<void> }
 ): Promise<NotifyResult> {
   const clientName = client.tradeName || client.name;
   const { channels, fields, org } = opts;
@@ -364,6 +424,7 @@ export async function sendLeadNotification(
     const text = buildWhatsappText(clientName, lead, fields);
     for (const p of phones) {
       try {
+        await (opts.pace ?? waPace)();
         await sendEvoGoText(org.whatsapp, p, text);
         res.whatsapp.sent++;
       } catch (err) {
@@ -381,7 +442,8 @@ export async function sendLeadNotification(
   else {
     const { subject, text, html } = buildEmail(clientName, lead, fields);
     try {
-      await getMailer(org.smtp).sendMail({ from: org.smtp.from || org.smtp.user, to: emails.join(", "), subject, text, html });
+      const replyTo = lead.email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(lead.email.trim()) ? lead.email.trim() : undefined;
+      await getMailer(org.smtp).sendMail({ from: mailFrom(org.smtp), replyTo, to: emails.join(", "), subject, text, html });
       res.email.sent = emails.length;
     } catch (err) {
       res.email.failed = emails.length;
@@ -428,55 +490,206 @@ export async function formQuestions(clientId: string, formId: string): Promise<A
 // Despachante
 // ---------------------------------------------------------------------------
 
-export async function runLeadNotifyOnce(): Promise<void> {
-  const pending = await prisma.adsLead.findMany({
-    where: { notifiedAt: null },
+/** Estados do aviso (ads_leads.notify_status). */
+export type NotifyStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "PARTIAL" | "FAILED" | "SKIPPED";
+/** Estados que o despachante ainda pega (com notified_at nulo e notify_next_at vencido). */
+export const OPEN_STATUSES: NotifyStatus[] = ["PENDING", "SENDING", "RETRY"];
+
+export const pendingWhere = (now: Date) => ({
+  notifiedAt: null,
+  notifyStatus: { in: OPEN_STATUSES },
+  OR: [{ notifyNextAt: null }, { notifyNextAt: { lte: now } }],
+});
+
+/** Pulos que são escolha de configuração do cliente/formulário: não viram nota na tela. */
+const QUIET_SKIPS = new Set(["canal desligado no formulário", "cliente sem número", "cliente sem e-mail"]);
+const hours = (ms: number) => Math.round(ms / 3600_000);
+
+/**
+ * Motivo para NÃO avisar o lead (marca como SKIPPED). null = avisar.
+ * `error` vai para notify_error e para o log; null nos casos de aviso desligado (silencioso, como antes).
+ */
+export function notifySkip(
+  p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date },
+  now: number
+): { error: string | null } | null {
+  if (!p.clientEnabled || !p.formEnabled) return { error: null };
+  const lag = p.syncedAt.getTime() - p.createdTime.getTime();
+  if (lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
+  const wait = now - p.syncedAt.getTime();
+  if (wait > MAX_AGE_MS) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio` };
+  return null;
+}
+
+export interface NotifyOutcome {
+  status: NotifyStatus;
+  error: string | null;
+  /** true = grava notified_at (tratado). */
+  done: boolean;
+  /** RETRY: espera até a próxima tentativa. */
+  retryInMs: number | null;
+}
+
+/** Decide o estado depois de uma tentativa. Conta só os canais externos (WhatsApp, e-mail). */
+export function notifyOutcome(r: NotifyResult, attempt: number): NotifyOutcome {
+  const fails: string[] = [];
+  const notes: string[] = [];
+  const ch = [["WhatsApp", r.whatsapp], ["E-mail", r.email]] as const;
+  for (const [name, c] of ch) {
+    if (c.failed) {
+      const parcial = c.sent ? ` (${c.failed} de ${c.sent + c.failed} destinos)` : "";
+      fails.push(`${name} falhou: ${c.error || "erro desconhecido"}${parcial}`);
+    } else if (c.skipped && !QUIET_SKIPS.has(c.skipped)) {
+      notes.push(`${name} não enviado: ${c.skipped}`);
+    }
+  }
+  const error = [...fails, ...notes].join(" · ").slice(0, 500) || null;
+  if (!fails.length) return { status: "SENT", error, done: true, retryInMs: null };
+  if (r.whatsapp.sent + r.email.sent > 0) return { status: "PARTIAL", error, done: true, retryInMs: null };
+  if (attempt < MAX_ATTEMPTS) {
+    return { status: "RETRY", error, done: false, retryInMs: RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1] };
+  }
+  return { status: "FAILED", error, done: false, retryInMs: null };
+}
+
+/** Colunas gravadas depois de uma tentativa. */
+export function outcomeData(o: NotifyOutcome, now: number) {
+  return {
+    notifyStatus: o.status,
+    notifyError: o.error,
+    notifyNextAt: o.retryInMs != null ? new Date(now + o.retryInMs) : null,
+    ...(o.done ? { notifiedAt: new Date(now) } : {}),
+  };
+}
+
+const DISPATCH_SELECT = { ...LEAD_SELECT, syncedAt: true, notifyAttempts: true } as const;
+
+type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** O pedaço do Prisma que o despachante usa (os testes passam um falso, sem banco). */
+export interface DispatchDb {
+  adsLead: { findMany: Fn; updateMany: Fn };
+  client: { findMany: Fn };
+  adsLeadForm: { findMany: Fn };
+  leadNotifyForm: { findMany: Fn };
+}
+export interface DispatchDeps {
+  db: DispatchDb;
+  send: typeof sendLeadNotification;
+  loadOrg: typeof loadOrgChannels;
+  questionKeys: typeof formQuestionKeys;
+  now: () => number;
+}
+const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now });
+
+interface PendingLead {
+  clientId: string; id: string; formId: string; name: string | null; email: string | null; phone: string | null; createdTime: Date;
+  campaignName: string | null; adsetName: string | null; adName: string | null; platform: string | null; isOrganic: boolean; fieldData: unknown;
+  syncedAt: Date; notifyAttempts: number;
+}
+interface ClientRow extends ClientCfg { organizationId: string; leadNotifyEnabled: boolean }
+
+export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number }
+
+export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
+  const { db } = deps;
+  const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0 };
+  const pending: PendingLead[] = await db.adsLead.findMany({
+    where: pendingWhere(new Date(deps.now())),
     orderBy: { createdTime: "asc" },
     take: BATCH,
-    select: LEAD_SELECT,
+    select: DISPATCH_SELECT,
   });
-  if (!pending.length) return;
+  if (!pending.length) return stats;
 
+  // Leituras de configuração antes de qualquer reserva: se falharem, o ciclo inteiro fica para o próximo minuto.
   const clientIds = [...new Set(pending.map((l) => l.clientId))];
-  const clients = new Map(
-    (await prisma.client.findMany({
+  const clients = new Map<string, ClientRow>(
+    ((await db.client.findMany({
       where: { id: { in: clientIds } },
       select: { id: true, organizationId: true, name: true, tradeName: true, leadNotifyEnabled: true, leadNotifyWhatsapp: true, leadNotifyEmail: true },
-    })).map((c) => [c.id, c])
+    })) as ClientRow[]).map((c) => [c.id, c])
   );
   const formKeys = pending.map((l) => ({ clientId: l.clientId, id: l.formId }));
-  const forms = new Map(
-    (await prisma.adsLeadForm.findMany({ where: { OR: formKeys }, select: { clientId: true, id: true, name: true } }))
+  const forms = new Map<string, string>(
+    ((await db.adsLeadForm.findMany({ where: { OR: formKeys }, select: { clientId: true, id: true, name: true } })) as Array<{ clientId: string; id: string; name: string }>)
       .map((f) => [`${f.clientId}:${f.id}`, f.name])
   );
-  const formCfg = new Map(
-    (await prisma.leadNotifyForm.findMany({ where: { OR: formKeys.map((f) => ({ clientId: f.clientId, formId: f.id })) } }))
+  const formCfg = new Map<string, { enabled: boolean; channels: unknown; fields: unknown }>(
+    ((await db.leadNotifyForm.findMany({ where: { OR: formKeys.map((f) => ({ clientId: f.clientId, formId: f.id })) } })) as Array<{ clientId: string; formId: string; enabled: boolean; channels: unknown; fields: unknown }>)
       .map((f) => [`${f.clientId}:${f.formId}`, f])
   );
 
-  const now = Date.now();
   const formQs = new Map<string, string[]>();
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
   for (const l of pending) {
+    const now = deps.now();
     const c = clients.get(l.clientId);
     const fk = `${l.clientId}:${l.formId}`;
     const fc = formCfg.get(fk);
-    const send = !!c?.leadNotifyEnabled && (fc?.enabled ?? true) && now - l.createdTime.getTime() <= MAX_AGE_MS;
-    // reserva a linha; outra réplica que já pegou → count 0 → pula
-    const claimed = await prisma.adsLead.updateMany({
-      where: { clientId: l.clientId, id: l.id, notifiedAt: null },
-      data: { notifiedAt: new Date() },
+    // Mesma condição da busca + tentativas iguais às lidas: outra réplica que já pegou → count 0 → pula
+    const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)) };
+
+    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now);
+    if (skip || !c) {
+      const r = await db.adsLead.updateMany({
+        where: mine,
+        data: { notifiedAt: new Date(now), notifyStatus: "SKIPPED", notifyError: skip?.error ?? null, notifyNextAt: null },
+      });
+      if (r.count) {
+        stats.skipped++;
+        if (skip?.error) logger.warn({ clientId: l.clientId, leadId: l.id, createdTime: l.createdTime, syncedAt: l.syncedAt, motivo: skip.error }, "Aviso de lead descartado");
+      }
+      continue;
+    }
+
+    // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
+    if (l.notifyAttempts >= MAX_ATTEMPTS) {
+      const r = await db.adsLead.updateMany({
+        where: mine,
+        data: { notifyStatus: "FAILED", notifyNextAt: null, notifyError: "Envio interrompido (reinício do servidor) na última tentativa" },
+      });
+      if (r.count) {
+        stats.failed++;
+        logger.error({ clientId: c.id, leadId: l.id }, "Aviso de lead: tentativas esgotadas");
+      }
+      continue;
+    }
+
+    const lease = new Date(now + LEASE_MS);
+    const claimed = await db.adsLead.updateMany({
+      where: mine,
+      data: { notifyStatus: "SENDING", notifyNextAt: lease, notifyAttempts: { increment: 1 } },
     });
-    if (!claimed.count || !send || !c) continue;
-    if (!formQs.has(fk)) formQs.set(fk, await formQuestionKeys(l.clientId, l.formId).catch(() => []));
-    if (!orgs.has(c.organizationId)) orgs.set(c.organizationId, await loadOrgChannels(c.organizationId));
-    const r = await sendLeadNotification(
-      c,
-      { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) },
-      { channels: parseChannels(fc?.channels), fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
-    );
-    logger.info({ clientId: c.id, leadId: l.id, ...r }, "Aviso de novo lead");
+    if (!claimed.count) continue;
+    const attempt = l.notifyAttempts + 1;
+
+    let outcome: NotifyOutcome;
+    try {
+      if (!formQs.has(fk)) formQs.set(fk, await deps.questionKeys(l.clientId, l.formId).catch(() => []));
+      if (!orgs.has(c.organizationId)) orgs.set(c.organizationId, await deps.loadOrg(c.organizationId));
+      const channels = parseChannels(fc?.channels);
+      // O aviso no painel sai só na 1ª tentativa (nas seguintes, só os canais externos são refeitos)
+      const r = await deps.send(
+        c,
+        { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) },
+        { channels: { ...channels, app: channels.app && attempt === 1 }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
+      );
+      outcome = notifyOutcome(r, attempt);
+      const log = { clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status, ...r };
+      if (outcome.status === "RETRY" || outcome.status === "FAILED") logger.error(log, "Aviso de novo lead: falhou");
+      else if (outcome.status === "PARTIAL") logger.warn(log, "Aviso de novo lead: parcial");
+      else logger.info(log, "Aviso de novo lead");
+    } catch (err) {
+      const msg = `Erro interno: ${(err as Error)?.message ?? err}`.slice(0, 500);
+      outcome = notifyOutcome({ app: false, whatsapp: { sent: 0, failed: 1, skipped: null, error: msg }, email: { sent: 0, failed: 0, skipped: null } }, attempt);
+      outcome = { ...outcome, error: msg };
+      logger.error({ clientId: c.id, leadId: l.id, tentativa: attempt, err: msg }, "Aviso de novo lead: erro antes do envio");
+    }
+    stats[outcome.status === "SENT" ? "sent" : outcome.status === "PARTIAL" ? "partial" : outcome.status === "RETRY" ? "retry" : "failed"]++;
+    // Só grava se o aluguel ainda for deste ciclo
+    await db.adsLead.updateMany({ where: { clientId: l.clientId, id: l.id, notifyNextAt: lease }, data: outcomeData(outcome, deps.now()) });
   }
+  return stats;
 }
 
 let started = false;
