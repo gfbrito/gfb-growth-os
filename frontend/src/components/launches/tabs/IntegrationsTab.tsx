@@ -7,6 +7,7 @@ import {
   fetchWebhookDeliveries,
 } from '../launchApi';
 import { WebhookModal } from '../modals/WebhookModal';
+import { useCapabilities, ATTENDANT_HINT } from '../../../auth';
 import {
   Share2,
   Plus,
@@ -26,6 +27,7 @@ interface IntegrationsTabProps {
 }
 
 export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProps) {
+  const { canManage } = useCapabilities();
   const [pixelId, setPixelId] = useState<string>(launch.metaPixelId || '');
   const [gtmId, setGtmId] = useState<string>(launch.gtmContainerId || '');
   const [savingTracking, setSavingTracking] = useState<boolean>(false);
@@ -164,6 +166,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
           <button
             onClick={() => setIsModalOpen(true)}
+            disabled={!canManage}
+            title={canManage ? undefined : `Criar webhooks de saída: ${ATTENDANT_HINT}`}
             className="btn btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
           >
@@ -212,7 +216,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                 <div>
                   <button
                     onClick={() => handleTestWebhook(wh.id)}
-                    disabled={testingId === wh.id}
+                    disabled={testingId === wh.id || !canManage}
+                    title={canManage ? undefined : `Testar webhooks: ${ATTENDANT_HINT}`}
                     className="btn btn-secondary"
                     style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', padding: '6px 12px' }}
                   >

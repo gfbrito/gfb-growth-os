@@ -49,6 +49,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { CrmSubTab, Lead, SaleOrder, AutomationRule, SubscriptionItem, OperationalNotification } from '../types/crm';
+import { useCapabilities, ATTENDANT_HINT } from '../auth';
 import { LeadFormModal } from './LeadFormModal';
 import { SaleModal } from './SaleModal';
 import { ClientWhatsApp } from './ClientWhatsApp';
@@ -162,6 +163,7 @@ function ClientCrmInner({
   const currentTab = subTab;
   // Atendente opera leads e vendas, mas não exclui, exporta, importa nem configura (IAM-2)
   const isAttendant = userRole === 'CLIENT_ATTENDANT';
+  const { isFullAccess } = useCapabilities();
 
   // -------------------------------------------------------------
   // STATE: LEADS
@@ -2013,6 +2015,7 @@ function ClientCrmInner({
                           <button
                             type="button"
                             disabled={isAttendant}
+                            title={isAttendant ? `Configurar automações: ${ATTENDANT_HINT}` : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleToggleAutomation(auto.id, auto.isActive);
@@ -2376,6 +2379,7 @@ function ClientCrmInner({
                       <button
                         onClick={handleSaveAutomationDetail}
                         disabled={isSavingAutomation || isAttendant}
+                        title={isAttendant ? `Configurar automações: ${ATTENDANT_HINT}` : undefined}
                         className="btn btn-primary"
                         style={{
                           flex: 1,
@@ -3102,7 +3106,11 @@ function ClientCrmInner({
           </div>
 
           {/* Section 3: Webhook Endpoints (URL com segredo do cliente + token oficial de cada plataforma) */}
-          {clientId && <SalesWebhooksPanel clientId={clientId} />}
+          {clientId && (isFullAccess
+            ? <SalesWebhooksPanel clientId={clientId} />
+            : <div className="glass-panel" style={{ padding: '18px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                Os webhooks de venda (URL com segredo e tokens das plataformas) são configurados pelo dono ou por um administrador da agência.
+              </div>)}
         </form>
       )}
 

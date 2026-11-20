@@ -36,6 +36,7 @@ import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
 import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
+import { useCapabilities, ATTENDANT_HINT } from '../auth';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -64,6 +65,7 @@ export function ClientWhatsApp({
   onNavigateToCrmLead,
   clientId = '',
 }: ClientWhatsAppProps = {}) {
+  const { canManage } = useCapabilities();
   const [waSubTab, setWaSubTabState] = useState<WhatsAppSubTab>(subTab || 'groups');
 
   useEffect(() => {
@@ -797,6 +799,8 @@ export function ClientWhatsApp({
             </div>
             <button
               onClick={() => setShowAddInstanceModal(true)}
+              disabled={!canManage}
+              title={canManage ? undefined : `Cadastrar chips: ${ATTENDANT_HINT}`}
               className="btn btn-primary"
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
             >
@@ -845,6 +849,8 @@ export function ClientWhatsApp({
                     {!isConnected && (
                       <button
                         onClick={() => handleOpenQrModal(inst.instanceKey)}
+                        disabled={!canManage}
+                        title={canManage ? undefined : `Conectar chips: ${ATTENDANT_HINT}`}
                         className="btn btn-primary"
                         style={{ flex: 1, fontSize: '0.78rem' }}
                       >
@@ -853,6 +859,8 @@ export function ClientWhatsApp({
                     )}
                     <button
                       onClick={() => handleToggleInstanceStatus(inst.instanceKey)}
+                      disabled={!canManage}
+                      title={canManage ? undefined : `Alterar chips: ${ATTENDANT_HINT}`}
                       className="btn btn-secondary"
                       style={{
                         flex: 1,

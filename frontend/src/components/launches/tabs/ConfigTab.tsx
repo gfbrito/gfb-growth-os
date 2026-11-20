@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch } from '../launchTypes';
 import { updateLaunch, deleteLaunch, fetchConnectedInstances } from '../launchApi';
+import { useCapabilities, ATTENDANT_HINT } from '../../../auth';
 import {
   Settings,
   Save,
@@ -20,6 +21,7 @@ interface ConfigTabProps {
 }
 
 export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps) {
+  const { canManage } = useCapabilities();
   // Form state
   const [name, setName] = useState<string>(launch.name);
   const [slug, setSlug] = useState<string>(launch.slug);
@@ -306,9 +308,14 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
         {/* Submit Button */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {!canManage && (
+            <span style={{ alignSelf: 'center', marginRight: '12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              Alterar a configuração do lançamento: {ATTENDANT_HINT}
+            </span>
+          )}
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !canManage}
             className="btn btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 24px', fontSize: '0.9rem' }}
           >
@@ -318,7 +325,8 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
         </div>
       </form>
 
-      {/* Danger Zone: Exclusão com confirmação de digitação do nome exato (B6.5) */}
+      {/* Danger Zone: Exclusão com confirmação de digitação do nome exato (B6.5). O atendente não exclui (denyAttendant). */}
+      {canManage && (
       <div
         className="glass-panel"
         style={{
@@ -373,6 +381,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }

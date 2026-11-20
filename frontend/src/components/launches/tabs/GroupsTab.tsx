@@ -10,6 +10,7 @@ import {
   type GroupQueueItem,
 } from '../launchApi';
 import { CreateGroupsModal } from '../modals/CreateGroupsModal';
+import { useCapabilities } from '../../../auth';
 import { LinkGroupModal } from '../modals/LinkGroupModal';
 import {
   Plus,
@@ -33,6 +34,7 @@ interface GroupsTabProps {
 }
 
 export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
+  const { canManage } = useCapabilities();
   const [groups, setGroups] = useState<LaunchGroup[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
@@ -373,7 +375,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                       {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                     </button>
 
-                    <button
+                    {canManage && <button
                       onClick={() => handleRemove(group)}
                       title="Desvincular grupo"
                       aria-label={`Desvincular ${group.name}`}
@@ -381,7 +383,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                       style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
                     >
                       <Trash2 size={15} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
 

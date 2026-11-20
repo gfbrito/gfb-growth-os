@@ -3,6 +3,7 @@ import './launches.css';
 import type { Launch } from './launchTypes';
 import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';
+import { useCapabilities, ATTENDANT_HINT } from '../../auth';
 import { LaunchCreateModal } from './modals/LaunchCreateModal';
 import {
   Rocket,
@@ -31,6 +32,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isCreateOpen, setIsCreateOpen] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { canManage } = useCapabilities();
 
   const loadLaunches = async () => {
     try {
@@ -105,6 +107,8 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
 
         <button
           onClick={() => setIsCreateOpen(true)}
+          disabled={!canManage}
+          title={canManage ? undefined : `Criar lançamentos: ${ATTENDANT_HINT}`}
           className="btn btn-primary"
           style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
         >

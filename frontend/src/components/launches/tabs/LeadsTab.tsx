@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchParticipant } from '../launchTypes';
 import { fetchLaunchLeads, enrichLeads } from '../launchApi';
+import { useCapabilities, ATTENDANT_HINT } from '../../../auth';
 import {
   Users,
   Search,
@@ -21,6 +22,7 @@ interface LeadsTabProps {
 }
 
 export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
+  const { canManage } = useCapabilities();
   const [leads, setLeads] = useState<LaunchParticipant[]>([]);
   const [stats, setStats] = useState<any>({ total: 0, active: 0, left: 0, hot: 0, enriched: 0 });
   const [loading, setLoading] = useState<boolean>(true);
@@ -178,6 +180,8 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 
           <button
             onClick={handleExportCsv}
+            disabled={!canManage}
+            title={canManage ? undefined : `Exportar participantes: ${ATTENDANT_HINT}`}
             className="btn btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', height: '38px' }}
           >
