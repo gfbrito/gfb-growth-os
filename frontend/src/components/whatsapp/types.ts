@@ -15,7 +15,7 @@ export interface ReturnToInfo {
   leadId?: string;
 }
 
-export interface ChatTarget {
+export interface WhatsAppChatTarget {
   leadId?: string;
   conversationId?: string;
   name?: string;

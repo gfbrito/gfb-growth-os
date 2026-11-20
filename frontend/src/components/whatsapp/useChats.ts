@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react';
+import type React from 'react';
+import type { ChatFilter, ChatMessage, Conversation, ReturnToInfo, WhatsAppChatTarget } from './types';
+import { findConversationByPhone } from './helpers';
+
+// Estado do inbox (conversas, conversa aberta, composer e filtros). Fica no
+// contêiner para sobreviver à troca de sub-aba e porque a aba de Grupos também
+// abre conversas. Os efeitos ficam em hooks separados (useChatTarget e
+// useChatMessages) para o contêiner manter a mesma ordem de efeitos de antes.
+export function useChats() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [messageInput, setMessageInput] = useState('');
+  const [chatSearch, setChatSearch] = useState('');
+  const [chatFilter, setChatFilter] = useState<ChatFilter>('ALL');
+  const [returnToInfo, setReturnToInfo] = useState<ReturnToInfo | null>(null);
+  const [isLinkingOpen, setIsLinkingOpen] = useState(false);
+
+  const reloadChats = () => {
+    fetch('/api/whatsapp/chats')
+      .then((res) => res.json())
+      .then((data) => setConversations(data.conversations || []))
+      .catch((err) => console.error(err));
+  };
+
+  const activeConversation: Conversation | undefined =
+    conversations.find((c) => c.id === activeChatId) || conversations[0];
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!messageInput.trim() || !activeConversation) return;
+
+    const text = messageInput;
+    setChatError(null);
+    // O status vem do servidor: "na fila" até o gateway confirmar; sem gateway, "não enviada" com o motivo
+    fetch('/api/whatsapp/chats/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: activeConversation.id, text }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao registrar a mensagem');
+        setChatMessages((prev) => [...prev, data.message]);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConversation.id ? { ...c, lastMessage: text, lastMessageTime: data.message?.time } : c))
+        );
+        setMessageInput('');
+      })
+      .catch((err) => setChatError(err.message));
+  };
+
+  const handleSuggestAiReply = () => {
+    const aiSuggestion = 'Olá! O acesso às aulas já está liberado na plataforma. Quer que eu reenvie seu login?';
+    setMessageInput(aiSuggestion);
+  };
+
+  return {
+    conversations,
+    setConversations,
+    activeChatId,
+    setActiveChatId,
+    activeConversation,
+    chatMessages,
+    setChatMessages,
+    chatError,
+    setChatError,
+    messageInput,
+    setMessageInput,
+    chatSearch,
+    setChatSearch,
+    chatFilter,
+    setChatFilter,
+    returnToInfo,
+    setReturnToInfo,
+    isLinkingOpen,
+    setIsLinkingOpen,
+    reloadChats,
+    handleSendMessage,
+    handleSuggestAiReply,
+  };
+}
+
+export type ChatState = ReturnType<typeof useChats>;
+
+interface ChatTargetDeps {
+  chatTarget: WhatsAppChatTarget | null | undefined;
+  clientId: string;
+  chat: ChatState;
+  /** Leva a navegação para a sub-aba de chat. */
+  openChatTab: () => void;
+  onChatTargetConsumed?: () => void;
+}
+
+// Abre o inbox numa conversa pedida por outra tela (CRM): muda de sub-aba,
+// guarda o "voltar para o lead", preenche o texto e seleciona a conversa.
+export function useChatTarget({ chatTarget, clientId, chat, openChatTab, onChatTargetConsumed }: ChatTargetDeps) {
+  const { setReturnToInfo, setMessageInput, setConversations, setActiveChatId } = chat;
+  useEffect(() => {
+    if (chatTarget) {
+      openChatTab();
+      if (chatTarget.returnTo) {
+        setReturnToInfo(chatTarget.returnTo);
+      }
+      if (chatTarget.prefillText) {
+        setMessageInput(chatTarget.prefillText);
+      }
+
+      fetch(`/api/whatsapp/chats?clientId=${clientId}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.conversations) {
+            setConversations(data.conversations);
+            if (chatTarget.conversationId) {
+              setActiveChatId(chatTarget.conversationId);
+            } else if (chatTarget.phone) {
+              const found = findConversationByPhone(data.conversations, chatTarget.phone);
+              if (found) setActiveChatId(found.id);
+            }
+          }
+        })
+        .catch(console.error);
+
+      onChatTargetConsumed?.();
+    }
+  }, [chatTarget, clientId]);
+}
+
+// Histórico da conversa aberta (a lista de conversas não traz as mensagens)
+export function useChatMessages(chat: ChatState) {
+  const { setChatMessages, setChatError } = chat;
+  const activeConversationId = chat.activeConversation?.id;
+  const loadChatMessages = (convId: string) =>
+    fetch(`/api/whatsapp/chats/${encodeURIComponent(convId)}/messages`)
+      .then((res) => (res.ok ? res.json() : { messages: [] }))
+      .then((data) => setChatMessages(data.messages || []))
+      .catch(() => setChatMessages([]));
+  useEffect(() => {
+    setChatMessages([]);
+    setChatError(null);
+    if (!activeConversationId) return;
+    loadChatMessages(activeConversationId);
+    // Mensagens na fila mudam de estado quando o executor envia: relê a cada 15 s
+    const iv = setInterval(() => loadChatMessages(activeConversationId), 15_000);
+    return () => clearInterval(iv);
+  }, [activeConversationId]);
+}
