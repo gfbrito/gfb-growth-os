@@ -5,10 +5,13 @@
 // - Os models "de domínio" espelham 1:1 as interfaces que a API já devolvia
 //   (antigo services/mockDb.ts, clients.json, organic_*.json). Mesmos nomes de
 //   campo => o JSON devolvido ao frontend continua idêntico.
-// - Timestamps desses models são String ISO-8601 (ex: "2026-09-25T08:30:00.000Z"),
-//   e datas puras são "YYYY-MM-DD" — exatamente como o mock. ISO ordena
-//   lexicograficamente, então orderBy/gte/lt funcionam. Use nowIso() de
-//   services/db.ts ao gravar.
+// - Instantes são DateTime @db.Timestamptz(3) (DB-10, nov/2026: antes eram String
+//   ISO-8601). Grave Date (new Date()), filtre com Date; a API continua devolvendo
+//   string ISO (Date.toJSON = toISOString; nos DTOs tipados use isoOrNull/toISOString).
+//   Ficam String de propósito: datas de calendário "YYYY-MM-DD" (Task.dueDate,
+//   Lead.birthDate, datas de contrato do Client, SubscriptionItem.currentPeriodEnd),
+//   chaves de dia (WhatsAppInstance.sentCountDay) e hora "HH:MM"
+//   (ChatConversation.lastMessageTime). Agregação por dia: AT TIME ZONE 'America/Sao_Paulo'.
 // - Estruturas que a API trata como embutidas (checklists, recurrence,
 //   deliveries, messages de chat, etc.) ficam em colunas Json.
 // - Valores em centavos são BigInt (BigInt.prototype.toJSON → Number em server.ts).
@@ -279,14 +282,14 @@ model Task {
   seriesId            String? @map("series_id")
   /// TaskRecurrence | null
   recurrence          Json?
-  seriesEndedAt       String? @map("series_ended_at")
+  seriesEndedAt       DateTime? @map("series_ended_at") @db.Timestamptz(3)
   approvedByUserId    String? @map("approved_by_user_id")
-  approvedAt          String? @map("approved_at")
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz(3)
   createdByUserId     String? @map("created_by_user_id")
-  createdAt           String? @map("created_at")
-  updatedAt           String? @map("updated_at")
-  completedAt         String? @map("completed_at")
-  deletedAt           String? @map("deleted_at")
+  createdAt           DateTime? @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime? @map("updated_at") @db.Timestamptz(3)
+  completedAt         DateTime? @map("completed_at") @db.Timestamptz(3)
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   assignee User?              @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   comments TaskComment[]
@@ -308,7 +311,7 @@ model TaskComment {
   authorName String  @map("author_name")
   body       String
   internal   Boolean @default(false)
-  createdAt  String  @map("created_at")
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
@@ -323,7 +326,7 @@ model TaskHistoryEvent {
   from       Json?
   to         Json?
   authorName String @map("author_name")
-  createdAt  String @map("created_at")
+  createdAt  DateTime @map("created_at") @db.Timestamptz(3)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
@@ -337,8 +340,8 @@ model TaskRoutine {
   description String?
   /// MockRoutineTemplate[]
   templates   Json    @default("[]")
-  createdAt   String  @map("created_at")
-  updatedAt   String  @map("updated_at")
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
 
   @@map("task_routines")
 }
