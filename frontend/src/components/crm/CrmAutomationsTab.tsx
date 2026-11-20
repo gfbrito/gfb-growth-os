@@ -1,4 +1,4 @@
-import { CheckCircle, Clock, Check, Gift, Eye, Calendar, TrendingUp } from 'lucide-react';
+import { CheckCircle, Clock, Gift, Eye, Calendar, TrendingUp } from 'lucide-react';
 import { activateOnKey } from '../ui/clickable';
 import { ATTENDANT_HINT } from '../../auth';
 import { getTriggerMeta, formatAutomationDate } from './automationFormat';

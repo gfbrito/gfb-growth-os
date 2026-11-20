@@ -1,4 +1,4 @@
-import { Search, Filter, MessageCircle, ChevronRight, Zap, Activity, Plus, Edit3, Download, Trash2, ChevronLeft } from 'lucide-react';
+import { Search, MessageCircle, ChevronRight, Zap, Activity, Plus, Edit3, Download, Trash2, ChevronLeft } from 'lucide-react';
 import { activateOnKey } from '../ui/clickable';
 import type { LeadsData } from './useLeads';
 import type { WebhookSimulatorData } from './useWebhookSimulator';
@@ -16,7 +16,7 @@ interface CrmLeadsTabProps {
 
 /** Sub-aba Base de Leads: simulador (só agência), busca, filtros, tabela paginada e ações por lead. */
 export function CrmLeadsTab({ leadsData, simulator, profile, userRole, isAttendant, onOpenChat }: CrmLeadsTabProps) {
-  const { leads, searchLead, setSearchLead, filterTemp, setFilterTemp, filterStage, setFilterStage, filterOrigin, setFilterOrigin, leadPage, setLeadPage, leadsTotal, setIsLeadModalOpen, setEditingLead, leadsPerPage, handleDeleteLead, handleExportLeadsCsv, totalPages, paginatedLeads } = leadsData;
+  const { searchLead, setSearchLead, filterTemp, setFilterTemp, filterStage, setFilterStage, filterOrigin, setFilterOrigin, leadPage, setLeadPage, leadsTotal, setIsLeadModalOpen, setEditingLead, leadsPerPage, handleDeleteLead, handleExportLeadsCsv, totalPages, paginatedLeads } = leadsData;
   const { isSimulating, simulationStatus, handleRunSimulation } = simulator;
   const { handleOpenLeadProfile } = profile;
   return (

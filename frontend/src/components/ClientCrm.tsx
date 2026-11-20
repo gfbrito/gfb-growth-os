@@ -1,87 +1,32 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Users,
-  ShoppingBag,
-  RotateCcw,
-  Upload,
-  Search,
-  Filter,
-  CheckCircle,
-  ExternalLink,
-  MessageCircle,
-  FileSpreadsheet,
-  ArrowRight,
-  ChevronRight,
-  AlertCircle,
-  ShieldCheck,
-  Zap,
-  Activity,
-  Clock,
-  Database,
-  Globe,
-  Smartphone,
-  Tag,
-  RefreshCw,
-  Plus,
-  Edit3,
-  Download,
-  Trash2,
-  DollarSign,
-  Flame,
-  Sliders,
-  Bell,
-  Send,
-  Copy,
-  Check,
-  Gift,
-  Layers,
-  ChevronLeft,
-  Eye,
-  X,
-  Calendar,
-  CheckCheck,
-  Play,
-  Pause,
-  HelpCircle,
-  Smile,
-  Paperclip,
-  Mic,
-  TrendingUp,
-} from 'lucide-react';
-import type { CrmSubTab, Lead, SaleOrder, AutomationRule, SubscriptionItem, OperationalNotification } from '../types/crm';
-import { useCapabilities, ATTENDANT_HINT } from '../auth';
+import { useState, useEffect } from 'react';
 import { LeadFormModal } from './LeadFormModal';
 import { SaleModal } from './SaleModal';
 import { ClientWhatsApp } from './ClientWhatsApp';
 import { ConversionRulesView } from './ConversionRulesView';
-import { toast } from './ui/Toast';
-import { confirmDialog } from './ui/ConfirmDialog';
-import { activateOnKey } from './ui/clickable';
-import { DialogBehavior } from './ui/DialogBehavior';
 import { CrmBroadcasts } from './crm/CrmBroadcasts';
-import { CrmSettingsTab } from './crm/CrmSettingsTab';
-import { CrmSubscriptionsTab } from './crm/CrmSubscriptionsTab';
-import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
-import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
-import { CrmImportTab } from './crm/CrmImportTab';
+import { CrmHeader } from './crm/CrmHeader';
+import { CrmLeadsTab } from './crm/CrmLeadsTab';
 import { CrmProductsTab } from './crm/CrmProductsTab';
-import { useProducts } from './crm/useProducts';
 import { CrmSalesTab } from './crm/CrmSalesTab';
-import { useSales } from './crm/useSales';
 import { CrmRecoveryTab } from './crm/CrmRecoveryTab';
-import { useRecovery } from './crm/useRecovery';
 import { CrmAutomationsTab } from './crm/CrmAutomationsTab';
+import { CrmImportTab } from './crm/CrmImportTab';
+import { CrmSubscriptionsTab } from './crm/CrmSubscriptionsTab';
+import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
+import { CrmSettingsTab } from './crm/CrmSettingsTab';
+import { LeadProfileDrawer } from './crm/LeadProfileDrawer';
+import { useLeads } from './crm/useLeads';
+import { useLeadProfile } from './crm/useLeadProfile';
+import { useWebhookSimulator } from './crm/useWebhookSimulator';
+import { useProducts } from './crm/useProducts';
+import { useSales } from './crm/useSales';
+import { useRecovery } from './crm/useRecovery';
 import { useAutomations } from './crm/useAutomations';
 import { useCsvImport } from './crm/useCsvImport';
+import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { useCrmNotifications } from './crm/useCrmNotifications';
 import { useCrmSettings } from './crm/useCrmSettings';
-import { LeadProfileDrawer } from './crm/LeadProfileDrawer';
-import { CrmLeadsTab } from './crm/CrmLeadsTab';
-import { useLeads } from './crm/useLeads';
-import { useWebhookSimulator } from './crm/useWebhookSimulator';
-import { useLeadProfile } from './crm/useLeadProfile';
 import type { ClientCrmProps, CrmDataScope } from './crm/types';
-import { subTabTitles } from './crm/subTabTitles';
 import { getJson } from './crm/api';
 
 /**
@@ -104,14 +49,12 @@ function ClientCrmInner({
   const currentTab = subTab;
   // Atendente opera leads e vendas, mas não exclui, exporta, importa nem configura (IAM-2)
   const isAttendant = userRole === 'CLIENT_ATTENDANT';
-  const { isFullAccess } = useCapabilities();
 
   // Erro de carregamento visível (em vez de lista vazia) e gatilho de recarga
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   // Cada subaba carrega só os próprios dados (FE-3); troca rápida de filtro cancela a busca anterior.
   const reloadCrmData = () => setReloadKey((k) => k + 1);
-  const enc = encodeURIComponent(clientId);
   const onLoadError = (err: any) => {
     if (err?.name === 'AbortError') return;
     setLoadError(err?.message || 'Não foi possível carregar os dados.');
@@ -133,9 +76,6 @@ function ClientCrmInner({
   const simulator = useWebhookSimulator(clientId, reloadCrmData, profile);
   const { handleRunSimulation } = simulator;
 
-  // -------------------------------------------------------------
-  // LOAD DATA
-  // -------------------------------------------------------------
   // Toda troca de sub-aba (ou recarga) limpa o erro anterior, inclusive nas sub-abas sem carga própria.
   useEffect(() => {
     if (!clientId) return;
@@ -159,52 +99,12 @@ function ClientCrmInner({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {loadError && (
-        <div role="alert" style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#F87171', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <span>Não foi possível carregar os dados: {loadError}</span>
-          <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.75rem' }} onClick={() => { setLoadError(null); reloadCrmData(); }}>
-            Tentar de novo
-          </button>
-        </div>
-      )}
-
-      {/* Sub-Screen Header */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '18px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
-              {subTabTitles[currentTab]?.title || 'CRM'}
-            </h2>
-            <span className="badge badge-cyan" style={{ fontSize: '0.68rem', fontWeight: 700 }}>
-              {subTabTitles[currentTab]?.tag || 'CRM'}
-            </span>
-          </div>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
-            {subTabTitles[currentTab]?.desc || ''}
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            onClick={reloadCrmData}
-            className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <RefreshCw size={13} />
-            Atualizar Dados
-          </button>
-        </div>
-      </div>
+      <CrmHeader
+        currentTab={currentTab}
+        loadError={loadError}
+        onRetry={() => { setLoadError(null); reloadCrmData(); }}
+        onReload={reloadCrmData}
+      />
 
       {/* ======================================================== */}
       {/* SUB-TAB 1: BASE DE LEADS & RFM */}
@@ -228,9 +128,6 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {currentTab === 'recovery' && <CrmRecoveryTab recovery={recoveryData} onOpenChat={onOpenChat} />}
 
-      {/* ======================================================== */}
-      {/* SUB-TAB 5: AUTOMAÇÕES & RÉGUAS DE DISPARO */}
-      {/* ======================================================== */}
       {/* ======================================================== */}
       {/* SUB-TAB 5: AUTOMAÇÕES & RÉGUAS DE DISPARO */}
       {/* ======================================================== */}

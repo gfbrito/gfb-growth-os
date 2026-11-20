@@ -1,4 +1,4 @@
-import { CheckCircle, MessageCircle, Smartphone, RefreshCw, Check, X, CheckCheck, Smile, Paperclip, Mic } from 'lucide-react';
+import { CheckCircle, MessageCircle, Smartphone, RefreshCw, X, CheckCheck, Smile, Paperclip, Mic } from 'lucide-react';
 import { DialogBehavior } from '../ui/DialogBehavior';
 import { ATTENDANT_HINT } from '../../auth';
 import { formatWhatsAppText, getTriggerMeta, formatAutomationDate } from './automationFormat';

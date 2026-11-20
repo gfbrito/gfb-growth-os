@@ -1,4 +1,4 @@
-import { Upload, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { CsvImportData } from './useCsvImport';
 import type { ClientCrmProps } from './types';
 
