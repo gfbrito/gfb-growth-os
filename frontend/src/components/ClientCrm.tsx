@@ -3432,12 +3432,18 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [tokens, setTokens] = useState<{ kiwify: string; hotmart: string; eduzz: string }>({ kiwify: '', hotmart: '', eduzz: '' });
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [restricted, setRestricted] = useState(false);
 
   const load = (signal?: AbortSignal) => {
     setError(null);
     fetch(`/api/crm/webhooks?clientId=${encodeURIComponent(clientId)}`, { signal })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
+        // Só dono/administrador da agência vê a URL com o segredo (o backend recusa os demais)
+        if (res.status === 403) {
+          setRestricted(true);
+          return;
+        }
         if (!res.ok) throw new Error(data.error || 'Não foi possível carregar os webhooks.');
         setCfg(data);
       })
@@ -3523,6 +3529,14 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
     setCopied(key);
     setTimeout(() => setCopied(null), 2000);
   };
+
+  if (restricted) {
+    return (
+      <div className="glass-panel" style={{ padding: '16px 22px', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+        Os webhooks de venda (Kiwify, Hotmart, Eduzz) são configurados pela agência. Fale com o dono ou um administrador da agência para alterá-los.
+      </div>
+    );
+  }
 
   return (
     <div className="glass-panel" style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>

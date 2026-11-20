@@ -13,6 +13,7 @@ import { normalizePhoneE164 } from "../../utils/phone.js";
 import { identityService } from "../../services/identityService.js";
 import { recordSaleTx } from "./sales.service.js";
 import { brtMonthDay, salesPeriodStart } from "./salesPeriod.js";
+import { audit } from "../../utils/audit.js";
 
 const CSV_MAX_ROWS_PER_REQUEST = 1000;
 
@@ -68,6 +69,16 @@ function isAttendant(req: Request): boolean {
 function denyAttendant(req: Request, res: Response, what: string): boolean {
   if (!isAttendant(req)) return false;
   res.status(403).json({ error: `Atendentes não podem ${what}.`, code: "ATTENDANT_DENIED" });
+  return true;
+}
+
+/**
+ * Configuração dos webhooks de venda (URL com segredo e tokens das plataformas):
+ * só OWNER/ADMIN. Com o segredo e um token cadastrado, quem tiver os dois forja vendas.
+ */
+function denyNotFullAccess(req: Request, res: Response, what: string): boolean {
+  if (isFullAccess(req)) return false;
+  res.status(403).json({ error: `Somente o dono ou um administrador da agência pode ${what}.`, code: "FULL_ACCESS_REQUIRED" });
   return true;
 }
 
@@ -766,31 +777,33 @@ async function webhookConfigFor(clientId: string, regenerate: boolean) {
 
 /** GET /api/crm/webhooks?clientId= — URLs (gera o segredo na primeira vez) e quais tokens estão cadastrados. */
 export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
-  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  if (denyNotFullAccess(req, res, "ver a configuração dos webhooks de venda")) return;
   const clientId = getEffectiveClientId(req);
   const cfg = clientId ? await webhookConfigFor(clientId, false) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
   }
+  audit("webhook.secret.read", { userId: (req.user as any)?.id ?? null, clientId });
   res.json(cfg);
 }
 
 /** POST /api/crm/webhooks/regenerate — troca o segredo; as URLs antigas param de funcionar na hora. */
 export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
-  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  if (denyNotFullAccess(req, res, "gerar um novo segredo de webhook")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
   const cfg = clientId ? await webhookConfigFor(clientId, true) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
   }
+  audit("webhook.secret.regenerated", { userId: (req.user as any)?.id ?? null, clientId });
   res.json({ success: true, ...cfg });
 }
 
 /** PATCH /api/crm/webhooks — grava os tokens oficiais (texto vazio apaga). Nunca devolve o token. */
 export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
-  if (denyAttendant(req, res, "acessar a configuração de webhooks")) return;
+  if (denyNotFullAccess(req, res, "cadastrar os tokens dos webhooks de venda")) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
   const exists = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } }) : null;
   if (!exists) {
@@ -817,7 +830,10 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
     }
     data[col] = t || null;
   }
-  if (Object.keys(data).length > 0) await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+  if (Object.keys(data).length > 0) {
+    await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+    audit("webhook.tokens.updated", { userId: (req.user as any)?.id ?? null, clientId, platforms: Object.keys(data) });
+  }
   const cfg = await webhookConfigFor(clientId, false);
   res.json({ success: true, ...cfg });
 }
