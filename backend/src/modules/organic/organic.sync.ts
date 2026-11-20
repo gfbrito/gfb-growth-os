@@ -45,6 +45,7 @@ import type {
   SyncCheck,
 } from "./organic.domain.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 
 export type { SyncCheck } from "./organic.domain.js";
 
@@ -1529,6 +1530,7 @@ const msOf = (v: string | Date | null | undefined): number | null => {
 async function tick(): Promise<void> {
   if (tickRunning) return;
   tickRunning = true;
+  beatStart("instagram");
   try {
     const clientes = await prisma.client.findMany({
       where: { isActive: true, AND: [{ metaToken: { not: null } }, { NOT: { metaToken: "" } }] },
@@ -1580,7 +1582,9 @@ async function tick(): Promise<void> {
         await new Promise((r) => setTimeout(r, BETWEEN_ACCOUNTS_MS));
       }
     }
+    beatOk("instagram");
   } catch (err) {
+    beatFail("instagram", errMsg(err));
     logger.error({ err: errMsg(err) }, "Erro no agendador do Instagram");
   } finally {
     tickRunning = false;
@@ -1591,6 +1595,8 @@ async function tick(): Promise<void> {
 export function startOrganicSyncScheduler(): void {
   if (schedulerStarted) return;
   schedulerStarted = true;
+  // Backfill no boot + carga completa de contas grandes: só é "preso" depois de 3 h
+  registerScheduler("instagram", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS + 10 * 60_000, maxRunMs: 3 * 3600_000 });
   void (async () => {
     await prisma.organicStore
       .updateMany({ where: { syncStatus: "RUNNING" }, data: { syncStatus: "ERROR", syncStage: null, lastError: "Interrompida (servidor reiniciado)" } })

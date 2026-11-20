@@ -114,9 +114,14 @@ async function runCharacterizationTests() {
   console.log("✅ Todos os Testes de Caracterização passaram com 100% de integridade!\n");
 }
 
-runCharacterizationTests()
-  .catch((err) => {
-    console.error("❌ Falha nos Testes de Caracterização:", err);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+// Grava no banco (clientId fixo): só roda com ALLOW_DB_TESTS=1 e um DATABASE_URL de teste (npm run test:db).
+if (process.env.ALLOW_DB_TESTS !== "1") {
+  console.log("⏭ characterization.test.ts grava no Postgres: defina ALLOW_DB_TESTS=1 (e um DATABASE_URL de teste) para executar.");
+} else {
+  runCharacterizationTests()
+    .catch((err) => {
+      console.error("❌ Falha nos Testes de Caracterização:", err);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

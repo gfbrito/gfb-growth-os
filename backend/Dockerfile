@@ -3,7 +3,7 @@
 # Multi-stage build for minimal image size and maximum security
 # ==============================================================================
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -20,14 +20,16 @@ RUN npm ci
 # Copia código-fonte
 COPY . .
 
-# Gera Prisma Client e compila TypeScript
+# Gera Prisma Client, roda os testes puros (sem banco, sem rede) e compila TypeScript.
+# Teste quebrado = build quebrado = nada vai para produção. O build exclui *.test.ts (tsconfig.build.json).
 RUN npx prisma generate
+RUN npm test
 RUN npm run build
 
 # ==============================================================================
 # Runner Stage
 # ==============================================================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 

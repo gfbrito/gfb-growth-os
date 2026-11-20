@@ -12,6 +12,7 @@ import { env } from "../../config/env.js";
 import { logger } from "../../utils/logger.js";
 import type { TokenStatusRow } from "./organic.domain.js";
 import { getTokenStatus } from "./organic.repo.js";
+import { alertMetaTokenInvalid } from "../ops/alertOps.js";
 
 /** Configurable via META_GRAPH_API_VERSION (default v22.0; see config/env.ts). */
 export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION || "v22.0";
@@ -248,6 +249,7 @@ export const TOKEN_INVALID_MESSAGE = "Token da Meta inválido ou revogado";
 /** Records an invalid token for every IG account of the client and flags Client.metaTokenValid=false. */
 export async function markTokenInvalid(clientId: string, reason: string): Promise<void> {
   const error = redact(reason).slice(0, 500);
+  void alertMetaTokenInvalid(clientId, "orgânico");
   await prisma.organicStore
     .updateMany({ where: { clientId }, data: { tokenIsValid: false, tokenError: error, tokenCheckedAt: new Date() } })
     .catch((err) => logger.warn({ clientId, err: redact(String(err?.message || err)) }, "Falha ao gravar token inválido"));

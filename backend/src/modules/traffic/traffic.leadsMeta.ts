@@ -19,6 +19,7 @@ import { ADS_GRAPH_VERSION, adsGetAll, AdsGraphError, isRateLimitCode, redactTok
 import { STAGE_META_EVENT } from "./traffic.stages.js";
 import type { LeadStage, MetaEventName, MetaEnvioStatus, LeadsDatasetTesteResponse, LeadsMetaStatusResponse } from "./traffic.types.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 
 const GRAPH_ORIGIN = "https://graph.facebook.com";
 const CALL_TIMEOUT_MS = 30_000;
@@ -522,6 +523,7 @@ let ticking = false;
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
+  beatStart("leads-meta");
   try {
     const clients = await prisma.adsLeadStageEvent.findMany({
       where: dueWhere(new Date()),
@@ -530,7 +532,9 @@ async function tick(): Promise<void> {
       take: 200,
     });
     for (const c of clients) await runClient(c.clientId);
+    beatOk("leads-meta");
   } catch (err) {
+    beatFail("leads-meta", err);
     logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "Leads→Meta: falha no ciclo");
   } finally {
     ticking = false;
@@ -542,6 +546,7 @@ export function startLeadsMetaSender(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.LEADS_META_SENDER_DISABLED === "1") return;
   started = true;
+  registerScheduler("leads-meta", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 15 * 60_000 });
   const first = trackTimer(setTimeout(() => {
     void tick();
     const iv = trackTimer(setInterval(() => void tick(), TICK_MS));

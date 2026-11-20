@@ -117,10 +117,21 @@ async function resolveAccess(
   return { ok: true, access: list.map((a) => ({ clientId: a.clientId, modules: sanitizeModules(a.modules) })) };
 }
 
-/** Converte o campo legado clientId (um cliente, tudo liberado) em lista de acessos. */
-function legacyAccess(clientId: string | null | undefined): AccessInput | undefined {
+/**
+ * Preset de módulos de um usuário de cliente novo (CS-7, IAM-9): só o que está pronto para o
+ * cliente ver. Mídia, Visão geral e Relatórios (fictícios) e CRM/WhatsApp (dormentes) ficam de
+ * fora; liberar é marcar na tela de Usuários. COLLABORATOR (atendente) não recebe Tarefas, que o
+ * backend sempre nega para ele (IAM-11). Mesmo default do schema (client_members.modules).
+ */
+export const CLIENT_DEFAULT_MODULES: AccessKey[] = ["organic", "traffic", "tasks"];
+export const COLLABORATOR_DEFAULT_MODULES: AccessKey[] = ["organic", "traffic"];
+
+/** Converte o campo legado clientId (um cliente) em lista de acessos com o preset do perfil. */
+function legacyAccess(clientId: string | null | undefined, role: UserRole): AccessInput | undefined {
   if (clientId === undefined) return undefined;
-  return clientId ? [{ clientId, modules: [...MODULE_KEYS] }] : [];
+  const modules =
+    role === UserRole.CLIENT ? CLIENT_DEFAULT_MODULES : role === UserRole.COLLABORATOR ? COLLABORATOR_DEFAULT_MODULES : [...MODULE_KEYS];
+  return clientId ? [{ clientId, modules: [...modules] }] : [];
 }
 
 router.use("/api/admin/users", requireUserManager);
@@ -174,7 +185,7 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     res.status(403).json({ error: "Você não pode criar usuários com esse perfil" });
     return;
   }
-  const resolved = await resolveAccess(role, data.access ?? legacyAccess(data.clientId), orgId);
+  const resolved = await resolveAccess(role, data.access ?? legacyAccess(data.clientId, role), orgId);
   if (!resolved.ok) {
     res.status(400).json({ error: resolved.error });
     return;
@@ -277,7 +288,7 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
   }
 
   // Acessos por cliente/módulo: só regrava quando veio lista nova ou o perfil mudou
-  const requested = data.access ?? legacyAccess(data.clientId);
+  const requested = data.access ?? legacyAccess(data.clientId, newRole);
   const roleChanged = data.role !== undefined && newRole !== membership.role;
   let accessToSet: AccessInput | undefined = undefined; // undefined = não mexer
   if (requested !== undefined || roleChanged) {

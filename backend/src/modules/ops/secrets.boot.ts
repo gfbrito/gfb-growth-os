@@ -1,0 +1,103 @@
+/**
+ * Checagem de boot da criptografia de segredos (P1-14).
+ *
+ * - Chave com formato inválido → não sobe.
+ * - Produção sem APP_ENCRYPTION_KEY e com valor cifrado no banco → não sobe (nada funcionaria).
+ * - Produção sem chave e sem nada cifrado → sobe com aviso (segredos em texto puro).
+ * - Chave presente mas não decifra um valor do banco (chave trocada) → não sobe.
+ * - Chave presente e ainda há texto puro → aviso para rodar scripts/encrypt-secrets.mjs.
+ */
+import { prismaBase } from "../../services/prisma.js";
+import { decryptSecret, encryptionKey, ENC_PREFIX, SecretKeyError } from "../../utils/crypto.js";
+import { logger } from "../../utils/logger.js";
+
+export interface SecretsInventory {
+  encrypted: number;
+  plaintext: number;
+  /** Um valor cifrado qualquer, para provar que a chave decifra. */
+  sample: string | null;
+}
+
+export type BootDecision = { level: "ok" | "warn" | "fatal"; message: string };
+
+/** Decisão pura (testada em secrets.boot.test.ts). */
+export function secretsBootDecision(p: {
+  production: boolean;
+  keyError: string | null;
+  hasKey: boolean;
+  inv: SecretsInventory | null;
+  sampleOk: boolean | null;
+}): BootDecision {
+  if (p.keyError) return { level: "fatal", message: p.keyError };
+  if (!p.inv) {
+    return { level: "warn", message: "Não foi possível conferir os segredos no banco no boot (banco indisponível?)" };
+  }
+  if (!p.hasKey) {
+    if (p.inv.encrypted > 0) {
+      const message = `Há ${p.inv.encrypted} segredo(s) cifrado(s) no banco e APP_ENCRYPTION_KEY não está definida`;
+      return { level: p.production ? "fatal" : "warn", message };
+    }
+    return p.production
+      ? { level: "warn", message: "APP_ENCRYPTION_KEY não definida: tokens e senhas ficam em texto puro no banco (P1-14)" }
+      : { level: "ok", message: "Sem APP_ENCRYPTION_KEY (dev): segredos em texto puro" };
+  }
+  if (p.sampleOk === false) return { level: "fatal", message: "APP_ENCRYPTION_KEY não decifra os segredos do banco (chave trocada?)" };
+  if (p.inv.plaintext > 0) {
+    return { level: "warn", message: `${p.inv.plaintext} segredo(s) ainda em texto puro: rode node scripts/encrypt-secrets.mjs` };
+  }
+  return { level: "ok", message: "Segredos cifrados em repouso" };
+}
+
+/** Conta valores cifrados e em texto puro nas colunas de segredo (SQL cru: lê o que está gravado). */
+export async function secretsInventory(): Promise<SecretsInventory> {
+  const like = `${ENC_PREFIX}%`;
+  const rows = await prismaBase.$queryRaw<Array<{ enc: bigint; plain: bigint; sample: string | null }>>`
+    WITH v AS (
+      SELECT meta_token AS s FROM clients WHERE meta_token IS NOT NULL AND meta_token <> ''
+      UNION ALL SELECT capi_token FROM client_pixels WHERE capi_token <> ''
+      UNION ALL SELECT secret FROM launch_webhooks WHERE secret <> ''
+      UNION ALL SELECT value->>'token' FROM app_settings WHERE coalesce(value->>'token', '') <> ''
+      UNION ALL SELECT value->>'pass' FROM app_settings WHERE coalesce(value->>'pass', '') <> ''
+    )
+    SELECT count(*) FILTER (WHERE s LIKE ${like}) AS enc,
+           count(*) FILTER (WHERE s NOT LIKE ${like}) AS plain,
+           (SELECT s FROM v WHERE s LIKE ${like} LIMIT 1) AS sample
+    FROM v`;
+  const r = rows[0];
+  return { encrypted: Number(r?.enc ?? 0), plaintext: Number(r?.plain ?? 0), sample: r?.sample ?? null };
+}
+
+/** Roda no boot (server.ts). Devolve false se o processo NÃO deve subir. */
+export async function checkSecretsAtBoot(): Promise<boolean> {
+  let keyError: string | null = null;
+  let key: Buffer | null = null;
+  try {
+    key = encryptionKey();
+  } catch (err) {
+    keyError = (err as Error).message;
+  }
+  let inv: SecretsInventory | null = null;
+  if (!keyError) {
+    try {
+      inv = await secretsInventory();
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.message }, "Segredos: falha ao inventariar no boot");
+    }
+  }
+  let sampleOk: boolean | null = null;
+  if (key && inv?.sample) {
+    try {
+      decryptSecret(inv.sample, key);
+      sampleOk = true;
+    } catch (err) {
+      if (!(err instanceof SecretKeyError)) throw err;
+      sampleOk = false;
+    }
+  }
+  const d = secretsBootDecision({ production: process.env.NODE_ENV === "production", keyError, hasKey: !!key, inv, sampleOk });
+  const info = { encrypted: inv?.encrypted, plaintext: inv?.plaintext };
+  if (d.level === "fatal") logger.fatal(info, `Segredos: ${d.message}. Encerrando.`);
+  else if (d.level === "warn") logger.warn(info, `Segredos: ${d.message}`);
+  else logger.info(info, `Segredos: ${d.message}`);
+  return d.level !== "fatal";
+}
