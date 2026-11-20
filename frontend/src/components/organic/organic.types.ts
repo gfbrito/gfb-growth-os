@@ -166,6 +166,7 @@ export interface StoriesResponse {
   periodo: PeriodoInfo;
   sequencias: StorySequencia[];            // newest day first
   total: number; comMetricas: number;
+  retencaoMediaPct: number | null; sequenciasRetencao: number;   // média das sequências do período (último ÷ primeiro)
   historicoDesde: string | null;           // first BRT date with stored stories
   ultimaColeta: string | null;             // lastStoriesSyncAt ISO
 }
@@ -230,7 +231,7 @@ export interface DesempenhoResponse {
 export interface BoletimExtras {
   topAlcance: PostDTO[];
   reels: { n: number; viewsTotal: number | null; tempoMedioAssistidoS: number | null; maisViews: PostDTO | null } | null;
-  stories: { n: number; alcanceMedio: number | null; saidaPct: number | null } | null;
+  stories: { n: number; alcanceMedio: number | null; saidaPct: number | null; retencaoPct: number | null; sequenciasRetencao: number } | null;
   melhorHorario: { descricao: string; n: number } | null;
   avisos: string[];
 }

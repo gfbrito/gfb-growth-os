@@ -21,7 +21,7 @@ import type {
   BoletimStoriesResumo,
 } from "./organic.types.js";
 import { addDays, brtDate, brtParts, diffDays, median, quantile, round, fmtDate } from "./organic.metrics.js";
-import { ROTULO_FORMATO } from "./organic.dto.js";
+import { ROTULO_FORMATO, retencaoMediaStories, toStorySequencias } from "./organic.dto.js";
 
 export const IDADE_MINIMA_H = 72;
 export const IDADE_MINIMA_REELS_H = 168;
@@ -50,9 +50,10 @@ export function resumoReels(posts: PostDTO[]): BoletimReelsResumo | null {
   };
 }
 
-/** Resumo dos Stories do período: alcance médio e taxa de saída (toques de saída ÷ navegação). */
+/** Resumo dos Stories do período: alcance médio, taxa de saída (toques de saída ÷ navegação) e retenção média das sequências (último ÷ primeiro). */
 export function resumoStories(stories: StoryRow[]): BoletimStoriesResumo | null {
   if (!stories.length) return null;
+  const ret = retencaoMediaStories(toStorySequencias(stories));
   const alc = stories.map((s) => s.reach).filter((x): x is number => x != null);
   const nav = soma(stories.filter((s) => s.navigationTotal != null && s.tapExit != null).map((s) => s.navigationTotal));
   const saida = soma(stories.filter((s) => s.navigationTotal != null && s.tapExit != null).map((s) => s.tapExit));
@@ -60,6 +61,8 @@ export function resumoStories(stories: StoryRow[]): BoletimStoriesResumo | null 
     n: stories.length,
     alcanceMedio: alc.length ? Math.round(alc.reduce((a, b) => a + b, 0) / alc.length) : null,
     saidaPct: nav != null && nav > 0 && saida != null ? round((saida / nav) * 100, 1) : null,
+    retencaoPct: ret.pct,
+    sequenciasRetencao: ret.sequencias,
   };
 }
 

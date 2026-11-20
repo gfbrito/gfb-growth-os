@@ -239,6 +239,20 @@ export async function sumInsightsByDay(
   return rows.map((r) => ({ date: day(r.date)!, ...sums(r) }));
 }
 
+/** Soma por mês (YYYY-MM) e campanha; base do histórico mensal por tipo de resultado. */
+export async function sumInsightsByMonthCampaign(
+  clientId: string,
+  adAccountId: string,
+  since: string,
+  until: string
+): Promise<Array<{ month: string; campaignId: string; sums: Sums }>> {
+  const rows = await prisma.$queryRaw<any[]>`
+    SELECT to_char(date, 'YYYY-MM') AS month, campaign_id, ${SUM_SQL} FROM ads_insights_daily
+    WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId} AND date BETWEEN ${ds(since)}::date AND ${ds(until)}::date
+    GROUP BY 1, 2 ORDER BY 1, 2`;
+  return rows.map((r) => ({ month: String(r.month), campaignId: String(r.campaign_id), sums: sums(r) }));
+}
+
 export async function sumInsightsBy(
   clientId: string,
   adAccountId: string,

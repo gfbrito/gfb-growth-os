@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {
   resolvePeriodo, resolveLeadsPeriodo, gammaP, gammaPInv, chi2Quantile, poissonInterval, costBand, wilson, campaignResultType, primaryResultType,
   metricasLinha, emptySums, addInto, sumAll, decompose, resultadoInfo, ritmo, groupGaps, projectMonth, classifyFatigue, mapStatus, metric,
-  costPerResult, resultsOf, buildDaily,
+  costPerResult, resultsOf, buildDaily, splitMonthlyByType, firstFullMonth,
 } from "./traffic.metrics.js";
 import type { FatigueDay } from "./traffic.metrics.js";
 import { evaluateAlerts } from "./traffic.alerts.js";
@@ -331,4 +331,46 @@ test("CSV: BOM, ; e neutralização de fórmulas", () => {
   const out = toCsv(["A", "B"], [["1", "=x"]]);
   assert.ok(out.startsWith(CSV_BOM));
   assert.equal(out, `${CSV_BOM}A;B\r\n1;'=x\r\n`);
+});
+
+// ---------- ADS-5: histórico mensal por tipo ----------
+test("splitMonthlyByType separa o custo por tipo de resultado em cada mês", () => {
+  const mk = (o: Partial<ReturnType<typeof emptySums>>) => ({ ...emptySums(), ...o });
+  const rows = [
+    { month: "2026-10", campaignId: "L", sums: mk({ spend: 300, leads: 30 }) },
+    { month: "2026-10", campaignId: "M", sums: mk({ spend: 200, messages: 10 }) },
+    { month: "2026-10", campaignId: "R", sums: mk({ spend: 100, reach: 50000 }) },
+    { month: "2026-11", campaignId: "L", sums: mk({ spend: 100, leads: 5 }) },
+    { month: "2026-11", campaignId: "X", sums: mk({ spend: 90, purchases: 3 }) }, // sem tipo conhecido: pelas somas
+  ];
+  const tipos: Record<string, any> = { L: "leads", M: "mensagens", R: "alcance" };
+  const out = splitMonthlyByType(rows, (id) => tipos[id]);
+  const out10 = out.get("2026-10")!;
+  assert.deepEqual(out10.map((x) => x.tipo), ["leads", "mensagens", "alcance"]);
+  assert.equal(out10[0].custo, 10);
+  assert.equal(out10[1].custo, 20);
+  assert.equal(out10[2].custo, 2); // por mil alcançadas
+  const out11 = out.get("2026-11")!;
+  assert.equal(out11.find((x) => x.tipo === "leads")!.custo, 20);
+  const compras = out11.find((x) => x.tipo === "compras")!;
+  assert.equal(compras.resultados, 3);
+  assert.equal(compras.custo, 30);
+});
+
+test("splitMonthlyByType: tipo sem resultado fica com custo nulo e campanha sem gasto não conta", () => {
+  const rows = [
+    { month: "2026-10", campaignId: "L", sums: { ...emptySums(), spend: 50, leads: 0 } },
+    { month: "2026-10", campaignId: "Z", sums: emptySums() },
+  ];
+  const out = splitMonthlyByType(rows, () => "leads").get("2026-10")!;
+  assert.equal(out.length, 1);
+  assert.equal(out[0].custo, null);
+  assert.equal(out[0].campanhas, 1);
+});
+
+test("firstFullMonth: mês parcial no início da cobertura fica de fora", () => {
+  assert.equal(firstFullMonth("2026-08-22"), "2026-09");
+  assert.equal(firstFullMonth("2026-08-01"), "2026-08");
+  assert.equal(firstFullMonth("2026-12-15"), "2027-01");
+  assert.equal(firstFullMonth(null), null);
 });
