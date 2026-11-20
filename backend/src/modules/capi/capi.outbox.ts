@@ -107,6 +107,12 @@ export class DatasetBreaker {
 
 export const capiBreaker = new DatasetBreaker();
 
+/** Ciclo do event_id "wa_<leadId>_<ruleId>_<ciclo>". Pura. */
+export function cycleFromConversionEventId(eventId: string): number | null {
+  const m = /_(\d{1,6})$/.exec(eventId || "");
+  return m ? Number(m[1]) : null;
+}
+
 // ---------------------------------------------------------------------------
 // Resultado → origem
 // ---------------------------------------------------------------------------
@@ -124,11 +130,20 @@ async function reflectOnSource(rows: Array<{ source: string; sourceId: string }>
       data: { capiStatus: status, ...(traceId ? { fbTraceId: traceId } : {}), ...(reason ? { capiResponse: { error: reason } } : {}) },
     });
   const convs = by("CONVERSION");
-  if (convs.length && status !== "PENDING")
+  if (convs.length && status !== "PENDING") {
     await prisma.conversionAuditLog.updateMany({
       where: { id: { in: convs } },
       data: { status: status === "SENT" ? "DELIVERED" : status === "NOT_SENT" ? "NOT_SENT" : "ERROR", ...(reason ? { reason } : {}) },
     });
+    // Conversão que não chegou à Meta libera a trava lead+regra+ciclo: pode sair de novo (TRK-6)
+    if (status === "FAILED" || status === "NOT_SENT") {
+      const logs = await prisma.conversionAuditLog.findMany({ where: { id: { in: convs } }, select: { leadId: true, ruleId: true, eventId: true } });
+      for (const l of logs) {
+        const cycle = cycleFromConversionEventId(l.eventId);
+        if (l.ruleId && cycle !== null) await prisma.dispatchedRule.deleteMany({ where: { leadId: l.leadId, ruleId: l.ruleId, cycle } });
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

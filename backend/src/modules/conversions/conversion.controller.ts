@@ -22,6 +22,7 @@ import { identityService } from "../../services/identityService.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
 import { centsToBigInt } from "../../utils/money.js";
 import { recordSaleTx } from "../crm/sales.service.js";
+import { resolveMetaTarget, describeMetaTargets } from "../capi/metaTarget.js";
 
 /**
  * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
@@ -78,6 +79,8 @@ export async function listConversionRules(req: Request, res: Response): Promise<
       wabaAccountId: client.wabaAccountId,
       wabaDatasetId: client.wabaDatasetId,
       stages: client.stages && client.stages.length > 0 ? client.stages : DEFAULT_STAGES,
+      // Alvo da Meta resolvido (sem token): mostra por que o modo real está ou não liberado (SA-6)
+      metaTargets: await describeMetaTargets(client.id),
     },
   });
 }
@@ -366,12 +369,26 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
       res.status(403).json({ error: "Apenas a agência (MASTER_AGENCY) pode alternar o Modo Simulação." });
       return;
     }
-    data.simulationMode = simulationMode;
+    // Modo real só com alvo da Meta resolvido (pixel ou WABA com token do cliente): BUG-1, DRIFT-12
+    if (simulationMode === false) {
+      const [web, waba] = await Promise.all([resolveMetaTarget(client.id, "web"), resolveMetaTarget(client.id, "waba")]);
+      if (!web.ok && !waba.ok) {
+        res.status(409).json({ error: `Não dá para sair do modo simulação: ${web.reason} ${waba.reason}`.trim(), code: "META_TARGET_MISSING" });
+        return;
+      }
+    }
+    data.simulationMode = Boolean(simulationMode);
   }
 
   if (conversionTrackingEnabled !== undefined) data.conversionTrackingEnabled = conversionTrackingEnabled;
   if (wabaAccountId !== undefined) data.wabaAccountId = wabaAccountId;
   if (wabaDatasetId !== undefined) data.wabaDatasetId = wabaDatasetId;
+
+  // Quem mudou o quê (AUTO-7)
+  const audits = (["businessType", "simulationMode", "conversionTrackingEnabled", "wabaAccountId", "wabaDatasetId"] as const)
+    .filter((f) => data[f] !== undefined && String(data[f]) !== String((client as any)[f]))
+    .map((f) => ({ clientId: client.id, userId: req.user?.id ?? null, userName: req.user?.name ?? null, field: f, before: (client as any)[f] === null ? null : String((client as any)[f]), after: data[f] === null ? null : String(data[f]) }));
+  if (audits.length) await prisma.conversionConfigAudit.createMany({ data: audits });
 
   // Todas as validações acontecem antes de qualquer escrita; grava tudo de uma vez
   const updated =

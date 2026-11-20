@@ -20,6 +20,26 @@ import {
   createDefaultLocalBusinessRules,
 } from "./conversion.types.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
+import { parseBRL, MAX_AMOUNT_CENTS } from "../../utils/money.js";
+
+/**
+ * Valor em reais citado na mensagem ("R$ 1.500,00", "R$ 150.00", "1.500 reais", "fechado por 250 reais").
+ * Usa o parser BRL único (BUG-11): "1.500 reais" = R$ 1.500 (antes R$ 1,50); "R$ 150.00" = R$ 150 (antes R$ 15.000).
+ */
+export function extractMoneyFromText(text: string): bigint | null {
+  if (!text) return null;
+  const patterns = [/R\$\s*([\d.,]+)/i, /([\d.,]*\d)\s*(?:reais|real)\b/i];
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (!m || !m[1]) continue;
+    const n = parseBRL(m[1].replace(/[.,]$/, ""));
+    if (n !== null && n > 0) {
+      const cents = BigInt(Math.round(n * 100));
+      if (cents <= MAX_AMOUNT_CENTS) return cents;
+    }
+  }
+  return null;
+}
 
 // ==========================================
 // Helpers de persistência (regras, unicidade, fila)
@@ -166,6 +186,9 @@ async function queueForReview(
     simulated: boolean;
   }
 ): Promise<void> {
+  // Uma mensagem repetida não cria outro item igual na fila (BUG-13): um PENDING por lead + regra
+  const open = await prisma.conversionReviewQueueItem.findFirst({ where: { clientId: item.clientId, leadId: item.leadId, ruleId: item.ruleId, status: "PENDING" }, select: { id: true } });
+  if (open) return;
   await prisma.$transaction([
     prisma.conversionReviewQueueItem.create({ data: { ...item } }),
     prisma.conversionAuditLog.create({
@@ -189,6 +212,16 @@ async function queueForReview(
   ]);
 }
 
+/** Envia pela fila; se a gravação falhar, libera a trava lead+regra+ciclo para não perder a conversão (TRK-6). */
+async function dispatchOrRelease(p: Parameters<typeof conversionRouterService.routeAndDispatch>[0]) {
+  try {
+    return await conversionRouterService.routeAndDispatch(p);
+  } catch (err) {
+    await prisma.dispatchedRule.deleteMany({ where: { leadId: p.lead.id, ruleId: p.rule.id, cycle: p.cycle } }).catch(() => undefined);
+    throw err;
+  }
+}
+
 export interface RuleEvaluationResult {
   ruleId: string;
   ruleName: string;
@@ -206,25 +239,7 @@ export class RuleEngineService {
    * Extrai valor monetário em centavos do texto da mensagem (ex: "R$ 150,00", "250 reais", "valor de 1200")
    */
   public extractMonetaryValueCents(text: string): bigint | null {
-    if (!text) return null;
-
-    // Padrão 1: R$ 1.500,00 ou R$ 150,00 ou R$ 150
-    const brlMatch = text.match(/R\$\s*([\d\.,]+)/i);
-    if (brlMatch && brlMatch[1]) {
-      const clean = brlMatch[1].replace(/\./g, "").replace(",", ".");
-      const num = parseFloat(clean);
-      if (!isNaN(num) && num > 0) return BigInt(Math.round(num * 100));
-    }
-
-    // Padrão 2: 150 reais ou 1500 reais
-    const reaisMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:reais|real)/i);
-    if (reaisMatch && reaisMatch[1]) {
-      const clean = reaisMatch[1].replace(",", ".");
-      const num = parseFloat(clean);
-      if (!isNaN(num) && num > 0) return BigInt(Math.round(num * 100));
-    }
-
-    return null;
+    return extractMoneyFromText(text);
   }
 
   /**
@@ -294,8 +309,9 @@ export class RuleEngineService {
       // 3. Camada 1: Pré-filtro barato por palavras-chave
       let passesKeywordFilter = false;
       if (rule.keywords.length === 0) {
-        // Regra de primeira mensagem dispara se for o primeiro contato do lead
-        passesKeywordFilter = lead.purchaseCount === 0;
+        // Regra de "primeira mensagem": a trava lead+regra+ciclo (acima) já garante que só a primeira
+        // mensagem do ciclo passa; não depende de o lead já ter comprado (BUG-13).
+        passesKeywordFilter = true;
       } else {
         const textLower = messageText.toLowerCase();
         passesKeywordFilter = rule.keywords.some((kw) => textLower.includes(kw.toLowerCase()));
@@ -418,13 +434,7 @@ export class RuleEngineService {
 
       // 7. Disparo via Roteador de Envio
       if (rule.metaEvent !== "NONE") {
-        const dispatchResult = await conversionRouterService.routeAndDispatch({
-          client,
-          lead,
-          rule,
-          cycle,
-          amountCents: finalValueCents,
-        });
+        const dispatchResult = await dispatchOrRelease({ client, lead, rule, cycle, amountCents: finalValueCents });
 
         // Se a regra encerra o ciclo de atendimento, avançar o ciclo do lead
         if (rule.closesCycle) {
@@ -434,7 +444,7 @@ export class RuleEngineService {
         results.push({
           ruleId: rule.id,
           ruleName: rule.name,
-          triggered: dispatchResult.delivered || dispatchResult.simulated,
+          triggered: dispatchResult.queued || dispatchResult.delivered || dispatchResult.simulated,
           metaEvent: rule.metaEvent,
           amountCents: finalValueCents,
           reason: dispatchResult.reason,
@@ -557,13 +567,7 @@ export class RuleEngineService {
 
     // Disparo pelo roteador
     if (primaryRule.metaEvent !== "NONE") {
-      const dispatchResult = await conversionRouterService.routeAndDispatch({
-        client,
-        lead,
-        rule: primaryRule,
-        cycle,
-        amountCents: finalValueCents,
-      });
+      const dispatchResult = await dispatchOrRelease({ client, lead, rule: primaryRule, cycle, amountCents: finalValueCents });
 
       if (primaryRule.closesCycle) {
         await persistLeadCycle(lead, cycle + 1);
@@ -572,7 +576,7 @@ export class RuleEngineService {
       return {
         ruleId: primaryRule.id,
         ruleName: primaryRule.name,
-        triggered: dispatchResult.delivered || dispatchResult.simulated,
+        triggered: dispatchResult.queued || dispatchResult.delivered || dispatchResult.simulated,
         metaEvent: primaryRule.metaEvent,
         amountCents: finalValueCents,
         reason: dispatchResult.reason,

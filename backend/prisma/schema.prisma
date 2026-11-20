@@ -850,6 +850,21 @@ model ConversionReviewQueueItem {
   @@map("conversion_review_queue")
 }
 
+/// Quem mudou o quê na configuração de conversões do cliente (AUTO-7): modo simulação, rastreamento, tipo de negócio, WABA.
+model ConversionConfigAudit {
+  id        String   @id @default(cuid())
+  clientId  String   @map("client_id")
+  userId    String?  @map("user_id")
+  userName  String?  @map("user_name")
+  field     String
+  before    String?
+  after     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([clientId, createdAt])
+  @@map("conversion_config_audits")
+}
+
 /// Antigo mockDb.dispatchedRuleTracker (Set) — restrição única leadId+ruleId+cycle.
 model DispatchedRule {
   leadId    String   @map("lead_id")

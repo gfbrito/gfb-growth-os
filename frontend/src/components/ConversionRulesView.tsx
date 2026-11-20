@@ -147,7 +147,8 @@ export function ConversionRulesView({
         headers: { 'Content-Type': 'application/json', 'X-User-Role': userRole },
         body: JSON.stringify({ clientId, simulationMode: nextVal }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Não foi possível alterar o modo simulação.');
       if (data.success) {
         setClientData((prev: any) => ({ ...prev, simulationMode: nextVal }));
         showToast(`Modo Simulação ${nextVal ? 'ativado' : 'desativado'}!`);
@@ -466,6 +467,13 @@ export function ConversionRulesView({
               {!isAgency && <Lock size={12} />}
               {clientData?.simulationMode ? 'LIGADO (SEGURO)' : 'PRODUÇÃO REAL'}
             </button>
+            {clientData?.metaTargets && (
+              <span style={{ fontSize: '0.7rem', color: '#94a3b8' }} title="Alvo da Meta resolvido para este cliente (o token nunca aparece)">
+                Web: {clientData.metaTargets.web?.ok ? `pixel ${clientData.metaTargets.web.datasetId}` : clientData.metaTargets.web?.reason}
+                {' · '}
+                WhatsApp: {clientData.metaTargets.waba?.ok ? `dataset ${clientData.metaTargets.waba.datasetId}` : clientData.metaTargets.waba?.reason}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -932,10 +940,12 @@ export function ConversionRulesView({
                           style={{
                             fontSize: '0.72rem',
                             fontWeight: 700,
-                            color: log.status === 'DELIVERED' ? '#34d399' : log.status === 'ERROR' ? '#ef4444' : '#eab308',
+                            color: log.status === 'DELIVERED' ? '#34d399' : log.status === 'ERROR' ? '#ef4444' : log.status === 'SIMULATED' ? '#94a3b8' : '#eab308',
                           }}
                         >
-                          {log.status === 'DELIVERED' && (log.simulated ? 'SIMULADO' : 'ENTREGUE')}
+                          {log.status === 'DELIVERED' && 'ENTREGUE À META'}
+                          {log.status === 'SIMULATED' && 'SIMULADO (NÃO ENVIADO)'}
+                          {log.status === 'PENDING' && 'NA FILA'}
                           {log.status === 'NOT_SENT' && 'NÃO ENVIADO'}
                           {log.status === 'ERROR' && 'ERRO'}
                         </span>

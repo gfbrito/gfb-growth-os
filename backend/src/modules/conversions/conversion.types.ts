@@ -48,7 +48,8 @@ export interface ConversionRule {
 }
 
 export type ConversionRail = "BUSINESS_MESSAGING" | "WEB_REUSED" | "UNTRACKED";
-export type AuditLogStatus = "DELIVERED" | "ERROR" | "NOT_SENT";
+/** PENDING = na fila da Meta (capi_outbox); SIMULATED = modo simulação, nada foi enviado (TRK-9). */
+export type AuditLogStatus = "PENDING" | "DELIVERED" | "ERROR" | "NOT_SENT" | "SIMULATED";
 
 export interface ConversionAuditLog {
   id: string;
