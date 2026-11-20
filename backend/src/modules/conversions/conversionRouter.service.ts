@@ -163,7 +163,7 @@ function auditData(log: AuditInput & { id: string }) {
     leadName: log.lead.name,
     ruleId: log.rule.id,
     ruleName: log.rule.name,
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(),
     event: log.rule.metaEvent,
     amountCents: log.amountCents,
     rail: log.rail,

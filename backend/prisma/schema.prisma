@@ -921,7 +921,7 @@ model ConversionAuditLog {
   leadName     String? @map("lead_name")
   ruleId       String? @map("rule_id")
   ruleName     String? @map("rule_name")
-  timestamp    String
+  timestamp    DateTime @db.Timestamptz(3)
   event        String
   amountCents  BigInt  @default(0) @map("amount_cents")
   rail         String // BUSINESS_MESSAGING | WEB_REUSED | UNTRACKED
@@ -947,8 +947,8 @@ model ConversionReviewQueueItem {
   proposedValueCents BigInt  @default(0) @map("proposed_value_cents")
   confidenceScore    Float   @map("confidence_score")
   status             String  @default("PENDING") // PENDING | APPROVED | REJECTED
-  createdAt          String  @map("created_at")
-  reviewedAt         String? @map("reviewed_at")
+  createdAt          DateTime  @map("created_at") @db.Timestamptz(3)
+  reviewedAt         DateTime? @map("reviewed_at") @db.Timestamptz(3)
   reviewedBy         String? @map("reviewed_by")
 
   @@index([clientId, status])

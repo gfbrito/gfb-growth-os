@@ -251,7 +251,7 @@ export async function approveReviewQueueItem(req: Request, res: Response): Promi
     where: { id, status: "PENDING" },
     data: {
       status: "APPROVED",
-      reviewedAt: nowIso(),
+      reviewedAt: new Date(),
       reviewedBy: req.user?.name || "Gestor",
     },
   });
@@ -299,7 +299,7 @@ export async function rejectReviewQueueItem(req: Request, res: Response): Promis
     where: { id, status: "PENDING", ...(isScopedUser(req.user) ? { clientId: req.user?.clientId || "__none__" } : {}) },
     data: {
       status: "REJECTED",
-      reviewedAt: nowIso(),
+      reviewedAt: new Date(),
       reviewedBy: req.user?.name || "Operador",
     },
   });

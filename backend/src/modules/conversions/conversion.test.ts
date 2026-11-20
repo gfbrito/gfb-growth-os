@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 };
 
 import { Prisma, Lead } from "@prisma/client";
-import { prisma, nowIso } from "../../services/db.js";
+import { prisma } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
 import { ruleEngineService, conversionRuleToData } from "./ruleEngine.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
@@ -32,7 +32,7 @@ const CLIENT_IDS = [INFO_CLIENT_ID, LOCAL_CLIENT_ID];
 
 /** Cria as fixtures mínimas: 1 organização, 1 cliente INFOPRODUTOR e 1 NEGOCIO_LOCAL. */
 async function setupFixtures() {
-  const now = nowIso();
+  const now = new Date();
   await prisma.organization.create({ data: { id: ORG_ID, name: `Org Teste ${RUN}`, slug: `org-test-${RUN}` } });
   await prisma.client.createMany({
     data: [
@@ -100,7 +100,7 @@ async function createTestLead(data: Partial<Prisma.LeadUncheckedCreateInput> & {
       rfmPoints: 10,
       totalSpentCents: BigInt(0),
       purchaseCount: 0,
-      lastSeen: nowIso(),
+      lastSeen: new Date(),
       ...data,
     },
   });
