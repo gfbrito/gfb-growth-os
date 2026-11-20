@@ -54,6 +54,9 @@ export function ScheduleMessageModal({
         type: composerData.type,
         content: composerData.content,
         mediaUrl: composerData.mediaUrl,
+        mediaType: composerData.mediaUrl
+          ? ({ IMAGE: 'image', VIDEO: 'video', DOCUMENT: 'document', AUDIO: 'audio' } as const)[composerData.type as 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'AUDIO']
+          : undefined,
         caption: composerData.caption,
         pollOptions: composerData.pollOptions,
         targetGroups: targetType,

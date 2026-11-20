@@ -214,10 +214,9 @@ export function ClientSidebar({
     },
     {
       id: 'media' as ClientNavTab,
-      label: 'ESTÚDIO DE MÍDIA',
-      desc: 'Legenda 9:16 & Transcrição',
+      label: 'MÍDIA',
+      desc: 'Arquivos do cliente',
       icon: Video,
-      badge: 'FFmpeg',
     },
   ];
 

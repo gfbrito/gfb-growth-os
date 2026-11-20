@@ -16,7 +16,9 @@ const BASE_URL = '/api/launches';
 /** Erro com a mensagem do servidor (ex.: teto de destinatários, fora do horário), ou a padrão. */
 async function apiError(res: Response, fallback: string): Promise<Error> {
   const body = await res.json().catch(() => ({}));
-  return new Error((body && (body.error || body.message)) || fallback);
+  // error pode ser um código (MEDIA_NOT_SUPPORTED, NO_CONNECTED_INSTANCE): nesse caso a frase está em message
+  const code = body && typeof body.error === 'string' && /^[A-Z][A-Z0-9_]+$/.test(body.error);
+  return new Error((code && body.message) || (body && (body.error || body.message)) || fallback);
 }
 
 export async function fetchLaunches(clientId?: string): Promise<Launch[]> {
@@ -165,9 +167,11 @@ export async function fetchGroupParticipants(id: string, groupId: string): Promi
 
 export async function fetchLaunchLeads(
   id: string,
-  filters?: { status?: string; classification?: string; search?: string; sort?: string }
-): Promise<{ participants: LaunchParticipant[]; stats: any }> {
-  const query = new URLSearchParams(filters as any).toString();
+  filters?: { status?: string; classification?: string; search?: string; sort?: string; cursor?: string; limit?: number }
+): Promise<{ participants: LaunchParticipant[]; stats: any; proximo: string | null }> {
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(filters ?? {})) if (v !== undefined && v !== '') clean[k] = String(v);
+  const query = new URLSearchParams(clean).toString();
   const res = await fetch(`${BASE_URL}/${id}/leads?${query}`);
   if (!res.ok) throw new Error('Falha ao carregar leads');
   const data = await res.json();
@@ -179,7 +183,9 @@ export async function fetchLaunchLeads(
     hot: data.counts?.hot ?? 0,
     enriched: data.counts?.enriched ?? 0,
   };
-  return { participants, stats };
+  // Resposta paginada traz `proximo` (cursor); sem o campo, é a lista inteira
+  const proximo = typeof data.proximo === 'string' && data.proximo ? data.proximo : null;
+  return { participants, stats, proximo };
 }
 
 export async function enrichLeads(id: string): Promise<{ matchedCount: number }> {

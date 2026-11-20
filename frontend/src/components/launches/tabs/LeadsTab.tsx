@@ -31,6 +31,8 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
   const [search, setSearch] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [proximo, setProximo] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   const loadLeads = async () => {
     try {
@@ -42,10 +44,30 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       });
       setLeads(res.participants);
       setStats(res.stats);
+      setProximo(res.proximo);
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (!proximo) return;
+    try {
+      setLoadingMore(true);
+      const res = await fetchLaunchLeads(launch.id, {
+        search: search || undefined,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
+        classification: classFilter !== 'ALL' ? classFilter : undefined,
+        cursor: proximo,
+      });
+      setLeads((prev) => [...prev, ...res.participants]);
+      setProximo(res.proximo);
+    } catch (e: any) {
+      toast.error(e.message || 'Erro ao carregar mais participantes');
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -293,6 +315,13 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                 })}
               </tbody>
             </table>
+            {proximo && (
+              <div style={{ padding: '14px', textAlign: 'center' }}>
+                <button type="button" onClick={loadMore} disabled={loadingMore} className="btn btn-secondary">
+                  {loadingMore ? 'Carregando…' : 'Carregar mais'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

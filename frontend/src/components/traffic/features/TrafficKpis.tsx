@@ -56,8 +56,8 @@ function anteriorSub(m: Metric, kind: Kind, moeda: string, cmpLabel: string | nu
   return <span className="o-dim">Antes: <span className="o-num">{fmtValue(kind, m.anterior, moeda)}</span></span>;
 }
 
-export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: ResultadoInfo; moeda: string; metas: MetasDTO }) {
-  const { kpis, periodo, r, moeda, metas } = p;
+export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: ResultadoInfo; moeda: string; metas: MetasDTO; avisoMoedaCrm?: string | null }) {
+  const { kpis, periodo, r, moeda, metas, avisoMoedaCrm } = p;
   const cmp = periodo.comparacao?.label ?? null;
   const cards: Array<{ id: TrafficKpiId | FunilKpiId; m: Metric; kind: Kind; extra?: React.ReactNode }> = [
     { id: 'investimento', m: kpis.investimento, kind: 'money' },
@@ -112,6 +112,12 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
           );
         })}
       </div>
+      {avisoMoedaCrm && (
+        <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+          <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>{avisoMoedaCrm}</span>
+        </p>
+      )}
       {kpis.escopo_resultado && (
         <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
           <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />

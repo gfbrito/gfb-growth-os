@@ -154,7 +154,7 @@ export function TrafficOverview() {
           {st.stale && <span role="status" className="o-sr-only">Atualizando…</span>}
           <PeriodHeader d={d} />
           <GapsNotice lacunas={d.lacunas} r={d.resultado} />
-          <TrafficKpis kpis={d.kpis} periodo={d.periodo} r={d.resultado} moeda={moeda} metas={d.metas} />
+          <TrafficKpis kpis={d.kpis} periodo={d.periodo} r={d.resultado} moeda={moeda} metas={d.metas} avisoMoedaCrm={d.aviso_moeda_crm ?? (d.kpis as { aviso_moeda_crm?: string | null }).aviso_moeda_crm ?? null} />
           {periodNote(d.periodo) && <p className="o-xs o-dim" style={{ margin: 0 }}>{periodNote(d.periodo)}{d.atualizado_em ? ` Dados salvos atualizados em ${fmtDateTimeBRT(d.atualizado_em)}.` : ''}</p>}
           <DailyCard d={d} moeda={moeda} />
           <div className="t-two">

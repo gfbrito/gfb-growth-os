@@ -13,6 +13,8 @@ interface PixelDto {
   testCode: string | null;
   testCodeActive: boolean;
   isActive: boolean;
+  /** Ausente em servidor antigo: tratado como ligado (comportamento anterior) */
+  firePageView?: boolean;
   snippetTag: string;
   lastEventAt: string | null;
   events24h: number;
@@ -22,9 +24,10 @@ interface FormState {
   pixelId: string;
   capiToken: string;
   testCode: string;
+  firePageView: boolean;
 }
 
-const EMPTY: FormState = { pixelId: '', capiToken: '', testCode: '' };
+const EMPTY: FormState = { pixelId: '', capiToken: '', testCode: '', firePageView: true };
 
 const box: React.CSSProperties = {
   background: 'rgba(255,255,255,0.02)',
@@ -118,8 +121,9 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
   };
 
   const submit = () => {
-    if (editing === 'new') void save({ pixelId: form.pixelId, capiToken: form.capiToken, testCode: form.testCode }, null);
-    else if (editing) void save({ pixelId: form.pixelId, capiToken: form.capiToken, testCode: form.testCode }, editing);
+    const body = { pixelId: form.pixelId, capiToken: form.capiToken, testCode: form.testCode, firePageView: form.firePageView };
+    if (editing === 'new') void save(body, null);
+    else if (editing) void save(body, editing);
   };
 
   const copy = async (text: string, key: string) => {
@@ -153,6 +157,19 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
         <div>
           <label htmlFor="clientpixe-3" style={label}>Código de teste (opcional)</label>
           <input id="clientpixe-3" style={input} value={form.testCode} placeholder="TEST12345" onChange={(e) => setForm({ ...form, testCode: e.target.value })} />
+        </div>
+      </div>
+      <div style={{ marginTop: '12px' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#E2E8F0', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={form.firePageView}
+            onChange={(e) => setForm({ ...form, firePageView: e.target.checked })}
+          />
+          Disparar PageView (desligue se o site já tem o pixel base)
+        </label>
+        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '4px 0 0 24px' }}>
+          A mudança leva até 1 hora para valer nos sites que já carregaram o snippet.
         </div>
       </div>
       <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '8px' }}>
@@ -204,7 +221,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                       Pixel {p.pixelId} {!p.isActive && <span style={{ color: '#94A3B8', fontWeight: 400 }}>(inativo)</span>}
                     </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <button type="button" style={btn(false)} onClick={() => { setEditing(p.id); setForm({ pixelId: p.pixelId, capiToken: '', testCode: p.testCode || '' }); }}>
+                      <button type="button" style={btn(false)} onClick={() => { setEditing(p.id); setForm({ pixelId: p.pixelId, capiToken: '', testCode: p.testCode || '', firePageView: p.firePageView !== false }); }}>
                         Editar
                       </button>
                       <button type="button" style={btn(false)} disabled={saving} onClick={() => void save({ isActive: !p.isActive }, p.id)}>
