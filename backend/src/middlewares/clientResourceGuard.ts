@@ -63,11 +63,12 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
       (await prisma.conversionReviewQueueItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
-    pattern: /^\/api\/media\/jobs\/([^/]+)/i,
-    resolve: async (id) => {
-      const j = await prisma.mediaJob.findUnique({ where: { id }, select: { clientId: true } });
-      return j ? j.clientId ?? "__agency__" : undefined;
-    },
+    pattern: /^\/api\/media\/files\/([^/]+)/i,
+    resolve: async (id) => (await prisma.mediaAsset.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
+    pattern: /^\/api\/media\/uploads\/([^/]+)/i,
+    resolve: async (id) => (await prisma.mediaUpload.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
     // Chips compartilhados (sem cliente) podem ser consultados; de outro cliente, não

@@ -704,7 +704,7 @@ export function App({ user }: { user: AuthUser }) {
                 />
               )}
               {shownTab === 'media' && (
-                <ClientMedia />
+                <ClientMedia key={activeClient.id} clientId={activeClient.id} canDelete={userRole !== 'CLIENT_ATTENDANT'} />
               )}
               {shownTab === 'tasks' && (
                 <ClientMiniClickUp

@@ -15,7 +15,7 @@ Instância única, sem fila externa, sem Redis, sem MinIO: os agendadores rodam 
 | `users`, `auth`, `clients` | em uso | Usuários, sessão (cookie httpOnly, `session_version`), cadastro de clientes |
 | `ops` | em uso | Heartbeat dos agendadores, `/health/ready`, `alertOps`, resumo diário de tráfego, checagem de segredos no boot |
 | `dashboard`, `crm`, `launches`, `whatsapp`, `capi`, `conversions`, `tracking`, `webhooks` | prontos, sem dados | Abas visíveis por padrão; rotas públicas fechadas até a flag do grupo ser aberta (ordem abaixo) |
-| `media` | protótipo | Nunca liberado por `VITE_ENABLED_TABS` |
+| `media` | em uso | Biblioteca de arquivos por cliente (imagem, vídeo, áudio, PDF): upload em partes no volume, download autenticado, limpeza diária de órfãos. Sem processamento de vídeo; transcrição só com provedor |
 
 Regra para código novo: fica em `modules/<domínio>/`, com função pura testável ao lado (`*.test.ts`).
 
@@ -39,6 +39,12 @@ Regra para código novo: fica em `modules/<domínio>/`, com função pura testá
   `firePageView=false` (site que já tem o pixel base): o snippet não chama `fbq('init')` nem dispara PageView
   (o snippet fica 1 h em cache). Retenção diária (`tracking.retention.ts`): apaga `events_raw` e `checkout_intents` com mais de 90 dias e
   avisa (`alertOps`) pixel com código de teste ativo.
+- **Biblioteca de mídia** (`media/`): `POST /api/media/uploads` abre a sessão (banco, presa ao usuário e ao
+  cliente, 24 h), `PUT .../chunks/:n` grava pedaços de 8 MB em ordem em `media/.tmp/<id>.part`, `complete`
+  confere o tipo pelo conteúdo (magic bytes), lê dimensões/duração quando dá (imagem, WAV, MP4/MOV) e move para
+  `media/<cliente>/<id>.<ext>` (nome no disco nunca vem do usuário). Download só por `/api/media/files/:id/raw`.
+  Limpeza diária (`media.cleanup.ts`, heartbeat `media-cleanup`): sessões vencidas, arquivo sem registro e
+  registro sem arquivo (muitos de uma vez = volume ausente: segura e avisa por `alertOps`).
 - **Alertas ao operador** (`ops/`): agendador parado, token Meta inválido e aviso FAILED viram `alertOps`
   (1 por chave a cada 6 h); às 08:00 BRT sai o resumo dos alertas crítico/alto novos de tráfego.
 
@@ -53,7 +59,7 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 
 | Variável | Onde | Efeito |
 |---|---|---|
-| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `dashboard,organic,traffic,tasks,reports,crm,whatsapp`; `media` nunca) |
+| `VITE_ENABLED_TABS` | build do frontend | Abas do cliente (default `dashboard,organic,traffic,tasks,reports,crm,whatsapp,media`) |
 | `PUBLIC_INGEST_ENABLED` | backend | Grupos de rotas públicas abertos (`sales_webhooks`, `tracking`, `launch_webhooks`, `whatsapp_inbound`); vazio = tudo fechado |
 | `META_GRAPH_API_VERSION` | backend | **Versão única da Graph API** (default `v22.0`), usada por tráfego e orgânico. Não fixe versão no código |
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
@@ -66,6 +72,9 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `TRACKING_RATE_IP_PER_MIN`, `TRACKING_RATE_PIXEL_PER_MIN` | backend | Rate limit da coleta do site (120 por IP, 3000 por pixel, por minuto) |
 | `CAPI_OUTBOX_DISABLED`, `TRACKING_RETENTION_DISABLED` | backend | `1` desliga o envio à Meta (fica PENDING) / a retenção diária |
 | `WHATSAPP_SENDS_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED` e `WHATSAPP_*` | backend | Freio global e executor dos envios de WhatsApp; tetos e intervalo |
+| `MEDIA_MAX_UPLOAD_MB`, `MEDIA_CLIENT_QUOTA_MB` | backend | Mídia: tamanho máximo por arquivo (500) e espaço por cliente (10240) |
+| `MEDIA_TRANSCRIBE_PROVIDER` | backend | Provedor de transcrição; vazio = "não configurada" (nenhum implementado ainda) |
+| `MEDIA_CLEANUP_DISABLED` | backend | `1` desliga a limpeza diária da mídia |
 
 ## Ordem de ativação por módulo
 

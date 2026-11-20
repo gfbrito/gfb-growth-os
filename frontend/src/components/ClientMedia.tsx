@@ -1,630 +1,447 @@
-import React, { useState } from 'react';
-import {
-  Video,
-  Mic,
-  Scissors,
-  Sparkles,
-  Download,
-  Play,
-  Pause,
-  Upload,
-  Clock,
-  CheckCircle,
-  Volume2,
-  FileAudio,
-  Check,
-  RotateCcw
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, ExternalLink, FileText, HardDrive, Image, Loader2, Music, RefreshCw, Trash2, Upload, Video, X } from 'lucide-react';
 
-export function ClientMedia() {
-  const [mediaSubTab, setMediaSubTab] = useState<'caption' | 'transcriber'>('caption');
+/**
+ * Biblioteca de mídia do cliente: envio em partes (gravado no servidor), lista, abrir/baixar e apagar.
+ * Não há edição nem processamento de vídeo. Transcrição só aparece se o servidor tiver um provedor.
+ */
 
-  // Video Captioner state
-  const [reviewBeforeExport, setReviewBeforeExport] = useState(true);
-  const [showEditorModal, setShowEditorModal] = useState(false);
-  const [silenceBlocks, setSilenceBlocks] = useState([
-    { id: 'sil_1', start: '00:04.2', end: '00:05.1', duration: '0.9s', cut: true },
-    { id: 'sil_2', start: '00:18.6', end: '00:20.1', duration: '1.5s', cut: true },
-    { id: 'sil_3', start: '00:32.4', end: '00:33.2', duration: '0.8s', cut: false },
-    { id: 'sil_4', start: '00:45.0', end: '00:46.3', duration: '1.3s', cut: true },
-  ]);
+type MediaKind = 'IMAGE' | 'VIDEO' | 'AUDIO' | 'PDF';
 
-  const [captionLines, setCaptionLines] = useState([
-    { id: 'cap_1', text: 'Como blindar o rastreamento no WhatsApp?', edited: false },
-    { id: 'cap_2', text: 'Muitos gestores perdem vendas porque o pixel não recebe o token.', edited: false },
-    { id: 'cap_3', text: 'Com o CAPI Gateway v3.0, a atribuição é 100% mantida.', edited: false },
-  ]);
+interface MediaFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  kind: MediaKind;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+  createdAt: string;
+  url: string;
+}
 
-  // Chunked Upload Engine state
-  const [isUploadingChunked, setIsUploadingChunked] = useState(false);
-  const [chunkProgress, setChunkProgress] = useState(0);
-  const [currentChunk, setCurrentChunk] = useState(0);
-  const [totalChunks, setTotalChunks] = useState(30);
-  const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
-  const [processedVideos, setProcessedVideos] = useState([
-    { name: 'criativo_escala_ppp_01_916.mp4', size: '24.2 MB', silences: '4 silêncios cortados', time: 'Hoje às 10:14' },
-    { name: 'convite_grupo_vip_outubro_916.mp4', size: '18.6 MB', silences: '6 silêncios cortados', time: 'Ontem às 18:22' },
-  ]);
+interface LibraryInfo {
+  usage: { usedBytes: number; quotaBytes: number };
+  limits: { maxFileBytes: number; chunkBytes: number; allowedTypes: string };
+  transcribe: { configured: boolean; message: string };
+}
 
-  const handleSimulateChunkUpload = async () => {
-    setIsUploadingChunked(true);
-    setChunkProgress(0);
-    setCurrentChunk(0);
-    setUploadFeedback('Inicializando sessão particionada (300 MB em chunks de 10 MB)...');
+interface UploadItem {
+  key: string;
+  file: File;
+  progress: number;
+  status: 'pending' | 'uploading' | 'done' | 'error' | 'canceled';
+  error?: string;
+}
 
-    try {
-      const initRes = await fetch('/api/media/upload/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: 'Aula_Inaugural_Acupuntura_ProRes.mov',
-          fileSizeBytes: 314572800,
-          mimeType: 'video/quicktime',
-        }),
-      });
-      const initData = await initRes.json();
-      const uploadId = initData.session.id;
-      const chunksCount = initData.session.totalChunks || 30;
-      setTotalChunks(chunksCount);
+const KIND_FILTERS: Array<{ id: MediaKind | 'ALL'; label: string }> = [
+  { id: 'ALL', label: 'Todos' },
+  { id: 'IMAGE', label: 'Imagens' },
+  { id: 'VIDEO', label: 'Vídeos' },
+  { id: 'AUDIO', label: 'Áudios' },
+  { id: 'PDF', label: 'PDFs' },
+];
 
-      for (let i = 0; i < chunksCount; i++) {
-        await new Promise((r) => setTimeout(r, 60));
-        setCurrentChunk(i + 1);
-        const percent = Math.round(((i + 1) / chunksCount) * 100);
-        setChunkProgress(percent);
-        setUploadFeedback(`Enviando chunk ${i + 1} de ${chunksCount} (10 MB cada) — Codec ProRes validado`);
+const KIND_ICON = { IMAGE: Image, VIDEO: Video, AUDIO: Music, PDF: FileText } as const;
+const KIND_LABEL: Record<MediaKind, string> = { IMAGE: 'Imagem', VIDEO: 'Vídeo', AUDIO: 'Áudio', PDF: 'PDF' };
+/** Miniatura: a própria imagem, só quando é leve e o navegador sabe mostrar. */
+const THUMB_MAX_BYTES = 8 * 1024 * 1024;
+const THUMB_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
+const INLINE_TYPES = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav|ogg|flac|aac))$/;
+const ACCEPT = 'image/*,video/*,audio/*,application/pdf,.mkv,.heic,.heif';
 
-        await fetch('/api/media/upload/chunk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            uploadId,
-            chunkIndex: i,
-            chunkDataSize: 10485760,
-          }),
-        });
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`;
+}
+
+function formatDuration(s: number): string {
+  const total = Math.round(s);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+async function readError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    return typeof data?.error === 'string' && data.error ? data.error : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+class UploadCanceled extends Error {}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Envia um arquivo em partes, com até 3 tentativas por parte em falha de rede ou do servidor. */
+async function uploadInParts(
+  clientId: string,
+  file: File,
+  onProgress: (pct: number) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const init = await fetch('/api/media/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientId, fileName: file.name, sizeBytes: file.size }),
+    signal,
+  });
+  if (!init.ok) throw new Error(await readError(init, 'Não foi possível iniciar o envio.'));
+  const { upload } = await init.json();
+  const id: string = upload.id;
+  const chunk: number = upload.chunkBytes;
+  const total: number = upload.totalChunks;
+  const base = `/api/media/uploads/${encodeURIComponent(id)}`;
+
+  try {
+    for (let i = 0; i < total; i++) {
+      const body = file.slice(i * chunk, Math.min(file.size, (i + 1) * chunk));
+      for (let attempt = 1; ; attempt++) {
+        if (signal.aborted) throw new UploadCanceled();
+        let res: Response | null = null;
+        try {
+          res = await fetch(`${base}/chunks/${i}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body,
+            signal,
+          });
+        } catch {
+          if (signal.aborted) throw new UploadCanceled();
+          if (attempt >= 3) throw new Error('Falha de conexão durante o envio. Tente de novo.');
+        }
+        if (res?.ok) break;
+        if (res && res.status < 500 && res.status !== 409 && res.status !== 429) {
+          throw new Error(await readError(res, 'O servidor recusou o arquivo.'));
+        }
+        if (res && attempt >= 3) throw new Error(await readError(res, 'O servidor não conseguiu gravar o arquivo.'));
+        await sleep(1000 * attempt);
       }
+      onProgress(Math.round(((i + 1) / total) * 100));
+    }
+    const done = await fetch(`${base}/complete`, { method: 'POST', signal });
+    if (!done.ok) throw new Error(await readError(done, 'Não foi possível concluir o envio.'));
+  } catch (err) {
+    // Libera a sessão no servidor (cancelado ou falhou no meio)
+    fetch(base, { method: 'DELETE' }).catch(() => {});
+    throw err;
+  }
+}
 
-      setUploadFeedback('Reagrupando fatias e enviando para o worker FFmpeg 9:16...');
-      const compRes = await fetch('/api/media/upload/complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uploadId }),
-      });
-      await compRes.json();
+export function ClientMedia({ clientId, canDelete }: { clientId: string; canDelete: boolean }) {
+  const [files, setFiles] = useState<MediaFile[]>([]);
+  const [info, setInfo] = useState<LibraryInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [kind, setKind] = useState<MediaKind | 'ALL'>('ALL');
+  const [queue, setQueue] = useState<UploadItem[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, true>>({});
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
 
-      setProcessedVideos((prev) => [
-        {
-          name: 'Aula_Inaugural_Acupuntura_ProRes_916.mp4',
-          size: '300 MB',
-          silences: '4 silêncios cortados • ProRes',
-          time: 'Agora mesmo',
-        },
-        ...prev,
-      ]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const qs = new URLSearchParams({ clientId });
+      if (kind !== 'ALL') qs.set('kind', kind);
+      const res = await fetch(`/api/media/files?${qs}`);
+      if (!res.ok) throw new Error(await readError(res, 'Não foi possível carregar os arquivos.'));
+      const data = await res.json();
+      setFiles(data.files ?? []);
+      setInfo({ usage: data.usage, limits: data.limits, transcribe: data.transcribe });
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar os arquivos.');
+    } finally {
+      setLoading(false);
+    }
+  }, [clientId, kind]);
 
-      setUploadFeedback('Upload de 300 MB concluído e reenquadrado com sucesso!');
-      setTimeout(() => {
-        setIsUploadingChunked(false);
-        setUploadFeedback(null);
-      }, 3500);
-    } catch (err: any) {
-      setUploadFeedback(`Erro no upload: ${err.message}`);
-      setIsUploadingChunked(false);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Sai da tela no meio de um envio: cancela
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const patchItem = (key: string, patch: Partial<UploadItem>) =>
+    setQueue((q) => q.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+
+  const runQueue = useCallback(
+    async (items: UploadItem[]) => {
+      if (runningRef.current) return;
+      runningRef.current = true;
+      try {
+        for (const item of items) {
+          const ctrl = new AbortController();
+          abortRef.current = ctrl;
+          patchItem(item.key, { status: 'uploading', progress: 0 });
+          try {
+            await uploadInParts(clientId, item.file, (p) => patchItem(item.key, { progress: p }), ctrl.signal);
+            patchItem(item.key, { status: 'done', progress: 100 });
+          } catch (err) {
+            if (err instanceof UploadCanceled || ctrl.signal.aborted) {
+              patchItem(item.key, { status: 'canceled' });
+              break;
+            }
+            patchItem(item.key, { status: 'error', error: err instanceof Error ? err.message : 'Falha no envio.' });
+          }
+        }
+      } finally {
+        abortRef.current = null;
+        runningRef.current = false;
+        void load();
+      }
+    },
+    [clientId, load],
+  );
+
+  const onPick = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const max = info?.limits.maxFileBytes ?? Infinity;
+    const items: UploadItem[] = Array.from(list).map((file, i) => ({
+      key: `${Date.now()}_${i}_${file.name}`,
+      file,
+      progress: 0,
+      status: file.size > max ? 'error' : file.size === 0 ? 'error' : 'pending',
+      error:
+        file.size > max
+          ? `Maior que o limite de ${formatBytes(max)}.`
+          : file.size === 0
+            ? 'Arquivo vazio.'
+            : undefined,
+    }));
+    setQueue((q) => [...q.filter((it) => it.status === 'uploading' || it.status === 'pending'), ...items]);
+    if (inputRef.current) inputRef.current.value = '';
+    void runQueue(items.filter((it) => it.status === 'pending'));
+  };
+
+  const cancelUploads = () => {
+    abortRef.current?.abort();
+    setQueue((q) => q.map((it) => (it.status === 'pending' ? { ...it, status: 'canceled' } : it)));
+  };
+
+  const removeFile = async (id: string) => {
+    setDeleting(id);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/media/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await readError(res, 'Não foi possível apagar o arquivo.'));
+      setFiles((f) => f.filter((x) => x.id !== id));
+      void load();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não foi possível apagar o arquivo.');
+    } finally {
+      setDeleting(null);
+      setConfirmDelete(null);
     }
   };
 
-  const toggleSilenceCut = (id: string) => {
-    setSilenceBlocks((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, cut: !s.cut } : s))
-    );
-  };
-
-  const handleEditCaption = (id: string, newText: string) => {
-    setCaptionLines((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, text: newText, edited: true } : c))
-    );
-  };
+  const uploading = queue.some((it) => it.status === 'uploading' || it.status === 'pending');
+  const usagePct = info && info.usage.quotaBytes > 0 ? Math.min(100, Math.round((info.usage.usedBytes / info.usage.quotaBytes) * 100)) : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Sub Tabs Bar */}
-      <div style={{ display: 'flex', gap: '10px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '14px' }}>
-        {[
-          { id: 'caption', label: 'Legenda Rápida 9:16 (Passagem Única)', icon: Video, badge: 'FFmpeg + Waveform' },
-          { id: 'transcriber', label: 'Transcriber de Eventos (Mesa de Som)', icon: Mic, badge: 'Speaker Registry' },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = mediaSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setMediaSubTab(tab.id as any)}
-              style={{
-                background: isActive ? 'rgba(139, 92, 246, 0.15)' : 'transparent',
-                border: isActive ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid transparent',
-                borderRadius: '10px',
-                padding: '8px 16px',
-                color: isActive ? '#fff' : 'var(--text-muted)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <Icon size={16} color={isActive ? 'var(--accent-purple)' : 'currentColor'} />
-              {tab.label}
-              {tab.badge && (
-                <span className={`badge ${isActive ? 'badge-purple' : 'badge-cyan'}`} style={{ fontSize: '0.62rem' }}>
-                  {tab.badge}
-                </span>
-              )}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Cabeçalho: enviar + espaço usado */}
+      <div className="glass-panel" style={{ padding: '16px', display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>Arquivos do cliente</h2>
+          <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+            {info
+              ? `Aceita ${info.limits.allowedTypes}, até ${formatBytes(info.limits.maxFileBytes)} por arquivo.`
+              : 'Imagens, vídeos, áudios e PDF.'}
+          </p>
+          {info && (
+            <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
+              <HardDrive size={14} aria-hidden />
+              <span>
+                {formatBytes(info.usage.usedBytes)} de {formatBytes(info.usage.quotaBytes)} usados
+              </span>
+              <div
+                role="progressbar"
+                aria-label="Espaço usado"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={usagePct}
+                style={{ flex: '0 1 140px', height: '6px', borderRadius: '3px', background: 'var(--bg-subtle)', overflow: 'hidden' }}
+              >
+                <div style={{ width: `${usagePct}%`, height: '100%', background: usagePct > 90 ? 'var(--accent-rose)' : 'var(--accent-cyan)' }} />
+              </div>
+            </div>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input ref={inputRef} type="file" multiple accept={ACCEPT} style={{ display: 'none' }} onChange={(e) => onPick(e.target.files)} />
+          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()} disabled={uploading}>
+            <Upload size={16} aria-hidden /> Enviar arquivos
+          </button>
+          {uploading && (
+            <button type="button" className="btn btn-secondary" onClick={cancelUploads}>
+              <X size={16} aria-hidden /> Cancelar envio
             </button>
-          );
-        })}
+          )}
+        </div>
       </div>
 
-      {/* ======================================================== */}
-      {/* SUB-TAB 1: LEGENDA RÁPIDA 9:16 (PADRÃO 150.230.73.107) */}
-      {/* ======================================================== */}
-      {mediaSubTab === 'caption' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: '24px' }}>
-          {/* Smartphone 9:16 Mockup */}
-          <div
-            className="glass-panel"
-            style={{
-              padding: '24px 20px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <div
-              style={{
-                width: '260px',
-                height: '460px',
-                background: '#040711',
-                borderRadius: '36px',
-                border: '4px solid #1E293B',
-                boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
-                position: 'relative',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: '20px 16px',
-                overflow: 'hidden',
-              }}
-            >
-              {/* Speaker Notch */}
-              <div
-                style={{
-                  width: '60px',
-                  height: '4px',
-                  background: '#334155',
-                  borderRadius: '2px',
-                  margin: '0 auto',
-                }}
-              />
-
-              {/* Animated Caption Demonstration */}
-              <div style={{ textAlign: 'center', padding: '0 10px' }}>
-                <div style={{ fontSize: '0.95rem', fontWeight: 800, color: '#FFFFFF', lineHeight: 1.4 }}>
-                  "Como blindar o{' '}
-                  <span
-                    style={{
-                      color: '#10B981',
-                      background: 'rgba(16, 185, 129, 0.25)',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      border: '1px solid rgba(16, 185, 129, 0.4)',
-                    }}
-                  >
-                    rastreamento
-                  </span>{' '}
-                  no WhatsApp?"
-                </div>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '8px' }}>
-                  palavra por palavra animada
-                </div>
-              </div>
-
-              {/* Video Specs Tag */}
-              <div style={{ textAlign: 'center', fontSize: '0.65rem', color: 'var(--text-dim)' }}>
-                1080×1920 • 9:16 Vertical • 60 FPS
-              </div>
-            </div>
-          </div>
-
-          {/* Right Upload & Actions Area */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="glass-panel" style={{ padding: '24px' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '6px' }}>
-                Legenda Rápida 9:16 (Passagem Única)
-              </h3>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-                Envie um vídeo bruto e receba de volta reenquadrado verticalmente com fundo desfocado, corte de silêncios secos e destaque palavra por palavra.
-              </p>
-
-              {/* Dropzone & Chunk Upload Engine */}
-              <div
-                style={{
-                  border: '2px dashed var(--border-highlight)',
-                  borderRadius: '12px',
-                  padding: '24px 20px',
-                  textAlign: 'center',
-                  background: 'rgba(255,255,255,0.01)',
-                  marginBottom: '16px',
-                }}
-              >
-                <Upload size={32} color="var(--accent-purple)" style={{ marginBottom: '8px' }} />
-                <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '4px' }}>
-                  Solte o vídeo aqui ou clique para escolher
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '12px' }}>
-                  Formatos aceitos: mp4, mov, mkv ou webm — até 2 GB (Chunks de 10 MB)
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginBottom: '14px', flexWrap: 'wrap' }}>
-                  <span className="badge badge-purple">H.264 / AVC</span>
-                  <span className="badge badge-cyan">HEVC / H.265</span>
-                  <span className="badge badge-green">Apple ProRes</span>
-                </div>
-
-                {isUploadingChunked ? (
-                  <div style={{ background: 'rgba(0,0,0,0.3)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '6px' }}>
-                      <span style={{ color: 'var(--accent-purple)', fontWeight: 700 }}>
-                        Enviando Chunks: {currentChunk} / {totalChunks}
-                      </span>
-                      <span style={{ fontWeight: 800, color: '#fff' }}>{chunkProgress}%</span>
-                    </div>
-                    <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '4px', overflow: 'hidden', marginBottom: '8px' }}>
-                      <div
-                        style={{
-                          width: `${chunkProgress}%`,
-                          height: '100%',
-                          background: 'linear-gradient(90deg, #8B5CF6, #06B6D4)',
-                          borderRadius: '4px',
-                          transition: 'width 0.1s ease',
-                        }}
-                      />
-                    </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{uploadFeedback}</div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
-                    <button
-                      onClick={handleSimulateChunkUpload}
-                      className="btn btn-primary"
-                      style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                    >
-                      <Upload size={14} /> Simular Upload em Chunks (300 MB ProRes)
-                    </button>
-                    <button
-                      onClick={() => setShowEditorModal(true)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '0.8rem' }}
-                    >
-                      <Scissors size={14} /> Abrir Editor Waveform
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Review Before Export Toggle */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: 'rgba(255,255,255,0.03)',
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-subtle)',
-                  marginBottom: '16px',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>Revisar antes de exportar</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                    Para numa tela de waveform para cortar silêncios e ajustar legendas antes de renderizar.
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={reviewBeforeExport}
-                  onChange={(e) => setReviewBeforeExport(e.target.checked)}
-                  style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--accent-green)' }}
-                />
-              </div>
-            </div>
-
-            {/* Ready Results Card */}
-            <div className="glass-panel" style={{ padding: '20px' }}>
-              <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '12px' }}>
-                Vídeos Processados nesta Conta ({processedVideos.length})
-              </h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {processedVideos.map((vid, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '10px 14px',
-                      background: 'rgba(255,255,255,0.02)',
-                      borderRadius: '8px',
-                      fontSize: '0.8rem',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{vid.name}</div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
-                        {vid.size} • {vid.silences} • {vid.time}
-                      </div>
-                    </div>
-                    <button className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.72rem' }}>
-                      <Download size={13} /> Baixar
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ======================================================== */}
-      {/* SUB-TAB 2: TRANSCRIBER (MESA DE SOM & DIARIZAÇÃO) */}
-      {/* ======================================================== */}
-      {mediaSubTab === 'transcriber' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div className="glass-panel" style={{ padding: '24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Diarização & Reconhecimento de Oradores</h3>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Transcrição de áudios de mesa de som (2h a 4h) com identificação automática de oradores conhecidos (Speaker Registry).
-                </p>
-              </div>
-              <button className="btn btn-secondary" style={{ fontSize: '0.75rem' }}>
-                <Upload size={14} /> Subir Áudio WAV/MP3 (Mesa)
-              </button>
-            </div>
-
-            {/* Speaker Registry Pills */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Oradores Registrados (PyAnnote Voiceprints):</span>
-              <span className="badge badge-green" style={{ fontSize: '0.68rem' }}>🎙️ Gisley Fernandes (98%)</span>
-              <span className="badge badge-purple" style={{ fontSize: '0.68rem' }}>🎙️ Especialista (96%)</span>
-              <span className="badge badge-cyan" style={{ fontSize: '0.68rem' }}>🎙️ Gestor de Contas (94%)</span>
-              <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#EF4444', fontSize: '0.68rem' }}>
-                🛡️ Rejeição de Ruído Ativa
+      {/* Fila de envio */}
+      {queue.length > 0 && (
+        <div className="glass-panel" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {queue.map((it) => (
+            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px' }}>
+              <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-main)' }} title={it.file.name}>
+                {it.file.name}
               </span>
+              <span style={{ flex: '0 0 auto', color: it.status === 'error' ? 'var(--accent-rose)' : 'var(--text-muted)' }} role={it.status === 'error' ? 'alert' : undefined}>
+                {it.status === 'uploading' && `${it.progress}%`}
+                {it.status === 'pending' && 'Na fila'}
+                {it.status === 'done' && 'Enviado'}
+                {it.status === 'canceled' && 'Cancelado'}
+                {it.status === 'error' && (it.error || 'Falhou')}
+              </span>
+              {it.status === 'uploading' && (
+                <div style={{ flex: '0 0 100px', height: '6px', borderRadius: '3px', background: 'var(--bg-subtle)', overflow: 'hidden' }}>
+                  <div style={{ width: `${it.progress}%`, height: '100%', background: 'var(--accent-cyan)', transition: 'width .2s' }} />
+                </div>
+              )}
             </div>
-
-            {/* Transcript Viewer */}
-            <div
-              style={{
-                background: '#040711',
-                borderRadius: '12px',
-                padding: '18px',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.8rem',
-                lineHeight: 1.7,
-                maxHeight: '380px',
-                overflowY: 'auto',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <div style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
-                [00:12:31] Gisley Fernandes (Confiança: 98%):
-              </div>
-              <div style={{ color: '#fff', marginBottom: '12px' }}>
-                "Iniciando a sessão de alinhamento estratégico do lançamento. Nossa esteira do CAPI está com 9.4 de pontuação."
-              </div>
-
-              <div style={{ color: 'var(--accent-purple)', fontWeight: 700 }}>
-                [00:12:44] Especialista (Confiança: 96%):
-              </div>
-              <div style={{ color: '#fff', marginBottom: '12px' }}>
-                "Excelente. Os grupos do WhatsApp já estão recebendo leads pelo link inteligente sem nenhum travamento."
-              </div>
-
-              <div style={{ color: 'var(--accent-amber)', fontWeight: 700 }}>
-                [00:13:05] ORADOR_DESCONHECIDO_01 (Confiança: 58% - Rejeitado pelo Registry):
-              </div>
-              <div style={{ color: '#fff', marginBottom: '12px' }}>
-                "Vocês poderiam explicar como o token de intenção impede que a pessoa perca a atribuição no checkout?"
-              </div>
-
-              <div style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
-                [00:13:22] Gisley Fernandes (Confiança: 98%):
-              </div>
-              <div style={{ color: '#fff' }}>
-                "Exatamente por causa do parâmetro s2 anexado à Kiwify. Mesmo que o comprador abra em nova aba, o capi_idx permanece amarrado."
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
-              <button
-                className="btn btn-secondary"
-                style={{ fontSize: '0.8rem' }}
-                onClick={() => {
-                  fetch('/api/media/jobs/job_diarization_02/export')
-                    .then((r) => r.text())
-                    .then((text) => {
-                      navigator.clipboard.writeText(text);
-                      alert('Ata estruturada copiada para a área de transferência!');
-                    });
-                }}
-              >
-                Copiar Ata Completa (Markdown)
-              </button>
-              <a
-                href="/api/media/jobs/job_diarization_02/export"
-                target="_blank"
-                download="ata_mesa_de_som.md"
-                className="btn btn-primary"
-                style={{ fontSize: '0.8rem', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Download size={14} /> Exportar Ata para n8n / Claude / GPT
-              </a>
-            </div>
-          </div>
+          ))}
+          {!uploading && (
+            <button type="button" className="btn btn-secondary" style={{ alignSelf: 'flex-start' }} onClick={() => setQueue([])}>
+              Limpar lista
+            </button>
+          )}
         </div>
       )}
 
-      {/* Editor de Revisão com Waveform Modal (padrão editor.html) */}
-      {showEditorModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 120,
-          }}
-          onClick={() => setShowEditorModal(false)}
-        >
-          <div
-            className="glass-panel-elevated"
-            style={{ width: '840px', maxHeight: '90vh', overflowY: 'auto', padding: '28px' }}
-            onClick={(e) => e.stopPropagation()}
+      {/* Filtros */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {KIND_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={kind === f.id ? 'btn btn-primary' : 'btn btn-secondary'}
+            aria-pressed={kind === f.id}
+            onClick={() => setKind(f.id)}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Editor de Revisão Pré-Render (Waveform)</h3>
-              <button
-                onClick={() => setShowEditorModal(false)}
-                style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.2rem', cursor: 'pointer' }}
-              >
-                ✕
-              </button>
-            </div>
+            {f.label}
+          </button>
+        ))}
+        <button type="button" className="btn btn-secondary" onClick={() => void load()} disabled={loading} aria-label="Atualizar lista">
+          <RefreshCw size={14} aria-hidden /> Atualizar
+        </button>
+      </div>
 
-            {/* Waveform Visualizer Mockup */}
-            <div style={{ marginBottom: '20px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '6px' }}>
-                FORMA DE ONDA DE ÁUDIO (WAVESURFER.JS) • DURAÇÃO: 00:58s
-              </div>
-              <div
-                style={{
-                  height: '70px',
-                  background: '#040711',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  padding: '0 12px',
-                  overflow: 'hidden',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                {Array.from({ length: 48 }, (_, i) => {
-                  const h = Math.max(10, Math.sin(i * 0.4) * 45 + 10);
-                  const isSilent = i > 12 && i < 16;
-                  return (
-                    <div
-                      key={i}
-                      style={{
-                        flex: 1,
-                        height: isSilent ? '3px' : `${h}px`,
-                        background: isSilent ? '#EF4444' : '#10B981',
-                        borderRadius: '2px',
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Silence Candidates Track */}
-            <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '8px' }}>
-                Faixa de Silêncios Detectados (Clique para cortar ou manter):
-              </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
-                {silenceBlocks.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => toggleSilenceCut(s.id)}
-                    style={{
-                      background: s.cut ? 'rgba(239, 68, 68, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                      border: `1px solid ${s.cut ? 'rgba(239, 68, 68, 0.4)' : 'var(--border-subtle)'}`,
-                      borderRadius: '8px',
-                      padding: '8px 10px',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      color: '#fff',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem' }}>
-                      <strong>{s.duration}</strong>
-                      <span className={`badge ${s.cut ? 'badge-rose' : 'badge'}`} style={{ fontSize: '0.62rem' }}>
-                        {s.cut ? 'CORTAR' : 'MANTER'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '2px' }}>
-                      {s.start} → {s.end}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Captions Editing Track */}
-            <div style={{ marginBottom: '24px' }}>
-              <h4 style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: '8px' }}>
-                Faixa de Legendas (Edite o texto inline):
-              </h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {captionLines.map((c) => (
-                  <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <input
-                      type="text"
-                      value={c.text}
-                      onChange={(e) => handleEditCaption(c.id, e.target.value)}
-                      style={{
-                        flex: 1,
-                        background: 'rgba(255,255,255,0.04)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '8px',
-                        padding: '8px 12px',
-                        color: '#fff',
-                        fontSize: '0.82rem',
-                      }}
-                    />
-                    {c.edited && <span className="badge badge-cyan" style={{ fontSize: '0.65rem' }}>Editado</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-              <button className="btn btn-secondary" onClick={() => setShowEditorModal(false)}>
-                Exportar sem Cortes
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  alert('Vídeo renderizado com cortes de silêncio aplicados e legendas em destaque!');
-                  setShowEditorModal(false);
-                }}
-              >
-                <Check size={16} /> Aprovar e Renderizar com Cortes FFmpeg
-              </button>
-            </div>
-          </div>
+      {actionError && (
+        <div role="alert" style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', color: 'var(--accent-rose)', fontSize: '13px' }}>
+          {actionError}
         </div>
+      )}
+
+      {/* Lista */}
+      {loading && files.length === 0 ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '13px', padding: '24px 0' }}>
+          <Loader2 size={16} className="animate-spin" aria-hidden /> Carregando arquivos...
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="glass-panel" style={{ padding: '16px', fontSize: '13px', color: 'var(--accent-rose)' }}>
+          {loadError}{' '}
+          <button type="button" className="btn btn-secondary" onClick={() => void load()}>
+            Tentar de novo
+          </button>
+        </div>
+      ) : files.length === 0 ? (
+        <div className="glass-panel" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+          {kind === 'ALL' ? 'Nenhum arquivo enviado ainda. Use "Enviar arquivos" para começar.' : 'Nenhum arquivo deste tipo.'}
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '12px' }}>
+          {files.map((f) => {
+            const Icon = KIND_ICON[f.kind] ?? FileText;
+            const showThumb = f.kind === 'IMAGE' && f.sizeBytes <= THUMB_MAX_BYTES && THUMB_TYPES.includes(f.mimeType) && !brokenThumbs[f.id];
+            const details = [
+              KIND_LABEL[f.kind],
+              formatBytes(f.sizeBytes),
+              f.width && f.height ? `${f.width}×${f.height}` : null,
+              f.durationSeconds ? formatDuration(f.durationSeconds) : null,
+            ].filter(Boolean);
+            return (
+              <div key={f.id} className="glass-panel" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ height: '140px', background: 'var(--bg-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {showThumb ? (
+                    <img
+                      src={`${f.url}?inline=1`}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      onError={() => setBrokenThumbs((b) => ({ ...b, [f.id]: true }))}
+                    />
+                  ) : (
+                    <Icon size={40} aria-hidden style={{ color: 'var(--text-muted)' }} />
+                  )}
+                </div>
+                <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+                  <div title={f.name} style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {f.name}
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{details.join(' · ')}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatDate(f.createdAt)}</div>
+                  <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
+                    {INLINE_TYPES.test(f.mimeType) && (
+                      <a className="btn btn-secondary" href={`${f.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${f.name}`}>
+                        <ExternalLink size={14} aria-hidden /> Abrir
+                      </a>
+                    )}
+                    <a className="btn btn-secondary" href={f.url} download aria-label={`Baixar ${f.name}`}>
+                      <Download size={14} aria-hidden /> Baixar
+                    </a>
+                    {canDelete &&
+                      (confirmDelete === f.id ? (
+                        <>
+                          <button type="button" className="btn btn-secondary" style={{ color: 'var(--accent-rose)' }} disabled={deleting === f.id} onClick={() => void removeFile(f.id)}>
+                            {deleting === f.id ? 'Apagando...' : 'Confirmar'}
+                          </button>
+                          <button type="button" className="btn btn-secondary" disabled={deleting === f.id} onClick={() => setConfirmDelete(null)}>
+                            Não
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="btn btn-secondary" aria-label={`Apagar ${f.name}`} onClick={() => setConfirmDelete(f.id)}>
+                          <Trash2 size={14} aria-hidden />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {info && !info.transcribe.configured && (
+        <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>{info.transcribe.message}</p>
       )}
     </div>
   );
