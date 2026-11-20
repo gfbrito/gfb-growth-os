@@ -24,8 +24,19 @@ import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import jwt from "jsonwebtoken";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
-import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE } from "./middlewares/auth.js";
+import { authUserMiddleware, requireApiAuth, loadAuthenticatedUser, ACCESS_COOKIE, publicIngestStatus } from "./middlewares/auth.js";
 import { enforceAccess, canAccessClient } from "./middlewares/access.js";
+
+// Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
+// Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
+// para o orquestrador reiniciar.
+process.on("unhandledRejection", (reason) => {
+  logger.error({ err: reason instanceof Error ? reason.message : String(reason), stack: reason instanceof Error ? reason.stack : undefined }, "Unhandled promise rejection");
+});
+process.on("uncaughtException", (err) => {
+  logger.fatal({ err: err.message, stack: err.stack }, "Uncaught exception; encerrando");
+  process.exit(1);
+});
 
 // Global BigInt JSON serialization support
 (BigInt.prototype as any).toJSON = function () {
@@ -212,7 +223,7 @@ if (fs.existsSync(frontendDist)) {
 }
 
 // Global Error Handler
-app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   logger.error(
     {
       err: err.message,
@@ -223,6 +234,8 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     "Unhandled Exception"
   );
 
+  // Handler que já respondeu (ex.: webhook que dá 200 antes de processar): só loga
+  if (res.headersSent) return next(err);
   const status = err.status || err.statusCode || 500;
   res.status(status).json({
     // Erros 4xx são de validação e podem ser mostrados; 5xx não vazam detalhes em produção
@@ -235,6 +248,9 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
 const PORT = env.PORT || 3001;
 server.listen(PORT, () => {
   logger.info(`🚀 GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
+  const ingest = publicIngestStatus();
+  logger.info({ publicIngest: ingest.enabled }, "Rotas públicas de ingestão abertas (PUBLIC_INGEST_ENABLED)");
+  if (ingest.unknown.length) logger.warn({ unknown: ingest.unknown }, "PUBLIC_INGEST_ENABLED com grupo desconhecido (ignorado)");
   // Sincronização periódica do Instagram (a cada 6h)
   startOrganicSyncScheduler();
   startTrafficSyncScheduler();

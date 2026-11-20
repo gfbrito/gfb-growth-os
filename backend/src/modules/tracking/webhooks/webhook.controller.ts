@@ -18,8 +18,8 @@ const OrderStatus = {
 /**
  * Normalizes payment platform status into system standard OrderStatus
  */
-function normalizeOrderStatus(rawStatus: string): OrderStatus {
-  const s = rawStatus.toLowerCase().trim();
+function normalizeOrderStatus(rawStatus: unknown): OrderStatus {
+  const s = String(rawStatus ?? "").toLowerCase().trim();
 
   if (["paid", "approved", "completo", "aprovado", "compra_aprovada"].includes(s)) {
     return OrderStatus.CONFIRMED;
@@ -34,6 +34,17 @@ function normalizeOrderStatus(rawStatus: string): OrderStatus {
     return OrderStatus.CHARGEBACK;
   }
   return OrderStatus.CANCELED;
+}
+
+/**
+ * Valor em reais (número ou texto numérico) → centavos. Ausente = 0.
+ * Devolve null quando o valor não é um número finito e não negativo.
+ */
+export function parseAmountCents(raw: unknown): bigint | null {
+  if (raw === undefined || raw === null || raw === "") return 0n;
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
+  if (!Number.isFinite(n) || n < 0 || n > 1e10) return null;
+  return BigInt(Math.round(n * 100));
 }
 
 /**
@@ -53,7 +64,6 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
 
   const orderId = String(payload.order_id);
   const orderStatus = normalizeOrderStatus(payload.order_status || payload.status || "");
-  const grossAmountCents = BigInt(Math.round((payload.order_ref_amount || payload.amount || 0) * 100));
 
   const customer = payload.Customer || payload.customer || {};
   const email = normalizeEmail(customer.email);
@@ -65,12 +75,17 @@ export async function handleKiwifyWebhook(req: Request, res: Response): Promise<
   const capiIdx = trackingParams.s2 || trackingParams.src || trackingParams.capi_idx || null;
   const externalId = trackingParams.s3 || customer.external_id || null;
 
-  logger.info(
-    { pixelKey, orderId, orderStatus, email, capiIdx },
-    "Processing Kiwify purchase webhook"
-  );
+  logger.info({ pixelKey, orderId, orderStatus, capiIdx }, "Processing Kiwify purchase webhook");
 
   try {
+    // Dentro do try: valor fora do formato (ex.: "abc") vira BigInt(NaN) e lançaria
+    // RangeError depois do 200, derrubando o processo.
+    const grossAmountCents = parseAmountCents(payload.order_ref_amount || payload.amount);
+    if (grossAmountCents === null) {
+      logger.warn({ pixelKey, orderId }, "Kiwify webhook com valor inválido; ignorado");
+      return;
+    }
+
     const pixel = await prisma.clientPixel.findUnique({
       where: { pixelKey },
       include: { client: true },
