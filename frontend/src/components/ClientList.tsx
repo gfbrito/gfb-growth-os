@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Circle,
 } from 'lucide-react';
+import type { Portfolio, PortfolioRow } from '../portfolio';
 
 interface ClientSummary {
   id: string;
@@ -74,6 +75,58 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+const TOKEN_LABEL: Record<PortfolioRow['token'], { text: string; color: string }> = {
+  ok: { text: 'Token ok', color: '#10B981' },
+  expiring: { text: 'Token vence', color: '#F59E0B' },
+  invalid: { text: 'Token inválido', color: '#F43F5E' },
+  missing: { text: 'Sem token', color: '#64748B' },
+};
+
+/** "há 3 h", "há 2 d"; sem data = nunca sincronizou. */
+function timeAgo(iso: string | null): string {
+  if (!iso) return 'nunca sincronizou';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return `há ${mins} min`;
+  if (mins < 1440) return `há ${Math.round(mins / 60)} h`;
+  return `há ${Math.round(mins / 1440)} d`;
+}
+
+/** Pior primeiro: alertas críticos, depois tarefas atrasadas. */
+function severity(r: PortfolioRow | undefined): number {
+  return r ? r.criticalAlerts * 1000 + r.overdueTasks : -1;
+}
+
+function HealthCell({ row }: { row: PortfolioRow }) {
+  const tk = TOKEN_LABEL[row.token];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.74rem', paddingRight: '8px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+        <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <Shield size={12} aria-hidden="true" />
+          {tk.text}{row.token === 'expiring' && row.tokenDaysLeft !== null ? ` (${row.tokenDaysLeft} d)` : ''}
+        </span>
+        {row.criticalAlerts > 0 && (
+          <span
+            title={row.alerts.map((a) => a.message).join(' · ')}
+            style={{ color: '#F43F5E', fontWeight: 700 }}
+          >
+            {row.criticalAlerts} {row.criticalAlerts === 1 ? 'alerta crítico' : 'alertas críticos'}
+          </span>
+        )}
+        {row.overdueTasks > 0 && (
+          <span style={{ color: '#F59E0B', fontWeight: 700 }}>
+            {row.overdueTasks} {row.overdueTasks === 1 ? 'tarefa atrasada' : 'tarefas atrasadas'}
+          </span>
+        )}
+      </div>
+      <div style={{ color: '#94A3B8' }}>
+        Leads: <strong style={{ color: '#F1F5F9' }}>{row.leads24h}</strong> em 24 h · <strong style={{ color: '#F1F5F9' }}>{row.leads7d}</strong> em 7 d
+      </div>
+      <div style={{ color: '#64748B' }}>Sync: {timeAgo(row.lastSyncAt)}</div>
+    </div>
+  );
+}
+
 function InstagramIcon({ size = 14, color = '#E1306C' }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -90,9 +143,12 @@ interface ClientListProps {
   onOpenOrganic?: (client: ClientSummary) => void;
   /** false para a equipe com acesso restrito: esconde "Novo cliente" e "Editar". */
   canManageClients?: boolean;
+  /** Resumo da carteira (OWNER/ADMIN). Sem ele, a coluna mostra só o status do token do cadastro. */
+  portfolio?: Portfolio | null;
+  onRefreshPortfolio?: () => void;
 }
 
-export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canManageClients = true }: ClientListProps) {
+export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canManageClients = true, portfolio, onRefreshPortfolio }: ClientListProps) {
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -127,6 +183,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
     return matchSearch && matchStatus;
   });
+  // Com a carteira carregada, quem precisa de atenção vem primeiro
+  if (portfolio) {
+    filtered.sort((a, b) => severity(portfolio.byClient[b.id]) - severity(portfolio.byClient[a.id]));
+  }
 
   // Summary stats
   const totalActive = clients.filter((c) => c.status === 'ATIVO').length;
@@ -253,7 +313,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           }}
         >
           <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Receita recorrente
+            Valor dos contratos ativos
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
             {formatCurrency(totalRevenue)}
@@ -321,7 +381,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           <option value="CANCELADO">Cancelado</option>
         </select>
         <button
-          onClick={fetchClients}
+          onClick={() => { fetchClients(); onRefreshPortfolio?.(); }}
           title="Atualizar lista"
           style={{
             padding: '10px 14px',
@@ -426,8 +486,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 110px 130px 100px 90px 150px',
-                minWidth: '720px',
+                gridTemplateColumns: '1fr 100px 120px 250px 90px 140px',
+                minWidth: '900px',
                 padding: '12px 20px',
                 background: 'rgba(255,255,255,0.02)',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
@@ -441,7 +501,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               <div>Cliente</div>
               <div>Status</div>
               <div>Contrato</div>
-              <div>Meta API</div>
+              <div>Saúde da conta</div>
               <div>Cadastro</div>
               <div style={{ textAlign: 'right' }}>Ações</div>
             </div>
@@ -453,8 +513,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '1fr 110px 130px 100px 90px 150px',
-                minWidth: '720px',
+                  gridTemplateColumns: '1fr 100px 120px 250px 90px 140px',
+                minWidth: '900px',
                   padding: '14px 20px',
                   borderBottom: '1px solid rgba(255,255,255,0.04)',
                   cursor: 'pointer',
@@ -536,7 +596,9 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
                 {/* Meta */}
                 <div>
-                  {client.metaTokenValid ? (
+                  {portfolio?.byClient[client.id] ? (
+                    <HealthCell row={portfolio.byClient[client.id]} />
+                  ) : client.metaTokenValid ? (
                     <span
                       style={{
                         display: 'inline-flex',
@@ -564,7 +626,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
                   <button
                     onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
-                    title={canManageClients ? 'Acessar Painel Orgânico do Instagram' : 'Abrir o painel deste cliente'}
+                    title="Abrir o painel deste cliente"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -580,7 +642,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                     }}
                   >
                     <InstagramIcon size={12} color="#F472B6" />
-                    {canManageClients ? 'Orgânico' : 'Abrir'}
+                    Abrir
                   </button>
 
                   {canManageClients && (

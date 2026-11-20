@@ -18,6 +18,7 @@ import { EmptyState } from './ui/StateViews';
 import { PERIOD_LABELS } from './ui/format';
 import { TokenBanner } from './features/TokenBanner';
 import type { OrganicTabKey, PeriodKeyDTO } from './organic.types';
+import { readStoredChoice, writeStored } from '../../storage';
 
 type UserRole = 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
 
@@ -62,7 +63,7 @@ export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
   }, [client?.selectedInstagramAccounts]);
 
   const [chosenIg, setChosenIg] = useState<string | null>(null);
-  const [periodo, setPeriodo] = useState<PeriodKeyDTO>('30d');
+  const [periodo, setPeriodo] = useState<PeriodKeyDTO>(() => readStoredChoice('gfb:periodo:organic', PERIOD_KEYS, '30d'));
   const [activeTab, setActiveTab] = useState<OrganicTabKey>('visao_geral');
 
   // A conta selecionada é sempre derivada das contas do cliente atual: ao trocar de cliente,
@@ -76,8 +77,12 @@ export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
     return (
       <div className="organic">
         <EmptyState
-          title="Nenhuma conta do Instagram vinculada"
-          description="Conecte o token da Meta e selecione as contas do Instagram no cadastro do cliente para ver as métricas orgânicas."
+          title={userRole === 'MASTER_AGENCY' ? 'Nenhuma conta do Instagram vinculada' : 'Estamos configurando o seu Instagram'}
+          description={
+            userRole === 'MASTER_AGENCY'
+              ? 'Conecte o token da Meta e selecione as contas do Instagram no cadastro do cliente para ver as métricas orgânicas.'
+              : 'Assim que a conexão estiver pronta, as métricas do seu perfil aparecem aqui. Nossa equipe já está cuidando disso.'
+          }
         />
       </div>
     );
@@ -96,7 +101,7 @@ export function OrganicPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTab
       onSelectIg={setChosenIg}
       userRole={userRole}
       periodo={periodo}
-      onChangePeriodo={setPeriodo}
+      onChangePeriodo={(p) => { setPeriodo(p); writeStored('gfb:periodo:organic', p); }}
       activeTab={activeTab}
       onChangeTab={setActiveTab}
       allowedTabs={allowedTabs}

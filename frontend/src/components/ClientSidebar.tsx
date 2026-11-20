@@ -49,11 +49,11 @@ interface ClientSidebarProps {
   whatsappSubTab?: WhatsAppSubTab;
   onSelectWhatsAppSubTab?: (subTab: WhatsAppSubTab) => void;
   onSwitchToAgency?: () => void;
-  isReceivingLeads?: boolean;
-  onToggleReceivingLeads?: () => void;
   userRole?: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
   totalLeadsCount?: number;
   unreadNotificationsCount?: number;
+  /** Tarefas atrasadas do cliente (badge no item Tarefas). */
+  overdueTasksCount?: number;
   clientName?: string;
   /** Nome real do usuário logado (vem do /me). Sem valor, nada é exibido. */
   currentUserName?: string;
@@ -101,11 +101,10 @@ export function ClientSidebar({
   whatsappSubTab = 'groups',
   onSelectWhatsAppSubTab,
   onSwitchToAgency,
-  isReceivingLeads = true,
-  onToggleReceivingLeads,
   userRole = 'MASTER_AGENCY',
   totalLeadsCount,
   unreadNotificationsCount = 0,
+  overdueTasksCount = 0,
   clientName = 'Cliente',
   currentUserName,
   currentUserRoleLabel,
@@ -190,7 +189,8 @@ export function ClientSidebar({
       label: 'TAREFAS & SPRINT',
       desc: 'Quadro Operacional & Entregáveis',
       icon: CheckSquare,
-      badge: null,
+      badge: overdueTasksCount > 0 ? `${overdueTasksCount} atrasada${overdueTasksCount === 1 ? '' : 's'}` : null,
+      badgeDanger: overdueTasksCount > 0,
     },
     {
       id: 'reports' as ClientNavTab,
@@ -302,49 +302,6 @@ export function ClientSidebar({
             </div>
           </div>
         </div>
-
-        {/* Lead Intake Toggle */}
-        <div
-          style={{
-            marginTop: '12px',
-            padding: '8px 10px',
-            background: isReceivingLeads ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-            border: `1px solid ${isReceivingLeads ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-            borderRadius: '8px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <div
-              style={{
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                background: isReceivingLeads ? 'var(--accent-green)' : '#EF4444',
-              }}
-            />
-            <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#fff' }}>
-              {isReceivingLeads ? 'Recebendo Leads' : 'Entrada Pausada'}
-            </span>
-          </div>
-          {onToggleReceivingLeads && (
-            <button
-              onClick={onToggleReceivingLeads}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: isReceivingLeads ? 'var(--accent-green)' : '#EF4444',
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {isReceivingLeads ? 'Pausar' : 'Ativar'}
-            </button>
-          )}
-        </div>
       </div>
 
       {/* Main Navigation List */}
@@ -408,7 +365,7 @@ export function ClientSidebar({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   {item.badge && (
                     <span
-                      className={`badge ${isActive ? 'badge-cyan' : 'badge-green'}`}
+                      className={`badge ${'badgeDanger' in item && item.badgeDanger ? 'badge-rose' : isActive ? 'badge-cyan' : 'badge-green'}`}
                       style={{ fontSize: '0.62rem', padding: '2px 6px' }}
                     >
                       {item.badge}

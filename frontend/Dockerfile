@@ -10,6 +10,9 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+# Abas do portal liberadas (default: organic,traffic,tasks). Ver src/config/tabs.ts
+ARG VITE_ENABLED_TABS
+ENV VITE_ENABLED_TABS=$VITE_ENABLED_TABS
 RUN npm run build
 
 # ==============================================================================

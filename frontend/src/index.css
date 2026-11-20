@@ -44,6 +44,14 @@
   --accent-rose-bg: rgba(244, 63, 94, 0.12);
   --accent-rose-border: rgba(244, 63, 94, 0.32);
 
+  --accent-purple: #8B5CF6;
+  --accent-purple-bg: rgba(139, 92, 246, 0.12);
+  --accent-purple-border: rgba(139, 92, 246, 0.32);
+
+  --accent-blue: #3B82F6;
+  --accent-blue-bg: rgba(59, 130, 246, 0.12);
+  --accent-blue-border: rgba(59, 130, 246, 0.32);
+
   --accent-indigo: #6366F1;
   --accent-indigo-bg: rgba(99, 102, 241, 0.12);
   --accent-indigo-border: rgba(99, 102, 241, 0.32);

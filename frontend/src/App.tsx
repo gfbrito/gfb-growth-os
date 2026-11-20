@@ -26,6 +26,9 @@ import { ClientMiniClickUp } from './components/ClientMiniClickUp';
 import { TaskBoard } from './components/tasks/TaskBoard';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
+import { ENABLED_TABS } from './config/tabs';
+import { readStored, writeStored } from './storage';
+import { usePortfolio } from './portfolio';
 import {
   type AuthUser,
   isClientUser,
@@ -109,13 +112,22 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
-const ALL_CLIENT_TABS: ClientNavTab[] = ['dashboard', 'organic', 'traffic', 'tasks', 'reports', 'crm', 'whatsapp', 'media'];
+/** Abas liberadas neste build (VITE_ENABLED_TABS; default organic, traffic, tasks). */
+const ALL_CLIENT_TABS: ClientNavTab[] = [...ENABLED_TABS];
 
-/** Aba inicial: Orgânico se liberado, senão a primeira liberada. */
-function pickTab(allowed: ClientNavTab[], preferred: ClientNavTab = 'organic'): ClientNavTab | null {
+/** Aba inicial: a preferida (default Tráfego) se liberada, senão Orgânico, senão a primeira liberada. */
+function pickTab(allowed: ClientNavTab[], preferred: ClientNavTab = 'traffic'): ClientNavTab | null {
   if (allowed.includes(preferred)) return preferred;
+  if (allowed.includes('traffic')) return 'traffic';
   if (allowed.includes('organic')) return 'organic';
   return allowed[0] ?? null;
+}
+
+const lastTabKey = (clientId: string) => `gfb:lastTab:${clientId}`;
+/** Última aba usada neste cliente (só vale se for uma aba real deste build). */
+function readLastTab(clientId: string): ClientNavTab | undefined {
+  const v = readStored(lastTabKey(clientId));
+  return v && (ALL_CLIENT_TABS as string[]).includes(v) ? (v as ClientNavTab) : undefined;
 }
 
 const GROWTH_ROLE_LABEL: Record<AuthUser['growthRole'], string> = {
@@ -150,11 +162,12 @@ export function App({ user }: { user: AuthUser }) {
   };
 
   // Client Portal Tabs
-  const [clientTab, setClientTab] = useState<ClientNavTab>('organic');
+  const [clientTab, setClientTab] = useState<ClientNavTab>('traffic');
 
   // Abas liberadas para o cliente aberto (null = todas)
   const allowedTabs: ClientNavTab[] | null = activeClient ? allowedModules(user, activeClient.id) : null;
-  const visibleTabs: ClientNavTab[] = allowedTabs ?? ALL_CLIENT_TABS;
+  // O que o usuário pode ver é a interseção entre as abas do build e as liberadas para ele
+  const visibleTabs: ClientNavTab[] = (allowedTabs ?? ALL_CLIENT_TABS).filter((t) => ALL_CLIENT_TABS.includes(t));
   const visibleTabsKey = visibleTabs.join(',');
   // Nunca renderiza (nem dispara chamadas de) uma aba não liberada, nem por um quadro
   const shownTab: ClientNavTab | null = visibleTabs.includes(clientTab) ? clientTab : null;
@@ -168,6 +181,11 @@ export function App({ user }: { user: AuthUser }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClient?.id, visibleTabsKey, clientTab]);
+
+  // Lembra a última aba usada em cada cliente
+  useEffect(() => {
+    if (activeClient?.id && shownTab) writeStored(lastTabKey(activeClient.id), shownTab);
+  }, [activeClient?.id, shownTab]);
 
   // Só navega para abas liberadas (ex.: atalhos do dashboard)
   const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
@@ -272,7 +290,12 @@ export function App({ user }: { user: AuthUser }) {
       fetch(`/api/clients/${user.clientId}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (d) setActiveClient(d.client || d);
+          if (d) {
+            const c = d.client || d;
+            setActiveClient(c);
+            const last = c?.id ? readLastTab(c.id) : undefined;
+            if (last) setClientTab(last);
+          }
         })
         .catch((err) => console.error('Error fetching client:', err));
       return;
@@ -291,11 +314,13 @@ export function App({ user }: { user: AuthUser }) {
       });
   };
 
-  const handleOpenClientPortal = (client: any, tab: ClientNavTab = 'organic') => {
+  const handleOpenClientPortal = (client: any, tab?: ClientNavTab) => {
     // Equipe restrita: o backend usa o cookie como cliente padrão; mantém igual ao cliente aberto
     if (restricted) writeActiveClientCookie(client.id);
-    const allowed = allowedModules(user, client.id) ?? ALL_CLIENT_TABS;
-    const firstTab = pickTab(allowed, tab) ?? tab;
+    const allowed = (allowedModules(user, client.id) ?? ALL_CLIENT_TABS).filter((t) => ALL_CLIENT_TABS.includes(t));
+    // Sem aba pedida: abre na última usada neste cliente ou em Tráfego
+    const wanted: ClientNavTab = tab ?? readLastTab(client.id) ?? 'traffic';
+    const firstTab = pickTab(allowed, wanted) ?? wanted;
     const open = (c: any) => {
       setActiveClient(c);
       setClientTab(firstTab);
@@ -309,6 +334,29 @@ export function App({ user }: { user: AuthUser }) {
 
   openPortalRef.current = handleOpenClientPortal;
 
+  // Carteira (OWNER/ADMIN): indicadores na lista de clientes e badges de tarefas atrasadas
+  const { portfolio, refresh: refreshPortfolio } = usePortfolio(!clientUser && !restricted);
+  useEffect(() => {
+    if (agencyView === 'clients' || agencyView === 'tasks') refreshPortfolio();
+  }, [agencyView, refreshPortfolio]);
+
+  // Seletor de cliente para o dono/administrador (agência sem restrição)
+  const [allClients, setAllClients] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    if (clientUser || restricted || agencyView !== 'client-portal') return;
+    let cancelled = false;
+    fetch('/api/clients')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        const list = Array.isArray(d) ? d : d.clients || [];
+        setAllClients(list.map((c: any) => ({ id: c.id, name: c.tradeName || c.name })));
+      })
+      .catch(() => { /* sem seletor */ });
+    return () => { cancelled = true; };
+  }, [clientUser, restricted, agencyView]);
+  const showOwnerSwitcher = !clientUser && !restricted && allClients.length > 1;
+
   // Troca de cliente no topo do portal (usuário restrito com mais de um cliente)
   const showClientSwitcher = restricted && accessClients.length > 1;
   const handleSwitchClient = (clientId: string) => {
@@ -318,7 +366,7 @@ export function App({ user }: { user: AuthUser }) {
       switchActiveClient(clientId);
       return;
     }
-    const target = accessClients.find((c) => c.id === clientId);
+    const target = accessClients.find((c) => c.id === clientId) ?? allClients.find((c) => c.id === clientId);
     handleOpenClientPortal({ id: clientId, name: target?.name ?? '' }, clientTab);
   };
 
@@ -447,17 +495,17 @@ export function App({ user }: { user: AuthUser }) {
               </button>
               <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               </>)}
-              {showClientSwitcher ? (
+              {showClientSwitcher || showOwnerSwitcher ? (
                 <select
                   className="app-crumbs__switch"
                   aria-label="Trocar de cliente"
                   value={activeClient.id}
                   onChange={(e) => handleSwitchClient(e.target.value)}
                 >
-                  {!accessClients.some((c) => c.id === activeClient.id) && (
+                  {!(showOwnerSwitcher ? allClients : accessClients).some((c) => c.id === activeClient.id) && (
                     <option value={activeClient.id}>{activeClient.tradeName || activeClient.name}</option>
                   )}
-                  {accessClients.map((c) => (
+                  {(showOwnerSwitcher ? allClients : accessClients).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
@@ -468,7 +516,7 @@ export function App({ user }: { user: AuthUser }) {
               )}
               <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
               <span
-                className={`app-crumbs__tab${showClientSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
+                className={`app-crumbs__tab${showClientSwitcher || showOwnerSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
                 style={{
                   fontSize: '0.74rem',
                   fontWeight: 700,
@@ -515,6 +563,16 @@ export function App({ user }: { user: AuthUser }) {
                     >
                       <Icon size={14} color={active ? '#0EA5E9' : 'currentColor'} />
                       <span className="app-agency-nav__label">{t.label}</span>
+                      {t.id === 'tasks' && (portfolio?.totalOverdueTasks ?? 0) > 0 && (
+                        <span
+                          className="badge badge-rose"
+                          style={{ fontSize: '0.62rem', padding: '1px 6px' }}
+                          title={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
+                          aria-label={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
+                        >
+                          {portfolio?.totalOverdueTasks}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -578,12 +636,14 @@ export function App({ user }: { user: AuthUser }) {
             drawerOpen={drawerOpen}
             onRequestClose={() => closeNav()}
             onNavigate={handleDrawerNavigate}
-            allowedTabs={allowedTabs}
+            allowedTabs={visibleTabs}
+            overdueTasksCount={portfolio?.byClient[activeClient.id]?.overdueTasks ?? 0}
           />
 
           {/* Client Main Workspace */}
           <main id="client-main" tabIndex={-1} className="app-main" style={{ flex: 1, minWidth: 0, padding: '24px 28px', overflowY: 'auto', background: 'var(--bg-canvas)', outline: 'none' }}>
-            <ErrorBoundary>
+            {/* key: o erro de uma aba não trava as outras; trocar de aba ou de cliente reinicia o boundary */}
+            <ErrorBoundary key={`${activeClient.id}:${shownTab ?? 'none'}`}>
               {shownTab === 'organic' && (
                 <Suspense
                   fallback={
@@ -592,7 +652,7 @@ export function App({ user }: { user: AuthUser }) {
                     </div>
                   }
                 >
-                  <OrganicPanel client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'organic')} />
+                  <OrganicPanel key={activeClient.id} client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'organic')} />
                 </Suspense>
               )}
               {shownTab === 'traffic' && (
@@ -603,11 +663,12 @@ export function App({ user }: { user: AuthUser }) {
                     </div>
                   }
                 >
-                  <TrafficPanel client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
+                  <TrafficPanel key={activeClient.id} client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
                 </Suspense>
               )}
               {shownTab === 'dashboard' && (
                 <ClientDashboard
+                  key={activeClient.id}
                   clientData={{}}
                   clientName={activeClient.tradeName || activeClient.name}
                   onNavigateToTab={(tab: ClientNavTab) => goToTab(tab)}
@@ -615,6 +676,7 @@ export function App({ user }: { user: AuthUser }) {
               )}
               {shownTab === 'reports' && (
                 <ClientReports
+                  key={activeClient.id}
                   clientId={activeClient.id}
                   // Papel da agência e módulo de tarefas liberado no cliente (mesmo critério da aba Tarefas)
                   canManageTasks={userRole === 'MASTER_AGENCY' && visibleTabs.includes('tasks')}
@@ -622,6 +684,7 @@ export function App({ user }: { user: AuthUser }) {
               )}
               {shownTab === 'crm' && (
                 <ClientCrm
+                  key={activeClient.id}
                   clientId={activeClient.id}
                   clientName={activeClient.tradeName || activeClient.name}
                   userRole={userRole}
@@ -631,6 +694,7 @@ export function App({ user }: { user: AuthUser }) {
               )}
               {shownTab === 'whatsapp' && (
                 <ClientWhatsApp
+                  key={activeClient.id}
                   clientId={activeClient.id}
                   subTab={whatsappSubTab}
                   onChangeSubTab={setWhatsappSubTab}
@@ -641,6 +705,7 @@ export function App({ user }: { user: AuthUser }) {
               )}
               {shownTab === 'tasks' && (
                 <ClientMiniClickUp
+                  key={activeClient.id}
                   clientId={activeClient.id}
                   clientName={activeClient.tradeName || activeClient.name}
                   userRole={userRole}
@@ -660,7 +725,7 @@ export function App({ user }: { user: AuthUser }) {
         </div>
       ) : (
         <main className="app-main app-main--agency" style={{ flex: 1, minWidth: 0, padding: '32px 28px' }}>
-          <ErrorBoundary>
+          <ErrorBoundary key={agencyView}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
                 <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#fff', marginBottom: '8px' }}>
@@ -687,8 +752,11 @@ export function App({ user }: { user: AuthUser }) {
                 }}
                 canManageClients={canManageClients}
                 onOpenOrganic={(client) => {
-                  handleOpenClientPortal(client, 'organic');
+                  // Abre na última aba usada neste cliente (ou em Tráfego)
+                  handleOpenClientPortal(client);
                 }}
+                portfolio={portfolio}
+                onRefreshPortfolio={refreshPortfolio}
               />
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
