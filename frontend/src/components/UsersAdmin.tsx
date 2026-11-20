@@ -195,14 +195,14 @@ function AccessEditor({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+      <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)' }}>
         A quais clientes e áreas este usuário terá acesso?
       </div>
       {all.length === 0 && (
-        <span style={{ fontSize: '0.75rem', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de dar acesso a clientes.</span>
+        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)' }}>Cadastre um cliente antes de dar acesso a clientes.</span>
       )}
       {value.length === 0 && all.length > 0 && (
-        <div style={{ fontSize: '0.75rem', color: CLIENT_ROLES.includes(role) ? 'var(--accent-amber)' : 'var(--text-dim)' }}>
+        <div style={{ fontSize: 'var(--fs-sm)', color: CLIENT_ROLES.includes(role) ? 'var(--accent-amber)' : 'var(--text-dim)' }}>
           {CLIENT_ROLES.includes(role)
             ? 'Marque pelo menos um cliente.'
             : 'Nenhum cliente marcado: o usuário entra, mas não vê nada até você liberar algum.'}
@@ -233,7 +233,7 @@ function AccessEditor({
                   onChange={(e) => setClient(c, e.target.checked)}
                   style={{ width: '17px', height: '17px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
                 />
-                <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: '#F1F5F9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.name}
                 </span>
               </label>
@@ -250,13 +250,13 @@ function AccessEditor({
             </div>
             {on && (
               <>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '8px 0 2px' }}>Áreas que ele vê neste cliente:</div>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', margin: '8px 0 2px' }}>Áreas que ele vê neste cliente:</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '4px 10px' }}>
                   {modules.map((m) => {
                     const granted = grantsModule(row!.modules, m.key);
                     const partial = granted && !row!.modules.includes(m.key);
                     return (
-                      <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
+                      <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#E2E8F0', padding: '5px 0', cursor: 'pointer', minWidth: 0 }}>
                         <input
                           type="checkbox"
                           checked={granted}
@@ -266,7 +266,7 @@ function AccessEditor({
                         />
                         <span style={{ minWidth: 0 }}>
                           {m.label}
-                          {partial && <span style={{ color: 'var(--text-dim)', fontSize: '0.7rem' }}> · algumas abas</span>}
+                          {partial && <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}> · algumas abas</span>}
                         </span>
                       </label>
                     );
@@ -287,7 +287,7 @@ function AccessEditor({
                           aria-expanded={expanded}
                           aria-controls={panelId}
                           onClick={() => setOpenTabs((o) => ({ ...o, [panelKey]: !expanded }))}
-                          style={{ fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer', background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--text-muted)' }}
+                          style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, cursor: 'pointer', background: 'transparent', border: 'none', padding: '2px 0', color: 'var(--text-muted)' }}
                         >
                           {expanded ? '▾' : '▸'} Escolher abas de {m.label}
                           <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
@@ -296,7 +296,7 @@ function AccessEditor({
                         </button>
                         {expanded && (
                           <div id={panelId} role="group" aria-label={`Abas de ${m.label} em ${c.name}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '2px 10px', padding: '4px 0 0 14px' }}>
-                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#E2E8F0', padding: '4px 0', cursor: 'pointer', fontWeight: 600 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: '#E2E8F0', padding: '4px 0', cursor: 'pointer', fontWeight: 600 }}>
                               <input
                                 type="checkbox"
                                 checked={full}
@@ -307,7 +307,7 @@ function AccessEditor({
                               Todas as abas
                             </label>
                             {m.tabs!.map((t) => (
-                              <label key={t.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#CBD5E1', padding: '4px 0', cursor: 'pointer', minWidth: 0 }}>
+                              <label key={t.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: '#CBD5E1', padding: '4px 0', cursor: 'pointer', minWidth: 0 }}>
                                 <input
                                   type="checkbox"
                                   checked={full || row!.modules.includes(t.key)}
@@ -323,7 +323,7 @@ function AccessEditor({
                     );
                   })}
                 {empty && (
-                  <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', marginTop: '6px' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-amber)', marginTop: '6px' }}>
                     Marque pelo menos uma área para este cliente.
                   </div>
                 )}
@@ -358,7 +358,7 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
 function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div role="alert" style={{ fontSize: '0.8rem', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: '6px', padding: '8px 10px' }}>
+    <div role="alert" style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: '6px', padding: '8px 10px' }}>
       {message}
     </div>
   );
@@ -503,10 +503,10 @@ function UserFormModal({
               ))}
             </optgroup>
           </select>
-          <span style={{ fontWeight: 400, fontSize: '0.72rem', color: 'var(--text-dim)' }}>{ROLE_INFO[role].hint}</span>
+          <span style={{ fontWeight: 400, fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{ROLE_INFO[role].hint}</span>
         </label>
         {unrestricted ? (
-          <div style={{ fontSize: '0.8rem', color: 'var(--accent-green)', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', padding: '10px 12px' }}>
+          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-green)', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', padding: '10px 12px' }}>
             Acesso total a todos os clientes
           </div>
         ) : (
@@ -537,10 +537,10 @@ function CredentialsModal({ email, password, onClose }: { email: string; passwor
   const text = `Acesso ao GFB Growth OS\nEndereço: ${window.location.origin}\nE-mail: ${email}\nSenha: ${password}`;
   return (
     <Modal title="Acesso pronto" onClose={onClose}>
-      <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+      <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginBottom: '12px' }}>
         Envie estes dados para a pessoa. A senha não será mostrada de novo.
       </p>
-      <pre style={{ background: '#0B0F19', border: '1px solid var(--border-default)', borderRadius: '8px', padding: '12px', fontSize: '0.8rem', color: '#E2E8F0', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)' }}>
+      <pre style={{ background: '#0B0F19', border: '1px solid var(--border-default)', borderRadius: '8px', padding: '12px', fontSize: 'var(--fs-md)', color: '#E2E8F0', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)' }}>
         {text}
       </pre>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' }}>
@@ -626,8 +626,8 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
     <div style={{ maxWidth: '1100px', margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)', letterSpacing: '-0.02em' }}>Usuários</h1>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+          <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', letterSpacing: '-0.02em' }}>Usuários</h1>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginTop: '4px' }}>
             {counts.agency} da agência/parceiros · {counts.client} de clientes
           </p>
         </div>
@@ -646,7 +646,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
             type="button"
             onClick={() => setFilter(id)}
             style={{
-              padding: '6px 12px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
+              padding: '6px 12px', borderRadius: '6px', fontSize: 'var(--fs-sm)', fontWeight: 600, cursor: 'pointer',
               color: filter === id ? '#F8FAFC' : 'var(--text-muted)',
               background: filter === id ? 'rgba(255,255,255,0.06)' : 'transparent',
               border: `1px solid ${filter === id ? 'var(--border-default)' : 'transparent'}`,
@@ -665,14 +665,14 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
         ) : error ? (
           <div style={{ padding: '20px' }}><ErrorBox message={error} /></div>
         ) : visible.length === 0 ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-base)' }}>
             Nenhum usuário nesta lista ainda.
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', minWidth: '720px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-base)', minWidth: '720px' }}>
 <caption className="sr-only">Usuários e acessos</caption>
             <thead>
-              <tr style={{ textAlign: 'left', color: 'var(--text-dim)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <tr style={{ textAlign: 'left', color: 'var(--text-dim)', fontSize: 'var(--fs-xs)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
                 <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
                 <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
@@ -689,22 +689,22 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                   <tr key={u.id} style={{ borderTop: '1px solid rgba(255,255,255,0.06)', opacity: u.isActive ? 1 : 0.55 }}>
                     <td style={{ padding: '12px 16px' }}>
                       <div style={{ fontWeight: 600, color: '#F1F5F9' }}>
-                        {u.name} {isSelf && <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', fontWeight: 500 }}>(você)</span>}
+                        {u.name} {isSelf && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', fontWeight: 500 }}>(você)</span>}
                       </div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>{u.email}</div>
+                      <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>{u.email}</div>
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: info.color, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: info.color, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', padding: '2px 8px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
                         {info.label}
                       </span>
                     </td>
-                    <td style={{ padding: '12px 16px', color: 'var(--text-muted)', fontSize: '0.78rem', maxWidth: '320px' }}>
+                    <td style={{ padding: '12px 16px', color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', maxWidth: '320px' }}>
                       {accessSummary(u).map((line, i) => (
                         <div key={i} style={{ lineHeight: 1.45 }}>{line}</div>
                       ))}
                     </td>
                     <td style={{ padding: '12px 16px' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: u.isActive ? 'var(--accent-green)' : 'var(--text-dim)' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: u.isActive ? 'var(--accent-green)' : 'var(--text-dim)' }}>
                         <span className={`status-dot ${u.isActive ? 'status-dot-green' : ''}`} style={u.isActive ? undefined : { background: '#475569' }} />
                         {u.isActive ? 'Ativo' : 'Desativado'}
                       </span>
@@ -790,7 +790,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
     <Modal title="Trocar minha senha" onClose={onClose}>
       {done ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Senha alterada. Use a nova senha no próximo login.</p>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>Senha alterada. Use a nova senha no próximo login.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button type="button" variant="primary" onClick={onClose}>Fechar</Button>
           </div>

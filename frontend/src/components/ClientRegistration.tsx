@@ -434,7 +434,7 @@ function Toggle({
         cursor: 'pointer',
         padding: '8px 0',
         color: '#F8FAFC',
-        fontSize: '0.85rem',
+        fontSize: 'var(--fs-base)',
       }}
     >
       <div
@@ -487,7 +487,7 @@ function CurrencyInput({
           top: '50%',
           transform: 'translateY(-50%)',
           color: '#475569',
-          fontSize: '0.85rem',
+          fontSize: 'var(--fs-base)',
           fontWeight: 600,
           pointerEvents: 'none',
         }}
@@ -548,12 +548,12 @@ function Section({
         >
           {icon}
         </div>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>
+        <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>
           {title}
         </h3>
       </div>
       {description && (
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
+        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
           {description}
         </p>
       )}
@@ -1261,10 +1261,10 @@ function TabIntegracoes({
                     <CheckCircle2 size={18} color="#10B981" />
                   </div>
                   <div>
-                    <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: '0.95rem' }}>
+                    <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: 'var(--fs-lg)' }}>
                       Token Meta Conectado com Sucesso
                     </div>
-                    <div style={{ fontSize: '0.74rem', color: '#94A3B8' }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8' }}>
                       {validationResult.user?.name ? `Usuário: ${validationResult.user.name} · ` : ''}
                       Marque abaixo as contas e perfis que devem ser atribuídos a este cliente.
                     </div>
@@ -1281,7 +1281,7 @@ function TabIntegracoes({
                       background: 'rgba(14, 165, 233, 0.1)',
                       border: '1px solid rgba(14, 165, 233, 0.2)',
                       borderRadius: '6px',
-                      fontSize: '0.75rem',
+                      fontSize: 'var(--fs-sm)',
                       color: '#0EA5E9',
                     }}
                   >
@@ -1303,12 +1303,12 @@ function TabIntegracoes({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <TrendingUp size={16} color="#10B981" />
-                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.92rem' }}>
+                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       1. Contas de Anúncios do Cliente
                     </span>
                     <span
                       style={{
-                        fontSize: '0.7rem',
+                        fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
                         borderRadius: '12px',
@@ -1333,7 +1333,7 @@ function TabIntegracoes({
                       >
                         Marcar todas
                       </Button>
-                      <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
+                      <span style={{ color: '#475569', fontSize: 'var(--fs-sm)' }}>·</span>
                       <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllAdAccounts}
@@ -1353,7 +1353,7 @@ function TabIntegracoes({
                       borderRadius: '8px',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
-                      fontSize: '0.82rem',
+                      fontSize: 'var(--fs-md)',
                     }}
                   >
                     Nenhuma conta de anúncios encontrada vinculada a este token.
@@ -1404,14 +1404,14 @@ function TabIntegracoes({
                                 style={{
                                   fontWeight: 600,
                                   color: isSelected ? '#FFFFFF' : '#E2E8F0',
-                                  fontSize: '0.88rem',
+                                  fontSize: 'var(--fs-base)',
                                 }}
                               >
                                 {acc.name}
                               </div>
                               <div
                                 style={{
-                                  fontSize: '0.74rem',
+                                  fontSize: 'var(--fs-sm)',
                                   color: '#94A3B8',
                                   marginTop: '2px',
                                   display: 'flex',
@@ -1433,7 +1433,7 @@ function TabIntegracoes({
 
                           <span
                             style={{
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
                               borderRadius: '12px',
@@ -1465,12 +1465,12 @@ function TabIntegracoes({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <InstagramIcon size={16} color="#E879F9" />
-                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.92rem' }}>
+                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       2. Perfis do Instagram do Cliente
                     </span>
                     <span
                       style={{
-                        fontSize: '0.7rem',
+                        fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
                         borderRadius: '12px',
@@ -1495,7 +1495,7 @@ function TabIntegracoes({
                       >
                         Marcar todos
                       </Button>
-                      <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
+                      <span style={{ color: '#475569', fontSize: 'var(--fs-sm)' }}>·</span>
                       <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllInstagrams}
@@ -1515,7 +1515,7 @@ function TabIntegracoes({
                       borderRadius: '8px',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
-                      fontSize: '0.82rem',
+                      fontSize: 'var(--fs-md)',
                     }}
                   >
                     Nenhum perfil de Instagram comercial encontrado vinculado a este token ou às Páginas do Facebook.
@@ -1581,14 +1581,14 @@ function TabIntegracoes({
                                   style={{
                                     fontWeight: 700,
                                     color: isSelected ? '#FFFFFF' : '#E2E8F0',
-                                    fontSize: '0.88rem',
+                                    fontSize: 'var(--fs-base)',
                                   }}
                                 >
                                   @{ig.username}
                                 </div>
                                 <div
                                   style={{
-                                    fontSize: '0.74rem',
+                                    fontSize: 'var(--fs-sm)',
                                     color: '#94A3B8',
                                     marginTop: '2px',
                                     display: 'flex',
@@ -1605,7 +1605,7 @@ function TabIntegracoes({
 
                           <span
                             style={{
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
                               borderRadius: '12px',
@@ -1639,10 +1639,10 @@ function TabIntegracoes({
             >
               <AlertCircle size={18} color="#F43F5E" />
               <div>
-                <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
+                <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                   {usedStoredToken ? 'Não foi possível consultar a Meta com o token salvo' : 'Token inválido'}
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8', marginTop: '2px' }}>
                   {validationResult.error || 'Verifique o token e tente novamente'}
                 </div>
               </div>
@@ -1658,7 +1658,7 @@ function TabIntegracoes({
                 padding: '14px 16px',
               }}
             >
-              <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '8px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: '#94A3B8', marginBottom: '8px' }}>
                 Perfis do Instagram vinculados (mantidos ao salvar):
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1677,7 +1677,7 @@ function TabIntegracoes({
                     }}
                   >
                     <Check size={14} color="#E879F9" strokeWidth={3} />
-                    <span style={{ color: '#E2E8F0', fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
+                    <span style={{ color: '#E2E8F0', fontSize: 'var(--fs-base)', overflowWrap: 'anywhere' }}>
                       @{ig.username}
                       {ig.pageName ? ` · ${ig.pageName}` : ''}
                     </span>
@@ -1696,7 +1696,7 @@ function TabIntegracoes({
           border: '1px solid rgba(14, 165, 233, 0.15)',
           borderRadius: '10px',
           padding: '16px 20px',
-          fontSize: '0.82rem',
+          fontSize: 'var(--fs-md)',
           color: '#94A3B8',
           lineHeight: 1.6,
         }}
@@ -1724,7 +1724,7 @@ function TabIntegracoes({
       {clientId ? (
         <ClientPixelsPanel clientId={clientId} />
       ) : (
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 24px 38px' }}>
+        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', margin: '0 0 24px 38px' }}>
           Salve o cliente para cadastrar o pixel do site e copiar o snippet.
         </p>
       )}
@@ -2057,10 +2057,10 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
               {isEditing ? <Building2 size={22} /> : <Plus size={22} />}
             </div>
             <div>
-              <h1 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
+              <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
                 {isEditing ? `Editar Cliente: ${form.name || '...'}` : 'Novo Cliente'}
               </h1>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
+              <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', margin: '2px 0 0' }}>
                 {isEditing
                   ? 'Atualize dados, contratos e selecione as contas de anúncio e Instagram vinculadas'
                   : 'Preencha os dados abaixo para cadastrar um novo cliente na agência'}
@@ -2106,7 +2106,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 cursor: 'pointer',
                 background: isActive ? '#141B2C' : 'transparent',
                 color: isActive ? '#F8FAFC' : 'var(--text-dim)',
-                fontSize: '0.82rem',
+                fontSize: 'var(--fs-md)',
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
@@ -2162,7 +2162,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       >
         {/* Tab Description */}
         <div style={{ marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: '#475569' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: '#475569' }}>
             <span style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
               {String(currentTabIndex + 1).padStart(2, '0')}
             </span>
@@ -2190,10 +2190,10 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           >
             <AlertCircle size={18} color="#F43F5E" />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
+              <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                 Não foi possível carregar o cliente
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px', overflowWrap: 'anywhere' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8', marginTop: '2px', overflowWrap: 'anywhere' }}>
                 {loadError}. Salvar fica desativado até os dados carregarem.
               </div>
             </div>
@@ -2231,7 +2231,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
-            fontSize: '0.88rem',
+            fontSize: 'var(--fs-base)',
           }}
         >
           {saveResult.success ? (

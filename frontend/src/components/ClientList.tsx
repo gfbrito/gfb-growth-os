@@ -64,7 +64,7 @@ function StatusBadge({ status }: { status: string }) {
         gap: '5px',
         padding: '3px 10px',
         borderRadius: '20px',
-        fontSize: '0.72rem',
+        fontSize: 'var(--fs-xs)',
         fontWeight: 600,
         background: config.bg,
         color: config.color,
@@ -101,7 +101,7 @@ function severity(r: PortfolioRow | undefined): number {
 function HealthCell({ row }: { row: PortfolioRow }) {
   const tk = TOKEN_LABEL[row.token];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.74rem', paddingRight: '8px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: 'var(--fs-sm)', paddingRight: '8px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
         <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <Shield size={12} aria-hidden="true" />
@@ -227,7 +227,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           <div>
             <h1
               style={{
-                fontSize: '1.35rem',
+                fontSize: 'var(--fs-2xl)',
                 fontWeight: 800,
                 color: '#F8FAFC',
                 margin: 0,
@@ -236,7 +236,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             >
               Clientes
             </h1>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', margin: '2px 0 0' }}>
               {clients.length} {clients.length === 1 ? 'cliente cadastrado' : 'clientes cadastrados'}
             </p>
           </div>
@@ -269,10 +269,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Clientes ativos
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
             {totalActive}
           </div>
         </div>
@@ -284,10 +284,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Em onboarding
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0EA5E9', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#0EA5E9', marginTop: '4px' }}>
             {totalOnboarding}
           </div>
         </div>
@@ -299,10 +299,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Valor dos contratos ativos
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
             {formatCurrency(totalRevenue)}
           </div>
         </div>
@@ -370,7 +370,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               padding: '60px 24px',
               textAlign: 'center',
               color: 'var(--text-dim)',
-              fontSize: '0.9rem',
+              fontSize: 'var(--fs-base)',
             }}
           >
             <RefreshCw
@@ -403,12 +403,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             >
               <Users size={26} />
             </div>
-            <div style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '1rem', marginBottom: '6px' }}>
+            <div style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)', marginBottom: '6px' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Nenhum cliente encontrado'
                 : 'Nenhum cliente cadastrado'}
             </div>
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-dim)', marginBottom: '20px' }}>
+            <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-dim)', marginBottom: '20px' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Tente alterar os filtros de busca'
                 : canManageClients
@@ -435,7 +435,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 padding: '12px 20px',
                 background: 'rgba(255,255,255,0.02)',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
-                fontSize: '0.72rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 600,
                 color: 'var(--text-dim)',
                 textTransform: 'uppercase',
@@ -486,19 +486,19 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       justifyContent: 'center',
                       color: 'var(--accent-green)',
                       fontWeight: 800,
-                      fontSize: '0.85rem',
+                      fontSize: 'var(--fs-base)',
                       flexShrink: 0,
                     }}
                   >
                     {client.name.charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: '#F1F5F9', fontSize: '0.88rem' }}>
+                    <div style={{ fontWeight: 600, color: '#F1F5F9', fontSize: 'var(--fs-base)' }}>
                       {client.tradeName || client.name}
                     </div>
                     <div
                       style={{
-                        fontSize: '0.74rem',
+                        fontSize: 'var(--fs-sm)',
                         color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
@@ -524,12 +524,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
                 {/* Contract */}
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#F1F5F9' }}>
+                  <div style={{ fontWeight: 600, fontSize: 'var(--fs-base)', color: '#F1F5F9' }}>
                     {client.contractTotalCents > 0
                       ? formatCurrency(client.contractTotalCents)
                       : '—'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                     {client.billingType === 'MENSAL'
                       ? '/mês'
                       : client.billingType === 'UNICO'
@@ -548,7 +548,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
-                        fontSize: '0.75rem',
+                        fontSize: 'var(--fs-sm)',
                         color: 'var(--accent-green)',
                         fontWeight: 600,
                       }}
@@ -557,12 +557,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       Conectado
                     </span>
                   ) : (
-                    <span style={{ fontSize: '0.75rem', color: '#475569' }}>—</span>
+                    <span style={{ fontSize: 'var(--fs-sm)', color: '#475569' }}>—</span>
                   )}
                 </div>
 
                 {/* Date */}
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                   {formatDate(client.createdAt)}
                 </div>
 

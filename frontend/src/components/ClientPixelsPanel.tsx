@@ -136,7 +136,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
         </div>
       </div>
       <div style={{ marginTop: '12px' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#E2E8F0', cursor: 'pointer' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#E2E8F0', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={form.firePageView}
@@ -144,11 +144,11 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
           />
           Disparar PageView (desligue se o site já tem o pixel base)
         </label>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '4px 0 0 24px' }}>
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', margin: '4px 0 0 24px' }}>
           A mudança leva até 1 hora para valer nos sites que já carregaram o snippet.
         </div>
       </div>
-      <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '8px' }}>
+      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '8px' }}>
         O código de teste faz TODOS os eventos entrarem como teste no Gerenciador de Eventos. Apague depois de conferir.
       </div>
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
@@ -169,31 +169,31 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
         <div style={{ width: 28, height: 28, borderRadius: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
           <Radio size={14} />
         </div>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>Pixel do site e API de Conversões</h3>
+        <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>Pixel do site e API de Conversões</h3>
       </div>
-      <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
+      <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
         Cadastre o pixel do site do cliente e cole o snippet no &lt;head&gt; das páginas. Os eventos do navegador vão também pelo servidor (com deduplicação); a compra chega pelo webhook da plataforma de venda.
       </p>
       <div style={{ marginLeft: '38px' }}>
         {!ingestOpen && (
-          <div style={{ ...box, borderColor: 'rgba(234,179,8,0.35)', color: '#EAB308', fontSize: '0.8rem', display: 'flex', gap: '8px' }}>
+          <div style={{ ...box, borderColor: 'rgba(234,179,8,0.35)', color: '#EAB308', fontSize: 'var(--fs-md)', display: 'flex', gap: '8px' }}>
             <AlertTriangle size={16} style={{ flexShrink: 0 }} />
             A coleta pública está fechada neste servidor (grupo &quot;tracking&quot; fora de PUBLIC_INGEST_ENABLED). O snippet não carrega até ela ser aberta.
           </div>
         )}
-        {error && <div style={{ ...box, borderColor: 'rgba(244,63,94,0.4)', color: '#F43F5E', fontSize: '0.8rem' }}>{error}</div>}
+        {error && <div style={{ ...box, borderColor: 'rgba(244,63,94,0.4)', color: '#F43F5E', fontSize: 'var(--fs-md)' }}>{error}</div>}
         {loading ? (
-          <div style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>Carregando pixels...</div>
+          <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>Carregando pixels...</div>
         ) : (
           <>
-            {pixels.length === 0 && editing !== 'new' && <div style={{ color: 'var(--text-dim)', fontSize: '0.8rem', marginBottom: '12px' }}>Nenhum pixel cadastrado.</div>}
+            {pixels.length === 0 && editing !== 'new' && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)', marginBottom: '12px' }}>Nenhum pixel cadastrado.</div>}
             {pixels.map((p) =>
               editing === p.id ? (
                 <div key={p.id}>{formView}</div>
               ) : (
                 <div key={p.id} style={{ ...box, opacity: p.isActive ? 1 : 0.6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <div style={{ color: '#F1F5F9', fontWeight: 600, fontSize: '0.88rem' }}>
+                    <div style={{ color: '#F1F5F9', fontWeight: 600, fontSize: 'var(--fs-base)' }}>
                       Pixel {p.pixelId} {!p.isActive && <span style={{ color: '#94A3B8', fontWeight: 400 }}>(inativo)</span>}
                     </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
@@ -205,16 +205,16 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                       </Button>
                     </div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '6px', lineHeight: 1.6 }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8', marginTop: '6px', lineHeight: 1.6 }}>
                     Token: {p.capiTokenMasked || 'não cadastrado'} · Último evento: {fmtDate(p.lastEventAt)} · Últimas 24 h: {p.events24h}
                   </div>
                   {p.testCodeActive && (
-                    <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#EAB308', display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <div style={{ marginTop: '8px', fontSize: 'var(--fs-sm)', color: '#EAB308', display: 'flex', gap: '6px', alignItems: 'center' }}>
                       <AlertTriangle size={14} /> Código de teste {p.testCode} ativo: os eventos entram como teste e não otimizam campanhas.
                     </div>
                   )}
                   <div style={{ marginTop: '10px', display: 'flex', gap: '8px', alignItems: 'stretch' }}>
-                    <code className="gfb-input" style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: '0.75rem', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
+                    <code className="gfb-input" style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-sm)', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
                     <Button variant="primary" size="sm" type="button" onClick={() => void copy(p.snippetTag, p.id)}>
                       {copied === p.id ? <Check size={14} /> : <Copy size={14} />}
                       {copied === p.id ? 'Copiado' : 'Copiar snippet'}

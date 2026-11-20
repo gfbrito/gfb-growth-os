@@ -62,7 +62,7 @@ const Spinner = ({ size = 14 }: { size?: number }) => <Loader2 size={size} style
 
 function Msg({ msg }: { msg: { ok: boolean; text: string } | null }) {
   if (!msg) return null;
-  return <div style={{ fontSize: '0.8rem', color: msg.ok ? 'var(--accent-green)' : 'var(--accent-amber)', whiteSpace: 'pre-wrap' }}>{msg.text}</div>;
+  return <div style={{ fontSize: 'var(--fs-md)', color: msg.ok ? 'var(--accent-green)' : 'var(--accent-amber)', whiteSpace: 'pre-wrap' }}>{msg.text}</div>;
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -108,7 +108,7 @@ function Card({ title, icon, children, right }: { title: string; icon: React.Rea
   return (
     <section className="glass-panel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.95rem', fontWeight: 700, color: 'var(--white)', margin: 0 }}>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)', margin: 0 }}>
           {icon}
           {title}
         </h3>
@@ -123,7 +123,7 @@ function StatusPill({ ok, okText, offText }: { ok: boolean; okText: string; offT
   return (
     <span
       style={{
-        fontSize: '0.7rem', fontWeight: 700, padding: '3px 8px', borderRadius: '999px',
+        fontSize: 'var(--fs-xs)', fontWeight: 700, padding: '3px 8px', borderRadius: '999px',
         color: ok ? 'var(--accent-green)' : 'var(--accent-amber)', background: ok ? 'rgba(16,185,129,0.12)' : 'var(--accent-amber-bg)',
       }}
     >
@@ -338,13 +338,13 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', padding: '12px 0 4px' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.82rem', color: '#E2E8F0' }}>
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#E2E8F0' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 700 }}>
             <input type="checkbox" style={checkStyle} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             Avisar leads deste formulário
           </label>
         </div>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.8rem', color: '#CBD5E1', opacity: enabled ? 1 : 0.45 }}>
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#CBD5E1', opacity: enabled ? 1 : 0.45 }}>
           <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Chega por:</span>
           {(['app', 'whatsapp', 'email'] as const).map((k) => (
             <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
@@ -354,13 +354,13 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
           ))}
         </div>
 
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)' }}>
           Perguntas — emoji, rótulo e ordem na mensagem (em branco = sugestão em cinza)
         </div>
         {!questions ? (
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}><Spinner size={12} /> Carregando perguntas…</div>
+          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}><Spinner size={12} /> Carregando perguntas…</div>
         ) : !rows.length ? (
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>Nenhum lead baixado deste formulário ainda.</div>
+          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>Nenhum lead baixado deste formulário ainda.</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {rows.map((r, i) => (
@@ -372,11 +372,11 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
                 <input className="gfb-input" style={{ textAlign: 'center' }} value={r.emoji ?? ''} placeholder={defaultEmoji(r.key)} maxLength={16} onChange={(e) => update(i, { emoji: e.target.value })} aria-label="Emoji" />
                 <div style={{ minWidth: 0 }}>
                   <input className="gfb-input" value={r.label ?? ''} placeholder={humanizeQuestion(r.key)} maxLength={80} onChange={(e) => update(i, { label: e.target.value })} aria-label="Rótulo" />
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.key}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.key}>
                     {sample.has(r.key) ? `ex.: ${sample.get(r.key) ?? '—'}` : 'não aparece nos leads recentes deste formulário'}
                   </div>
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: '#CBD5E1', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-sm)', color: '#CBD5E1', cursor: 'pointer' }}>
                   <input type="checkbox" style={checkStyle} checked={!r.hidden} onChange={(e) => update(i, { hidden: !e.target.checked })} />
                   Mostrar
                 </label>
@@ -389,20 +389,20 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
           <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar formulário</Button>
           <Button type="button" onClick={test} disabled={!!busy}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Enviar teste</Button>
         </div>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
           O teste manda o último lead deste formulário, marcado [TESTE], para os destinos do cliente, pelos canais marcados (sem salvar).
         </div>
         <Msg msg={msg} />
       </div>
 
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+        <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
           Prévia da mensagem {preview && !preview.real && <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>(exemplo — sem leads ainda)</span>}
         </div>
         <pre
           style={{
             margin: 0, padding: '12px 14px', borderRadius: '10px', background: '#0B141A', border: '1px solid rgba(255,255,255,0.08)',
-            color: '#E9EDEF', fontSize: '0.8rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit',
+            color: '#E9EDEF', fontSize: 'var(--fs-md)', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit',
           }}
         >
           {preview ? preview.text.replace(/\*([^*\n]+)\*/g, '$1') : '…'}
@@ -455,11 +455,11 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
         aria-expanded={open}
         style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: '10px', color: '#F1F5F9', fontFamily: 'inherit', flexWrap: 'wrap' }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', fontWeight: 700, minWidth: 0 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-base)', fontWeight: 700, minWidth: 0 }}>
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.tradeName || client.name}</span>
         </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
           {client.forms.length ? `${activeForms}/${client.forms.length} formulário(s) ativos` : 'sem formulários'}
           <StatusPill ok={client.leadNotifyEnabled} okText="Avisos ligados" offText="Desligado" />
         </span>
@@ -468,7 +468,7 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
       {open && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'end' }}>
-            <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', color: '#E2E8F0', fontSize: '0.82rem' }}>
+            <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', color: '#E2E8F0', fontSize: 'var(--fs-md)' }}>
               <input type="checkbox" style={checkStyle} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               Receber avisos de novos leads
             </label>
@@ -487,9 +487,9 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
           </div>
 
           <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>Formulários do Meta Lead Ads</div>
+            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>Formulários do Meta Lead Ads</div>
             {!client.forms.length && (
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>
                 Nenhum formulário sincronizado. Eles aparecem aqui depois da sincronização de leads do Tráfego pago.
               </div>
             )}
@@ -501,11 +501,11 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
                   aria-expanded={openForm === f.id}
                   style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: '10px', color: '#E2E8F0', fontFamily: 'inherit', flexWrap: 'wrap', textAlign: 'left' }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 600, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-base)', fontWeight: 600, minWidth: 0 }}>
                     {openForm === f.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name || f.id}</span>
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'flex', gap: '10px', alignItems: 'center' }}>
+                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', display: 'flex', gap: '10px', alignItems: 'center' }}>
                     {f.leads} lead(s) · último {fmtDate(f.lastLeadAt)}
                     <span style={{ color: f.enabled ? 'var(--accent-green)' : 'var(--text-dim)', fontWeight: 700 }}>
                       {f.enabled ? [f.channels.app && 'Painel', f.channels.whatsapp && 'WhatsApp', f.channels.email && 'E-mail'].filter(Boolean).join(' · ') || 'nenhum canal' : 'desativado'}
@@ -547,16 +547,16 @@ export function LeadNotifyAdmin() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
       <div>
-        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
           <Bell size={18} /> Avisos de novos leads
         </h2>
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+        <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', margin: '4px 0 0' }}>
           Cada lead novo do Meta Lead Ads vira um aviso no painel, no WhatsApp e no e-mail do cliente. O lead chega na sincronização (a cada 30 min, das 7h às 23h).
         </p>
       </div>
       {error && <Msg msg={{ ok: false, text: error }} />}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
         <Server size={14} /> Canais de envio
       </div>
       {settings ? (
@@ -565,23 +565,23 @@ export function LeadNotifyAdmin() {
           <SmtpCard s={settings.smtp} onSaved={loadSettings} />
         </div>
       ) : (
-        !error && <div style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}><Spinner /> Carregando…</div>
+        !error && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-base)' }}><Spinner /> Carregando…</div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
           <Bell size={14} /> Clientes e formulários
         </div>
         <input className="gfb-input" style={{ width: '240px' }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente" />
       </div>
       {!clients ? (
-        !error && <div style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}><Spinner /> Carregando…</div>
+        !error && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-base)' }}><Spinner /> Carregando…</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {shown.map((c) => (
             <ClientCard key={c.id} client={c} onChange={(nc) => setClients((all) => (all || []).map((x) => (x.id === nc.id ? nc : x)))} />
           ))}
-          {!shown.length && <div style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>Nenhum cliente.</div>}
+          {!shown.length && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-base)' }}>Nenhum cliente.</div>}
         </div>
       )}
     </div>
