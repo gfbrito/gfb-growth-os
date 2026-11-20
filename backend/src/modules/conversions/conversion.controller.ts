@@ -394,7 +394,7 @@ export async function updateConversionSettings(req: Request, res: Response): Pro
   // Todas as validações acontecem antes de qualquer escrita; grava tudo de uma vez
   const updated =
     Object.keys(data).length > 0
-      ? await prisma.client.update({ where: { id: client.id }, data: { ...data, updatedAt: nowIso() } })
+      ? await prisma.client.update({ where: { id: client.id }, data: { ...data, updatedAt: new Date() } })
       : client;
 
   if (seedLocalRules) {

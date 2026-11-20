@@ -771,7 +771,7 @@ async function webhookConfigFor(clientId: string, organizationId: string, regene
   let secret = client.salesWebhookSecret;
   if (!secret || regenerate) {
     secret = generateWebhookSecret();
-    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: nowIso() } });
+    await prisma.client.update({ where: { id: clientId }, data: { salesWebhookSecret: secret, updatedAt: new Date() } });
   }
   return {
     urls: salesWebhookUrls(clientId, secret),
@@ -839,7 +839,7 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
     data[col] = t || null;
   }
   if (Object.keys(data).length > 0) {
-    await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: nowIso() } });
+    await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: new Date() } });
     audit("webhook.tokens.updated", { userId: (req.user as any)?.id ?? null, clientId, platforms: Object.keys(data) });
   }
   const cfg = await webhookConfigFor(clientId, orgIdOf(req), false);

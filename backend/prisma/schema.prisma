@@ -236,8 +236,8 @@ model Client {
   eduzzWebhookKey           String?  @map("eduzz_webhook_key")
 
   isActive  Boolean @default(true) @map("is_active")
-  createdAt String  @map("created_at")
-  updatedAt String  @map("updated_at")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
 
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      ClientMember[]
@@ -1143,7 +1143,7 @@ model MediaJob {
   durationSeconds  Float   @default(0) @map("duration_seconds")
   outputVideoUrl   String? @map("output_video_url")
   transcriptSample Json?   @map("transcript_sample")
-  createdAt        String  @map("created_at")
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
 
   @@map("media_jobs")
 }
