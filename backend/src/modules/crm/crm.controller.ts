@@ -5,12 +5,22 @@ import type { MockCrmSettings } from "../../services/domainTypes.js";
 import { csvImporterService } from "../../services/csvImporterService.js";
 import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { hasModule, isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { eraseClientData, eraseSubject, exportSubject, maskCpf } from "./privacy.service.js";
 import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
 import { reaisToCents } from "../../utils/money.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
 import { identityService } from "../../services/identityService.js";
 import { recordSaleTx } from "./sales.service.js";
+
+export const LEGAL_BASES = ["CONTRATO", "CONSENTIMENTO", "LEGITIMO_INTERESSE"] as const;
+type LegalBasis = (typeof LEGAL_BASES)[number];
+const isLegalBasis = (v: unknown): v is LegalBasis => typeof v === "string" && (LEGAL_BASES as readonly string[]).includes(v);
+
+/** Agência irrestrita (OWNER/ADMIN). */
+function isFullAccess(req: Request): boolean {
+  return !!req.user && !isScopedUser(req.user) && isUnrestrictedRole((req.user as any).role);
+}
 
 /** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
 const MANUAL_SALE_STATUSES = ["CONFIRMED", "PENDING"];
@@ -79,7 +89,8 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
       { name: { contains: q, mode: "insensitive" } },
       { email: { contains: q, mode: "insensitive" } },
       { phone: { contains: q } },
-      { cpf: { contains: q } },
+      // Busca por CPF só para a agência (quem vê o CPF completo)
+      ...(isScopedUser(req.user) ? [] : [{ cpf: { contains: q } }]),
     ];
   }
 
@@ -94,8 +105,14 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
     leads = leads.filter((l) => l.tags && l.tags.some((lt) => lt.toLowerCase().includes(t)));
   }
 
+  // LGPD-5: CPF mascarado para quem não é agência irrestrita; nascimento, endereço e campos extras só
+  // para quem opera o CRM (atendente e quem entra só pelo módulo WhatsApp não recebem).
+  const full = !isScopedUser(req.user);
+  const seesProfile = full || (!isAttendant(req) && hasModule(req.user as any, clientId, ["crm"]));
   const enriched = leads.map((l) => ({
     ...l,
+    cpf: full ? l.cpf : maskCpf(l.cpf),
+    ...(seesProfile ? {} : { birthDate: null, address: null, customFields: null }),
     totalSpent: Number(l.totalSpentCents) / 100,
   }));
 
@@ -148,6 +165,7 @@ export async function createLead(req: Request, res: Response): Promise<void> {
         phone: String(phone),
         cpf: cpf ? String(cpf) : undefined,
         sourceTag: "Cadastro Manual",
+        legalBasis: isLegalBasis(req.body.legalBasis) ? req.body.legalBasis : undefined,
       });
       if (!created) return { conflict: base.id } as const;
       const lead = await tx.lead.update({
@@ -224,8 +242,16 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (tags !== undefined) data.tags = tags;
   if (origin !== undefined) data.origin = origin;
   if (whatsappOptOut !== undefined) {
-    data.whatsappOptOut = whatsappOptOut;
-    if (whatsappOptOut) data.whatsappOptOutAt = nowIso();
+    data.whatsappOptOut = Boolean(whatsappOptOut);
+    data.whatsappOptOutAt = whatsappOptOut ? nowIso() : null;
+  }
+  if (req.body.legalBasis !== undefined) {
+    if (req.body.legalBasis !== null && !isLegalBasis(req.body.legalBasis)) {
+      res.status(400).json({ error: "Base legal inválida" });
+      return;
+    }
+    data.legalBasis = req.body.legalBasis;
+    data.consentAt = req.body.legalBasis ? nowIso() : null;
   }
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
   data.updatedAt = nowIso();
@@ -235,19 +261,68 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   res.json({ lead: { ...lead, totalSpent: Number(lead.totalSpentCents) / 100 } });
 }
 
+/**
+ * Exclusão do titular (LGPD-1): apaga ou anonimiza o contato em todas as tabelas com cópia dos
+ * dados (pedidos ficam anonimizados por obrigação fiscal). Irreversível.
+ */
 export async function deleteLead(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "excluir leads")) return;
   const id = String(req.params.id);
-  const { count } = await prisma.lead.deleteMany({
-    where: { id, ...(isClientUser(req) ? { clientId: (req.user as any)?.clientId || "__none__" } : {}) },
-  });
-
-  if (count === 0) {
+  const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
+  if (!lead || outOfScope(req, lead.clientId)) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
+  const counts = await eraseSubject(lead.clientId, id);
+  if (!counts) {
+    res.status(404).json({ error: "Lead não encontrado" });
+    return;
+  }
+  res.json({ success: true, message: "Lead e dados ligados a ele excluídos (pedidos anonimizados).", counts });
+}
 
-  res.json({ success: true, message: "Lead removido com sucesso" });
+/** GET /api/crm/leads/:id/export — tudo do titular em JSON (LGPD-10). Só OWNER/ADMIN. */
+export async function exportLeadData(req: Request, res: Response): Promise<void> {
+  if (!isFullAccess(req)) {
+    res.status(403).json({ error: "Só a agência (dono ou administrador) exporta os dados de um titular." });
+    return;
+  }
+  const id = String(req.params.id);
+  const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
+  const data = lead ? await exportSubject(lead.clientId, id) : null;
+  if (!data) {
+    res.status(404).json({ error: "Lead não encontrado" });
+    return;
+  }
+  res.setHeader("Content-Disposition", `attachment; filename="titular_${id}.json"`);
+  res.json(data);
+}
+
+/**
+ * POST /api/crm/offboard { clientId, confirm } — apaga os dados pessoais do CRM de um cliente
+ * encerrado (LGPD-12). Só OWNER/ADMIN, cliente CANCELADO e o nome do cliente digitado em `confirm`.
+ */
+export async function offboardClientData(req: Request, res: Response): Promise<void> {
+  if (!isFullAccess(req)) {
+    res.status(403).json({ error: "Só a agência (dono ou administrador) pode apagar os dados de um cliente." });
+    return;
+  }
+  const clientId = typeof req.body?.clientId === "string" ? req.body.clientId : "";
+  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true, name: true, status: true } }) : null;
+  if (!client) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
+  if (client.status !== "CANCELADO") {
+    res.status(409).json({ error: "Marque o cliente como CANCELADO antes de apagar os dados." });
+    return;
+  }
+  if (req.body?.confirm !== client.name) {
+    res.status(400).json({ error: "Digite o nome do cliente exatamente para confirmar." });
+    return;
+  }
+  const counts = await eraseClientData(client.id);
+  res.json({ success: true, counts });
 }
 
 export async function listSales(req: Request, res: Response): Promise<void> {
@@ -413,14 +488,18 @@ export async function updateRecoveryStatus(req: Request, res: Response): Promise
 export async function importCsv(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "importar leads")) return;
   try {
-    const { rows, clientId: bodyClientId } = req.body;
+    const { rows, clientId: bodyClientId, legalBasis } = req.body;
+    if (!isLegalBasis(legalBasis)) {
+      res.status(400).json({ error: "Informe a base legal dos contatos da planilha (contrato, consentimento ou legítimo interesse)." });
+      return;
+    }
     if (!Array.isArray(rows) || rows.length === 0) {
       res.status(400).json({ error: "Nenhuma linha enviada para importação" });
       return;
     }
 
     const clientId = getWriteClientId(req, bodyClientId);
-    const summary = await csvImporterService.processStreamBatch(rows, clientId);
+    const summary = await csvImporterService.processStreamBatch(rows, clientId, legalBasis);
     res.json({ success: true, ...summary });
   } catch (err: any) {
     res.status(500).json({ error: "Falha na importação do CSV", message: err.message });
@@ -494,7 +573,8 @@ export async function checkBirthdayLeads(req: Request, res: Response): Promise<v
   if (!currentIsLeap && currentMonth === "02" && currentDay === "28") suffixes.push("-02-29");
 
   const leads = await prisma.lead.findMany({
-    where: { clientId, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
+    // Opt-out nunca entra em lista de envio (LGPD-4, AUTO-5)
+    where: { clientId, NOT: { whatsappOptOut: true }, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
   });
 
   const birthdayLeads = leads.filter((l) => {

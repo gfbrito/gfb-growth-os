@@ -136,6 +136,8 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
       userAgent: intent?.userAgent || undefined,
       utms: ev.utms,
       sourceTag: `${ev.platform} Checkout`,
+      // Comprador: base legal = execução de contrato
+      legalBasis: "CONTRATO",
     });
 
     const now = nowIso();

@@ -238,6 +238,8 @@ model Client {
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      ClientMember[]
   pixels       ClientPixel[]
+  leads        Lead[]
+  orders       Order[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -390,14 +392,20 @@ model Lead {
   fbp               String?
   fbc               String?
   currentCycle      Int?     @map("current_cycle")
+  /// Base legal do tratamento (LGPD-10): CONTRATO | CONSENTIMENTO | LEGITIMO_INTERESSE
+  legalBasis        String?  @map("legal_basis")
+  /// Quando o consentimento/base foi registrado (ISO UTC)
+  consentAt         String?  @map("consent_at")
   createdAt         String?  @map("created_at")
   updatedAt         String?  @map("updated_at")
 
   identities LeadIdentity[]
+  client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId, email])
   @@index([clientId, phone])
   @@index([clientId, temperature])
+  @@index([clientId, createdAt(sort: Desc)])
   @@map("leads")
 }
 
@@ -501,6 +509,8 @@ model Order {
   paymentMethod     String? @map("payment_method")
   capiIdxMatched    String? @map("capi_idx_matched")
   capiFbTraceId     String? @map("capi_fb_trace_id")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@unique([clientId, platform, platformOrderId])
   @@index([clientId, createdAt])
@@ -1443,6 +1453,8 @@ model AdsLead {
   disqualifyNote   String?   @map("disqualify_note")
   saleValue        Decimal?  @map("sale_value") @db.Decimal(14, 2)
   saleCurrency     String?   @map("sale_currency")
+  /// Contato do CRM (leads.id) ligado a este lead de anúncio (SA-4). Preenchido quando chega a VENDA.
+  crmLeadId        String?   @map("crm_lead_id")
 
   @@id([clientId, id])
   @@index([clientId, stage, createdTime(sort: Desc)])
@@ -1450,6 +1462,7 @@ model AdsLead {
   @@index([clientId, adAccountId, createdTime(sort: Desc)])
   @@index([clientId, formId])
   @@index([notifiedAt])
+  @@index([clientId, crmLeadId])
   @@map("ads_leads")
 }
 

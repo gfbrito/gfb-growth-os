@@ -106,6 +106,8 @@ import {
   getSalesWebhooks,
   regenerateSalesWebhookSecret,
   updateSalesWebhookTokens,
+  exportLeadData,
+  offboardClientData,
 } from "../modules/crm/crm.controller.js";
 import {
   listMediaJobs,
@@ -314,6 +316,9 @@ router.patch("/api/crm/settings", updateCrmSettings);
 router.get("/api/crm/webhooks", getSalesWebhooks);
 router.post("/api/crm/webhooks/regenerate", regenerateSalesWebhookSecret);
 router.patch("/api/crm/webhooks", updateSalesWebhookTokens);
+// LGPD: export dos dados de um titular e offboarding de cliente (só OWNER/ADMIN; checado no handler)
+router.get("/api/crm/leads/:id/export", exportLeadData);
+router.post("/api/crm/offboard", offboardClientData);
 
 // Conversions & WhatsApp Triggers Routes (Negócios Locais)
 router.get("/api/crm/conversions/rules", listConversionRules);

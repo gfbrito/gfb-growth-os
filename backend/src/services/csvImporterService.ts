@@ -168,7 +168,8 @@ export class CsvImporterService {
    */
   public async processStreamBatch(
     rows: Array<Record<string, string>>,
-    clientId: string
+    clientId: string,
+    legalBasis?: "CONTRATO" | "CONSENTIMENTO" | "LEGITIMO_INTERESSE"
   ): Promise<CsvImportSummary> {
     const startTime = Date.now();
     let createdCount = 0;
@@ -215,6 +216,7 @@ export class CsvImporterService {
             email: item.email,
             phone: item.phone,
             sourceTag: `Importação CSV (${detectedPlatform})`,
+            legalBasis,
           });
 
           // Pedido só com valor válido: sem valor a linha vira só contato (nada de valor/produto inventado)

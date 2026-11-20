@@ -66,6 +66,8 @@ export interface ResolveLeadParams {
   userAgent?: string;
   utms?: Record<string, string>;
   sourceTag?: string;
+  /** Base legal (LGPD-10): gravada na criação e preenchida se o contato ainda não tinha */
+  legalBasis?: "CONTRATO" | "CONSENTIMENTO" | "LEGITIMO_INTERESSE";
 }
 
 /**
@@ -177,6 +179,10 @@ class IdentityService {
       if (normEmail && !existing.email) data.email = normEmail;
       if (normPhone && !existing.phone) data.phone = normPhone;
       if (cpf && !existing.cpf) data.cpf = cpf;
+      if (params.legalBasis && !existing.legalBasis) {
+        data.legalBasis = params.legalBasis;
+        data.consentAt = now;
+      }
       if (params.fbp) data.fbp = params.fbp;
       if (params.fbc) data.fbc = params.fbc;
       // UTMs: preenche apenas o que ainda não existe (mantém a origem original)
@@ -197,6 +203,8 @@ class IdentityService {
           email: normEmail || "",
           phone: normPhone || "",
           cpf: cpf || null,
+          legalBasis: params.legalBasis ?? null,
+          consentAt: params.legalBasis ? now : null,
           temperature: "WARM",
           stage: "LEAD",
           rfmPoints: 20,
@@ -261,6 +269,11 @@ class IdentityService {
    */
   public async updateLeadFields(leadId: string, data: Prisma.LeadUpdateInput): Promise<Lead> {
     return prisma.lead.update({ where: { id: leadId }, data: { ...data, updatedAt: nowIso() } });
+  }
+
+  /** Esquece a timeline em memória do lead (exclusão do titular, LGPD-1). */
+  public forgetTimeline(leadId: string): void {
+    this.timelineStore.delete(leadId);
   }
 
   /**

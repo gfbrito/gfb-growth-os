@@ -49,6 +49,7 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput): Promise<{ or
       email: input.contact?.email || undefined,
       phone: input.contact?.phone || undefined,
       sourceTag: input.contact?.sourceTag || "Venda Manual",
+      legalBasis: "CONTRATO",
     });
     leadId = lead.id;
     leadName = lead.name;

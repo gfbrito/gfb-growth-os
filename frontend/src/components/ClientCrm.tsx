@@ -252,6 +252,8 @@ export function ClientCrm({
     date: 'Data',
   });
   const [importSuccessResult, setImportSuccessResult] = useState<any>(null);
+  // Base legal dos contatos da planilha (LGPD-10): obrigatória para importar
+  const [importLegalBasis, setImportLegalBasis] = useState<'' | 'CONTRATO' | 'CONSENTIMENTO' | 'LEGITIMO_INTERESSE'>('');
 
   // -------------------------------------------------------------
   // LOAD DATA
@@ -366,15 +368,37 @@ export function ClientCrm({
   };
 
   const handleDeleteLead = async (id: string) => {
-    if (!confirm('Deseja realmente remover este lead?')) return;
+    const lead = leads.find((l) => l.id === id);
+    const label = lead ? `${lead.name} (${lead.email || lead.phone})` : 'este lead';
+    if (!confirm(`Excluir ${label}?\n\nIsso apaga o contato, conversas, recuperação e anonimiza os pedidos dele. Não dá para desfazer.`)) return;
     try {
-      await fetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
-      if (selectedLead?.id === id) {
-        handleCloseLeadProfile();
-      }
+      const res = await fetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Não foi possível excluir o lead.');
+      if (selectedLead?.id === id) handleCloseLeadProfile();
       reloadCrmData();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      alert(err.message || 'Não foi possível excluir o lead.');
+    }
+  };
+
+  /** Export dos dados do titular (LGPD), só para a agência. */
+  const handleExportSubject = async (id: string) => {
+    try {
+      const res = await fetch(`/api/crm/leads/${id}/export`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Não foi possível exportar os dados.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `titular_${id}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err.message);
     }
   };
 
@@ -777,7 +801,7 @@ export function ClientCrm({
     fetch('/api/crm/import-csv', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientId, rows: mapped }),
+      body: JSON.stringify({ clientId, rows: mapped, legalBasis: importLegalBasis }),
     })
       .then((res) => res.json())
       .then((data) => {
@@ -2724,11 +2748,28 @@ export function ClientCrm({
                 ))}
               </div>
 
+              <div>
+                <label htmlFor="import-legal-basis" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                  Base legal destes contatos (LGPD) *
+                </label>
+                <select
+                  id="import-legal-basis"
+                  value={importLegalBasis}
+                  onChange={(e) => setImportLegalBasis(e.target.value as any)}
+                  style={{ width: '100%', maxWidth: '420px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '6px 10px', color: '#fff', fontSize: '0.8rem' }}
+                >
+                  <option value="">Escolha...</option>
+                  <option value="CONTRATO">Compradores (execução de contrato)</option>
+                  <option value="CONSENTIMENTO">Consentimento (cadastro/opt-in)</option>
+                  <option value="LEGITIMO_INTERESSE">Legítimo interesse</option>
+                </select>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px' }}>
                 <button onClick={() => setImportStep(1)} className="btn btn-secondary" style={{ padding: '8px 16px', fontSize: '0.82rem' }}>
                   ← Voltar
                 </button>
-                <button onClick={handleExecuteImport} className="btn btn-primary" style={{ padding: '8px 24px', fontSize: '0.85rem' }}>
+                <button onClick={handleExecuteImport} disabled={!importLegalBasis} className="btn btn-primary" style={{ padding: '8px 24px', fontSize: '0.85rem' }}>
                   Iniciar Importação Segura
                 </button>
               </div>
@@ -3117,6 +3158,17 @@ export function ClientCrm({
                 >
                   <Edit3 size={13} /> Editar
                 </button>
+                {userRole === 'MASTER_AGENCY' && (
+                  <button
+                    type="button"
+                    onClick={() => handleExportSubject(selectedLead.id)}
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 10px', fontSize: '0.75rem', gap: '4px' }}
+                    title="Exportar todos os dados deste titular (LGPD)"
+                  >
+                    <Download size={13} /> Dados (LGPD)
+                  </button>
+                )}
                 <button
                   onClick={handleCloseLeadProfile}
                   className="btn btn-secondary"
