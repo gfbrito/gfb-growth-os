@@ -428,11 +428,11 @@ function Toggle({
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: '10px',
+        gap: 'var(--space-3)',
         background: 'transparent',
         border: 'none',
         cursor: 'pointer',
-        padding: '8px 0',
+        padding: 'var(--space-2) 0',
         color: '#F8FAFC',
         fontSize: 'var(--fs-base)',
       }}
@@ -531,13 +531,13 @@ function Section({
   description?: string;
 }) {
   return (
-    <div style={{ marginBottom: '32px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+    <div style={{ marginBottom: 'var(--space-7)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: '6px' }}>
         <div
           style={{
             width: '28px',
             height: '28px',
-            borderRadius: '6px',
+            borderRadius: 'var(--radius-sm)',
             background: 'rgba(16, 185, 129, 0.1)',
             border: '1px solid rgba(16, 185, 129, 0.2)',
             display: 'flex',
@@ -561,7 +561,7 @@ function Section({
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
-          gap: '16px',
+          gap: 'var(--space-4)',
           marginLeft: '38px',
         }}
       >
@@ -1183,7 +1183,7 @@ function TabIntegracoes({
           span={3}
           hint="O token é verificado em tempo real diretamente na Graph API da Meta"
         >
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
             <div style={{ flex: 1 }}>
               <TextInput
                 value={form.metaToken}
@@ -1225,14 +1225,14 @@ function TabIntegracoes({
 
       {/* Validation results / Asset selector */}
       {validationResult && (
-        <div style={{ marginLeft: '38px', marginBottom: '24px' }}>
+        <div style={{ marginLeft: '38px', marginBottom: 'var(--space-6)' }}>
           {validationResult.valid ? (
             <div
               style={{
                 background: 'rgba(16, 185, 129, 0.04)',
                 border: '1px solid rgba(16, 185, 129, 0.2)',
-                borderRadius: '12px',
-                padding: '24px',
+                borderRadius: 'var(--radius-lg)',
+                padding: 'var(--space-6)',
               }}
             >
               {/* Header Status */}
@@ -1241,17 +1241,17 @@ function TabIntegracoes({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  paddingBottom: '16px',
+                  paddingBottom: 'var(--space-4)',
                   borderBottom: '1px solid rgba(255,255,255,0.06)',
-                  marginBottom: '20px',
+                  marginBottom: 'var(--space-5)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                   <div
                     style={{
                       width: '32px',
                       height: '32px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(16, 185, 129, 0.15)',
                       display: 'flex',
                       alignItems: 'center',
@@ -1276,11 +1276,11 @@ function TabIntegracoes({
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: 'var(--space-2)',
                       padding: '4px 10px',
                       background: 'rgba(14, 165, 233, 0.1)',
                       border: '1px solid rgba(14, 165, 233, 0.2)',
-                      borderRadius: '6px',
+                      borderRadius: 'var(--radius-sm)',
                       fontSize: 'var(--fs-sm)',
                       color: '#0EA5E9',
                     }}
@@ -1298,10 +1298,10 @@ function TabIntegracoes({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: '12px',
+                    marginBottom: 'var(--space-3)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <TrendingUp size={16} color="#10B981" />
                     <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       1. Contas de Anúncios do Cliente
@@ -1311,7 +1311,7 @@ function TabIntegracoes({
                         fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         background:
                           form.selectedAdAccountIds.length > 0
                             ? 'rgba(16, 185, 129, 0.2)'
@@ -1325,7 +1325,7 @@ function TabIntegracoes({
                   </div>
 
                   {adAccounts.length > 1 && (
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                       <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllAdAccounts}
@@ -1348,9 +1348,9 @@ function TabIntegracoes({
                 {adAccounts.length === 0 ? (
                   <div
                     style={{
-                      padding: '16px',
+                      padding: 'var(--space-4)',
                       background: 'rgba(255, 255, 255, 0.02)',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
                       fontSize: 'var(--fs-md)',
@@ -1359,7 +1359,7 @@ function TabIntegracoes({
                     Nenhuma conta de anúncios encontrada vinculada a este token.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {adAccounts.map((acc: any) => {
                       const isSelected = form.selectedAdAccountIds.includes(acc.id);
                       return (
@@ -1370,8 +1370,8 @@ function TabIntegracoes({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '12px 16px',
-                            borderRadius: '8px',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-md)',
                             background: isSelected
                               ? 'rgba(16, 185, 129, 0.12)'
                               : 'rgba(255, 255, 255, 0.03)',
@@ -1382,12 +1382,12 @@ function TabIntegracoes({
                             transition: 'all 0.15s ease',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                             <div
                               style={{
                                 width: '20px',
                                 height: '20px',
-                                borderRadius: '5px',
+                                borderRadius: 'var(--radius-sm)',
                                 border: isSelected ? '2px solid #10B981' : '2px solid #475569',
                                 background: isSelected ? 'var(--accent-green)' : 'transparent',
                                 display: 'flex',
@@ -1415,7 +1415,7 @@ function TabIntegracoes({
                                   color: '#94A3B8',
                                   marginTop: '2px',
                                   display: 'flex',
-                                  gap: '8px',
+                                  gap: 'var(--space-2)',
                                 }}
                               >
                                 <span>ID: {acc.accountId || acc.account_id || acc.id}</span>
@@ -1436,7 +1436,7 @@ function TabIntegracoes({
                               fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
-                              borderRadius: '12px',
+                              borderRadius: 'var(--radius-lg)',
                               background: isSelected
                                 ? 'rgba(16, 185, 129, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
@@ -1460,10 +1460,10 @@ function TabIntegracoes({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: '12px',
+                    marginBottom: 'var(--space-3)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <InstagramIcon size={16} color="#E879F9" />
                     <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       2. Perfis do Instagram do Cliente
@@ -1473,7 +1473,7 @@ function TabIntegracoes({
                         fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         background:
                           form.selectedInstagramIds.length > 0
                             ? 'rgba(232, 121, 249, 0.2)'
@@ -1487,7 +1487,7 @@ function TabIntegracoes({
                   </div>
 
                   {instagramAccounts.length > 1 && (
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                       <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllInstagrams}
@@ -1510,9 +1510,9 @@ function TabIntegracoes({
                 {instagramAccounts.length === 0 ? (
                   <div
                     style={{
-                      padding: '16px',
+                      padding: 'var(--space-4)',
                       background: 'rgba(255, 255, 255, 0.02)',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
                       fontSize: 'var(--fs-md)',
@@ -1521,7 +1521,7 @@ function TabIntegracoes({
                     Nenhum perfil de Instagram comercial encontrado vinculado a este token ou às Páginas do Facebook.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {instagramAccounts.map((ig: any) => {
                       const isSelected = form.selectedInstagramIds.includes(ig.id);
                       return (
@@ -1532,8 +1532,8 @@ function TabIntegracoes({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '12px 16px',
-                            borderRadius: '8px',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-md)',
                             background: isSelected
                               ? 'rgba(232, 121, 249, 0.12)'
                               : 'rgba(255, 255, 255, 0.03)',
@@ -1544,12 +1544,12 @@ function TabIntegracoes({
                             transition: 'all 0.15s ease',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                             <div
                               style={{
                                 width: '20px',
                                 height: '20px',
-                                borderRadius: '5px',
+                                borderRadius: 'var(--radius-sm)',
                                 border: isSelected ? '2px solid #E879F9' : '2px solid #475569',
                                 background: isSelected ? '#E879F9' : 'transparent',
                                 display: 'flex',
@@ -1562,12 +1562,12 @@ function TabIntegracoes({
                               {isSelected && <Check size={14} color="#fff" strokeWidth={3} />}
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                               <div
                                 style={{
                                   width: '32px',
                                   height: '32px',
-                                  borderRadius: '8px',
+                                  borderRadius: 'var(--radius-md)',
                                   background: 'rgba(232, 121, 249, 0.15)',
                                   display: 'flex',
                                   alignItems: 'center',
@@ -1592,7 +1592,7 @@ function TabIntegracoes({
                                     color: '#94A3B8',
                                     marginTop: '2px',
                                     display: 'flex',
-                                    gap: '8px',
+                                    gap: 'var(--space-2)',
                                   }}
                                 >
                                   {ig.pageName && <span>Página: {ig.pageName}</span>}
@@ -1608,7 +1608,7 @@ function TabIntegracoes({
                               fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
-                              borderRadius: '12px',
+                              borderRadius: 'var(--radius-lg)',
                               background: isSelected
                                 ? 'rgba(232, 121, 249, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
@@ -1630,11 +1630,11 @@ function TabIntegracoes({
               style={{
                 background: 'rgba(244, 63, 94, 0.08)',
                 border: '1px solid rgba(244, 63, 94, 0.25)',
-                borderRadius: '10px',
-                padding: '16px 20px',
+                borderRadius: 'var(--radius-md)',
+                padding: 'var(--space-4) var(--space-5)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '10px',
+                gap: 'var(--space-3)',
               }}
             >
               <AlertCircle size={18} color="#F43F5E" />
@@ -1651,26 +1651,26 @@ function TabIntegracoes({
           {showSavedAccounts && (
             <div
               style={{
-                marginTop: '12px',
+                marginTop: 'var(--space-3)',
                 background: 'rgba(255, 255, 255, 0.02)',
                 border: '1px solid rgba(255, 255, 255, 0.08)',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 padding: '14px 16px',
               }}
             >
-              <div style={{ fontSize: 'var(--fs-md)', color: '#94A3B8', marginBottom: '8px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: '#94A3B8', marginBottom: 'var(--space-2)' }}>
                 Perfis do Instagram vinculados (mantidos ao salvar):
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 {form.selectedInstagramAccounts.map((ig) => (
                   <div
                     key={ig.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '10px',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-2) var(--space-3)',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(232, 121, 249, 0.12)',
                       border: '1px solid rgba(232, 121, 249, 0.45)',
                       minWidth: 0,
@@ -1694,8 +1694,8 @@ function TabIntegracoes({
           marginLeft: '38px',
           background: 'rgba(14, 165, 233, 0.06)',
           border: '1px solid rgba(14, 165, 233, 0.15)',
-          borderRadius: '10px',
-          padding: '16px 20px',
+          borderRadius: 'var(--radius-md)',
+          padding: 'var(--space-4) var(--space-5)',
           fontSize: 'var(--fs-md)',
           color: '#94A3B8',
           lineHeight: 1.6,
@@ -1708,7 +1708,7 @@ function TabIntegracoes({
             marginBottom: '6px',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: 'var(--space-2)',
           }}
         >
           <Shield size={14} />
@@ -2040,12 +2040,12 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       {/* Header */}
       <div style={{ marginBottom: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <div
               style={{
                 width: '44px',
                 height: '44px',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 background: isEditing ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
                 border: isEditing ? '1px solid rgba(14, 165, 233, 0.25)' : '1px solid rgba(16, 185, 129, 0.25)',
                 display: 'flex',
@@ -2082,10 +2082,10 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       <div
         style={{
           display: 'flex',
-          gap: '4px',
+          gap: 'var(--space-1)',
           background: '#0B0F19',
-          borderRadius: '10px',
-          padding: '4px',
+          borderRadius: 'var(--radius-md)',
+          padding: 'var(--space-1)',
           marginBottom: '28px',
           border: '1px solid rgba(255,255,255,0.08)',
         }}
@@ -2101,7 +2101,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
               style={{
                 flex: 1,
                 padding: '10px 16px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 border: 'none',
                 cursor: 'pointer',
                 background: isActive ? '#141B2C' : 'transparent',
@@ -2111,7 +2111,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '8px',
+                gap: 'var(--space-2)',
                 transition: 'all 0.15s',
                 boxShadow: isActive ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
                 position: 'relative',
@@ -2155,14 +2155,14 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
         style={{
           background: '#0E131F',
           border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '28px',
           minHeight: '480px',
         }}
       >
         {/* Tab Description */}
-        <div style={{ marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: '#475569' }}>
+        <div style={{ marginBottom: 'var(--space-6)', paddingBottom: 'var(--space-4)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: '#475569' }}>
             <span style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
               {String(currentTabIndex + 1).padStart(2, '0')}
             </span>
@@ -2179,11 +2179,11 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: 'var(--space-3)',
               flexWrap: 'wrap',
-              marginBottom: '20px',
+              marginBottom: 'var(--space-5)',
               padding: '14px 16px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(244, 63, 94, 0.08)',
               border: '1px solid rgba(244, 63, 94, 0.25)',
             }}
@@ -2217,9 +2217,9 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       {saveResult && (
         <div
           style={{
-            marginTop: '16px',
-            padding: '12px 20px',
-            borderRadius: '10px',
+            marginTop: 'var(--space-4)',
+            padding: 'var(--space-3) var(--space-5)',
+            borderRadius: 'var(--radius-md)',
             background: saveResult.success
               ? 'rgba(16, 185, 129, 0.08)'
               : 'rgba(244, 63, 94, 0.08)',
@@ -2230,7 +2230,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             }`,
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
+            gap: 'var(--space-3)',
             fontSize: 'var(--fs-base)',
           }}
         >
@@ -2251,8 +2251,8 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginTop: '20px',
-          paddingTop: '16px',
+          marginTop: 'var(--space-5)',
+          paddingTop: 'var(--space-4)',
           borderTop: '1px solid rgba(255,255,255,0.06)',
         }}
       >
@@ -2264,7 +2264,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           Anterior
         </Button>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
           {currentTabIndex < TABS.length - 1 ? (
             <Button variant="primary"
               onClick={goNext}

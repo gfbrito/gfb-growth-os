@@ -61,7 +61,7 @@ function StatusBadge({ status }: { status: string }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '5px',
+        gap: 'var(--space-1)',
         padding: '3px 10px',
         borderRadius: '20px',
         fontSize: 'var(--fs-xs)',
@@ -101,9 +101,9 @@ function severity(r: PortfolioRow | undefined): number {
 function HealthCell({ row }: { row: PortfolioRow }) {
   const tk = TOKEN_LABEL[row.token];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: 'var(--fs-sm)', paddingRight: '8px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
-        <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: 'var(--fs-sm)', paddingRight: 'var(--space-2)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1) var(--space-3)', alignItems: 'center' }}>
+        <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
           <Shield size={12} aria-hidden="true" />
           {tk.text}{row.token === 'expiring' && row.tokenDaysLeft !== null ? ` (${row.tokenDaysLeft} d)` : ''}
         </span>
@@ -205,15 +205,15 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: '24px',
+          marginBottom: 'var(--space-6)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '44px',
               height: '44px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(14, 165, 233, 0.1)',
               border: '1px solid rgba(14, 165, 233, 0.25)',
               display: 'flex',
@@ -257,22 +257,22 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
-          gap: '14px',
-          marginBottom: '24px',
+          gap: 'var(--space-4)',
+          marginBottom: 'var(--space-6)',
         }}
       >
         <div
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
           <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Clientes ativos
           </div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: 'var(--space-1)' }}>
             {totalActive}
           </div>
         </div>
@@ -280,14 +280,14 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
           <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Em onboarding
           </div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#0EA5E9', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#0EA5E9', marginTop: 'var(--space-1)' }}>
             {totalOnboarding}
           </div>
         </div>
@@ -295,14 +295,14 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
           <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Valor dos contratos ativos
           </div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#F8FAFC', marginTop: 'var(--space-1)' }}>
             {formatCurrency(totalRevenue)}
           </div>
         </div>
@@ -312,8 +312,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
       <div
         style={{
           display: 'flex',
-          gap: '10px',
-          marginBottom: '16px',
+          gap: 'var(--space-3)',
+          marginBottom: 'var(--space-4)',
         }}
       >
         <div style={{ position: 'relative', flex: 1 }}>
@@ -360,7 +360,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
         style={{
           background: '#0E131F',
           border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           overflow: 'hidden',
         }}
       >
@@ -375,7 +375,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           >
             <RefreshCw
               size={24}
-              style={{ marginBottom: '12px', animation: 'spin 1s linear infinite' }}
+              style={{ marginBottom: 'var(--space-3)', animation: 'spin 1s linear infinite' }}
             />
             <br />
             Carregando clientes...
@@ -391,7 +391,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               style={{
                 width: '56px',
                 height: '56px',
-                borderRadius: '12px',
+                borderRadius: 'var(--radius-lg)',
                 background: 'rgba(14, 165, 233, 0.08)',
                 border: '1px solid rgba(14, 165, 233, 0.15)',
                 display: 'flex',
@@ -408,7 +408,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 ? 'Nenhum cliente encontrado'
                 : 'Nenhum cliente cadastrado'}
             </div>
-            <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-dim)', marginBottom: '20px' }}>
+            <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-dim)', marginBottom: 'var(--space-5)' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Tente alterar os filtros de busca'
                 : canManageClients
@@ -432,7 +432,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 display: 'grid',
                 gridTemplateColumns: '1fr 100px 120px 250px 90px 140px',
                 minWidth: '900px',
-                padding: '12px 20px',
+                padding: 'var(--space-3) var(--space-5)',
                 background: 'rgba(255,255,255,0.02)',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
                 fontSize: 'var(--fs-xs)',
@@ -473,12 +473,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 }
               >
                 {/* Client Info */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                   <div
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(16, 185, 129, 0.08)',
                       border: '1px solid rgba(16, 185, 129, 0.15)',
                       display: 'flex',
@@ -502,7 +502,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                         color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px',
+                        gap: 'var(--space-2)',
                         marginTop: '2px',
                       }}
                     >
@@ -547,7 +547,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '4px',
+                        gap: 'var(--space-1)',
                         fontSize: 'var(--fs-sm)',
                         color: 'var(--accent-green)',
                         fontWeight: 600,
@@ -567,7 +567,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 </div>
 
                 {/* Actions: Orgânico (IG) + Editar */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)' }} onClick={(e) => e.stopPropagation()}>
                   <Button size="sm"
                     onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
                     title="Abrir o painel deste cliente"

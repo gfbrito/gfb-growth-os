@@ -106,9 +106,9 @@ const fmtDate = (iso: string | null) =>
 
 function Card({ title, icon, children, right }: { title: string; icon: React.ReactNode; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <section className="glass-panel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)', margin: 0 }}>
+    <section className="glass-panel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)', margin: 0 }}>
           {icon}
           {title}
         </h3>
@@ -177,7 +177,7 @@ function WhatsappCard({ s, onSaved }: { s: Settings['whatsapp']; onSaved: () => 
 
   return (
     <Card title="WhatsApp (EvoGo)" icon={<MessageCircle size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText="Não configurado" />}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-3)' }}>
         <label className="gfb-field">
           URL da EvoGo
           <input className="gfb-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://grupos_evogo:8080" />
@@ -187,7 +187,7 @@ function WhatsappCard({ s, onSaved }: { s: Settings['whatsapp']; onSaved: () => 
           <input className="gfb-input" style={{ fontFamily: 'var(--font-mono)' }} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.hasToken ? '••••••••' : 'token da instância'} />
         </label>
       </div>
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
         <input className="gfb-input" style={{ width: '200px' }} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Nº para teste (opcional)" />
         <Button type="button" onClick={test} disabled={!!busy || !s.ready}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
@@ -233,7 +233,7 @@ function SmtpCard({ s, onSaved }: { s: Settings['smtp']; onSaved: () => void }) 
 
   return (
     <Card title="E-mail (SMTP)" icon={<Mail size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText={s.host ? (s.user && !s.hasPass ? 'Incompleto: falta a senha' : 'Incompleto') : 'Não configurado'} />}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
         <label className="gfb-field">Servidor<input className="gfb-input" value={f.host} onChange={(e) => set('host', e.target.value)} placeholder="smtp.gmail.com" /></label>
         <label className="gfb-field">Porta<input className="gfb-input" value={f.port} onChange={(e) => set('port', e.target.value.replace(/\D/g, ''))} placeholder="587" /></label>
         <label className="gfb-field">Usuário<input className="gfb-input" value={f.user} onChange={(e) => set('user', e.target.value)} autoComplete="off" /></label>
@@ -242,12 +242,12 @@ function SmtpCard({ s, onSaved }: { s: Settings['smtp']; onSaved: () => void }) 
           <input className="gfb-input" type="password" autoComplete="new-password" value={f.pass} onChange={(e) => set('pass', e.target.value)} placeholder={s.hasPass ? '••••••••' : ''} />
         </label>
         <label className="gfb-field">Remetente<input className="gfb-input" value={f.from} onChange={(e) => set('from', e.target.value)} placeholder="GFB Digital <avisos@gfbdigital.com.br>" /></label>
-        <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', paddingTop: '20px' }}>
+        <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 'var(--space-2)', paddingTop: 'var(--space-5)' }}>
           <input type="checkbox" style={checkStyle} checked={f.secure} onChange={(e) => set('secure', e.target.checked)} />
           SSL direto (porta 465)
         </label>
       </div>
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
         <input className="gfb-input" style={{ width: '220px' }} value={to} onChange={(e) => setTo(e.target.value)} placeholder="E-mail para teste" />
         <Button type="button" onClick={test} disabled={!!busy || !s.ready || !to}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
@@ -336,18 +336,18 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', padding: '12px 0 4px' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#E2E8F0' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontWeight: 700 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 'var(--space-4)', padding: 'var(--space-3) 0 var(--space-1)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#E2E8F0' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', fontWeight: 700 }}>
             <input type="checkbox" style={checkStyle} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             Avisar leads deste formulário
           </label>
         </div>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#CBD5E1', opacity: enabled ? 1 : 0.45 }}>
+        <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', fontSize: 'var(--fs-md)', color: '#CBD5E1', opacity: enabled ? 1 : 0.45 }}>
           <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Chega por:</span>
           {(['app', 'whatsapp', 'email'] as const).map((k) => (
-            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}>
               <input type="checkbox" style={checkStyle} checked={channels[k]} disabled={!enabled} onChange={(e) => setChannels((p) => ({ ...p, [k]: e.target.checked }))} />
               {k === 'app' ? 'Painel (sino)' : k === 'whatsapp' ? 'WhatsApp' : 'E-mail'}
             </label>
@@ -362,9 +362,9 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
         ) : !rows.length ? (
           <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>Nenhum lead baixado deste formulário ainda.</div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
             {rows.map((r, i) => (
-              <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '16px 52px minmax(0,1fr) 68px', gap: '8px', alignItems: 'center', opacity: r.hidden ? 0.45 : 1 }}>
+              <div key={r.key} style={{ display: 'grid', gridTemplateColumns: '16px 52px minmax(0,1fr) 68px', gap: 'var(--space-2)', alignItems: 'center', opacity: r.hidden ? 0.45 : 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={13} /></Button>
                   <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={13} /></Button>
@@ -376,7 +376,7 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
                     {sample.has(r.key) ? `ex.: ${sample.get(r.key) ?? '—'}` : 'não aparece nos leads recentes deste formulário'}
                   </div>
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--fs-sm)', color: '#CBD5E1', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-sm)', color: '#CBD5E1', cursor: 'pointer' }}>
                   <input type="checkbox" style={checkStyle} checked={!r.hidden} onChange={(e) => update(i, { hidden: !e.target.checked })} />
                   Mostrar
                 </label>
@@ -385,7 +385,7 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
           <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar formulário</Button>
           <Button type="button" onClick={test} disabled={!!busy}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Enviar teste</Button>
         </div>
@@ -401,7 +401,7 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
         </div>
         <pre
           style={{
-            margin: 0, padding: '12px 14px', borderRadius: '10px', background: '#0B141A', border: '1px solid rgba(255,255,255,0.08)',
+            margin: 0, padding: '12px 14px', borderRadius: 'var(--radius-md)', background: '#0B141A', border: '1px solid rgba(255,255,255,0.08)',
             color: '#E9EDEF', fontSize: 'var(--fs-md)', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit',
           }}
         >
@@ -453,22 +453,22 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: '10px', color: '#F1F5F9', fontFamily: 'inherit', flexWrap: 'wrap' }}
+        style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: 'var(--space-3)', color: '#F1F5F9', fontFamily: 'inherit', flexWrap: 'wrap' }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-base)', fontWeight: 700, minWidth: 0 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)', fontWeight: 700, minWidth: 0 }}>
           {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.tradeName || client.name}</span>
         </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
           {client.forms.length ? `${activeForms}/${client.forms.length} formulário(s) ativos` : 'sem formulários'}
           <StatusPill ok={client.leadNotifyEnabled} okText="Avisos ligados" offText="Desligado" />
         </span>
       </button>
 
       {open && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'end' }}>
-            <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', color: '#E2E8F0', fontSize: 'var(--fs-md)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-3)', alignItems: 'end' }}>
+            <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 'var(--space-2)', color: '#E2E8F0', fontSize: 'var(--fs-md)' }}>
               <input type="checkbox" style={checkStyle} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               Receber avisos de novos leads
             </label>
@@ -481,7 +481,7 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
               <input className="gfb-input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vendas@empresa.com" />
             </label>
           </div>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
             <Button type="button" variant="primary" onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <Save size={14} />}Salvar cliente</Button>
             <Msg msg={msg} />
           </div>
@@ -494,18 +494,18 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
               </div>
             )}
             {client.forms.map((f) => (
-              <div key={f.id} style={{ borderBottom: '1px dashed rgba(255,255,255,0.08)', padding: '8px 0' }}>
+              <div key={f.id} style={{ borderBottom: '1px dashed rgba(255,255,255,0.08)', padding: 'var(--space-2) 0' }}>
                 <button
                   type="button"
                   onClick={() => setOpenForm((o) => (o === f.id ? null : f.id))}
                   aria-expanded={openForm === f.id}
-                  style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: '10px', color: '#E2E8F0', fontFamily: 'inherit', flexWrap: 'wrap', textAlign: 'left' }}
+                  style={{ ...iconBtn, width: '100%', justifyContent: 'space-between', gap: 'var(--space-3)', color: '#E2E8F0', fontFamily: 'inherit', flexWrap: 'wrap', textAlign: 'left' }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-base)', fontWeight: 600, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)', fontWeight: 600, minWidth: 0 }}>
                     {openForm === f.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name || f.id}</span>
                   </span>
-                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', display: 'flex', gap: '10px', alignItems: 'center' }}>
+                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
                     {f.leads} lead(s) · último {fmtDate(f.lastLeadAt)}
                     <span style={{ color: f.enabled ? 'var(--accent-green)' : 'var(--text-dim)', fontWeight: 700 }}>
                       {f.enabled ? [f.channels.app && 'Painel', f.channels.whatsapp && 'WhatsApp', f.channels.email && 'E-mail'].filter(Boolean).join(' · ') || 'nenhum canal' : 'desativado'}
@@ -545,22 +545,22 @@ export function LeadNotifyAdmin() {
   const shown = (clients || []).filter((c) => `${c.name} ${c.tradeName ?? ''}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxWidth: '1100px', margin: '0 auto', width: '100%' }}>
       <div>
-        <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
           <Bell size={18} /> Avisos de novos leads
         </h2>
-        <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+        <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', margin: 'var(--space-1) 0 0' }}>
           Cada lead novo do Meta Lead Ads vira um aviso no painel, no WhatsApp e no e-mail do cliente. O lead chega na sincronização (a cada 30 min, das 7h às 23h).
         </p>
       </div>
       {error && <Msg msg={{ ok: false, text: error }} />}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
         <Server size={14} /> Canais de envio
       </div>
       {settings ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 'var(--space-4)' }}>
           <WhatsappCard s={settings.whatsapp} onSaved={loadSettings} />
           <SmtpCard s={settings.smtp} onSaved={loadSettings} />
         </div>
@@ -568,8 +568,8 @@ export function LeadNotifyAdmin() {
         !error && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-base)' }}><Spinner /> Carregando…</div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
           <Bell size={14} /> Clientes e formulários
         </div>
         <input className="gfb-input" style={{ width: '240px' }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente" />
@@ -577,7 +577,7 @@ export function LeadNotifyAdmin() {
       {!clients ? (
         !error && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-base)' }}><Spinner /> Carregando…</div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {shown.map((c) => (
             <ClientCard key={c.id} client={c} onChange={(nc) => setClients((all) => (all || []).map((x) => (x.id === nc.id ? nc : x)))} />
           ))}

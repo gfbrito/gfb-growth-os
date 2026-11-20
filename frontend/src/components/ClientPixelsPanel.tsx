@@ -33,9 +33,9 @@ const EMPTY: FormState = { pixelId: '', capiToken: '', testCode: '', firePageVie
 const box: React.CSSProperties = {
   background: 'rgba(255,255,255,0.02)',
   border: '1px solid rgba(255,255,255,0.08)',
-  borderRadius: '10px',
-  padding: '16px',
-  marginBottom: '12px',
+  borderRadius: 'var(--radius-md)',
+  padding: 'var(--space-4)',
+  marginBottom: 'var(--space-3)',
 };
 
 function fmtDate(iso: string | null): string {
@@ -114,7 +114,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
 
   const formView = (
     <div style={box}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: 'var(--space-3)' }}>
         <div>
           <label htmlFor="clientpixe-1" className="gfb-field__label">Id do pixel (conjunto de dados)</label>
           <input id="clientpixe-1" className="gfb-input" value={form.pixelId} inputMode="numeric" placeholder="123456789012345" onChange={(e) => setForm({ ...form, pixelId: e.target.value })} />
@@ -135,8 +135,8 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
           <input id="clientpixe-3" className="gfb-input" value={form.testCode} placeholder="TEST12345" onChange={(e) => setForm({ ...form, testCode: e.target.value })} />
         </div>
       </div>
-      <div style={{ marginTop: '12px' }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', color: '#E2E8F0', cursor: 'pointer' }}>
+      <div style={{ marginTop: 'var(--space-3)' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#E2E8F0', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={form.firePageView}
@@ -144,14 +144,14 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
           />
           Disparar PageView (desligue se o site já tem o pixel base)
         </label>
-        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', margin: '4px 0 0 24px' }}>
+        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', margin: 'var(--space-1) 0 0 var(--space-6)' }}>
           A mudança leva até 1 hora para valer nos sites que já carregaram o snippet.
         </div>
       </div>
-      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '8px' }}>
+      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: 'var(--space-2)' }}>
         O código de teste faz TODOS os eventos entrarem como teste no Gerenciador de Eventos. Apague depois de conferir.
       </div>
-      <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
         <Button variant="primary" type="button" disabled={saving} onClick={submit}>
           {saving ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Check size={14} />}
           Salvar pixel
@@ -164,9 +164,9 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
   );
 
   return (
-    <div style={{ marginBottom: '32px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-        <div style={{ width: 28, height: 28, borderRadius: 6, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
+    <div style={{ marginBottom: 'var(--space-7)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: '6px' }}>
+        <div style={{ width: 28, height: 28, borderRadius: 'var(--radius-sm)', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-green)' }}>
           <Radio size={14} />
         </div>
         <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>Pixel do site e API de Conversões</h3>
@@ -176,7 +176,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
       </p>
       <div style={{ marginLeft: '38px' }}>
         {!ingestOpen && (
-          <div style={{ ...box, borderColor: 'rgba(234,179,8,0.35)', color: '#EAB308', fontSize: 'var(--fs-md)', display: 'flex', gap: '8px' }}>
+          <div style={{ ...box, borderColor: 'rgba(234,179,8,0.35)', color: '#EAB308', fontSize: 'var(--fs-md)', display: 'flex', gap: 'var(--space-2)' }}>
             <AlertTriangle size={16} style={{ flexShrink: 0 }} />
             A coleta pública está fechada neste servidor (grupo &quot;tracking&quot; fora de PUBLIC_INGEST_ENABLED). O snippet não carrega até ela ser aberta.
           </div>
@@ -186,17 +186,17 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
           <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>Carregando pixels...</div>
         ) : (
           <>
-            {pixels.length === 0 && editing !== 'new' && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)', marginBottom: '12px' }}>Nenhum pixel cadastrado.</div>}
+            {pixels.length === 0 && editing !== 'new' && <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)', marginBottom: 'var(--space-3)' }}>Nenhum pixel cadastrado.</div>}
             {pixels.map((p) =>
               editing === p.id ? (
                 <div key={p.id}>{formView}</div>
               ) : (
                 <div key={p.id} style={{ ...box, opacity: p.isActive ? 1 : 0.6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                     <div style={{ color: '#F1F5F9', fontWeight: 600, fontSize: 'var(--fs-base)' }}>
                       Pixel {p.pixelId} {!p.isActive && <span style={{ color: '#94A3B8', fontWeight: 400 }}>(inativo)</span>}
                     </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                       <Button size="sm" type="button" onClick={() => { setEditing(p.id); setForm({ pixelId: p.pixelId, capiToken: '', testCode: p.testCode || '', firePageView: p.firePageView !== false }); }}>
                         Editar
                       </Button>
@@ -209,11 +209,11 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                     Token: {p.capiTokenMasked || 'não cadastrado'} · Último evento: {fmtDate(p.lastEventAt)} · Últimas 24 h: {p.events24h}
                   </div>
                   {p.testCodeActive && (
-                    <div style={{ marginTop: '8px', fontSize: 'var(--fs-sm)', color: '#EAB308', display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: '#EAB308', display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
                       <AlertTriangle size={14} /> Código de teste {p.testCode} ativo: os eventos entram como teste e não otimizam campanhas.
                     </div>
                   )}
-                  <div style={{ marginTop: '10px', display: 'flex', gap: '8px', alignItems: 'stretch' }}>
+                  <div style={{ marginTop: '10px', display: 'flex', gap: 'var(--space-2)', alignItems: 'stretch' }}>
                     <code className="gfb-input" style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-sm)', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
                     <Button variant="primary" size="sm" type="button" onClick={() => void copy(p.snippetTag, p.id)}>
                       {copied === p.id ? <Check size={14} /> : <Copy size={14} />}
