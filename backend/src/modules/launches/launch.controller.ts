@@ -7,6 +7,7 @@ import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
 import { participantTransition } from "./launch.participants.js";
 import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
+import { WEBHOOK_EVENTS, deliverWebhook, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -1308,33 +1309,71 @@ export async function ignoreInboxReply(req: Request, res: Response): Promise<voi
   res.json({ success: true, item });
 }
 
+/** Webhook na tela: o segredo nunca volta inteiro (só os 4 últimos caracteres). */
+function webhookView(w: { id: string; launchId: string; name: string; targetUrl: string; events: string[]; secret: string; enabled: boolean; createdAt: string }) {
+  return {
+    id: w.id,
+    launchId: w.launchId,
+    name: w.name,
+    url: w.targetUrl,
+    events: w.events,
+    isActive: w.enabled,
+    secretLast4: w.secret.slice(-4),
+    createdAt: w.createdAt,
+  };
+}
+
 export async function listWebhooks(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const webhooks = await prisma.launchWebhook.findMany({
     where: { launchId: id },
     orderBy: { createdAt: "asc" },
   });
-  res.json({ webhooks });
+  res.json({ webhooks: webhooks.map(webhookView) });
 }
 
 export async function createWebhook(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id);
-  const { name, targetUrl, events } = req.body;
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const targetUrl = String(req.body.targetUrl ?? req.body.url ?? "").trim();
+  const problem = await webhookUrlProblem(targetUrl);
+  if (problem) {
+    res.status(400).json({ error: `URL do webhook: ${problem}`, code: "INVALID_WEBHOOK_URL" });
+    return;
+  }
+  const events = (Array.isArray(req.body.events) ? req.body.events.map(String) : []).filter((e: string) =>
+    (WEBHOOK_EVENTS as readonly string[]).includes(e),
+  );
+  if (!events.length) {
+    res.status(400).json({ error: `Escolha pelo menos um evento (${WEBHOOK_EVENTS.join(", ")})`, code: "INVALID_EVENTS" });
+    return;
+  }
+  // Segredo informado precisa ser forte; vazio = gerado com crypto
+  const given = typeof req.body.secretToken === "string" ? req.body.secretToken.trim() : "";
+  if (given && given.length < 24) {
+    res.status(400).json({ error: "Segredo com pelo menos 24 caracteres (ou deixe em branco para gerar)", code: "WEAK_SECRET" });
+    return;
+  }
+  const secret = given || newWebhookSecret();
 
   const newWebhook = await prisma.launchWebhook.create({
     data: {
       id: genId("whk"),
-      launchId: id,
-      name: name || "Webhook",
-      targetUrl: targetUrl || "",
-      events: events || ["LEAD_JOINED"],
-      secret: `whsec_${Math.random().toString(36).substring(2, 12)}`,
+      launchId: launch.id,
+      name: String(req.body.name || "Webhook").slice(0, 100),
+      targetUrl,
+      events,
+      secret,
       enabled: true,
       createdAt: nowIso(),
     },
   });
 
-  res.status(201).json({ success: true, webhook: newWebhook });
+  // O segredo volta inteiro só aqui, para o usuário copiar
+  res.status(201).json({ success: true, webhook: webhookView(newWebhook), secret });
 }
 
 export async function testWebhook(req: Request, res: Response): Promise<void> {
@@ -1345,20 +1384,9 @@ export async function testWebhook(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Webhook não encontrado" });
     return;
   }
-
-  const delivery = await prisma.launchWebhookDelivery.create({
-    data: {
-      id: genId("del"),
-      webhookId,
-      launchId: id,
-      event: "TEST",
-      status: 200,
-      occurredAt: nowIso(),
-      payload: toJson({ test: true, message: "Teste de envio de webhook do Growth OS" }),
-    },
-  });
-
-  res.json({ success: true, delivery });
+  // Envio real e assinado; a resposta traz o status HTTP que o destino devolveu (0 = sem resposta)
+  const delivery = await deliverWebhook(webhook, "test", { message: "Teste de envio de webhook do Growth OS" });
+  res.json({ success: delivery.status >= 200 && delivery.status < 300, delivery });
 }
 
 export async function listWebhookDeliveries(req: Request, res: Response): Promise<void> {
@@ -1437,11 +1465,11 @@ export async function handleGroupParticipantWebhook(req: Request, res: Response)
   const launchId = group.launchId;
 
   // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante
-  await prisma.$transaction(async (tx) => {
+  const changed = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-participant:${launchId}:${phone}`);
     const current = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
     const t = participantTransition(current, groupId, action);
-    if (!t.next) return;
+    if (!t.next) return null;
     const now = nowIso();
 
     if (t.create) {
@@ -1477,7 +1505,12 @@ export async function handleGroupParticipantWebhook(req: Request, res: Response)
         UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
     }
     await refreshLaunchCounters(launchId, tx);
+    return t.counterDelta;
   });
+
+  // Webhooks de saída só quando algo mudou de verdade (evento repetido não dispara de novo)
+  if (changed === 1) emitLaunchEvent(launchId, "lead.joined", { groupId, phone });
+  else if (changed === -1) emitLaunchEvent(launchId, "lead.left", { groupId, phone });
 
   res.json({ ok: true });
 }

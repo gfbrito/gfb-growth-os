@@ -293,20 +293,20 @@ export async function fetchWebhooks(id: string): Promise<LaunchWebhook[]> {
   return data.webhooks || [];
 }
 
-export async function createWebhook(id: string, payload: Partial<LaunchWebhook>): Promise<LaunchWebhook> {
+export async function createWebhook(id: string, payload: Partial<LaunchWebhook>): Promise<{ webhook: LaunchWebhook; secret: string }> {
   const res = await fetch(`${BASE_URL}/${id}/webhooks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Falha ao criar webhook');
+  if (!res.ok) throw await apiError(res, 'Falha ao criar webhook');
   const data = await res.json();
-  return data.webhook;
+  return { webhook: data.webhook, secret: data.secret };
 }
 
 export async function testWebhook(id: string, webhookId: string): Promise<LaunchWebhookDelivery> {
   const res = await fetch(`${BASE_URL}/${id}/webhooks/${webhookId}/test`, { method: 'POST' });
-  if (!res.ok) throw new Error('Falha ao testar webhook');
+  if (!res.ok) throw await apiError(res, 'Falha ao testar webhook');
   const data = await res.json();
   return data.delivery;
 }

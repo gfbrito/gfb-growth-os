@@ -156,7 +156,10 @@ export interface LaunchWebhook {
   name: string;
   url: string;
   events: string[];
+  /** só no envio da criação */
   secretToken?: string;
+  /** 4 últimos caracteres do segredo (o inteiro só aparece na criação) */
+  secretLast4?: string;
   isActive: boolean;
   createdAt: string;
 }

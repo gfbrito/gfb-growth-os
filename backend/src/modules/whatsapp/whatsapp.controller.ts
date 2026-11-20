@@ -28,8 +28,16 @@ function scopedClientId(req: Request, requested: unknown): string | undefined {
   return typeof requested === "string" && requested ? requested : undefined;
 }
 
+/** Proxy sem credenciais (user:senha@ vira ***@); usuário restrito não vê proxy nenhum. */
+export function maskProxy(proxy: string | null, scoped: boolean): string | null {
+  if (!proxy || scoped) return null;
+  return proxy.replace(/\/\/[^/@\s]*@/, "//***@").replace(/^[^/@\s:]+:[^/@\s]+@/, "***@");
+}
+
 export async function listInstances(req: Request, res: Response): Promise<void> {
-  const instances = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
+  const scoped = isScopedUser(req.user);
+  const rows = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
+  const instances = rows.map((i) => ({ ...i, proxy: maskProxy(i.proxy, scoped) }));
   const disconnectedCount = instances.filter((i) => i.status === "DISCONNECTED").length;
 
   res.json({
@@ -43,19 +51,31 @@ export async function listInstances(req: Request, res: Response): Promise<void> 
 export async function createInstance(req: Request, res: Response): Promise<void> {
   const { name, phone, instanceKey } = req.body;
 
-  const key = instanceKey || `aqc_inst_${Date.now().toString().slice(-4)}`;
+  const key = String(instanceKey || "").trim() || `inst_${Date.now().toString(36)}`;
+  if (!/^[A-Za-z0-9_-]{3,64}$/.test(key)) {
+    res.status(400).json({ error: "Chave do chip: use 3 a 64 letras, números, _ ou -" });
+    return;
+  }
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (phone && (digits.length < 10 || digits.length > 15)) {
+    res.status(400).json({ error: "Telefone inválido" });
+    return;
+  }
+  // Nada inventado: sem telefone, proxy, aquecimento ou risco fictícios. Nasce desconectado até parear.
   const instanceData = {
-    id: `inst_${Date.now()}`,
-    name: name || `Chip Atendimento ${key}`,
+    id: genId("inst"),
+    name: String(name || "").trim().slice(0, 100) || `Chip ${key}`,
     instanceKey: key,
-    phone: phone || "+5511999990000",
-    status: "QR_READY",
-    warmingScore: 10,
-    banRiskScore: 15,
-    dailySendCap: 30,
+    phone: digits ? `+${digits}` : "",
+    status: "DISCONNECTED",
+    warmingScore: 0,
+    banRiskScore: 0,
+    ...(Number.isInteger(Number(req.body.dailySendCap)) && Number(req.body.dailySendCap) > 0
+      ? { dailySendCap: Math.min(1000, Number(req.body.dailySendCap)) }
+      : {}),
     sentTodayCount: 0,
-    lastActive: "Agora mesmo",
-    proxy: "Proxy Residencial SP-01",
+    lastActive: null,
+    proxy: null,
     // Chip criado por usuário restrito pertence ao cliente-alvo (não vira chip compartilhado)
     ...(isScopedUser(req.user) ? { clientId: req.user?.clientId ?? null } : {}),
   };
@@ -63,6 +83,7 @@ export async function createInstance(req: Request, res: Response): Promise<void>
   let newInst;
   try {
     newInst = await prisma.whatsAppInstance.create({ data: instanceData });
+    newInst = { ...newInst, proxy: maskProxy(newInst.proxy, isScopedUser(req.user)) };
   } catch (err) {
     // instanceKey é única no banco (o mock aceitava duplicatas silenciosamente)
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -393,29 +414,27 @@ export async function previewSendGate(req: Request, res: Response): Promise<void
 // ==================== LEADRADAR B2B SEARCH ====================
 
 export async function searchLeadRadar(req: Request, res: Response): Promise<void> {
+  const clientId = scopedClientId(req, req.query.clientId);
   const { niche, location, onlyWithWhatsApp } = req.query;
-
   const result = await leadRadarService.search({
+    clientId,
     niche: niche as string,
     location: location as string,
     onlyWithWhatsApp: onlyWithWhatsApp === "true",
   });
-
   res.json(result);
 }
 
 export async function importLeadRadar(req: Request, res: Response): Promise<void> {
-  const { items } = req.body;
   const clientId = scopedClientId(req, req.body.clientId);
-  if (!Array.isArray(items) || items.length === 0) {
-    res.status(400).json({ error: "Nenhum lead selecionado para importação" });
-    return;
-  }
-
   if (!clientId) {
     res.status(400).json({ error: "clientId é obrigatório" });
     return;
   }
-  const result = await leadRadarService.importToCrm(items, clientId as string);
-  res.json({ success: true, ...result });
+  const result = await leadRadarService.importToCrm(req.body.items, clientId);
+  if (!result.ok) {
+    res.status(409).json({ error: result.error, code: "LEADRADAR_SOURCE_NOT_CONFIGURED" });
+    return;
+  }
+  res.json({ success: true, importedCount: result.importedCount });
 }
