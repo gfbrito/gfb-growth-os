@@ -161,3 +161,13 @@ test("portão do WhatsApp: 10 envios simultâneos saem com ≥ 2 s entre eles", 
   for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 2_000, `intervalo ${at[i] - at[i - 1]} ms`);
   assert.equal(at[0], 1_000_000); // o primeiro não espera
 });
+
+test("avisoLogFields: email vira mail (o redact apagaria `email`) e whatsapp fica", async () => {
+  const { avisoLogFields } = await import("./leadNotify.js");
+  const r = { app: true, whatsapp: { sent: 1, failed: 0, skipped: null }, email: { sent: 0, failed: 1, skipped: null, error: "x" } };
+  const out = avisoLogFields({ leadId: "l1" }, r) as Record<string, unknown>;
+  assert.ok(!("email" in out));
+  assert.deepEqual(out.mail, r.email);
+  assert.deepEqual(out.whatsapp, r.whatsapp);
+  assert.equal(out.leadId, "l1");
+});
