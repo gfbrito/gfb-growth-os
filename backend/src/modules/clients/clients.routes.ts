@@ -58,10 +58,12 @@ async function findScopedClient(scope: ClientScope, id: string): Promise<Client 
 /**
  * Remove chaves null (o arquivo JSON antigo simplesmente não tinha essas chaves).
  * O metaToken NUNCA sai na resposta: quando o objeto o contém, devolve só
- * hasMetaToken e metaTokenLast4.
+ * hasMetaToken e metaTokenLast4. Os segredos de webhook de venda também não saem.
  */
-function serializeClient(client: Record<string, unknown>): Record<string, unknown> {
-  const { metaToken, ...rest } = client;
+export function serializeClient(client: Record<string, unknown>): Record<string, unknown> {
+  // Segredos de webhook de venda nunca saem por /api/clients (a tela do CRM mostra só mascarado)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { metaToken, salesWebhookSecret: _s, kiwifyWebhookToken: _k, hotmartHottok: _h, eduzzWebhookKey: _e, ...rest } = client;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rest)) if (v !== null) out[k] = v;
   if ("metaToken" in client) {
