@@ -1594,6 +1594,8 @@ async function tick(): Promise<void> {
 /** Boot: unlock RUNNING rows, run the idempotent backfill, then tick every 5 min (first tick after 60 s). */
 export function startOrganicSyncScheduler(): void {
   if (schedulerStarted) return;
+  // Mesmo padrão de TRAFFIC_SYNC_DISABLED: permite subir o backend (teste local, cópia do banco) sem chamar a Meta.
+  if (process.env.NODE_ENV === "test" || process.env.ORGANIC_SYNC_DISABLED === "1") return;
   schedulerStarted = true;
   // Backfill no boot + carga completa de contas grandes: só é "preso" depois de 3 h
   registerScheduler("instagram", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS + 10 * 60_000, maxRunMs: 3 * 3600_000 });
