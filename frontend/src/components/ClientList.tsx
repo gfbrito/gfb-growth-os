@@ -333,33 +333,13 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nome, documento ou e-mail..."
-            style={{
-              width: '100%',
-              padding: '10px 14px 10px 42px',
-              background: '#0B0F19',
-              border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: '8px',
-              color: '#F8FAFC',
-              fontSize: '0.85rem',
-              fontFamily: 'inherit',
-              outline: 'none',
-            }}
+            className="gfb-input" style={{ paddingLeft: '42px' }}
           />
         </div>
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          style={{
-            padding: '10px 14px',
-            background: '#0B0F19',
-            border: '1px solid rgba(255,255,255,0.12)',
-            borderRadius: '8px',
-            color: '#F8FAFC',
-            fontSize: '0.85rem',
-            fontFamily: 'inherit',
-            cursor: 'pointer',
-            outline: 'none',
-          }}
+          style={{ cursor: 'pointer' }}
         >
           <option value="ALL">Todos os status</option>
           <option value="ATIVO">Ativo</option>

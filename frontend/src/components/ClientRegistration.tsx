@@ -26,6 +26,10 @@ import {
 import { ClientPixelsPanel } from './ClientPixelsPanel';
 import { activateOnKey } from './ui/clickable';
 import { Button } from './ui/Button';
+import { Field as SharedField } from './ui/Field';
+
+/** id e aria-describedby que o Field compartilhado passa ao controle (label associado). */
+type FieldControlProps = { id?: string; 'aria-describedby'?: string };
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -263,42 +267,15 @@ function formatCep(value: string): string {
 // ===========================
 // Styled Components
 // ===========================
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '10px 14px',
-  background: '#0B0F19',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '8px',
-  color: '#F8FAFC',
-  fontSize: '0.88rem',
-  fontFamily: 'inherit',
-  transition: 'border-color 0.15s, box-shadow 0.15s',
-  outline: 'none',
-};
-
-const inputFocusStyle: React.CSSProperties = {
-  borderColor: 'var(--accent-green)',
-  boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.15)',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.78rem',
-  fontWeight: 600,
-  color: '#94A3B8',
-  marginBottom: '6px',
-  letterSpacing: '0.01em',
-};
-
-const selectStyle: React.CSSProperties = {
-  ...inputStyle,
-  cursor: 'pointer',
+// Campos usam a regra única do index.css (.gfb-input); o select mantém só a seta própria.
+const selectArrow: React.CSSProperties = {
   appearance: 'none' as const,
   backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748B' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
   backgroundPosition: 'right 10px center',
   backgroundRepeat: 'no-repeat',
   backgroundSize: '18px 18px',
   paddingRight: '36px',
+  cursor: 'pointer',
 };
 
 // ===========================
@@ -318,16 +295,13 @@ function Field({
   span?: number;
 }) {
   return (
-    <div style={{ gridColumn: span ? `span ${span}` : undefined }}>
-      <label style={labelStyle}>
-        {label}
-        {required && <span style={{ color: '#F43F5E', marginLeft: '3px' }}>*</span>}
-      </label>
+    <SharedField
+      label={<>{label}{required && <span style={{ color: '#F43F5E', marginLeft: '3px' }}>*</span>}</>}
+      hint={hint}
+      style={span ? { gridColumn: `span ${span}` } : undefined}
+    >
       {children}
-      {hint && (
-        <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '4px' }}>{hint}</div>
-      )}
-    </div>
+    </SharedField>
   );
 }
 
@@ -339,6 +313,7 @@ function TextInput({
   icon,
   disabled,
   maxLength,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -347,8 +322,7 @@ function TextInput({
   icon?: React.ReactNode;
   disabled?: boolean;
   maxLength?: number;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <div style={{ position: 'relative' }}>
       {icon && (
@@ -372,14 +346,9 @@ function TextInput({
         placeholder={placeholder}
         disabled={disabled}
         maxLength={maxLength}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          ...inputStyle,
-          ...(focused ? inputFocusStyle : {}),
-          ...(icon ? { paddingLeft: '38px' } : {}),
-          ...(disabled ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
-        }}
+        {...aria}
+        className="gfb-input"
+        style={icon ? { paddingLeft: '38px' } : undefined}
       />
     </div>
   );
@@ -390,25 +359,21 @@ function SelectInput({
   onChange,
   options,
   disabled,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   disabled?: boolean;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={{
-        ...selectStyle,
-        ...(focused ? inputFocusStyle : {}),
-        ...(disabled ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
-      }}
+      {...aria}
+      className="gfb-input"
+      style={selectArrow}
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>
@@ -424,24 +389,22 @@ function TextArea({
   onChange,
   placeholder,
   rows = 3,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <textarea
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       rows={rows}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      {...aria}
+      className="gfb-input"
       style={{
-        ...inputStyle,
-        ...(focused ? inputFocusStyle : {}),
         resize: 'vertical' as const,
         minHeight: `${rows * 24 + 20}px`,
       }}
@@ -508,14 +471,13 @@ function CurrencyInput({
   value,
   onChange,
   placeholder,
+  ...aria
 }: {
   value: number;
   onChange: (cents: number) => void;
   placeholder?: string;
-}) {
+} & FieldControlProps) {
   const [displayVal, setDisplayVal] = useState(value > 0 ? (value / 100).toFixed(2).replace('.', ',') : '');
-  const [focused, setFocused] = useState(false);
-
   return (
     <div style={{ position: 'relative' }}>
       <div
@@ -541,18 +503,14 @@ function CurrencyInput({
           onChange(parseCurrencyInput(raw));
         }}
         placeholder={placeholder || '0,00'}
-        onFocus={() => setFocused(true)}
         onBlur={() => {
-          setFocused(false);
           if (value > 0) {
             setDisplayVal((value / 100).toFixed(2).replace('.', ','));
           }
         }}
-        style={{
-          ...inputStyle,
-          paddingLeft: '42px',
-          ...(focused ? inputFocusStyle : {}),
-        }}
+        {...aria}
+        className="gfb-input"
+        style={{ paddingLeft: '42px' }}
       />
     </div>
   );

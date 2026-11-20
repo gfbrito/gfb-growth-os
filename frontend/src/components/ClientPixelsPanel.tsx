@@ -37,18 +37,6 @@ const box: React.CSSProperties = {
   padding: '16px',
   marginBottom: '12px',
 };
-const input: React.CSSProperties = {
-  width: '100%',
-  padding: '9px 12px',
-  background: '#0B0F19',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '8px',
-  color: '#F8FAFC',
-  fontSize: '0.85rem',
-  fontFamily: 'inherit',
-  boxSizing: 'border-box',
-};
-const label: React.CSSProperties = { display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94A3B8', marginBottom: '4px' };
 
 function fmtDate(iso: string | null): string {
   if (!iso) return 'nenhum evento ainda';
@@ -128,13 +116,13 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
     <div style={box}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: '12px' }}>
         <div>
-          <label htmlFor="clientpixe-1" style={label}>Id do pixel (conjunto de dados)</label>
-          <input id="clientpixe-1" style={input} value={form.pixelId} inputMode="numeric" placeholder="123456789012345" onChange={(e) => setForm({ ...form, pixelId: e.target.value })} />
+          <label htmlFor="clientpixe-1" className="gfb-field__label">Id do pixel (conjunto de dados)</label>
+          <input id="clientpixe-1" className="gfb-input" value={form.pixelId} inputMode="numeric" placeholder="123456789012345" onChange={(e) => setForm({ ...form, pixelId: e.target.value })} />
         </div>
         <div>
-          <label htmlFor="clientpixe-2" style={label}>Token da API de Conversões</label>
+          <label htmlFor="clientpixe-2" className="gfb-field__label">Token da API de Conversões</label>
           <input id="clientpixe-2"
-            style={input}
+            className="gfb-input"
             type="password"
             autoComplete="off"
             value={form.capiToken}
@@ -143,8 +131,8 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
           />
         </div>
         <div>
-          <label htmlFor="clientpixe-3" style={label}>Código de teste (opcional)</label>
-          <input id="clientpixe-3" style={input} value={form.testCode} placeholder="TEST12345" onChange={(e) => setForm({ ...form, testCode: e.target.value })} />
+          <label htmlFor="clientpixe-3" className="gfb-field__label">Código de teste (opcional)</label>
+          <input id="clientpixe-3" className="gfb-input" value={form.testCode} placeholder="TEST12345" onChange={(e) => setForm({ ...form, testCode: e.target.value })} />
         </div>
       </div>
       <div style={{ marginTop: '12px' }}>
@@ -226,7 +214,7 @@ export function ClientPixelsPanel({ clientId }: { clientId: string }) {
                     </div>
                   )}
                   <div style={{ marginTop: '10px', display: 'flex', gap: '8px', alignItems: 'stretch' }}>
-                    <code style={{ flex: 1, ...input, fontSize: '0.75rem', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
+                    <code className="gfb-input" style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: '0.75rem', overflowX: 'auto', whiteSpace: 'nowrap' }}>{p.snippetTag}</code>
                     <Button variant="primary" size="sm" type="button" onClick={() => void copy(p.snippetTag, p.id)}>
                       {copied === p.id ? <Check size={14} /> : <Copy size={14} />}
                       {copied === p.id ? 'Copiado' : 'Copiar snippet'}

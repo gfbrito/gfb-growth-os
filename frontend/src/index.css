@@ -325,6 +325,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: 0.6; cursor: not-a
 .gfb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .gfb-field__label { display: block; margin-bottom: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
 .gfb-field > .gfb-field__label { margin-bottom: 0; }
+/* <label class="gfb-field"> que envolve o campo: o texto do label usa a mesma tipografia */
+label.gfb-field { font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
 .gfb-field__hint { font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.4; }
 .gfb-field__error { font-size: var(--fs-xs); color: #FB7185; line-height: 1.4; }
 
