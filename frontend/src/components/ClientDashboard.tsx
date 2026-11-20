@@ -131,7 +131,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
     return (
       <div className="glass-panel" role="alert" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
         <strong>Não foi possível carregar o painel.</strong>
-        <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{error}</span>
+        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-base)' }}>{error}</span>
         <Button type="button" onClick={retry}>Tentar de novo</Button>
       </div>
     );
@@ -141,7 +141,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
   const noRevenue = revenue.source === 'none';
   const isManual = revenue.source === 'manual';
   const manualBadge = isManual ? (
-    <span className="badge badge-amber" style={{ fontSize: '0.62rem' }}>Informado manualmente</span>
+    <span className="badge badge-amber" style={{ fontSize: 'var(--fs-xs)' }}>Informado manualmente</span>
   ) : null;
 
   return (
@@ -149,21 +149,21 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
       <div className="glass-panel" style={{ padding: '22px 28px', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
-            <h1 style={{ fontSize: '1.45rem', fontWeight: 700, margin: '4px 0', letterSpacing: '-0.02em', color: '#F8FAFC' }}>
+            <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 700, margin: '4px 0', letterSpacing: '-0.02em', color: '#F8FAFC' }}>
               Painel de Performance · {clientName}
             </h1>
-            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: 0 }}>{headlineOf(data)}</p>
-            <p style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '6px 0 0' }}>
+            <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 0 }}>{headlineOf(data)}</p>
+            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', margin: '6px 0 0' }}>
               {monthLabel(data.period.month)} · dia {pace.dayOfMonth} de {pace.daysInMonth} · horário de Brasília
             </p>
           </div>
           {!noRevenue && (
             <div style={{ textAlign: 'right', background: 'rgba(255,255,255,0.03)', padding: '10px 18px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Média por dia</div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--accent-green)', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Média por dia</div>
+              <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 700, color: 'var(--accent-green)', fontVariantNumeric: 'tabular-nums' }}>
                 {brl0(pace.currentDailyPace)}/dia
               </div>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
                 Faturado no mês ÷ {pace.dayOfMonth} {pace.dayOfMonth === 1 ? 'dia' : 'dias'}
               </div>
             </div>
@@ -176,7 +176,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
           <Inbox size={22} color="var(--text-dim)" aria-hidden="true" />
           <div>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>Sem vendas registradas</div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: 560 }}>
+            <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', maxWidth: 560 }}>
               O faturamento é somado dos pedidos confirmados que chegam pelas plataformas de venda integradas.
               Quando o primeiro pedido for registrado, os números aparecem aqui.
             </div>
@@ -189,13 +189,13 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
             <div className="glass-panel" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>FATURADO HOJE</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 600 }}>FATURADO HOJE</span>
                 <DollarSign size={16} color="var(--accent-green)" />
               </div>
-              <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--accent-green)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
                 {brl(revenue.todayRevenue)}
               </div>
-              <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                 {isManual ? manualBadge : (
                   <>
                     <TrendingUp size={13} color="var(--accent-green)" />
@@ -207,13 +207,13 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
 
             <div className="glass-panel" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>TOTAL ACUMULADO NO MÊS</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 600 }}>TOTAL ACUMULADO NO MÊS</span>
                 <Layers size={16} color="var(--accent-cyan)" />
               </div>
-              <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
                 {brl(revenue.monthRevenue)}
               </div>
-              <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)', marginTop: '6px' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '6px' }}>
                 {isManual ? (
                   manualBadge
                 ) : (
@@ -229,16 +229,16 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
 
             <div className="glass-panel" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>META DO MÊS</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 600 }}>META DO MÊS</span>
                 <Target size={16} color="var(--accent-amber)" />
               </div>
               {goal.defined ? (
                 <>
-                  <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--accent-amber)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
+                  <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-amber)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
                     {brl(goal.amount)}
                   </div>
                   <div style={{ marginTop: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: '4px' }}>
                       <span>{pace.progressPct != null ? `${pace.progressPct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% atingido` : ''}</span>
                       <span>{pace.remainingAmount ? `Restam ${brl(pace.remainingAmount)}` : 'Meta atingida'}</span>
                     </div>
@@ -255,28 +255,28 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Meta não definida. A agência define no cadastro do cliente.</div>
+                <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>Meta não definida. A agência define no cadastro do cliente.</div>
               )}
             </div>
 
             <div className="glass-panel" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>RITMO DIÁRIO NECESSÁRIO</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 600 }}>RITMO DIÁRIO NECESSÁRIO</span>
                 <Clock size={16} color="var(--accent-cyan)" />
               </div>
               {pace.requiredDailyPace != null ? (
                 <>
-                  <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--accent-cyan)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
+                  <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-cyan)', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
                     {brl0(pace.requiredDailyPace)}/dia
                   </div>
-                  <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)', marginTop: '6px' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '6px' }}>
                     {pace.requiredDailyPace === 0
                       ? 'Meta já atingida'
                       : `Para fechar a meta nos ${pace.remainingDays} ${pace.remainingDays === 1 ? 'dia restante' : 'dias restantes'}`}
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                   {goal.defined ? 'Hoje é o último dia do mês.' : 'Depende de uma meta definida.'}
                 </div>
               )}
@@ -286,27 +286,27 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
           <div className="glass-panel" style={{ padding: '22px', border: '1px solid var(--border-default)', background: 'var(--bg-surface-elevated)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' }}>
               <TrendingUp size={17} color="var(--accent-cyan)" />
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#F1F5F9' }}>Projeção de fechamento do mês</h3>
+              <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: '#F1F5F9' }}>Projeção de fechamento do mês</h3>
               <Tip text={PACE_TIP} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Projeção pelo ritmo atual</div>
-                <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--accent-green)', fontVariantNumeric: 'tabular-nums' }}>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Projeção pelo ritmo atual</div>
+                <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-green)', fontVariantNumeric: 'tabular-nums' }}>
                   {brl0(pace.projectedClosing)}
                 </div>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px' }}>
                   {brl0(pace.currentDailyPace)}/dia × {pace.daysInMonth} dias
                   {pace.dayOfMonth <= 3 ? ' · poucos dias de dados, estimativa instável' : ''}
                 </div>
               </div>
               {goal.defined && pace.projectedDeltaGoal != null && (
                 <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Contra a meta de {brl0(goal.amount)}</div>
-                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: pace.status === 'BEHIND' ? 'var(--accent-amber)' : 'var(--accent-green)' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Contra a meta de {brl0(goal.amount)}</div>
+                  <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: pace.status === 'BEHIND' ? 'var(--accent-amber)' : 'var(--accent-green)' }}>
                     {pace.status === 'GOAL_REACHED' ? 'Meta atingida' : pace.status === 'ON_TRACK' ? 'No ritmo' : 'Abaixo do ritmo'}
                   </div>
-                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: '2px' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px' }}>
                     Diferença projetada: {pace.projectedDeltaGoal >= 0 ? '+' : '−'}{brl0(Math.abs(pace.projectedDeltaGoal))}
                   </div>
                 </div>
@@ -319,7 +319,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
         <div className="glass-panel" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: 8, flexWrap: 'wrap' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <DollarSign size={18} color="var(--accent-green)" />
               Últimas vendas confirmadas
             </h3>
@@ -331,7 +331,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
           </div>
 
           {recentSales.length === 0 ? (
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>Nenhuma venda confirmada registrada.</p>
+            <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 0 }}>Nenhuma venda confirmada registrada.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {recentSales.map((sale) => (
@@ -340,16 +340,16 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
                   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 16px', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}
                 >
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{sale.leadName}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--fs-base)' }}>{sale.leadName}</div>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                       {sale.productName} · Origem:{' '}
                       <span style={{ color: 'var(--accent-cyan)' }}>{sale.adCampaignName || 'não informada'}</span>
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-green)' }}>{brl(sale.grossAmount)}</div>
+                    <div style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--accent-green)' }}>{brl(sale.grossAmount)}</div>
                     {CAPI_LABEL[sale.capiStatus] && (
-                      <span className={`badge ${sale.capiStatus === 'SENT' ? 'badge-green' : 'badge-amber'}`} style={{ fontSize: '0.62rem' }}>
+                      <span className={`badge ${sale.capiStatus === 'SENT' ? 'badge-green' : 'badge-amber'}`} style={{ fontSize: 'var(--fs-xs)' }}>
                         {CAPI_LABEL[sale.capiStatus]}
                       </span>
                     )}
@@ -362,7 +362,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
 
         <div className="glass-panel" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Flame size={18} color="var(--accent-amber)" />
               Temperatura da Base
             </h3>
@@ -370,7 +370,7 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
           </div>
 
           {temp.total === 0 ? (
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>Nenhum lead cadastrado ainda.</p>
+            <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 0 }}>Nenhum lead cadastrado ainda.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {[
@@ -380,8 +380,8 @@ export function ClientDashboard({ clientId, onNavigateToTab, clientName = 'Clien
               ].map((row) => (
                 <div key={row.label} style={{ background: row.bg, padding: '14px', borderRadius: '10px', border: `1px solid ${row.bd}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 700, color: row.color, fontSize: '0.88rem' }}>{row.label}</span>
-                    <strong style={{ fontSize: '1.1rem' }}>{int(row.value)}</strong>
+                    <span style={{ fontWeight: 700, color: row.color, fontSize: 'var(--fs-base)' }}>{row.label}</span>
+                    <strong style={{ fontSize: 'var(--fs-xl)' }}>{int(row.value)}</strong>
                   </div>
                 </div>
               ))}

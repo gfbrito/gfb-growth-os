@@ -20,7 +20,7 @@ const sectionStyle = { padding: 'var(--o-s4, 16px)', display: 'flex', flexDirect
 
 function Msg({ children, tone }: { children: React.ReactNode; tone?: 'warn' }) {
   return (
-    <p role="status" className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-md, 0.9rem)', color: tone === 'warn' ? 'var(--o-warn, #f59e0b)' : undefined }}>
+    <p role="status" className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-md)', color: tone === 'warn' ? 'var(--o-warn, #f59e0b)' : undefined }}>
       {children}
     </p>
   );
@@ -91,7 +91,7 @@ function TrafficAccount({ clientId, conta, moeda, nome, month, onRows }: {
           <Kpi label={d.resultado.custo_label} value={money(k.custo_por_resultado.valor, moeda)} sub={variation(k.custo_por_resultado)} />
         </div>
       )}
-      <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--o-fs-sm, 0.8rem)' }}>
+      <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-sm)' }}>
         Resultado considerado: {d.resultado.label.toLowerCase()} ({d.resultado.motivo}).
       </p>
     </div>
@@ -201,10 +201,10 @@ function TasksSection({ clientId, month, onSectionRows }: Pick<Props, 'clientId'
       {s.data && delivered.length === 0 && <Msg>Nenhuma tarefa concluída neste mês.</Msg>}
       {delivered.length > 0 && (
         <>
-          <div style={{ fontSize: 'var(--o-fs-lg, 1.1rem)', fontWeight: 700 }}>
+          <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700 }}>
             {delivered.length} {delivered.length === 1 ? 'tarefa concluída' : 'tarefas concluídas'}
           </div>
-          <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--o-fs-md, 0.9rem)' }}>
+          <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--fs-md)' }}>
             {delivered.map((t) => (
               <li key={t.id}>
                 {t.title}

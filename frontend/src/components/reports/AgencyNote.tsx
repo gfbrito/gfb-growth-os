@@ -96,19 +96,19 @@ export function AgencyNote({ clientId, month, onRows }: {
             <Button type="button" disabled={busy} onClick={() => { setDraft(texto); setEditing(false); setErr(null); }}>
               Cancelar
             </Button>
-            <span className="o-muted" style={{ fontSize: 'var(--o-fs-sm, 0.8rem)' }}>{draft.length}/{MAX}</span>
+            <span className="o-muted" style={{ fontSize: 'var(--fs-sm)' }}>{draft.length}/{MAX}</span>
           </div>
-          {err && <p role="alert" style={{ margin: 0, color: 'var(--o-warn, #f59e0b)', fontSize: 'var(--o-fs-md, 0.9rem)' }}>{err}</p>}
+          {err && <p role="alert" style={{ margin: 0, color: 'var(--o-warn, #f59e0b)', fontSize: 'var(--fs-md)' }}>{err}</p>}
         </div>
       ) : (
         <>
           {texto ? (
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--o-fs-md, 0.9rem)', lineHeight: 1.5 }}>{texto}</p>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--fs-md)', lineHeight: 1.5 }}>{texto}</p>
           ) : (
-            <p className="o-muted no-print" style={{ margin: 0, fontSize: 'var(--o-fs-md, 0.9rem)' }}>Nenhum comentário neste mês ainda.</p>
+            <p className="o-muted no-print" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhum comentário neste mês ainda.</p>
           )}
           {texto && saved.autor && (
-            <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-sm, 0.8rem)' }}>
+            <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
               {saved.autor}
               {saved.atualizado_em ? ` · ${new Date(saved.atualizado_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : ''}
             </p>

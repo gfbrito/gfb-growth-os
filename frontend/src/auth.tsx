@@ -223,7 +223,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           >
             <TrendingUp size={19} color="var(--accent-green)" />
           </div>
-          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
+          <span style={{ fontWeight: 800, fontSize: 'var(--fs-xl)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
             GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
           </span>
         </div>
@@ -238,7 +238,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
         </label>
 
         {error && (
-          <div role="alert" style={{ fontSize: '0.8rem', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
+          <div role="alert" style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
             {error}
           </div>
         )}

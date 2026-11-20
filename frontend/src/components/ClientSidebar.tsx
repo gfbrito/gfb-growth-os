@@ -296,7 +296,7 @@ export function ClientSidebar({
             style={{ width: '42px', height: '42px', borderRadius: '12px', border: '2px solid var(--accent-cyan)' }}
           />
           <div style={{ overflow: 'hidden', minWidth: 0, flex: 1 }}>
-            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', color: 'var(--white)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {clientName}
             </div>
           </div>
@@ -305,7 +305,7 @@ export function ClientSidebar({
 
       {/* Main Navigation List */}
       <nav style={{ flex: 1, padding: '16px 12px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-dim)', padding: '0 8px 6px 8px', letterSpacing: '0.06em' }}>
+        <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-dim)', padding: '0 8px 6px 8px', letterSpacing: '0.06em' }}>
           MENU DO CLIENTE
         </div>
 
@@ -354,10 +354,10 @@ export function ClientSidebar({
                     <Icon size={15} strokeWidth={isActive ? 2 : 1.75} />
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: isActive ? 700 : 600, color: isActive ? 'var(--white)' : 'inherit' }}>
+                    <div style={{ fontSize: 'var(--fs-md)', fontWeight: isActive ? 700 : 600, color: isActive ? 'var(--white)' : 'inherit' }}>
                       {item.label}
                     </div>
-                    <div style={{ fontSize: '0.67rem', color: 'var(--text-dim)' }}>{item.desc}</div>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{item.desc}</div>
                   </div>
                 </div>
 
@@ -365,7 +365,7 @@ export function ClientSidebar({
                   {item.badge && (
                     <span
                       className={`badge ${'badgeDanger' in item && item.badgeDanger ? 'badge-rose' : isActive ? 'badge-cyan' : 'badge-green'}`}
-                      style={{ fontSize: '0.62rem', padding: '2px 6px' }}
+                      style={{ fontSize: 'var(--fs-xs)', padding: '2px 6px' }}
                     >
                       {item.badge}
                     </span>
@@ -431,7 +431,7 @@ export function ClientSidebar({
                           color: isSubActive ? 'var(--white)' : 'var(--text-muted)',
                           textAlign: 'left',
                           transition: 'all 0.15s ease',
-                          fontSize: '0.78rem',
+                          fontSize: 'var(--fs-sm)',
                           fontWeight: isSubActive ? 700 : 500,
                         }}
                       >
@@ -442,7 +442,7 @@ export function ClientSidebar({
                         {displayBadge && (
                           <span
                             className="badge badge-cyan"
-                            style={{ fontSize: '0.6rem', padding: '1px 5px', borderRadius: '4px' }}
+                            style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px', borderRadius: '4px' }}
                           >
                             {displayBadge}
                           </span>
@@ -494,7 +494,7 @@ export function ClientSidebar({
                           color: isSubActive ? 'var(--white)' : 'var(--text-muted)',
                           textAlign: 'left',
                           transition: 'all 0.15s ease',
-                          fontSize: '0.78rem',
+                          fontSize: 'var(--fs-sm)',
                           fontWeight: isSubActive ? 700 : 500,
                         }}
                       >
@@ -505,7 +505,7 @@ export function ClientSidebar({
                         {sub.badge && (
                           <span
                             className="badge badge-green"
-                            style={{ fontSize: '0.6rem', padding: '1px 5px', borderRadius: '4px' }}
+                            style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px', borderRadius: '4px' }}
                           >
                             {sub.badge}
                           </span>
@@ -532,7 +532,7 @@ export function ClientSidebar({
               borderRadius: '8px',
               padding: '8px 10px',
               color: 'var(--accent-green)',
-              fontSize: '0.75rem',
+              fontSize: 'var(--fs-sm)',
               fontWeight: 700,
               cursor: 'pointer',
               display: 'flex',
@@ -561,12 +561,12 @@ export function ClientSidebar({
             />
             <div style={{ minWidth: 0 }}>
               {currentUserName && (
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--white)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--white)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {currentUserName}
                 </div>
               )}
               {currentUserRoleLabel && (
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>{currentUserRoleLabel}</div>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{currentUserRoleLabel}</div>
               )}
             </div>
           </div>

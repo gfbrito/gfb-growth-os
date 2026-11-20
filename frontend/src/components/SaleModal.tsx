@@ -69,7 +69,7 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
     <Modal open={isOpen} onClose={onClose} title="Registrar Venda Manual / Balcão" description="Cadastre vendas fechadas via WhatsApp, Pix direto ou balcão" size="md">
         <form onSubmit={handleSubmit} style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {error && (
-            <div role="alert" ref={errorRef} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
+            <div role="alert" ref={errorRef} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: '8px', fontSize: 'var(--fs-md)' }}>
               {error}
             </div>
           )}

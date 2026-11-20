@@ -128,15 +128,15 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
     <div className="organic o-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
         <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>Relatório do mês</h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+          <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>Relatório do mês</h2>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: '4px 0 0' }}>
             {clientName ? `${clientName} · ` : ''}
             {month.label}. Números das integrações do cliente; nada é estimado.
           </p>
         </div>
 
         <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-base)' }}>
             Mês
             <select
               value={monthKey}
@@ -165,7 +165,7 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
       </div>
 
       {notice && (
-        <div role="status" className="no-print" style={{ fontSize: '0.85rem', color: 'var(--accent-amber)' }}>{notice}</div>
+        <div role="status" className="no-print" style={{ fontSize: 'var(--fs-base)', color: 'var(--accent-amber)' }}>{notice}</div>
       )}
 
       {clientId ? (

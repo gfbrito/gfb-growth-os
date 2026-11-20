@@ -84,10 +84,10 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+              <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                 {this.props.fallbackTitle || 'Ops! Ocorreu uma instabilidade nesta seção'}
               </h3>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '8px', lineHeight: 1.5 }}>
+              <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginTop: '8px', lineHeight: 1.5 }}>
                 {this.state.error?.message || 'Um erro inesperado impediu o carregamento completo deste componente.'}
               </p>
             </div>

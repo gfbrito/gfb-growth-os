@@ -436,8 +436,8 @@ export function App({ user }: { user: AuthUser }) {
           >
             <TrendingUp size={20} color="var(--accent-green)" />
           </div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
-          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          <h1 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
           </p>
           <Button type="button" onClick={() => logout()}>
@@ -517,14 +517,14 @@ export function App({ user }: { user: AuthUser }) {
             </div>
             <div className="app-header__wordmark">
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
+                <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
-                <span className="badge app-header__version" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
+                <span className="badge app-header__version" style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
                   v2.4
                 </span>
               </div>
-              <div className="app-header__tagline" style={{ fontSize: '0.65rem', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
+              <div className="app-header__tagline" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
                 TRAFFIC · CAPI GATEWAY · CRM · ORGANIC
               </div>
             </div>
@@ -549,7 +549,7 @@ export function App({ user }: { user: AuthUser }) {
                   color: '#94A3B8',
                   borderRadius: '6px',
                   padding: '4px 10px',
-                  fontSize: '0.74rem',
+                  fontSize: 'var(--fs-sm)',
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -574,7 +574,7 @@ export function App({ user }: { user: AuthUser }) {
                   ))}
                 </select>
               ) : (
-                <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
+                <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: 'var(--fs-md)', color: '#F1F5F9' }}>
                   {activeClient.tradeName || activeClient.name}
                 </span>
               )}
@@ -582,7 +582,7 @@ export function App({ user }: { user: AuthUser }) {
               <span
                 className={`app-crumbs__tab${showClientSwitcher || showOwnerSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
                 style={{
-                  fontSize: '0.74rem',
+                  fontSize: 'var(--fs-sm)',
                   fontWeight: 700,
                   color: clientTab === 'organic' ? '#F472B6' : 'var(--accent-cyan)',
                   background: clientTab === 'organic' ? 'rgba(244, 114, 182, 0.15)' : 'rgba(56, 189, 248, 0.12)',
@@ -618,7 +618,7 @@ export function App({ user }: { user: AuthUser }) {
                         gap: '6px',
                         padding: '5px 12px',
                         borderRadius: '6px',
-                        fontSize: '0.78rem',
+                        fontSize: 'var(--fs-sm)',
                         fontWeight: 600,
                         cursor: 'pointer',
                         color: active ? '#F8FAFC' : 'var(--text-muted)',
@@ -631,7 +631,7 @@ export function App({ user }: { user: AuthUser }) {
                       {t.id === 'tasks' && (portfolio?.totalOverdueTasks ?? 0) > 0 && (
                         <span
                           className="badge badge-rose"
-                          style={{ fontSize: '0.62rem', padding: '1px 6px' }}
+                          style={{ fontSize: 'var(--fs-xs)', padding: '1px 6px' }}
                           title={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
                           aria-label={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
                         >
@@ -650,8 +650,8 @@ export function App({ user }: { user: AuthUser }) {
           {/* Usuário logado */}
           <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
             <div className="app-header__user-text" style={{ textAlign: 'right', lineHeight: 1.2 }}>
-              <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
-              <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
+              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
             <Button
               type="button"
@@ -786,8 +786,8 @@ export function App({ user }: { user: AuthUser }) {
               </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                  <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
+                  <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                     Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
                   </p>
                 </div>
@@ -801,11 +801,11 @@ export function App({ user }: { user: AuthUser }) {
             <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
+                <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
                 </h2>
                 {!user.clientId && (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Peça para a agência vincular seu usuário a um cliente.</p>
+                  <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>Peça para a agência vincular seu usuário a um cliente.</p>
                 )}
               </div>
             )}

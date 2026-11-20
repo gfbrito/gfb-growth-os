@@ -268,14 +268,14 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       {/* Cabeçalho: enviar + espaço usado */}
       <div className="glass-panel" style={{ padding: '16px', display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0, flex: '1 1 260px' }}>
-          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>Arquivos do cliente</h2>
-          <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+          <h2 style={{ margin: 0, fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--text-main)' }}>Arquivos do cliente</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
             {info
               ? `Aceita ${info.limits.allowedTypes}, até ${formatBytes(info.limits.maxFileBytes)} por arquivo.`
               : 'Imagens, vídeos, áudios e PDF.'}
           </p>
           {info && (
-            <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
+            <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
               <HardDrive size={14} aria-hidden />
               <span>
                 {formatBytes(info.usage.usedBytes)} de {formatBytes(info.usage.quotaBytes)} usados
@@ -310,7 +310,7 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       {queue.length > 0 && (
         <div className="glass-panel" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {queue.map((it) => (
-            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px' }}>
+            <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--fs-md)' }}>
               <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-main)' }} title={it.file.name}>
                 {it.file.name}
               </span>
@@ -355,25 +355,25 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       </div>
 
       {actionError && (
-        <div role="alert" style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', color: 'var(--accent-rose)', fontSize: '13px' }}>
+        <div role="alert" style={{ padding: '10px 14px', borderRadius: '8px', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', color: 'var(--accent-rose)', fontSize: 'var(--fs-md)' }}>
           {actionError}
         </div>
       )}
 
       {/* Lista */}
       {loading && files.length === 0 ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '13px', padding: '24px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: 'var(--fs-md)', padding: '24px 0' }}>
           <Loader2 size={16} className="animate-spin" aria-hidden /> Carregando arquivos...
         </div>
       ) : loadError ? (
-        <div role="alert" className="glass-panel" style={{ padding: '16px', fontSize: '13px', color: 'var(--accent-rose)' }}>
+        <div role="alert" className="glass-panel" style={{ padding: '16px', fontSize: 'var(--fs-md)', color: 'var(--accent-rose)' }}>
           {loadError}{' '}
           <Button type="button" onClick={() => void load()}>
             Tentar de novo
           </Button>
         </div>
       ) : files.length === 0 ? (
-        <div className="glass-panel" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+        <div className="glass-panel" style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-md)' }}>
           {kind === 'ALL' ? 'Nenhum arquivo enviado ainda. Use "Enviar arquivos" para começar.' : 'Nenhum arquivo deste tipo.'}
         </div>
       ) : (
@@ -404,11 +404,11 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
                   )}
                 </div>
                 <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
-                  <div title={f.name} style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div title={f.name} style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {f.name}
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{details.join(' · ')}</div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatDate(f.createdAt)}</div>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{details.join(' · ')}</div>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatDate(f.createdAt)}</div>
                   <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
                     {INLINE_TYPES.test(f.mimeType) && (
                       <a className="o-btn" href={`${f.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${f.name}`}>
@@ -442,7 +442,7 @@ export function ClientMedia({ clientId, canDelete }: { clientId: string; canDele
       )}
 
       {info && !info.transcribe.configured && (
-        <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>{info.transcribe.message}</p>
+        <p style={{ margin: 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{info.transcribe.message}</p>
       )}
     </div>
   );

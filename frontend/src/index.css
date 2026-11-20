@@ -224,7 +224,7 @@ body {
   gap: 6px;
   padding: 3px 9px;
   border-radius: 6px;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
   font-family: var(--font-mono);
@@ -985,7 +985,7 @@ textarea::placeholder {
   color: #F1F5F9;
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -998,7 +998,7 @@ textarea::placeholder {
 }
 @media (max-width: 900px) {
   .app-crumbs { flex: 1 1 auto; }
-  .app-crumbs__switch { flex: 1 1 0; width: 0; max-width: 100%; min-height: 36px; font-size: 0.82rem; }
+  .app-crumbs__switch { flex: 1 1 0; width: 0; max-width: 100%; min-height: 36px; font-size: var(--fs-md); }
 }
 @media (max-width: 480px) {
   /* Sem espaço para o seletor e a aba lado a lado: a aba já aparece no menu */
@@ -1019,7 +1019,7 @@ textarea::placeholder {
   color: var(--text-main);
   border: 2px solid var(--accent-green);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   text-decoration: none;
   transition: top 0.12s ease-out;
 }
@@ -1047,7 +1047,7 @@ textarea::placeholder {
   border: 1px solid var(--border-default);
   background: var(--bg-surface-elevated);
   color: var(--text-main);
-  font-size: 0.84rem;
+  font-size: var(--fs-base);
   line-height: 1.4;
   box-shadow: var(--shadow-lg);
 }
