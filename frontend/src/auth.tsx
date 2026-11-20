@@ -207,18 +207,6 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
     }
   };
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    background: 'var(--bg-canvas)',
-    color: 'var(--text-main)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-sm)',
-    padding: '10px 12px',
-    fontSize: '0.9rem',
-    outline: 'none',
-    boxSizing: 'border-box',
-  };
-
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
       <form
@@ -240,13 +228,13 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           </span>
         </div>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+        <label className="gfb-field">
           E-mail
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} autoFocus />
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className="gfb-input" autoFocus />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+        <label className="gfb-field">
           Senha
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} />
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="gfb-input" />
         </label>
 
         {error && (

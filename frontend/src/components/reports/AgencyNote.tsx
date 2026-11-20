@@ -77,7 +77,7 @@ export function AgencyNote({ clientId, month, onRows }: {
       <h4 id="rep-note" className="o-label" style={{ margin: 0 }}>Comentário da agência</h4>
       {editing ? (
         <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label htmlFor="rep-note-text" className="o-muted" style={{ fontSize: 'var(--o-fs-sm, 0.8rem)' }}>
+          <label htmlFor="rep-note-text" className="gfb-field__label">
             Texto do mês (aparece no topo do relatório, no PDF e no CSV). Deixe vazio para apagar.
           </label>
           <textarea
@@ -86,7 +86,8 @@ export function AgencyNote({ clientId, month, onRows }: {
             maxLength={MAX}
             rows={6}
             onChange={(e) => setDraft(e.target.value)}
-            style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 8, padding: 8, font: 'inherit' }}
+            className="gfb-input"
+            style={{ resize: 'vertical' }}
           />
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <Button type="button" variant="primary" onClick={save} disabled={busy}>

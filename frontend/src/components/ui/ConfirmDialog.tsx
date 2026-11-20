@@ -86,7 +86,7 @@ function PromptBody({ p }: { p: Extract<Pending, { kind: 'prompt' }> }) {
     <Modal open onClose={() => close(null)} title={p.opts.title} size="md">
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {p.opts.message && <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: 0 }}>{p.opts.message}</p>}
-        <label htmlFor={id} style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+        <label htmlFor={id} className="gfb-field__label">
           {p.opts.label}{p.opts.required ? ' (obrigatório)' : ''}
         </label>
         <input id={id} className="gfb-input" value={value} onChange={(e) => setValue(e.target.value)} required={p.opts.required} />

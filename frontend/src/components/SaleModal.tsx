@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, DollarSign } from 'lucide-react';
 import { Modal } from './organic/ui/Modal';
 import { Button } from './ui/Button';
+import { Field } from './ui/Field';
 
 interface SaleModalProps {
   isOpen: boolean;
@@ -73,106 +74,85 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             </div>
           )}
 
-          <div>
-            <label htmlFor="salemodal-1" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-              Nome do Cliente *
-            </label>
+          <Field label="Nome do Cliente *">
             <input id="salemodal-1"
               type="text"
               required
               value={leadName}
               onChange={(e) => setLeadName(e.target.value)}
               placeholder="Ex: Dra. Mariana Costa"
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+              className="gfb-input"
             />
-          </div>
+          </Field>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label htmlFor="salemodal-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                E-mail *
-              </label>
+            <Field label="E-mail *">
               <input id="salemodal-2"
                 type="email"
                 required
                 value={leadEmail}
                 onChange={(e) => setLeadEmail(e.target.value)}
                 placeholder="mariana@exemplo.com"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+                className="gfb-input"
               />
-            </div>
-            <div>
-              <label htmlFor="salemodal-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                Telefone / WhatsApp
-              </label>
+            </Field>
+            <Field label="Telefone / WhatsApp">
               <input id="salemodal-3"
                 type="text"
                 value={leadPhone}
                 onChange={(e) => setLeadPhone(e.target.value)}
                 placeholder="+55 11 98888-7777"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+                className="gfb-input"
               />
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label htmlFor="salemodal-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-              Produto / Serviço *
-            </label>
+          <Field label="Produto / Serviço *">
             <input id="salemodal-4"
               type="text"
               required
               value={productName}
               onChange={(e) => setProductName(e.target.value)}
               placeholder="Ex: Programa Primeira Página (PPP)"
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+              className="gfb-input"
             />
-          </div>
+          </Field>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label htmlFor="salemodal-5" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                Valor Total (R$) *
-              </label>
+            <Field label="Valor Total (R$) *">
               <input id="salemodal-5"
                 type="text"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="997,00"
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+                className="gfb-input"
               />
-            </div>
-            <div>
-              <label htmlFor="salemodal-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                Canal / Plataforma
-              </label>
+            </Field>
+            <Field label="Canal / Plataforma">
               <select id="salemodal-6"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as any)}
-                style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+                className="gfb-input"
               >
                 <option value="GENERIC">Balcão / PIX Direto</option>
                 <option value="KIWIFY">Kiwify</option>
                 <option value="HOTMART">Hotmart</option>
                 <option value="EDUZZ">Eduzz</option>
               </select>
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label htmlFor="salemodal-7" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-              Status do Pagamento
-            </label>
+          <Field label="Status do Pagamento">
             <select id="salemodal-7"
               value={status}
               onChange={(e) => setStatus(e.target.value as any)}
-              style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: 'var(--white)', fontSize: '0.85rem' }}
+              className="gfb-input"
             >
               <option value="CONFIRMED">🟢 Aprovado / Pago</option>
               <option value="PENDING">🟡 Pendente (Aguardando PIX)</option>
             </select>
-          </div>
+          </Field>
 
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <Button type="button" onClick={onClose}>
