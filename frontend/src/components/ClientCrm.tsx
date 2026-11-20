@@ -25,7 +25,6 @@ import { useAutomations } from './crm/useAutomations';
 import { useCsvImport } from './crm/useCsvImport';
 import { useCrmSubscriptions } from './crm/useCrmSubscriptions';
 import { useCrmNotifications } from './crm/useCrmNotifications';
-import { useCrmSettings } from './crm/useCrmSettings';
 import type { ClientCrmProps, CrmDataScope } from './crm/types';
 
 /**
@@ -66,7 +65,6 @@ function ClientCrmInner({
   const automationsData = useAutomations(scope, reloadCrmData);
   const subscriptionsData = useCrmSubscriptions(scope);
   const notificationsData = useCrmNotifications(scope);
-  const settingsData = useCrmSettings(scope, isAttendant);
   const importData = useCsvImport(clientId, reloadCrmData);
   const profile = useLeadProfile(onClearInitialLeadId);
   const { handleOpenLeadById } = profile;
@@ -169,7 +167,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 11: CONFIGURAÇÕES DO CRM */}
       {/* ======================================================== */}
-      {currentTab === 'settings' && <CrmSettingsTab clientId={clientId} isAttendant={isAttendant} settings={settingsData} />}
+      {currentTab === 'settings' && <CrmSettingsTab clientId={clientId} isAttendant={isAttendant} />}
 
       {/* Drawer: Ficha 360° do Lead (Identity Graph) */}
       {profile.selectedLead && (
