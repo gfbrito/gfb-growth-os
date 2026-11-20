@@ -67,6 +67,13 @@ function num(v: number, d = 0): string {
 }
 
 const isActive = (s: string | null) => (s ?? "").toUpperCase() === "ACTIVE";
+/**
+ * Conjunto entregando agora: o effective_status do conjunto já reflete a campanha pausada
+ * (CAMPAIGN_PAUSED); a campanha é conferida também caso o conjunto esteja sem status efetivo.
+ * Alertas de "o que fazer com este conjunto" ignoram entidades pausadas (P1-13).
+ */
+const adsetLive = (as: AlertAdset, c: AlertCampaign | undefined) =>
+  isActive(as.effectiveStatus ?? as.status) && (!c || isActive(c.effectiveStatus ?? c.status));
 
 interface Draft extends AlertaDTO { impacto: number }
 
@@ -177,7 +184,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     for (const [id, s] of inp.adset7) {
       const as = adsetById.get(id);
       const c = as ? campById.get(as.campaignId) : undefined;
-      if (!as || !c) continue;
+      if (!as || !c || !adsetLive(as, c)) continue; // pausado: a média usa o histórico, mas não vira alerta
       const tipoAvg = byType.get(c.tipo)!;
       const avg = ratio(tipoAvg.spend, tipoAvg.results);
       const results = resultsOf(s, c.tipo);
@@ -229,6 +236,9 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     }
   }
 
+  // criativos com ao menos um anúncio entregando (fadiga, muitos vídeos)
+  const activeKeys = new Set(inp.ads.filter((a) => isActive(a.effectiveStatus) && a.creativeKey).map((a) => a.creativeKey!));
+
   // 9 fadiga
   const creativeSpend7 = new Map<string, number>();
   const creativeResults7 = new Map<string, number>();
@@ -240,7 +250,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     creativeResults7.set(ad.creativeKey, (creativeResults7.get(ad.creativeKey) ?? 0) + resultsOf(s, R.tipo));
   }
   for (const cr of inp.creatives) {
-    if (cr.fadiga !== "fadiga") continue;
+    if (cr.fadiga !== "fadiga" || !activeKeys.has(cr.key)) continue;
     const sp = creativeSpend7.get(cr.key) ?? 0;
     if (!(sp > 0)) continue;
     add({
@@ -259,7 +269,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
     for (const [id, s] of inp.adset7) {
       const as = adsetById.get(id);
       const c = as ? campById.get(as.campaignId) : undefined;
-      if (!as || !c || !(s.spend > 0)) continue;
+      if (!as || !c || !(s.spend > 0) || !adsetLive(as, c)) continue;
       const reach = inp.adsetReach7.get(id);
       if (!reach) continue;
       const freq = s.impressions / reach;
@@ -280,7 +290,7 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
 
   // 11 aprendizado_limitado
   for (const as of inp.adsets) {
-    if (as.learningStage !== "FAIL") continue;
+    if (as.learningStage !== "FAIL" || !adsetLive(as, campById.get(as.campaignId))) continue;
     const sp = adsetSpend7(as.id);
     if (!(sp > 0)) continue;
     const share = totalSpend7 > 0 ? (sp / totalSpend7) * 100 : 0;
@@ -314,7 +324,6 @@ export function evaluateAlerts(inp: AlertInput): AlertasResponse {
   }
 
   // 13 criativo_muitos_videos
-  const activeKeys = new Set(inp.ads.filter((a) => isActive(a.effectiveStatus) && a.creativeKey).map((a) => a.creativeKey!));
   for (const cr of inp.creatives) {
     if (!cr.isDynamic || cr.assetCount < 6 || !activeKeys.has(cr.key)) continue;
     add({

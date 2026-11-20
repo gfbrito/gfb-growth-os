@@ -12,6 +12,9 @@ import { fmtMoney, trafficRequest, useTraffic, useTrafficApi } from './ui/api';
 type JobStatus = StatusResponse['sync']['rotinas'][number]['status'];
 
 const POLL_MS = 5000;
+/** with the API failing, poll more slowly and give up after this long (the cached "rodando" may be stale) */
+const POLL_ERROR_MS = 20_000;
+const POLL_GIVE_UP_MS = 2 * 60_000;
 
 function StatusPill({ s }: { s: JobStatus }) {
   if (s === null) return <span className="o-muted">{DASH}</span>;
@@ -311,12 +314,56 @@ export function TrafficStatus() {
   const reloadRef = useRef(state.reload);
   reloadRef.current = state.reload;
 
-  // Auto-refresh while a sync runs (or right after we started one).
+  // API failing: the last data is kept, so `rodando` may stay true forever. Track since when it fails.
+  const [pollPerdido, setPollPerdido] = useState(false);
+  const errRef = useRef(state.error);
+  errRef.current = state.error;
+  const errSince = useRef<number | null>(null);
   useEffect(() => {
-    if (!rodando && !aguardando) return;
-    const t = window.setInterval(() => reloadRef.current(), POLL_MS);
-    return () => window.clearInterval(t);
-  }, [rodando, aguardando]);
+    if (state.error) {
+      if (errSince.current === null) errSince.current = Date.now();
+    } else {
+      errSince.current = null;
+      setPollPerdido(false);
+    }
+  }, [state.error]);
+  useEffect(() => {
+    if (pollPerdido) setAviso({ tone: 'erro', texto: 'Sem resposta do servidor há alguns minutos. O status abaixo pode estar desatualizado; recarregue a página para conferir.' });
+  }, [pollPerdido]);
+
+  // Auto-refresh while a sync runs (or right after we started one): paused while the tab is hidden,
+  // slower while the API fails, and stopped after POLL_GIVE_UP_MS of failures.
+  const polling = (rodando || aguardando) && !pollPerdido;
+  useEffect(() => {
+    if (!polling) return;
+    let stopped = false;
+    let t: number | undefined;
+    const schedule = () => {
+      t = window.setTimeout(step, errRef.current ? POLL_ERROR_MS : POLL_MS);
+    };
+    function step() {
+      if (stopped) return;
+      if (errSince.current !== null && Date.now() - errSince.current > POLL_GIVE_UP_MS) {
+        setPollPerdido(true);
+        return;
+      }
+      if (document.hidden) return; // resumes on visibilitychange
+      reloadRef.current();
+      schedule();
+    }
+    const onVisible = () => {
+      if (stopped || document.hidden) return;
+      window.clearTimeout(t);
+      step();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    schedule();
+    return () => {
+      stopped = true;
+      window.clearTimeout(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [polling]);
 
   // Stop waiting after 1 min if the run never appeared.
   useEffect(() => {

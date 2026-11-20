@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction, RequestHandler } from "express
 import { Prisma, Client } from "@prisma/client";
 import { triggerClientSync } from "../organic/organic.sync.js";
 import { redact } from "../organic/organic.graph.js";
+import { graphGetWithToken, graphGetAllWithToken } from "../traffic/traffic.graph.js";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import { isScopedUser } from "../../middlewares/access.js";
@@ -426,104 +427,46 @@ async function validateMetaToken(token: string) {
     return { valid: false, error: "Token não fornecido" };
   }
 
+  // Cliente Graph do tráfego (P1-13): versão única, host verificado, timeout, token no cabeçalho
+  // Authorization (nunca na URL) e mensagens de erro sem o token. Cada chamada devolve { data } ou { error }.
+  type R = { data?: any; error?: string };
+  const get = (path: string, params: Record<string, string | number> = {}): Promise<R> =>
+    graphGetWithToken(cleanToken, path, params).then(
+      (data) => ({ data }),
+      (err) => ({ error: redact(String(err?.message ?? err)) })
+    );
+  const getAll = (path: string, params: Record<string, string | number> = {}): Promise<R> =>
+    graphGetAllWithToken(cleanToken, path, params, 10).then(
+      (data) => ({ data: { data } }),
+      (err) => ({ error: redact(String(err?.message ?? err)) })
+    );
+
   try {
-    // 1. Tentar /debug_token (funciona para User Tokens de admin/desenvolvedor do app)
-    let debugData: any = null;
-    try {
-      const debugRes = await fetch(
-        `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(cleanToken)}&access_token=${encodeURIComponent(cleanToken)}`
-      );
-      debugData = await debugRes.json();
-    } catch {
-      // Ignora erro e continua com /me
-    }
+    // 1. /me (User Tokens e System User Tokens). debug_token não é usado: exigiria o token na URL.
+    const me = await get("me", { fields: "id,name" });
+    const meData = me.data;
+    const isValidMe = !!meData?.id;
 
-    // 2. Tentar /me (funciona para User Tokens e System User Tokens)
-    let meData: any = null;
-    try {
-      const meRes = await fetch(
-        `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`
-      );
-      meData = await meRes.json();
-    } catch {
-      // Ignora erro
-    }
-
-    const isValidDebug = debugData?.data?.is_valid === true;
-    const isValidMe = !!(meData?.id && !meData?.error);
-
-    let adData: any = null;
-    let bizData: any = null;
-    let pageData: any = null;
-
-    // 3. Se nem debug_token nem /me confirmaram, testa /me/adaccounts (tokens de System User com escopo específico)
-    if (!isValidDebug && !isValidMe) {
-      try {
-        const adCheckRes = await fetch(
-          `https://graph.facebook.com/v20.0/me/adaccounts?fields=id,name,account_id,currency,account_status&access_token=${encodeURIComponent(cleanToken)}`
-        );
-        adData = await adCheckRes.json();
-      } catch {}
-
-      const isValidAd = !!(adData?.data && !adData?.error);
-      if (!isValidAd) {
-        const rawError =
-          meData?.error?.message ||
-          debugData?.error?.message ||
-          adData?.error?.message ||
-          "Token inválido ou expirado";
-        return { valid: false, error: redact(String(rawError)) };
+    let adRes: R | null = null;
+    // 2. Se /me não confirmou, testa /me/adaccounts (tokens de System User com escopo específico)
+    if (!isValidMe) {
+      adRes = await getAll("me/adaccounts", { fields: "id,name,account_id,currency,account_status", limit: 100 });
+      if (!adRes.data) {
+        return { valid: false, error: me.error || adRes.error || "Token inválido ou expirado" };
       }
     }
 
     // Token é funcional! Busca ativos vinculados em paralelo
-    const promises: Promise<any>[] = [];
+    const [bizRes, adRes2, pageRes] = await Promise.all([
+      getAll("me/businesses", { fields: "id,name,verification_status", limit: 100 }),
+      adRes ? Promise.resolve(adRes) : getAll("me/adaccounts", { fields: "id,name,account_id,currency,account_status", limit: 100 }),
+      getAll("me/accounts", { fields: "id,name,instagram_business_account{id,username,name,profile_picture_url}", limit: 100 }),
+    ]);
 
-    if (!bizData) {
-      promises.push(
-        fetch(
-          `https://graph.facebook.com/v20.0/me/businesses?fields=id,name,verification_status&access_token=${encodeURIComponent(cleanToken)}`
-        )
-          .then((r) => r.json())
-          .then((d) => {
-            bizData = d;
-          })
-          .catch(() => {})
-      );
-    }
-
-    if (!adData) {
-      promises.push(
-        fetch(
-          `https://graph.facebook.com/v20.0/me/adaccounts?fields=id,name,account_id,currency,account_status&access_token=${encodeURIComponent(cleanToken)}`
-        )
-          .then((r) => r.json())
-          .then((d) => {
-            adData = d;
-          })
-          .catch(() => {})
-      );
-    }
-
-    if (!pageData) {
-      promises.push(
-        fetch(
-          `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}&access_token=${encodeURIComponent(cleanToken)}`
-        )
-          .then((r) => r.json())
-          .then((d) => {
-            pageData = d;
-          })
-          .catch(() => {})
-      );
-    }
-
-    await Promise.all(promises);
-
-    const businesses = Array.isArray(bizData?.data) ? bizData.data : [];
-    const rawAdAccounts = Array.isArray(adData?.data) ? adData.data : [];
-    // Remove o access_token de cada página: nunca vai para o navegador
-    const pages = (Array.isArray(pageData?.data) ? pageData.data : []).map((p: any) => {
+    const businesses = Array.isArray(bizRes.data?.data) ? bizRes.data.data : [];
+    const rawAdAccounts = Array.isArray(adRes2.data?.data) ? adRes2.data.data : [];
+    // Remove o access_token de cada página (não é pedido, mas por garantia): nunca vai para o navegador
+    const pages = (Array.isArray(pageRes.data?.data) ? pageRes.data.data : []).map((p: any) => {
       if (!p || typeof p !== "object") return p;
       const { access_token: _pageToken, ...page } = p;
       return page;
@@ -572,26 +515,22 @@ async function validateMetaToken(token: string) {
     if (businesses.length > 0) {
       await Promise.allSettled(
         businesses.map(async (biz: any) => {
-          try {
-            const bizIgRes = await fetch(
-              `https://graph.facebook.com/v20.0/${biz.id}/instagram_business_accounts?fields=id,username,name,profile_picture_url&access_token=${encodeURIComponent(cleanToken)}`
-            );
-            const bizIgData = (await bizIgRes.json()) as any;
-            if (Array.isArray(bizIgData?.data)) {
-              bizIgData.data.forEach((ig: any) => {
-                if (ig?.id && !seenIgIds.has(ig.id)) {
-                  seenIgIds.add(ig.id);
-                  instagramAccounts.push({
-                    id: ig.id,
-                    username: ig.username || ig.name || `IG_${ig.id}`,
-                    name: ig.name || ig.username,
-                    pageName: biz.name,
-                    profilePictureUrl: ig.profile_picture_url,
-                  });
-                }
-              });
-            }
-          } catch {}
+          if (!/^\d+$/.test(String(biz?.id ?? ""))) return;
+          const bizIg = await getAll(`${biz.id}/instagram_business_accounts`, { fields: "id,username,name,profile_picture_url", limit: 100 });
+          if (Array.isArray(bizIg.data?.data)) {
+            bizIg.data.data.forEach((ig: any) => {
+              if (ig?.id && !seenIgIds.has(ig.id)) {
+                seenIgIds.add(ig.id);
+                instagramAccounts.push({
+                  id: ig.id,
+                  username: ig.username || ig.name || `IG_${ig.id}`,
+                  name: ig.name || ig.username,
+                  pageName: biz.name,
+                  profilePictureUrl: ig.profile_picture_url,
+                });
+              }
+            });
+          }
         })
       );
     }
@@ -603,7 +542,7 @@ async function validateMetaToken(token: string) {
       adAccounts,
       instagramAccounts,
       pages,
-      tokenInfo: debugData?.data || {
+      tokenInfo: {
         is_valid: true,
         type: meData?.id ? "USER" : "SYSTEM_USER",
         user_id: meData?.id,

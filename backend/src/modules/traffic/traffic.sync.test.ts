@@ -329,3 +329,54 @@ test("failure backoff: 10 min doubling, capped at 30 min; scheduler helpers", ()
   assert.ok(!sched.inBackoff({ nextAttemptAt: new Date(now - 60_000).toISOString() }, now));
   assert.ok(!sched.inBackoff({}, now));
 });
+
+// ---------------------------------------------------------------------------
+// Graph client: token in the Authorization header; interactive calls fail fast (P1-13)
+// ---------------------------------------------------------------------------
+test("graph: token goes in the Authorization header, never in the URL", async () => {
+  const realFetch = globalThis.fetch;
+  const calls: Array<{ url: string; auth: string | null }> = [];
+  globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    calls.push({ url: String(url), auth: h.get("authorization") });
+    return new Response(JSON.stringify({ id: "1", name: "x" }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const tok = "EAA" + "b".repeat(40);
+    const r = await graph.graphGetWithToken(tok, "me", { fields: "id,name" });
+    assert.equal(r.id, "1");
+    assert.equal(calls.length, 1);
+    assert.ok(!calls[0].url.includes("access_token"), calls[0].url);
+    assert.ok(!calls[0].url.includes(tok));
+    assert.equal(calls[0].auth, `Bearer ${tok}`);
+    // a paging URL that carries a token: the token is removed from the URL
+    await graph.graphGetWithToken(tok, `https://graph.facebook.com/v21.0/me/adaccounts?after=x&access_token=${tok}`);
+    assert.ok(!calls[1].url.includes("access_token"));
+    await assert.rejects(graph.graphGetWithToken("  ", "me"));
+    await assert.rejects(graph.graphGetWithToken(tok, "https://evil.example.com/me"));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("graph: interactive call does not retry a rate limit and then fails fast while paused", async () => {
+  const realFetch = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = (async () => {
+    n++;
+    return new Response(JSON.stringify({ error: { message: "User request limit reached", code: 17 } }), { status: 400 });
+  }) as typeof fetch;
+  try {
+    const tok = "EAA" + "c".repeat(40);
+    const t0 = Date.now();
+    await assert.rejects(graph.graphGetWithToken(tok, "act_987654/insights"), (e: any) => e.isRateLimit === true);
+    assert.equal(n, 1); // no retry
+    // the account is now paused: the next interactive call throws without calling Meta
+    await assert.rejects(graph.graphGetWithToken(tok, "act_987654/insights"), (e: any) => e.isRateLimit === true);
+    assert.equal(n, 1);
+    assert.ok(Date.now() - t0 < 5_000);
+    assert.ok(graph.pauseRemainingMs("act_987654") > 3_000);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

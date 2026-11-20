@@ -282,7 +282,12 @@ export async function saveAccountSettings(clientId: string, adAccountId: string,
 // Structure
 // ---------------------------------------------------------------------------
 export async function listCampaigns(clientId: string, adAccountId: string): Promise<CampaignRow[]> {
-  const rows = await prisma.adsCampaign.findMany({ where: { clientId, adAccountId }, orderBy: { name: "asc" } });
+  const rows = await prisma.adsCampaign.findMany({
+    where: { clientId, adAccountId },
+    orderBy: { name: "asc" },
+    // explicit select: never the raw Meta JSON (`raw`), which the screens do not use
+    select: { id: true, name: true, status: true, effectiveStatus: true, objective: true, dailyBudget: true, lifetimeBudget: true, bidStrategy: true, startTime: true, stopTime: true, issuesInfo: true },
+  });
   return rows.map((c) => ({
     id: c.id,
     name: c.name,
@@ -299,7 +304,14 @@ export async function listCampaigns(clientId: string, adAccountId: string): Prom
 }
 
 export async function listAdsets(clientId: string, adAccountId: string, campaignId?: string): Promise<AdsetRow[]> {
-  const rows = await prisma.adsAdset.findMany({ where: { clientId, adAccountId, ...(campaignId ? { campaignId } : {}) }, orderBy: { name: "asc" } });
+  const rows = await prisma.adsAdset.findMany({
+    where: { clientId, adAccountId, ...(campaignId ? { campaignId } : {}) },
+    orderBy: { name: "asc" },
+    select: {
+      id: true, campaignId: true, name: true, status: true, effectiveStatus: true, optimizationGoal: true, promotedObject: true,
+      dailyBudget: true, lifetimeBudget: true, learningStage: true, startTime: true, endTime: true, issuesInfo: true,
+    },
+  });
   return rows.map((s) => ({
     id: s.id,
     campaignId: s.campaignId,
@@ -321,6 +333,10 @@ export async function listAds(clientId: string, adAccountId: string, filter: { a
   const rows = await prisma.adsAd.findMany({
     where: { clientId, adAccountId, ...(filter.adsetId ? { adsetId: filter.adsetId } : {}), ...(filter.creativeKey ? { creativeKey: filter.creativeKey } : {}) },
     orderBy: { name: "asc" },
+    select: {
+      id: true, campaignId: true, adsetId: true, name: true, status: true, effectiveStatus: true, creativeId: true, creativeKey: true,
+      reviewFeedback: true, issuesInfo: true, createdTime: true,
+    },
   });
   return rows.map((a) => ({
     id: a.id,

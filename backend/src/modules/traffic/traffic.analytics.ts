@@ -208,7 +208,7 @@ async function entityReachFetch(ctx: TrafficCtx, node: string, level: "adset" | 
   try {
     const rows = await adsGetAll<Record<string, string | undefined>>(ctx.clientId, `${node}/insights`, {
       level, fields: `${idField},reach`, time_range: JSON.stringify({ since, until }), use_unified_attribution_setting: "true", limit: 500,
-    }, 20);
+    }, 20, { interactive: true });
     const data = new Map<string, number>();
     for (const r of rows) if (r[idField] && r.reach != null) data.set(String(r[idField]), Number(r.reach));
     if (reachCache.size > 300) reachCache.clear();
@@ -581,7 +581,7 @@ async function hourlyFetch(ctx: TrafficCtx, since: string, until: string, T: Res
       level: "account", time_range: JSON.stringify({ since, until }), time_increment: 1,
       breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
       fields: T === "cliques" ? "inline_link_clicks" : "actions", use_unified_attribution_setting: "true", limit: 500,
-    }, 20);
+    }, 20, { interactive: true });
     const rows = raw.map((r) => ({
       date: String(r?.date_start ?? "").slice(0, 10),
       hour: Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2)),

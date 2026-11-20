@@ -105,13 +105,13 @@ export async function getVideoSourceUrl(clientId: string, videoId: string): Prom
   if (c && Date.now() - c.at < VIDEO_TTL_MS) return c.url;
   let url: string | null = null;
   try {
-    const r = await adsGet<{ source?: string; from?: { id?: string } }>(clientId, videoId, { fields: "source,from" });
+    const r = await adsGet<{ source?: string; from?: { id?: string } }>(clientId, videoId, { fields: "source,from" }, { interactive: true });
     url = typeof r?.source === "string" && isAllowedMediaUrl(r.source) ? r.source : null;
     // page-owned videos: Meta omits `source` for the user token; ask again with the owning page's token
     const pageId = r?.from?.id ? String(r.from.id) : null;
     if (!url && pageId && /^\d+$/.test(pageId)) {
       try {
-        const p = await pageGet<{ source?: string }>(clientId, pageId, videoId, { fields: "source" });
+        const p = await pageGet<{ source?: string }>(clientId, pageId, videoId, { fields: "source" }, { interactive: true });
         url = typeof p?.source === "string" && isAllowedMediaUrl(p.source) ? p.source : null;
       } catch (e2) {
         if (e2 instanceof AdsGraphError && e2.isRateLimit) throw e2;

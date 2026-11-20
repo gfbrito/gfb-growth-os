@@ -1278,6 +1278,9 @@ function addLive(a: LiveRow, b: LiveRow): LiveRow {
   return out;
 }
 
+/** Graph calls made while a screen waits: fail fast on Meta pauses (the caller falls back to the cache). */
+const INTERACTIVE = { interactive: true } as const;
+
 /** Minutes today's live numbers stay cached (env LIVE_CACHE_MINUTES, default 15). */
 export function liveCacheMs(): number {
   const n = Number(process.env.LIVE_CACHE_MINUTES);
@@ -1288,39 +1291,51 @@ export function liveCacheMs(): number {
 export async function fetchLiveToday(clientId: string, adAccountId: string): Promise<LiveToday> {
   const cached = await readCache<LiveToday>(clientId, adAccountId, "hoje");
   if (cached && cached.hourBRT === hourBRT()) return cached;
-  return once(`${clientId}|${adAccountId}|hoje`, async () => {
-    const hour = hourBRT();
-    const today = await adsGetAll(clientId, `${adAccountId}/insights`, {
+  return once(`${clientId}|${adAccountId}|hoje`, () =>
+    liveTodayFresh(clientId, adAccountId).catch(async (err) => {
+      // Meta paused/unavailable: today's last copy (same BRT day), if any, instead of an error
+      const stale = await readCache<LiveToday>(clientId, adAccountId, "hoje", STALE_FALLBACK_MS).catch(() => null);
+      if (stale && dayIn(null, new Date(stale.fetchedAt)) === dayIn(null)) {
+        logger.warn({ clientId, adAccountId, err: errMsg(err) }, "Meta Ads: ao vivo indisponível, mostrando a última cópia de hoje");
+        return stale;
+      }
+      throw err;
+    })
+  );
+}
+
+async function liveTodayFresh(clientId: string, adAccountId: string): Promise<LiveToday> {
+  const hour = hourBRT();
+  const today = await adsGetAll(clientId, `${adAccountId}/insights`, {
+    level: "ad",
+    date_preset: "today",
+    fields: INSIGHT_FIELDS,
+    use_unified_attribution_setting: "true",
+    limit: 500,
+  }, 100, INTERACTIVE);
+  let yesterday: LiveRow[] = [];
+  if (hour > 0) {
+    const rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
       level: "ad",
-      date_preset: "today",
-      fields: INSIGHT_FIELDS,
+      date_preset: "yesterday",
+      breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
+      fields: "ad_id,adset_id,campaign_id,spend,impressions,clicks,inline_link_clicks,actions,action_values",
       use_unified_attribution_setting: "true",
       limit: 500,
-    });
-    let yesterday: LiveRow[] = [];
-    if (hour > 0) {
-      const rows = await adsGetAll(clientId, `${adAccountId}/insights`, {
-        level: "ad",
-        date_preset: "yesterday",
-        breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone",
-        fields: "ad_id,adset_id,campaign_id,spend,impressions,clicks,inline_link_clicks,actions,action_values",
-        use_unified_attribution_setting: "true",
-        limit: 500,
-      });
-      const byAd = new Map<string, LiveRow>();
-      for (const r of rows) {
-        const h = Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2));
-        if (!Number.isFinite(h) || h >= hour) continue;
-        const lr = liveRow(r);
-        const prev = byAd.get(lr.adId);
-        byAd.set(lr.adId, prev ? addLive(prev, lr) : lr);
-      }
-      yesterday = [...byAd.values()];
+    }, 100, INTERACTIVE);
+    const byAd = new Map<string, LiveRow>();
+    for (const r of rows) {
+      const h = Number(String(r?.hourly_stats_aggregated_by_advertiser_time_zone ?? "").slice(0, 2));
+      if (!Number.isFinite(h) || h >= hour) continue;
+      const lr = liveRow(r);
+      const prev = byAd.get(lr.adId);
+      byAd.set(lr.adId, prev ? addLive(prev, lr) : lr);
     }
-    const payload: LiveToday = { fetchedAt: new Date().toISOString(), hourBRT: hour, today: today.map(liveRow), yesterdaySameHour: yesterday };
-    await putCache(clientId, adAccountId, "hoje", payload, liveCacheMs());
-    return payload;
-  });
+    yesterday = [...byAd.values()];
+  }
+  const payload: LiveToday = { fetchedAt: new Date().toISOString(), hourBRT: hour, today: today.map(liveRow), yesterdaySameHour: yesterday };
+  await putCache(clientId, adAccountId, "hoje", payload, liveCacheMs());
+  return payload;
 }
 
 const BREAKDOWNS: Record<"estado" | "posicionamento" | "idade_genero" | "hora", string> = {
@@ -1354,7 +1369,7 @@ export async function fetchBreakdown(
         fields: `spend,impressions,${withReach ? "reach," : ""}inline_link_clicks,actions,action_values`,
         use_unified_attribution_setting: "true",
         limit: 500,
-      });
+      }, 100, INTERACTIVE);
       const keysOf = bd.split(",");
       const out: BreakdownRow[] = rows.map((r) => {
         const x = extractActions(r);
@@ -1408,7 +1423,7 @@ export async function fetchPeriodReach(
         fields: level === "campaign" ? "campaign_id,reach,impressions,frequency" : "reach,impressions,frequency",
         use_unified_attribution_setting: "true",
         limit: 500,
-      });
+      }, 100, INTERACTIVE);
     } catch (err) {
       const stale = await readCache<Array<{ id: string; reach: number; impressions: number; frequency: number }>>(clientId, adAccountId, key, STALE_FALLBACK_MS).catch(() => null);
       if (stale) {

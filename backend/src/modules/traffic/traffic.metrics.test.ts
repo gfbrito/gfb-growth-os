@@ -259,6 +259,32 @@ test("alertas: gasto sem resultado e conjunto caro por conjunto", () => {
   assert.ok(!r.alertas.some((a) => a.id.endsWith(":s1")));
 });
 
+test("alertas: conjunto ou campanha pausados não geram alertas de conjunto (P1-13)", () => {
+  const camp = (id: string, eff: string) => ({ id, name: id, effectiveStatus: eff, status: eff === "ACTIVE" ? "ACTIVE" : "PAUSED", objective: "OUTCOME_LEADS", dailyBudget: 100, lifetimeBudget: null, startTime: null, stopTime: null, tipo: "leads" as const });
+  const set = (id: string, campaignId: string, eff: string, learningStage: string | null = null) => ({ id, campaignId, name: id, effectiveStatus: eff, status: eff === "ACTIVE" ? "ACTIVE" : "PAUSED", dailyBudget: null, lifetimeBudget: null, learningStage });
+  const campaigns = [camp("c1", "ACTIVE"), camp("c2", "PAUSED")];
+  const adsets = [set("s1", "c1", "ACTIVE"), set("s2", "c1", "PAUSED", "FAIL"), set("s3", "c2", "CAMPAIGN_PAUSED", "FAIL"), set("s4", "c1", "ACTIVE", "FAIL")];
+  const adset7 = new Map([
+    ["s1", addInto(emptySums(), { spend: 300, leads: 30, impressions: 10000 })],
+    ["s2", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+    ["s3", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+    ["s4", addInto(emptySums(), { spend: 300, leads: 0, impressions: 40000 })],
+  ]);
+  const adsetReach7 = new Map([["s2", 1000], ["s3", 1000], ["s4", 1000]]);
+  const ads = [
+    { id: "a1", campaignId: "c1", adsetId: "s2", name: "a1", effectiveStatus: "ADSET_PAUSED", status: "ACTIVE", creativeKey: "k1" },
+    { id: "a2", campaignId: "c1", adsetId: "s4", name: "a2", effectiveStatus: "ACTIVE", status: "ACTIVE", creativeKey: "k2" },
+  ];
+  const creatives = ["k1", "k2"].map((key) => ({ key, nome: key, isDynamic: false, assetCount: 1, fadiga: "fadiga" as const, fadigaMotivo: null }));
+  const ad7 = new Map([["a1", addInto(emptySums(), { spend: 300 })], ["a2", addInto(emptySums(), { spend: 300 })]]);
+  const r = evaluateAlerts(baseAlert({ campaigns, adsets, adset7, adsetReach7, ads, ad7, creatives, hasData7: true }));
+  const ids = r.alertas.map((a) => a.id);
+  // o conjunto ativo continua gerando alertas
+  for (const t of ["gasto_sem_resultado:s4", "publico_saturado:s4", "aprendizado_limitado:s4", "fadiga:k2"]) assert.ok(ids.includes(t), t);
+  // pausados (conjunto pausado ou campanha pausada) e criativo sem anúncio ativo, não
+  assert.ok(!ids.some((id) => /:(s2|s3|k1)$/.test(id)), ids.join(","));
+});
+
 // ---------- CSV ----------
 test("CSV: BOM, ; e neutralização de fórmulas", () => {
   assert.equal(csvCell("=1+1"), "'=1+1");
