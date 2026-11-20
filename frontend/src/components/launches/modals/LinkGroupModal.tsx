@@ -4,6 +4,7 @@ import type { Launch } from '../launchTypes';
 import { linkExistingGroup, fetchLinkableGroups } from '../launchApi';
 import { Link2, Plus, MessageSquare } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface LinkGroupModalProps {
   launch: Launch;
@@ -197,12 +198,12 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
           )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
               <Link2 size={16} /> {submitting ? 'Vinculando...' : 'Vincular ao Lançamento'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

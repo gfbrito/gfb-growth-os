@@ -4,6 +4,7 @@ import type { Launch } from '../launchTypes';
 import { enqueueGroups } from '../launchApi';
 import { Plus, Sparkles } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface CreateGroupsModalProps {
   launch: Launch;
@@ -99,12 +100,12 @@ export function CreateGroupsModal({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={loading} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={loading} variant="primary" style={{ display: 'flex' }}>
               <Plus size={16} /> {loading ? 'Criando...' : `Criar ${count} Grupo(s)`}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 interface GroupsTabProps {
   launch: Launch;
@@ -162,29 +163,27 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
         </div>
 
         <div style={{ display: 'flex', gap: '10px' }}>
-          <button
+          <Button
             onClick={handleSync}
             disabled={syncing}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
+            style={{ display: 'flex' }}
           >
             <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
             {syncing ? 'Sincronizando...' : 'Sincronizar'}
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={() => setIsLinkOpen(true)}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
+            style={{ display: 'flex' }}
           >
             <Link2 size={14} /> Vincular Existente
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={() => setIsCreateOpen(true)}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
+            variant="primary"
+            style={{ display: 'flex' }}
           >
             <Plus size={14} /> Criar Grupos em Lote
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -226,12 +225,12 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
             Crie grupos novos em lote ou vincule grupos já existentes do WhatsApp conectados na sua instância.
           </p>
           <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
-            <button onClick={() => setIsCreateOpen(true)} className="btn btn-primary">
+            <Button onClick={() => setIsCreateOpen(true)} variant="primary">
               <Plus size={14} /> Criar Grupos
-            </button>
-            <button onClick={() => setIsLinkOpen(true)} className="btn btn-secondary">
+            </Button>
+            <Button onClick={() => setIsLinkOpen(true)}>
               <Link2 size={14} /> Vincular Existente
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -329,33 +328,32 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {group.inviteUrl && (
                       <>
-                        <button
+                        <Button
                           onClick={() => handleCopyInvite(group)}
                           title="Copiar link de convite"
                           aria-label={`Copiar link de convite de ${group.name}`}
-                          className="btn-icon"
-                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)', padding: '6px' }}
+                          variant="ghost" iconOnly
+                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
                         >
                           {copiedId === group.id ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
-                        </button>
+                        </Button>
                         <a
                           href={group.inviteUrl}
                           target="_blank"
                           rel="noreferrer"
                           title="Abrir no WhatsApp"
                           aria-label={`Abrir ${group.name} no WhatsApp`}
-                          className="btn-icon"
-                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)', padding: '6px', display: 'flex', alignItems: 'center' }}
+                          className="o-btn o-btn--ghost o-btn--icon"
+                          style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
                         >
                           <ExternalLink size={14} />
                         </a>
                       </>
                     )}
 
-                    <button
+                    <Button
                       onClick={() => handleToggleStatus(group)}
-                      className="btn btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      style={{ display: 'flex' }}
                     >
                       {isReceiving ? (
                         <>
@@ -366,26 +364,25 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           <ToggleLeft size={14} color="var(--accent-amber)" /> Ativar
                         </>
                       )}
-                    </button>
+                    </Button>
 
-                    <button
+                    <Button
                       onClick={() => handleToggleExpand(group.id)}
-                      className="btn btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                      style={{ display: 'flex' }}
                     >
                       <Users size={14} /> Participantes
                       {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                    </button>
+                    </Button>
 
-                    {canManage && <button
+                    {canManage && <Button
                       onClick={() => handleRemove(group)}
                       title="Desvincular grupo"
                       aria-label={`Desvincular ${group.name}`}
-                      className="btn-icon"
-                      style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
+                      variant="ghost" iconOnly
+                      style={{ background: 'transparent', color: 'var(--accent-rose)' }}
                     >
                       <Trash2 size={15} />
-                    </button>}
+                    </Button>}
                   </div>
                 </div>
 

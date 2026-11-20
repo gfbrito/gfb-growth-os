@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 interface MessagesTabProps {
   launch: Launch;
@@ -93,13 +94,13 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           </p>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsModalOpen(true)}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={15} /> Nova Mensagem para os Grupos
-        </button>
+        </Button>
       </div>
 
       {/* Messages List */}
@@ -187,15 +188,15 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                   </div>
 
                   {isCancelable(msg.status) && (
-                    <button
+                    <Button
                       onClick={() => handleCancel(msg.id)}
-                      className="btn-icon"
+                      variant="ghost" iconOnly
                       title="Cancelar envio"
                       aria-label="Cancelar envio"
-                      style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
+                      style={{ background: 'transparent', color: 'var(--accent-rose)' }}
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

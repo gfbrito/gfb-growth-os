@@ -21,6 +21,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface InboxIaTabProps {
   launch: Launch;
@@ -147,19 +148,19 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
               {launch.aiAutoReply ? 'Envio automático ativado' : 'Aguardando aprovação manual'}
             </div>
           </div>
-          <button
+          <Button
             onClick={handleToggleAutoReply}
-            className="btn-icon"
+            variant="ghost" size="sm" iconOnly
             aria-label="Resposta automática da IA"
             aria-pressed={launch.aiAutoReply}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
           >
             {launch.aiAutoReply ? (
               <ToggleRight size={32} color="var(--accent-green)" />
             ) : (
               <ToggleLeft size={32} color="var(--text-dim)" />
             )}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -298,30 +299,28 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
 
                   {msg.status === 'PENDING' && (
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-                      <button
+                      <Button
                         onClick={() => handleIgnore(msg.id)}
                         disabled={isActing}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.78rem', padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        style={{ display: 'flex' }}
                       >
                         <EyeOff size={13} /> Ignorar
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="danger"
                         onClick={() => handleReject(msg.id)}
                         disabled={isActing}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.78rem', padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-rose)' }}
+                        style={{ display: 'flex' }}
                       >
                         <XCircle size={13} /> Rejeitar
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         onClick={() => handleSend(msg.id)}
                         disabled={isActing}
-                        className="btn btn-primary"
-                        style={{ fontSize: '0.78rem', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                        variant="primary"
+                        style={{ display: 'flex' }}
                       >
                         <Send size={13} /> Enviar Resposta
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>

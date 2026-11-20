@@ -4,6 +4,7 @@ import type { Launch, LaunchWebhook } from '../launchTypes';
 import { createWebhook } from '../launchApi';
 import { Plus } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -125,12 +126,12 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
               <Plus size={15} /> {submitting ? 'Salvando...' : 'Criar Webhook'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

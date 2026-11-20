@@ -19,6 +19,7 @@ import {
   ToggleRight,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface DashboardTabProps {
   launch: Launch;
@@ -144,11 +145,10 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
+          <Button
             onClick={handleToggleActive}
             disabled={togglingStatus}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+            style={{ display: 'flex' }}
           >
             {launch.status === 'ACTIVE' ? (
               <>
@@ -159,23 +159,21 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
                 <ToggleLeft size={16} color="var(--accent-amber)" /> Reativar Captação
               </>
             )}
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={handleCopyLink}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+            style={{ display: 'flex' }}
           >
             {copiedLink ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
             {copiedLink ? 'Copiado!' : 'Copiar Link'}
-          </button>
+          </Button>
 
           <a
             href={`/l/${launch.slug}`}
             target="_blank"
             rel="noreferrer"
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+            className="o-btn o-btn--primary"
           >
             <ExternalLink size={14} /> Testar Link
           </a>

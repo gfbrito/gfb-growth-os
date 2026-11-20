@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface LeadsTabProps {
   launch: Launch;
@@ -161,9 +162,9 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
               style={{ paddingLeft: '36px', height: '38px', fontSize: '0.84rem' }}
             />
           </div>
-          <button type="submit" className="btn btn-secondary" style={{ height: '38px', fontSize: '0.82rem' }}>
+          <Button type="submit" style={{ height: '38px' }}>
             Buscar
-          </button>
+          </Button>
         </form>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -191,25 +192,24 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
             <option value="COLD">🧊 Frio (COLD)</option>
           </select>
 
-          <button
+          <Button
             onClick={handleEnrich}
             disabled={enriching}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', height: '38px' }}
+            style={{ display: 'flex', height: '38px' }}
           >
             <Database size={14} color="var(--accent-cyan)" />
             {enriching ? 'Cruzando com CRM...' : 'Sincronizar com CRM'}
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={handleExportCsv}
             disabled={!canManage}
             title={canManage ? undefined : `Exportar participantes: ${ATTENDANT_HINT}`}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', height: '38px' }}
+            variant="primary"
+            style={{ display: 'flex', height: '38px' }}
           >
             <Download size={14} /> Exportar CSV
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -300,15 +300,15 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 
                       <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                         {onOpenChatWithPhone && (
-                          <button
+                          <Button
                             onClick={() => onOpenChatWithPhone(lead.phone, lead.name || undefined)}
                             title="Conversar no chat privado"
                             aria-label={`Conversar com ${lead.name || lead.phone} no chat privado`}
-                            className="btn-icon"
-                            style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--accent-cyan)', padding: '6px' }}
+                            variant="ghost" iconOnly
+                            style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--accent-cyan)' }}
                           >
                             <MessageSquare size={14} />
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -318,9 +318,9 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
             </table>
             {proximo && (
               <div style={{ padding: '14px', textAlign: 'center' }}>
-                <button type="button" onClick={loadMore} disabled={loadingMore} className="btn btn-secondary">
+                <Button type="button" onClick={loadMore} disabled={loadingMore}>
                   {loadingMore ? 'Carregando…' : 'Carregar mais'}
-                </button>
+                </Button>
               </div>
             )}
           </div>

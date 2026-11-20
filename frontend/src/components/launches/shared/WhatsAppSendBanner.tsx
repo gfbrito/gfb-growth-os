@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, PauseCircle, PlayCircle } from 'lucide-react';
 import { fetchWhatsAppStatus, setClientSendsPaused, type WhatsAppSendStatus } from '../launchApi';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 /**
  * Aviso do estado real do envio de WhatsApp do cliente: gateway não configurado, freio global ou pausa do cliente.
@@ -73,10 +74,10 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
         {error && <span style={{ color: 'var(--accent-rose)' }}>{error}</span>}
       </div>
       {status.canManage && (
-        <button type="button" className="btn-secondary" onClick={togglePause} disabled={busy} aria-pressed={status.clientPaused}>
+        <Button type="button" onClick={togglePause} disabled={busy} aria-pressed={status.clientPaused}>
           {status.clientPaused ? <PlayCircle size={15} aria-hidden="true" /> : <PauseCircle size={15} aria-hidden="true" />}{' '}
           {status.clientPaused ? 'Soltar freio de envios' : 'Pausar envios deste cliente'}
-        </button>
+        </Button>
       )}
     </div>
   );

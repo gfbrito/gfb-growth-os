@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 interface ActionsTabProps {
   launch: Launch;
@@ -111,13 +112,13 @@ export function ActionsTab({ launch }: ActionsTabProps) {
           </p>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsModalOpen(true)}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={15} /> Agendar Ação em Massa
-        </button>
+        </Button>
       </div>
 
       {/* Actions List */}
@@ -205,15 +206,15 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                   </div>
 
                   {isScheduled && (
-                    <button
+                    <Button
                       onClick={() => handleCancel(act.id)}
-                      className="btn-icon"
+                      variant="ghost" iconOnly
                       title="Cancelar agendamento"
                       aria-label="Cancelar agendamento"
-                      style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
+                      style={{ background: 'transparent', color: 'var(--accent-rose)' }}
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

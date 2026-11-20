@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import './launches.css';
 import type { Launch, LaunchDetailTab } from './launchTypes';
 import { getLaunch, updateLaunch } from './launchApi';
 import { DashboardTab } from './tabs/DashboardTab';
@@ -32,6 +31,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { toast } from '../ui/Toast';
+import { Button } from '../ui/Button';
 
 interface LaunchDetailProps {
   launchId: string;
@@ -105,15 +105,14 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
     return (
       <div style={{ padding: '60px 0', textAlign: 'center' }}>
         <p style={{ color: 'var(--accent-rose)', marginBottom: '16px' }}>Lançamento não encontrado ou indisponível.</p>
-        <button
+        <Button
           onClick={() => {
             sessionStorage.removeItem('growth_selected_launch_id');
             onBack();
           }}
-          className="btn btn-secondary"
         >
           Voltar para Lista
-        </button>
+        </Button>
       </div>
     );
   }
@@ -146,13 +145,12 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           {/* Back button and title */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <button
+            <Button
               onClick={onBack}
-              className="btn btn-secondary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '6px 12px' }}
+              style={{ display: 'flex' }}
             >
               <ArrowLeft size={15} /> Voltar aos Lançamentos
-            </button>
+            </Button>
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -197,20 +195,20 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
               </div>
             </div>
 
-            <button
+            <Button
               onClick={handleToggleStatus}
               disabled={togglingStatus}
-              className="btn-icon"
+              variant="ghost" size="sm" iconOnly
               aria-label="Captação do lançamento ativa"
               aria-pressed={launch.status === 'ACTIVE'}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer' }}
             >
               {launch.status === 'ACTIVE' ? (
                 <ToggleRight size={34} color="var(--accent-green)" />
               ) : (
                 <ToggleLeft size={34} color="var(--text-dim)" />
               )}
-            </button>
+            </Button>
           </div>
         </div>
 

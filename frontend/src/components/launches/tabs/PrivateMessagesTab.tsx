@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Users,
 } from 'lucide-react';
+import { Button } from '../../ui/Button';
 
 interface PrivateMessagesTabProps {
   launch: Launch;
@@ -78,13 +79,13 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
           </div>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsModalOpen(true)}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={15} /> Nova Mensagem no Privado
-        </button>
+        </Button>
       </div>
 
       {/* Dispatches List */}

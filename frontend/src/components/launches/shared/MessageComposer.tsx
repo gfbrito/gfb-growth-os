@@ -15,6 +15,7 @@ import {
   Trash2,
   Clock,
 } from 'lucide-react';
+import { Button } from '../../ui/Button';
 
 export interface ComposerData {
   type: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' | 'POLL';
@@ -188,42 +189,42 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
             </label>
             {/* Formatting Toolbar */}
             <div style={{ display: 'flex', gap: '4px' }}>
-              <button
+              <Button
                 type="button"
                 onClick={() => insertFormatting('*', '*')}
                 title="Negrito (*texto*)"
-                className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
+                variant="ghost" size="sm" iconOnly
+                style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Bold size={13} />
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => insertFormatting('_', '_')}
                 title="Itálico (_texto_)"
-                className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
+                variant="ghost" size="sm" iconOnly
+                style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Italic size={13} />
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => insertFormatting('~', '~')}
                 title="Tachado (~texto~)"
-                className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
+                variant="ghost" size="sm" iconOnly
+                style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Strikethrough size={13} />
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => insertFormatting('```', '```')}
                 title="Monoespaçado"
-                className="btn-icon"
-                style={{ padding: '4px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
+                variant="ghost" size="sm" iconOnly
+                style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--white)' }}
               >
                 <Code size={13} />
-              </button>
+              </Button>
             </div>
           </div>
 

@@ -6,6 +6,7 @@ import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
 import { Send, ShieldAlert, Sparkles } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface SendPrivateMessageModalProps {
   launch: Launch;
@@ -131,12 +132,12 @@ export function SendPrivateMessageModal({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
               <Send size={15} /> {submitting ? 'Iniciando...' : 'Iniciar Disparo Privado'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

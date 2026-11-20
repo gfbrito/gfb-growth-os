@@ -14,6 +14,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface ConfigTabProps {
   launch: Launch;
@@ -314,15 +315,15 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
               Alterar a configuração do lançamento: {ATTENDANT_HINT}
             </span>
           )}
-          <button
+          <Button
             type="submit"
             disabled={saving || !canManage}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 24px', fontSize: '0.9rem' }}
+            variant="primary"
+            style={{ display: 'flex' }}
           >
             {savedSuccess ? <CheckCircle2 size={16} /> : <Save size={16} />}
             {saving ? 'Salvando...' : savedSuccess ? 'Configurações Salvas!' : 'Salvar Alterações'}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -362,24 +363,15 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             style={{ maxWidth: '380px' }}
           />
 
-          <button
+          <Button
             type="button"
             onClick={handleDelete}
             disabled={deleteConfirmationText !== launch.name || isDeleting}
-            className="btn btn-secondary"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: deleteConfirmationText === launch.name ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255,255,255,0.02)',
-              border: deleteConfirmationText === launch.name ? '1px solid var(--accent-rose)' : '1px solid var(--border-subtle)',
-              color: deleteConfirmationText === launch.name ? 'var(--accent-rose)' : 'var(--text-dim)',
-              cursor: deleteConfirmationText === launch.name ? 'pointer' : 'not-allowed',
-            }}
+            style={{ display: 'flex', background: deleteConfirmationText === launch.name ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255,255,255,0.02)', border: deleteConfirmationText === launch.name ? '1px solid var(--accent-rose)' : '1px solid var(--border-subtle)', color: deleteConfirmationText === launch.name ? 'var(--accent-rose)' : 'var(--text-dim)', cursor: deleteConfirmationText === launch.name ? 'pointer' : 'not-allowed' }}
           >
             <Trash2 size={16} />
             {isDeleting ? 'Excluindo...' : 'Excluir Definitivamente'}
-          </button>
+          </Button>
         </div>
       </div>
       )}

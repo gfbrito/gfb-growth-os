@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import './launches.css';
 import type { Launch } from './launchTypes';
 import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';
@@ -19,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { activateOnKey } from '../ui/clickable';
+import { Button } from '../ui/Button';
 
 interface LaunchListProps {
   clientId: string;
@@ -106,15 +106,15 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           </div>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsCreateOpen(true)}
           disabled={!canManage}
           title={canManage ? undefined : `Criar lançamentos: ${ATTENDANT_HINT}`}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={16} /> Novo Lançamento
-        </button>
+        </Button>
       </div>
 
       {/* Filter Bar */}

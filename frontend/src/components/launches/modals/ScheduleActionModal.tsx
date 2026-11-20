@@ -4,6 +4,7 @@ import type { Launch, LaunchGroup, LaunchScheduledGroupAction } from '../launchT
 import { createLaunchAction } from '../launchApi';
 import { Lock, Unlock, Type, FileText, Image as ImageIcon, Calendar, Clock, Check } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface ScheduleActionModalProps {
   launch: Launch;
@@ -222,12 +223,12 @@ export function ScheduleActionModal({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
               <Check size={16} /> {submitting ? 'Salvando...' : 'Confirmar Ação'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

@@ -21,6 +21,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface IntegrationsTabProps {
   launch: Launch;
@@ -139,15 +140,15 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
           </div>
 
           <div>
-            <button
+            <Button
               type="submit"
               disabled={savingTracking}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.84rem' }}
+              variant="primary"
+              style={{ display: 'flex', height: '38px' }}
             >
               {trackingSuccess ? <CheckCircle2 size={16} /> : <Save size={16} />}
               {savingTracking ? 'Salvando...' : trackingSuccess ? 'Salvo!' : 'Salvar Rastreamento'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
@@ -165,15 +166,15 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
             </p>
           </div>
 
-          <button
+          <Button
             onClick={() => setIsModalOpen(true)}
             disabled={!canManage}
             title={canManage ? undefined : `Criar webhooks de saída: ${ATTENDANT_HINT}`}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
+            variant="primary"
+            style={{ display: 'flex' }}
           >
             <Plus size={14} /> Novo Webhook
-          </button>
+          </Button>
         </div>
 
         {/* Webhooks List */}
@@ -215,16 +216,15 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                 </div>
 
                 <div>
-                  <button
+                  <Button
                     onClick={() => handleTestWebhook(wh.id)}
                     disabled={testingId === wh.id || !canManage}
                     title={canManage ? undefined : `Testar webhooks: ${ATTENDANT_HINT}`}
-                    className="btn btn-secondary"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', padding: '6px 12px' }}
+                    style={{ display: 'flex' }}
                   >
                     <Play size={13} />
                     {testingId === wh.id ? 'Disparando...' : 'Testar Envio'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
