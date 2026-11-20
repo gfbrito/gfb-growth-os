@@ -336,27 +336,7 @@ function AccessEditor({
   );
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '9px 12px',
-  background: '#0B0F19',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '8px',
-  color: '#F8FAFC',
-  fontSize: '0.85rem',
-  fontFamily: 'inherit',
-  outline: 'none',
-  boxSizing: 'border-box',
-};
 
-const labelStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '6px',
-  fontSize: '0.75rem',
-  fontWeight: 600,
-  color: 'var(--text-muted)',
-};
 
 function generatePassword(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -395,7 +375,7 @@ function PasswordField({ value, onChange, label, required }: { value: string; on
     });
   };
   return (
-    <label style={labelStyle}>
+    <label className="gfb-field">
       {label}
       <div style={{ display: 'flex', gap: '6px' }}>
         <input
@@ -406,7 +386,7 @@ function PasswordField({ value, onChange, label, required }: { value: string; on
           minLength={value || required ? 10 : undefined}
           autoComplete="new-password"
           placeholder="Mínimo de 10 caracteres"
-          style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }}
+          className="gfb-input" style={{ fontFamily: 'var(--font-mono)' }}
         />
         <Button type="button" title="Gerar senha" aria-label="Gerar senha" onClick={() => onChange(generatePassword())}>
           <RefreshCw size={14} />
@@ -497,21 +477,21 @@ function UserFormModal({
   return (
     <Modal title={editing ? 'Editar usuário' : 'Novo usuário'} onClose={onClose} wide>
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           Nome
-          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} style={inputStyle} />
+          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} className="gfb-input" />
         </label>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           E-mail (login)
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={editing} style={{ ...inputStyle, opacity: editing ? 0.6 : 1 }} />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={editing} className="gfb-input" style={{ opacity: editing ? 0.6 : 1 }} />
         </label>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           Telefone / WhatsApp <span style={{ fontWeight: 400, color: 'var(--text-dim)' }}>(opcional)</span>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} style={inputStyle} />
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} className="gfb-input" />
         </label>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           Perfil de acesso
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} disabled={roleLocked} style={{ ...inputStyle, cursor: roleLocked ? 'default' : 'pointer' }}>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} disabled={roleLocked} className="gfb-input" style={{ cursor: roleLocked ? 'default' : 'pointer' }}>
             <optgroup label="Agência (equipe e parceiros)">
               {roleOptions.filter((r) => ROLE_INFO[r].group === 'agency').map((r) => (
                 <option key={r} value={r}>{ROLE_INFO[r].label}</option>
@@ -817,9 +797,9 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <label style={labelStyle}>
+          <label className="gfb-field">
             Senha atual
-            <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" style={inputStyle} />
+            <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoComplete="current-password" className="gfb-input" />
           </label>
           <PasswordField label="Nova senha" value={next} onChange={setNext} required />
           <ErrorBox message={error} />

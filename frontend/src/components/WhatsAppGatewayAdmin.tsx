@@ -41,11 +41,6 @@ interface SendStatus {
   globalDisabled: boolean;
 }
 
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '9px 12px', background: '#0B0F19', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px',
-  color: '#F8FAFC', fontSize: '0.85rem', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
-};
-const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' };
 const cardStyle: React.CSSProperties = {
   background: 'var(--bg-card, rgba(255,255,255,0.03))', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '18px',
   display: 'flex', flexDirection: 'column', gap: '14px',
@@ -178,9 +173,9 @@ export function WhatsAppGatewayAdmin() {
       </div>
 
       <form onSubmit={save} style={cardStyle} aria-label="Configuração do gateway de WhatsApp" noValidate>
-        <label style={labelStyle} htmlFor={`${id}-provider`}>
+        <label className="gfb-field" htmlFor={`${id}-provider`}>
           Tipo do gateway
-          <select id={`${id}-provider`} style={inputStyle} value={provider} onChange={(e) => setProvider(e.target.value as Provider)}>
+          <select id={`${id}-provider`} className="gfb-input" value={provider} onChange={(e) => setProvider(e.target.value as Provider)}>
             <option value="evogo">EvoGo</option>
             <option value="evolution">Evolution API (v2)</option>
           </select>
@@ -189,23 +184,23 @@ export function WhatsAppGatewayAdmin() {
           </span>
         </label>
 
-        <label style={labelStyle} htmlFor={`${id}-url`}>
+        <label className="gfb-field" htmlFor={`${id}-url`}>
           URL
-          <input id={`${id}-url`} type="url" inputMode="url" style={inputStyle} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://grupos_evogo:8080" autoComplete="off" aria-describedby={formError ? `${id}-err` : undefined} />
+          <input id={`${id}-url`} type="url" inputMode="url" className="gfb-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://grupos_evogo:8080" autoComplete="off" aria-describedby={formError ? `${id}-err` : undefined} />
         </label>
 
-        <label style={labelStyle} htmlFor={`${id}-token`}>
+        <label className="gfb-field" htmlFor={`${id}-token`}>
           {provider === 'evogo' ? 'Token da instância' : 'Chave global (apikey)'}
-          <input id={`${id}-token`} type="password" style={inputStyle} value={token} onChange={(e) => setToken(e.target.value)} placeholder="Digite para trocar" autoComplete="new-password" aria-describedby={`${id}-token-hint`} />
+          <input id={`${id}-token`} type="password" className="gfb-input" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Digite para trocar" autoComplete="new-password" aria-describedby={`${id}-token-hint`} />
           <span id={`${id}-token-hint`} style={hintStyle}>
             {saved?.hasToken ? `Token configurado ${saved.tokenLast4 ? `••••${saved.tokenLast4}` : '••••'}. Deixe em branco para manter.` : 'Nenhum token salvo.'}
           </span>
         </label>
 
         {provider === 'evogo' && (
-          <label style={labelStyle} htmlFor={`${id}-chip`}>
+          <label className="gfb-field" htmlFor={`${id}-chip`}>
             Chip vinculado ao token
-            <select id={`${id}-chip`} style={inputStyle} value={instanceKey} onChange={(e) => setInstanceKey(e.target.value)}>
+            <select id={`${id}-chip`} className="gfb-input" value={instanceKey} onChange={(e) => setInstanceKey(e.target.value)}>
               <option value="">Nenhum (status do chip fica manual)</option>
               {instanceKey && !instances.some((i) => i.instanceKey === instanceKey) && <option value={instanceKey}>{instanceKey} (não cadastrado)</option>}
               {instances.map((i) => (

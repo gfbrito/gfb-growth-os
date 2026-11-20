@@ -54,20 +54,6 @@ interface SendResult {
 // Estilos
 // ---------------------------------------------------------------------------
 
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '9px 12px',
-  background: '#0B0F19',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '8px',
-  color: '#F8FAFC',
-  fontSize: '0.85rem',
-  fontFamily: 'inherit',
-  outline: 'none',
-  boxSizing: 'border-box',
-};
-const smallInput: React.CSSProperties = { ...inputStyle, padding: '6px 8px', fontSize: '0.82rem' };
-const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' };
 const iconBtn: React.CSSProperties = { background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0, display: 'flex' };
 const checkStyle: React.CSSProperties = { width: '16px', height: '16px', accentColor: 'var(--accent-green)', margin: 0 };
 const spin: React.CSSProperties = { animation: 'spin 1s linear infinite' };
@@ -192,18 +178,18 @@ function WhatsappCard({ s, onSaved }: { s: Settings['whatsapp']; onSaved: () => 
   return (
     <Card title="WhatsApp (EvoGo)" icon={<MessageCircle size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText="Não configurado" />}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           URL da EvoGo
-          <input style={inputStyle} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://grupos_evogo:8080" />
+          <input className="gfb-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://grupos_evogo:8080" />
         </label>
-        <label style={labelStyle}>
+        <label className="gfb-field">
           Token da instância {s.hasToken && <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>(salvo: ••••{s.tokenLast4 ?? ''} — em branco mantém)</span>}
-          <input style={{ ...inputStyle, fontFamily: 'var(--font-mono)' }} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.hasToken ? '••••••••' : 'token da instância'} />
+          <input className="gfb-input" style={{ fontFamily: 'var(--font-mono)' }} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.hasToken ? '••••••••' : 'token da instância'} />
         </label>
       </div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
-        <input style={{ ...inputStyle, width: '200px' }} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Nº para teste (opcional)" />
+        <input className="gfb-input" style={{ width: '200px' }} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Nº para teste (opcional)" />
         <Button type="button" onClick={test} disabled={!!busy || !s.ready}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
       </div>
       <Msg msg={msg} />
@@ -248,22 +234,22 @@ function SmtpCard({ s, onSaved }: { s: Settings['smtp']; onSaved: () => void }) 
   return (
     <Card title="E-mail (SMTP)" icon={<Mail size={16} />} right={<StatusPill ok={s.ready} okText="Configurado" offText={s.host ? (s.user && !s.hasPass ? 'Incompleto: falta a senha' : 'Incompleto') : 'Não configurado'} />}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-        <label style={labelStyle}>Servidor<input style={inputStyle} value={f.host} onChange={(e) => set('host', e.target.value)} placeholder="smtp.gmail.com" /></label>
-        <label style={labelStyle}>Porta<input style={inputStyle} value={f.port} onChange={(e) => set('port', e.target.value.replace(/\D/g, ''))} placeholder="587" /></label>
-        <label style={labelStyle}>Usuário<input style={inputStyle} value={f.user} onChange={(e) => set('user', e.target.value)} autoComplete="off" /></label>
-        <label style={labelStyle}>
+        <label className="gfb-field">Servidor<input className="gfb-input" value={f.host} onChange={(e) => set('host', e.target.value)} placeholder="smtp.gmail.com" /></label>
+        <label className="gfb-field">Porta<input className="gfb-input" value={f.port} onChange={(e) => set('port', e.target.value.replace(/\D/g, ''))} placeholder="587" /></label>
+        <label className="gfb-field">Usuário<input className="gfb-input" value={f.user} onChange={(e) => set('user', e.target.value)} autoComplete="off" /></label>
+        <label className="gfb-field">
           Senha {s.hasPass && <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>(salva — em branco mantém)</span>}
-          <input style={inputStyle} type="password" autoComplete="new-password" value={f.pass} onChange={(e) => set('pass', e.target.value)} placeholder={s.hasPass ? '••••••••' : ''} />
+          <input className="gfb-input" type="password" autoComplete="new-password" value={f.pass} onChange={(e) => set('pass', e.target.value)} placeholder={s.hasPass ? '••••••••' : ''} />
         </label>
-        <label style={labelStyle}>Remetente<input style={inputStyle} value={f.from} onChange={(e) => set('from', e.target.value)} placeholder="GFB Digital <avisos@gfbdigital.com.br>" /></label>
-        <label style={{ ...labelStyle, flexDirection: 'row', alignItems: 'center', gap: '8px', paddingTop: '20px' }}>
+        <label className="gfb-field">Remetente<input className="gfb-input" value={f.from} onChange={(e) => set('from', e.target.value)} placeholder="GFB Digital <avisos@gfbdigital.com.br>" /></label>
+        <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', paddingTop: '20px' }}>
           <input type="checkbox" style={checkStyle} checked={f.secure} onChange={(e) => set('secure', e.target.checked)} />
           SSL direto (porta 465)
         </label>
       </div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Button type="button" variant="primary" onClick={save} disabled={!!busy}>{busy === 'save' ? <Spinner /> : <Save size={14} />}Salvar</Button>
-        <input style={{ ...inputStyle, width: '220px' }} value={to} onChange={(e) => setTo(e.target.value)} placeholder="E-mail para teste" />
+        <input className="gfb-input" style={{ width: '220px' }} value={to} onChange={(e) => setTo(e.target.value)} placeholder="E-mail para teste" />
         <Button type="button" onClick={test} disabled={!!busy || !s.ready || !to}>{busy === 'test' ? <Spinner /> : <Send size={14} />}Testar</Button>
       </div>
       <Msg msg={msg} />
@@ -383,9 +369,9 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
                   <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, -1)} aria-label="Subir"><ChevronUp size={13} /></Button>
                   <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => move(i, 1)} aria-label="Descer"><ChevronDown size={13} /></Button>
                 </div>
-                <input style={{ ...smallInput, textAlign: 'center' }} value={r.emoji ?? ''} placeholder={defaultEmoji(r.key)} maxLength={16} onChange={(e) => update(i, { emoji: e.target.value })} aria-label="Emoji" />
+                <input className="gfb-input" style={{ textAlign: 'center' }} value={r.emoji ?? ''} placeholder={defaultEmoji(r.key)} maxLength={16} onChange={(e) => update(i, { emoji: e.target.value })} aria-label="Emoji" />
                 <div style={{ minWidth: 0 }}>
-                  <input style={smallInput} value={r.label ?? ''} placeholder={humanizeQuestion(r.key)} maxLength={80} onChange={(e) => update(i, { label: e.target.value })} aria-label="Rótulo" />
+                  <input className="gfb-input" value={r.label ?? ''} placeholder={humanizeQuestion(r.key)} maxLength={80} onChange={(e) => update(i, { label: e.target.value })} aria-label="Rótulo" />
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.key}>
                     {sample.has(r.key) ? `ex.: ${sample.get(r.key) ?? '—'}` : 'não aparece nos leads recentes deste formulário'}
                   </div>
@@ -482,17 +468,17 @@ function ClientCard({ client, onChange }: { client: ClientRow; onChange: (c: Cli
       {open && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'end' }}>
-            <label style={{ ...labelStyle, flexDirection: 'row', alignItems: 'center', gap: '8px', color: '#E2E8F0', fontSize: '0.82rem' }}>
+            <label className="gfb-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px', color: '#E2E8F0', fontSize: '0.82rem' }}>
               <input type="checkbox" style={checkStyle} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
               Receber avisos de novos leads
             </label>
-            <label style={labelStyle}>
+            <label className="gfb-field">
               WhatsApp (com DDD; vários separados por vírgula)
-              <input style={inputStyle} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="(64) 99999-0000" />
+              <input className="gfb-input" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="(64) 99999-0000" />
             </label>
-            <label style={labelStyle}>
+            <label className="gfb-field">
               E-mail (vários separados por vírgula)
-              <input style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vendas@empresa.com" />
+              <input className="gfb-input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vendas@empresa.com" />
             </label>
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -586,7 +572,7 @@ export function LeadNotifyAdmin() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
           <Bell size={14} /> Clientes e formulários
         </div>
-        <input style={{ ...inputStyle, width: '240px' }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente" />
+        <input className="gfb-input" style={{ width: '240px' }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar cliente" />
       </div>
       {!clients ? (
         !error && <div style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}><Spinner /> Carregando…</div>
