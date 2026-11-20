@@ -23,6 +23,7 @@ import {
   Send,
   Lock,
 } from 'lucide-react';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 interface ConversionRulesViewProps {
   clientId?: string;
@@ -246,7 +247,7 @@ export function ConversionRulesView({
 
   const handleDeleteRule = async (ruleId: string) => {
     if (!canEditRules) return;
-    if (!confirm('Tem certeza que deseja excluir esta regra?')) return;
+    if (!(await confirmDialog({ title: 'Excluir regra?', message: 'Tem certeza que deseja excluir esta regra?', confirmLabel: 'Excluir', tone: 'danger' }))) return;
     try {
       const res = await fetch(`/api/crm/conversions/rules/${ruleId}`, {
         method: 'DELETE',
@@ -985,8 +986,8 @@ export function ConversionRulesView({
             </p>
 
             <div>
-              <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Telefone do Lead</label>
-              <input
+              <label htmlFor="conversion-1" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Telefone do Lead</label>
+              <input id="conversion-1"
                 type="text"
                 value={simPhone}
                 onChange={(e) => setSimPhone(e.target.value)}
@@ -995,8 +996,8 @@ export function ConversionRulesView({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Quem enviou a mensagem?</label>
-              <select
+              <label htmlFor="conversion-2" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Quem enviou a mensagem?</label>
+              <select id="conversion-2"
                 value={simSender}
                 onChange={(e) => setSimSender(e.target.value as any)}
                 style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
@@ -1019,8 +1020,8 @@ export function ConversionRulesView({
             </div>
 
             <div>
-              <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Texto da Mensagem</label>
-              <textarea
+              <label htmlFor="conversion-3" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>Texto da Mensagem</label>
+              <textarea id="conversion-3"
                 rows={3}
                 value={simText}
                 onChange={(e) => setSimText(e.target.value)}
@@ -1130,8 +1131,8 @@ export function ConversionRulesView({
 
             <form onSubmit={handleSaveRule} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Nome da Regra</label>
-                <input
+                <label htmlFor="conversion-4" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Nome da Regra</label>
+                <input id="conversion-4"
                   type="text"
                   required
                   value={formName}
@@ -1143,8 +1144,8 @@ export function ConversionRulesView({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Etapa do Funil</label>
-                  <select
+                  <label htmlFor="conversion-5" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Etapa do Funil</label>
+                  <select id="conversion-5"
                     value={formStage}
                     onChange={(e) => setFormStage(e.target.value)}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
@@ -1156,8 +1157,8 @@ export function ConversionRulesView({
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Evento Meta CAPI</label>
-                  <select
+                  <label htmlFor="conversion-6" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Evento Meta CAPI</label>
+                  <select id="conversion-6"
                     value={formMetaEvent}
                     onChange={(e) => setFormMetaEvent(e.target.value)}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
@@ -1171,10 +1172,10 @@ export function ConversionRulesView({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="conversion-7" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>
                   Palavras-Chave de Pré-Filtro (separadas por vírgula)
                 </label>
-                <input
+                <input id="conversion-7"
                   type="text"
                   value={formKeywords}
                   onChange={(e) => setFormKeywords(e.target.value)}
@@ -1185,8 +1186,8 @@ export function ConversionRulesView({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Quem pode disparar?</label>
-                  <select
+                  <label htmlFor="conversion-8" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Quem pode disparar?</label>
+                  <select id="conversion-8"
                     value={formAllowedSender}
                     onChange={(e) => setFormAllowedSender(e.target.value as any)}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', background: '#1e293b', border: '1px solid #334155', color: '#fff', fontSize: '0.85rem' }}
@@ -1198,8 +1199,8 @@ export function ConversionRulesView({
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Valor Padrão (R$)</label>
-                  <input
+                  <label htmlFor="conversion-9" style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>Valor Padrão (R$)</label>
+                  <input id="conversion-9"
                     type="number"
                     step="0.01"
                     value={formDefaultValue}

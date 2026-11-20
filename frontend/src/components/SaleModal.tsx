@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, Check, DollarSign } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, DollarSign } from 'lucide-react';
+import { Modal } from './organic/ui/Modal';
 
 interface SaleModalProps {
   isOpen: boolean;
@@ -18,6 +19,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
   const [status, setStatus] = useState<'CONFIRMED' | 'PENDING'>('CONFIRMED');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [error]);
 
   if (!isOpen) return null;
 
@@ -59,68 +64,19 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(10px)',
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-    >
-      <div
-        className="glass-panel"
-        style={{
-          width: '100%',
-          maxWidth: '520px',
-          borderRadius: '16px',
-          border: '1px solid var(--border-subtle)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-          overflow: 'hidden',
-          background: 'rgba(15, 23, 42, 0.95)',
-        }}
-      >
-        <div
-          style={{
-            padding: '18px 22px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff' }}>
-              Registrar Venda Manual / Balcão
-            </h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Cadastre vendas fechadas via WhatsApp, Pix direto ou balcão
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '6px' }}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Registrar Venda Manual / Balcão" description="Cadastre vendas fechadas via WhatsApp, Pix direto ou balcão" size="md">
         <form onSubmit={handleSubmit} style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {error && (
-            <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
+            <div role="alert" ref={errorRef} style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
               {error}
             </div>
           )}
 
           <div>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+            <label htmlFor="salemodal-1" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
               Nome do Cliente *
             </label>
-            <input
+            <input id="salemodal-1"
               type="text"
               required
               value={leadName}
@@ -132,10 +88,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="salemodal-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 E-mail *
               </label>
-              <input
+              <input id="salemodal-2"
                 type="email"
                 required
                 value={leadEmail}
@@ -145,10 +101,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="salemodal-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 Telefone / WhatsApp
               </label>
-              <input
+              <input id="salemodal-3"
                 type="text"
                 value={leadPhone}
                 onChange={(e) => setLeadPhone(e.target.value)}
@@ -159,10 +115,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+            <label htmlFor="salemodal-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
               Produto / Serviço *
             </label>
-            <input
+            <input id="salemodal-4"
               type="text"
               required
               value={productName}
@@ -174,10 +130,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="salemodal-5" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 Valor Total (R$) *
               </label>
-              <input
+              <input id="salemodal-5"
                 type="text"
                 required
                 value={amount}
@@ -187,10 +143,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
               />
             </div>
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="salemodal-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 Canal / Plataforma
               </label>
-              <select
+              <select id="salemodal-6"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as any)}
                 style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
@@ -204,10 +160,10 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
           </div>
 
           <div>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+            <label htmlFor="salemodal-7" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
               Status do Pagamento
             </label>
-            <select
+            <select id="salemodal-7"
               value={status}
               onChange={(e) => setStatus(e.target.value as any)}
               style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
@@ -227,7 +183,6 @@ export function SaleModal({ isOpen, onClose, onSave, clientId = '' }: SaleModalP
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

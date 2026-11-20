@@ -35,6 +35,8 @@ import {
   setAgencyRoutine,
   fetchAssignableUsers,
 } from './taskApi';
+import { toast } from '../ui/Toast';
+import { confirmDialog } from '../ui/ConfirmDialog';
 
 /** Valor do seletor de destino que representa a própria agência (rotinas internas). */
 const AGENCY_TARGET = '__agency__';
@@ -196,29 +198,29 @@ export function TaskRoutinesModal({
   };
 
   const handleDeleteRoutine = async (rtnId: string) => {
-    if (!window.confirm('Deseja excluir esta rotina padrão?')) return;
+    if (!(await confirmDialog({ title: 'Excluir rotina?', message: 'Deseja excluir esta rotina padrão?', confirmLabel: 'Excluir', tone: 'danger' }))) return;
     try {
       await deleteTaskRoutine(rtnId, viewerRole);
       await loadRoutines();
       if (onRoutinesChanged) onRoutinesChanged();
     } catch (err: any) {
-      alert(err.message || 'Erro ao excluir rotina');
+      toast.error(err.message || 'Erro ao excluir rotina');
     }
   };
 
   const handleSaveRoutine = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!routineFormName.trim()) {
-      alert('Nome da rotina é obrigatório');
+      toast('Nome da rotina é obrigatório');
       return;
     }
     if (routineTemplates.length === 0) {
-      alert('A rotina precisa ter ao menos uma tarefa-modelo.');
+      toast('A rotina precisa ter ao menos uma tarefa-modelo.');
       return;
     }
     for (const tpl of routineTemplates) {
       if (!tpl.title.trim()) {
-        alert('Todas as tarefas-modelo devem ter um título.');
+        toast('Todas as tarefas-modelo devem ter um título.');
         return;
       }
     }
@@ -249,7 +251,7 @@ export function TaskRoutinesModal({
       await loadRoutines();
       if (onRoutinesChanged) onRoutinesChanged();
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar rotina');
+      toast.error(err.message || 'Erro ao salvar rotina');
     }
   };
 
@@ -288,9 +290,12 @@ export function TaskRoutinesModal({
     if (!selectedClientId) return;
     const newEnabled = !currentEnabled;
     if (!newEnabled) {
-      const ok = window.confirm(
-        'Desligar esta rotina? As séries serão encerradas e as ocorrências ainda não iniciadas (A Fazer) serão removidas.'
-      );
+      const ok = await confirmDialog({
+        title: 'Desligar esta rotina?',
+        message: 'As séries serão encerradas e as ocorrências ainda não iniciadas (A Fazer) serão removidas.',
+        confirmLabel: 'Desligar',
+        tone: 'danger',
+      });
       if (!ok) return;
     }
     const assigneeToUse = newEnabled ? activationAssignee[routineId] || '' : '';
@@ -315,7 +320,7 @@ export function TaskRoutinesModal({
       await loadClientSubscriptions(selectedClientId);
       if (onRoutinesChanged) onRoutinesChanged();
     } catch (err: any) {
-      alert(err.message || 'Erro ao atualizar rotina');
+      toast.error(err.message || 'Erro ao atualizar rotina');
     } finally {
       setTogglingRoutineId(null);
     }
@@ -679,10 +684,10 @@ export function TaskRoutinesModal({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                      <label htmlFor="taskroutin-1" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
                         Nome da Rotina *
                       </label>
-                      <input
+                      <input id="taskroutin-1"
                         type="text"
                         value={routineFormName}
                         onChange={(e) => setRoutineFormName(e.target.value)}
@@ -701,10 +706,10 @@ export function TaskRoutinesModal({
                     </div>
 
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                      <label htmlFor="taskroutin-2" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
                         Descrição
                       </label>
-                      <input
+                      <input id="taskroutin-2"
                         type="text"
                         value={routineFormDesc}
                         onChange={(e) => setRoutineFormDesc(e.target.value)}
@@ -770,10 +775,10 @@ export function TaskRoutinesModal({
 
                           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '8px' }}>
                             <div>
-                              <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                              <label htmlFor="taskroutin-3" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                 Título da Tarefa
                               </label>
-                              <input
+                              <input id="taskroutin-3"
                                 type="text"
                                 value={tpl.title}
                                 onChange={(e) => handleUpdateTemplate(idx, { title: e.target.value })}
@@ -792,10 +797,10 @@ export function TaskRoutinesModal({
                             </div>
 
                             <div>
-                              <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                              <label htmlFor="taskroutin-4" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                 Área
                               </label>
-                              <select
+                              <select id="taskroutin-4"
                                 value={tpl.area}
                                 onChange={(e) => handleUpdateTemplate(idx, { area: e.target.value as TaskArea })}
                                 style={{
@@ -817,10 +822,10 @@ export function TaskRoutinesModal({
                             </div>
 
                             <div>
-                              <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                              <label htmlFor="taskroutin-5" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                 Prioridade
                               </label>
-                              <select
+                              <select id="taskroutin-5"
                                 value={tpl.priority}
                                 onChange={(e) => handleUpdateTemplate(idx, { priority: e.target.value as TaskPriority })}
                                 style={{
@@ -845,10 +850,10 @@ export function TaskRoutinesModal({
                           {/* Recurrence frequency & day */}
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                             <div>
-                              <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                              <label htmlFor="taskroutin-6" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                 Frequência
                               </label>
-                              <select
+                              <select id="taskroutin-6"
                                 value={tpl.frequency}
                                 onChange={(e) =>
                                   handleUpdateTemplate(idx, {
@@ -873,10 +878,10 @@ export function TaskRoutinesModal({
 
                             {tpl.frequency !== 'MONTHLY' ? (
                               <div>
-                                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                                <label htmlFor="taskroutin-7" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                   Dia da Semana
                                 </label>
-                                <select
+                                <select id="taskroutin-7"
                                   value={tpl.weekday !== undefined ? tpl.weekday : 1}
                                   onChange={(e) => handleUpdateTemplate(idx, { weekday: Number(e.target.value) })}
                                   style={{
@@ -898,10 +903,10 @@ export function TaskRoutinesModal({
                               </div>
                             ) : (
                               <div>
-                                <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                                <label htmlFor="taskroutin-8" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                   Dia do Mês (1-31)
                                 </label>
-                                <input
+                                <input id="taskroutin-8"
                                   type="number"
                                   min={1}
                                   max={31}
@@ -923,10 +928,10 @@ export function TaskRoutinesModal({
                             )}
 
                             <div>
-                              <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                              <label htmlFor="taskroutin-9" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                                 Visibilidade Padrão
                               </label>
-                              <select
+                              <select id="taskroutin-9"
                                 value={tpl.visibility}
                                 onChange={(e) => handleUpdateTemplate(idx, { visibility: e.target.value as any })}
                                 style={{
@@ -947,10 +952,10 @@ export function TaskRoutinesModal({
 
                           {/* Descrição (vai para a tarefa gerada) */}
                           <div>
-                            <label style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
+                            <label htmlFor="taskroutin-10" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
                               Descrição da Tarefa (Markdown)
                             </label>
-                            <textarea
+                            <textarea id="taskroutin-10"
                               rows={2}
                               value={tpl.descriptionMarkdown || ''}
                               onChange={(e) => handleUpdateTemplate(idx, { descriptionMarkdown: e.target.value })}

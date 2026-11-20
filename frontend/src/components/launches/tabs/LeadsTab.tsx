@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Sparkles,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface LeadsTabProps {
   launch: Launch;
@@ -61,10 +62,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
     try {
       setEnriching(true);
       const res = await enrichLeads(launch.id);
-      alert(`Sincronização com CRM concluída! ${res.matchedCount} leads encontrados na base.`);
+      toast(`Sincronização com CRM concluída! ${res.matchedCount} leads encontrados na base.`);
       loadLeads();
     } catch (e: any) {
-      alert(e.message || 'Erro ao sincronizar com CRM');
+      toast.error(e.message || 'Erro ao sincronizar com CRM');
     } finally {
       setEnriching(false);
     }

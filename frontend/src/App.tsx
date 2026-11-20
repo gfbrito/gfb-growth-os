@@ -18,6 +18,7 @@ import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
 import { readStored, writeStored } from './storage';
+import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
 import {
   type AuthUser,
@@ -214,6 +215,42 @@ export function App({ user }: { user: AuthUser }) {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleTabsKey],
+  );
+
+  // "Conversar no chat" do CRM: abre (ou cria) a conversa no backend e leva para WhatsApp > Chat
+  const [chatTarget, setChatTarget] = useState<{
+    leadId?: string; conversationId?: string; name?: string; phone?: string; returnTo?: { crmSubTab: string; leadId?: string };
+  } | null>(null);
+  const handleOpenChat = useCallback(
+    async (p: { leadId?: string; name: string; phone: string; prefillText?: string; returnTo?: { crmSubTab: CrmSubTab; leadId?: string } }) => {
+      if (!activeClient?.id) return;
+      if (!visibleTabs.includes('whatsapp')) {
+        toast.error('Seu acesso não inclui a área de WhatsApp.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/whatsapp/chats/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: activeClient.id, leadId: p.leadId, phone: p.phone, contactName: p.name }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(
+            data.error === 'NO_CONNECTED_INSTANCE'
+              ? 'Nenhum chip conectado. Conecte um chip no menu WhatsApp antes de iniciar conversas.'
+              : data.message || (typeof data.error === 'string' ? data.error : 'Não foi possível abrir a conversa.'),
+          );
+          return;
+        }
+        setChatTarget({ ...p, conversationId: data.conversation?.id });
+        goToTab('whatsapp', 'chat');
+      } catch {
+        toast.error('Sem conexão com o servidor. Tente de novo.');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeClient?.id, visibleTabsKey, goToTab],
   );
 
   // "Abrir onde resolver" das tarefas: o drawer dispara 'growth_navigate' com o link.
@@ -705,6 +742,7 @@ export function App({ user }: { user: AuthUser }) {
                   userRole={userRole}
                   subTab={crmSubTab}
                   onChangeSubTab={setCrmSubTab}
+                  onOpenChat={handleOpenChat}
                 />
               )}
               {shownTab === 'whatsapp' && (
@@ -713,6 +751,9 @@ export function App({ user }: { user: AuthUser }) {
                   clientId={activeClient.id}
                   subTab={whatsappSubTab}
                   onChangeSubTab={setWhatsappSubTab}
+                  chatTarget={chatTarget}
+                  onChatTargetConsumed={() => setChatTarget(null)}
+                  onNavigateToCrmLead={(_leadId, sub) => goToTab('crm', sub)}
                 />
               )}
               {shownTab === 'media' && (

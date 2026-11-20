@@ -3,6 +3,7 @@ import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchWebhook } from '../launchTypes';
 import { createWebhook } from '../launchApi';
 import { Plus } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -34,11 +35,11 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.startsWith('https://')) {
-      alert('URL inválida. Use um endereço https://');
+      toast('URL inválida. Use um endereço https://');
       return;
     }
     if (events.length === 0) {
-      alert('Escolha pelo menos um evento');
+      toast('Escolha pelo menos um evento');
       return;
     }
 
@@ -55,7 +56,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao criar webhook');
+      toast.error(err.message || 'Erro ao criar webhook');
     } finally {
       setSubmitting(false);
     }
@@ -65,10 +66,10 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
     <Modal open={isOpen} onClose={onClose} title="Novo Webhook de Saída" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="webhookmod-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Identificação do Webhook
             </label>
-            <input
+            <input id="webhookmod-1"
               type="text"
               className="input-field"
               placeholder="Ex: n8n Lead Receiver / CRM Make"
@@ -79,10 +80,10 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="webhookmod-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               URL de Destino (Endpoint HTTPS)
             </label>
-            <input
+            <input id="webhookmod-2"
               type="url"
               className="input-field"
               placeholder="https://webhook.site/..."
@@ -93,10 +94,10 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="webhookmod-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp
             </label>
-            <input
+            <input id="webhookmod-3"
               type="password"
               className="input-field"
               placeholder="deixe em branco para gerar"

@@ -54,6 +54,8 @@ import { LeadFormModal } from './LeadFormModal';
 import { SaleModal } from './SaleModal';
 import { ClientWhatsApp } from './ClientWhatsApp';
 import { ConversionRulesView } from './ConversionRulesView';
+import { toast } from './ui/Toast';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 interface ClientCrmProps {
   subTab?: CrmSubTab;
@@ -235,11 +237,6 @@ function ClientCrmInner({
   const [broadcastTargetTemp, setBroadcastTargetTemp] = useState<string>('ALL');
   const [broadcastTargetStage, setBroadcastTargetStage] = useState<string>('ALL');
   const [broadcastMessage, setBroadcastMessage] = useState('{Olá|Oi|Tudo bem}, {primeiro_nome}! Temos uma condição exclusiva para você concluir o seu acesso.');
-  const [broadcastFeedback, setBroadcastFeedback] = useState<string | null>(null);
-  const [broadcastHistory, setBroadcastHistory] = useState([
-    { id: 'bc_1', date: '2026-09-24 14:30', name: 'Oferta Relâmpago PPP VIP', segment: 'Quentes (Score > 80)', audience: 42, delivered: 42, converted: 12 },
-    { id: 'bc_2', date: '2026-09-20 10:00', name: 'Lembrete de Abertura de Vagas', segment: 'Todos os Leads', audience: 180, delivered: 178, converted: 34 },
-  ]);
 
   // -------------------------------------------------------------
   // STATE: SUBSCRIPTIONS
@@ -419,7 +416,7 @@ function ClientCrmInner({
   const handleDeleteLead = async (id: string) => {
     const lead = leads.find((l) => l.id === id);
     const label = lead ? `${lead.name} (${lead.email || lead.phone})` : 'este lead';
-    if (!confirm(`Excluir ${label}?\n\nIsso apaga o contato, conversas, recuperação e anonimiza os pedidos dele. Não dá para desfazer.`)) return;
+    if (!(await confirmDialog({ title: `Excluir ${label}?`, message: 'Isso apaga o contato, conversas, recuperação e anonimiza os pedidos dele. Não dá para desfazer.', confirmLabel: 'Excluir lead', tone: 'danger' }))) return;
     try {
       const res = await fetch(`/api/crm/leads/${id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
@@ -427,7 +424,7 @@ function ClientCrmInner({
       if (selectedLead?.id === id) handleCloseLeadProfile();
       reloadCrmData();
     } catch (err: any) {
-      alert(err.message || 'Não foi possível excluir o lead.');
+      toast.error(err.message || 'Não foi possível excluir o lead.');
     }
   };
 
@@ -447,7 +444,7 @@ function ClientCrmInner({
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -494,7 +491,7 @@ function ClientCrmInner({
       link.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(err.message || 'Não foi possível exportar os leads.');
+      toast.error(err.message || 'Não foi possível exportar os leads.');
     }
   };
 
@@ -527,7 +524,7 @@ function ClientCrmInner({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        alert(d.error || 'Não foi possível alterar a automação.');
+        toast.error(d.error || 'Não foi possível alterar a automação.');
         return;
       }
       setAutomationsList(
@@ -545,7 +542,7 @@ function ClientCrmInner({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ delayMinutes, templateMessage }),
       });
-      alert('Automação atualizada com sucesso!');
+      toast('Automação atualizada com sucesso!');
       reloadCrmData();
     } catch (err) {
       console.error(err);
@@ -732,21 +729,7 @@ function ClientCrmInner({
   // -------------------------------------------------------------
   // HANDLERS: BROADCASTS
   // -------------------------------------------------------------
-  const handleSendBroadcast = () => {
-    if (!broadcastMessage.trim()) return;
-    setBroadcastFeedback('Disparo iniciado com sucesso através do SendGate Anti-Ban com atraso gaussiano.');
-    const newHistory = {
-      id: `bc_${Date.now()}`,
-      date: new Date().toLocaleString('pt-BR'),
-      name: `Campanha Segmentada (${broadcastTargetTemp}/${broadcastTargetStage})`,
-      segment: `${broadcastTargetTemp} · ${broadcastTargetStage}`,
-      audience: broadcastTargetLeads.length,
-      delivered: broadcastTargetLeads.length,
-      converted: 0,
-    };
-    setBroadcastHistory([newHistory, ...broadcastHistory]);
-    setTimeout(() => setBroadcastFeedback(null), 5000);
-  };
+  // Disparo em massa ainda não existe no backend (nada enfileira na whatsapp_outbox): o botão fica desabilitado.
 
   // -------------------------------------------------------------
   // HANDLERS: NOTIFICAÇÕES
@@ -802,7 +785,7 @@ function ClientCrmInner({
           recoveryItems.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
         );
       })
-      .catch((err) => alert(err.message));
+      .catch((err) => toast.error(err.message));
   };
 
   // -------------------------------------------------------------
@@ -903,7 +886,7 @@ function ClientCrmInner({
         setImportStep(4);
         reloadCrmData();
       } catch (err: any) {
-        alert(err.message || 'Erro ao processar importação.');
+        toast.error(err.message || 'Erro ao processar importação.');
         setImportStep(2);
         reloadCrmData();
       }
@@ -2240,10 +2223,10 @@ function ClientCrmInner({
                     {/* Delay & Status Setting */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                       <div>
-                        <label style={{ fontSize: '0.74rem', color: 'var(--text-dim)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
+                        <label htmlFor="clientcrm-1" style={{ fontSize: '0.74rem', color: 'var(--text-dim)', display: 'block', marginBottom: '6px', fontWeight: 600 }}>
                           Delay de Disparo (Minutos)
                         </label>
-                        <input
+                        <input id="clientcrm-1"
                           type="number"
                           min="0"
                           value={editDelay}
@@ -2621,10 +2604,10 @@ function ClientCrmInner({
             {/* Segmentação */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="clientcrm-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Temperatura Alvo
                 </label>
-                <select
+                <select id="clientcrm-2"
                   value={broadcastTargetTemp}
                   onChange={(e) => setBroadcastTargetTemp(e.target.value)}
                   style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
@@ -2637,10 +2620,10 @@ function ClientCrmInner({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="clientcrm-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                   Estágio no Funil
                 </label>
-                <select
+                <select id="clientcrm-3"
                   value={broadcastTargetStage}
                   onChange={(e) => setBroadcastTargetStage(e.target.value)}
                   style={{ width: '100%', background: 'rgba(255, 255, 255, 0.05)', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '8px 12px', color: '#fff', fontSize: '0.85rem' }}
@@ -2665,10 +2648,10 @@ function ClientCrmInner({
 
             {/* Message editor */}
             <div>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label htmlFor="clientcrm-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
                 Mensagem com Spintax Anti-Ban & Variáveis
               </label>
-              <textarea
+              <textarea id="clientcrm-4"
                 rows={3}
                 value={broadcastMessage}
                 onChange={(e) => setBroadcastMessage(e.target.value)}
@@ -2679,16 +2662,14 @@ function ClientCrmInner({
               </div>
             </div>
 
-            {broadcastFeedback && (
-              <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#10B981', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
-                {broadcastFeedback}
-              </div>
-            )}
-
+            <p id="broadcast-unavailable" role="note" style={{ margin: 0, fontSize: '0.8rem', color: 'var(--accent-amber)' }}>
+              Disparo em massa ainda não disponível. Nada é enviado por esta tela; use o chat ou os lançamentos para falar com os contatos.
+            </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
-                disabled={broadcastTargetLeads.length === 0}
-                onClick={handleSendBroadcast}
+                type="button"
+                disabled
+                aria-describedby="broadcast-unavailable"
                 className="btn btn-primary"
                 style={{ padding: '8px 22px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
@@ -2697,31 +2678,10 @@ function ClientCrmInner({
             </div>
           </div>
 
-          {/* Broadcast History */}
+          {/* Histórico: só existirá quando o disparo em massa existir (nada de campanha inventada) */}
           <div className="glass-panel" style={{ padding: '20px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '14px' }}>Histórico de Campanhas Anteriores</h4>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)' }}>
-                  <th style={{ padding: '8px 12px' }}>DATA</th>
-                  <th style={{ padding: '8px 12px' }}>CAMPANHA</th>
-                  <th style={{ padding: '8px 12px' }}>SEGMENTAÇÃO</th>
-                  <th style={{ padding: '8px 12px' }}>ENVIADOS</th>
-                  <th style={{ padding: '8px 12px' }}>CONVERTIDOS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {broadcastHistory.map((bh) => (
-                  <tr key={bh.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                    <td style={{ padding: '10px 12px', color: 'var(--text-dim)' }}>{bh.date}</td>
-                    <td style={{ padding: '10px 12px', fontWeight: 700, color: '#fff' }}>{bh.name}</td>
-                    <td style={{ padding: '10px 12px' }}><span className="badge badge-cyan">{bh.segment}</span></td>
-                    <td style={{ padding: '10px 12px' }}>{bh.delivered} / {bh.audience}</td>
-                    <td style={{ padding: '10px 12px', color: 'var(--accent-green)', fontWeight: 700 }}>{bh.converted} vendas</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h4 style={{ fontSize: '0.95rem', fontWeight: 800, marginBottom: '8px' }}>Histórico de campanhas</h4>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma campanha enviada por aqui.</p>
           </div>
         </div>
       )}
@@ -2774,10 +2734,10 @@ function ClientCrmInner({
 
           {importStep === 1 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+              <label htmlFor="clientcrm-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
                 Cole o conteúdo CSV bruto ou selecione as linhas exportadas da sua plataforma (Hotmart, Kiwify, Eduzz):
               </label>
-              <textarea
+              <textarea id="clientcrm-5"
                 rows={8}
                 value={csvRawText}
                 onChange={(e) => setCsvRawText(e.target.value)}
@@ -2815,10 +2775,10 @@ function ClientCrmInner({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
                 {Object.keys(columnMapping).map((key) => (
                   <div key={key}>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px', textTransform: 'capitalize' }}>
+                    <label htmlFor="clientcrm-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px', textTransform: 'capitalize' }}>
                       Campo {key}
                     </label>
-                    <select
+                    <select id="clientcrm-6"
                       value={(columnMapping as any)[key]}
                       onChange={(e) => setColumnMapping({ ...columnMapping, [key]: e.target.value })}
                       style={{
@@ -3467,7 +3427,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
   }, [clientId]);
 
   const regenerate = async () => {
-    if (!confirm('Gerar um novo segredo? As URLs atuais param de funcionar na hora e precisam ser trocadas nas plataformas.')) return;
+    if (!(await confirmDialog({ title: 'Gerar um novo segredo?', message: 'As URLs atuais param de funcionar na hora e precisam ser trocadas nas plataformas.', confirmLabel: 'Gerar novo segredo', tone: 'danger' }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -3514,7 +3474,7 @@ function SalesWebhooksPanel({ clientId }: { clientId: string }) {
   };
 
   const clearToken = async (key: 'kiwify' | 'hotmart' | 'eduzz') => {
-    if (!confirm('Remover este token? O webhook dessa plataforma passa a ser recusado até um novo token ser cadastrado.')) return;
+    if (!(await confirmDialog({ title: 'Remover este token?', message: 'O webhook dessa plataforma passa a ser recusado até um novo token ser cadastrado.', confirmLabel: 'Remover token', tone: 'danger' }))) return;
     setBusy(true);
     try {
       const res = await fetch('/api/crm/webhooks', {

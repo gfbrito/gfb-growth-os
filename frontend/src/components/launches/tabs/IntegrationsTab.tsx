@@ -20,6 +20,7 @@ import {
   Radio,
   Clock,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface IntegrationsTabProps {
   launch: Launch;
@@ -71,7 +72,7 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTrackingSuccess(true);
       setTimeout(() => setTrackingSuccess(false), 2500);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar tags');
+      toast.error(err.message || 'Erro ao salvar tags');
     } finally {
       setSavingTracking(false);
     }
@@ -82,9 +83,9 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTestingId(webhookId);
       const delivery = await testWebhook(launch.id, webhookId);
       setRecentDeliveries((prev) => [delivery, ...prev]);
-      alert(delivery.ok ? 'Entregue: o destino confirmou o recebimento.' : 'Não entregue. Confira a URL e se o destino responde com sucesso (2xx).');
+      toast(delivery.ok ? 'Entregue: o destino confirmou o recebimento.' : 'Não entregue. Confira a URL e se o destino responde com sucesso (2xx).');
     } catch (err: any) {
-      alert(err.message || 'Erro ao testar webhook');
+      toast.error(err.message || 'Erro ao testar webhook');
     } finally {
       setTestingId(null);
     }
@@ -106,10 +107,10 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
         <form onSubmit={handleSaveTracking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', alignItems: 'flex-end' }}>
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Meta Pixel ID
             </label>
-            <input
+            <input id="integratio-1"
               type="text"
               className="input-field"
               placeholder="Ex: 123456789012345"
@@ -122,10 +123,10 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
           </div>
 
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Google Tag Manager Container ID
             </label>
-            <input
+            <input id="integratio-2"
               type="text"
               className="input-field"
               placeholder="Ex: GTM-XXXXXX"

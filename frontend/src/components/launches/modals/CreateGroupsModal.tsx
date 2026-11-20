@@ -3,6 +3,7 @@ import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { enqueueGroups } from '../launchApi';
 import { Plus, Sparkles } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface CreateGroupsModalProps {
   launch: Launch;
@@ -29,11 +30,11 @@ export function CreateGroupsModal({
     try {
       setLoading(true);
       const r = await enqueueGroups(launch.id, count);
-      if (r.message) alert(r.message);
+      if (r.message) toast(r.message);
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao criar grupos');
+      toast.error(err.message || 'Erro ao criar grupos');
     } finally {
       setLoading(false);
     }
@@ -50,10 +51,10 @@ export function CreateGroupsModal({
     <Modal open={isOpen} onClose={onClose} title="Criar Grupos em Lote" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+            <div id="cg-grp-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Quantidade de Grupos a Criar
-            </label>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            </div>
+            <div role="group" aria-labelledby="cg-grp-1" style={{ display: 'flex', gap: '8px' }}>
               {[1, 3, 5, 10].map((num) => (
                 <button
                   key={num}

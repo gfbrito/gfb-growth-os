@@ -13,6 +13,7 @@ import {
   Bot,
   ShieldAlert,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface ConfigTabProps {
   launch: Launch;
@@ -74,7 +75,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2500);
     } catch (err: any) {
-      alert(err.message || 'Erro ao salvar configurações');
+      toast.error(err.message || 'Erro ao salvar configurações');
     } finally {
       setSaving(false);
     }
@@ -82,7 +83,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
   const handleDelete = async () => {
     if (deleteConfirmationText !== launch.name) {
-      alert('Você deve digitar o nome exato do lançamento para confirmar');
+      toast('Você deve digitar o nome exato do lançamento para confirmar');
       return;
     }
 
@@ -91,7 +92,7 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
       await deleteLaunch(launch.id, deleteConfirmationText);
       onDeleted();
     } catch (err: any) {
-      alert(err.message || 'Erro ao excluir lançamento');
+      toast.error(err.message || 'Erro ao excluir lançamento');
       setIsDeleting(false);
     }
   };
@@ -108,10 +109,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Nome do Lançamento
               </label>
-              <input
+              <input id="configtab-1"
                 type="text"
                 className="input-field"
                 value={name}
@@ -121,10 +122,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Slug Público (URL /l/:slug)
               </label>
-              <input
+              <input id="configtab-2"
                 type="text"
                 className="input-field"
                 value={slug}
@@ -137,10 +138,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Instância do WhatsApp Responsável
               </label>
-              <select
+              <select id="configtab-3"
                 className="input-field"
                 value={instanceKey}
                 onChange={(e) => setInstanceKey(e.target.value)}
@@ -154,10 +155,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-4" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 URL do Logo (Opcional)
               </label>
-              <input
+              <input id="configtab-4"
                 type="url"
                 className="input-field"
                 placeholder="https://..."
@@ -168,10 +169,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="configtab-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Descrição Pública / Objetivos
             </label>
-            <textarea
+            <textarea id="configtab-5"
               className="input-field"
               rows={2}
               value={description}
@@ -189,10 +190,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-6" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Capacidade Máxima por Grupo
               </label>
-              <input
+              <input id="configtab-6"
                 type="number"
                 min={50}
                 max={1024}
@@ -203,10 +204,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-7" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Ordem de Preenchimento
               </label>
-              <select
+              <select id="configtab-7"
                 className="input-field"
                 value={fillOrder}
                 onChange={(e) => setFillOrder(e.target.value as any)}
@@ -217,10 +218,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-8" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 Padrão de Nome do Grupo
               </label>
-              <input
+              <input id="configtab-8"
                 type="text"
                 className="input-field"
                 value={groupNamePattern}
@@ -262,10 +263,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </div>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="configtab-9" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Descrição Padrão dos Grupos
             </label>
-            <textarea
+            <textarea id="configtab-9"
               className="input-field"
               rows={3}
               value={groupDescription}
@@ -292,10 +293,10 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
 
           {aiEnabled && (
             <div>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-10" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
                 System Prompt / Persona da IA
               </label>
-              <textarea
+              <textarea id="configtab-10"
                 className="input-field"
                 rows={3}
                 placeholder="Ex: Você é a assistente oficial da Bruna Ortiz. Responda dúvidas sobre inscrições com cordialidade..."

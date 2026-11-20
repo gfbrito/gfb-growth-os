@@ -163,10 +163,10 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
       {/* Media URL for Image, Video, Audio, Document */}
       {type !== 'TEXT' && type !== 'POLL' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+          <label htmlFor="messagecom-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
             URL da Mídia ({type === 'IMAGE' ? 'JPEG/PNG' : type === 'VIDEO' ? 'MP4' : type === 'AUDIO' ? 'MP3/OGG' : 'PDF/DOCX'})
           </label>
-          <input
+          <input id="messagecom-1"
             type="url"
             className="input-field"
             placeholder="https://..."
@@ -292,10 +292,10 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
       {type === 'POLL' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="messagecom-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
               Pergunta da Enquete
             </label>
-            <input
+            <input id="messagecom-2"
               type="text"
               className="input-field"
               placeholder="Ex: Você vai participar da aula de hoje?"

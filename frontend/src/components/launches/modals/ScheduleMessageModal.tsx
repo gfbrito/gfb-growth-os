@@ -5,6 +5,7 @@ import { createLaunchMessage } from '../launchApi';
 import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
 import { Send, Calendar, Users } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface ScheduleMessageModalProps {
   launch: Launch;
@@ -41,7 +42,7 @@ export function ScheduleMessageModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (composerData.type === 'TEXT' && !composerData.content.trim()) {
-      alert('Digite o texto da mensagem');
+      toast('Digite o texto da mensagem');
       return;
     }
 
@@ -66,7 +67,7 @@ export function ScheduleMessageModal({
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao agendar disparo');
+      toast.error(err.message || 'Erro ao agendar disparo');
     } finally {
       setSubmitting(false);
     }
@@ -93,10 +94,10 @@ export function ScheduleMessageModal({
 
               {/* Group Destination */}
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sm-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Grupos de Destino
-                </label>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                </div>
+                <div role="group" aria-labelledby="sm-grp-1" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setTargetType('ALL')}
@@ -162,10 +163,10 @@ export function ScheduleMessageModal({
 
               {/* Schedule Timing */}
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sm-grp-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Agendamento
-                </label>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                </div>
+                <div role="group" aria-labelledby="sm-grp-2" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setSendNow(true)}

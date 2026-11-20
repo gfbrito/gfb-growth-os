@@ -79,7 +79,7 @@ const TOKEN_LABEL: Record<PortfolioRow['token'], { text: string; color: string }
   ok: { text: 'Token ok', color: '#10B981' },
   expiring: { text: 'Token vence', color: '#F59E0B' },
   invalid: { text: 'Token inválido', color: '#F43F5E' },
-  missing: { text: 'Sem token', color: '#64748B' },
+  missing: { text: 'Sem token', color: 'var(--text-dim)' },
 };
 
 /** "há 3 h", "há 2 d"; sem data = nunca sincronizou. */
@@ -122,7 +122,7 @@ function HealthCell({ row }: { row: PortfolioRow }) {
       <div style={{ color: '#94A3B8' }}>
         Leads: <strong style={{ color: '#F1F5F9' }}>{row.leads24h}</strong> em 24 h · <strong style={{ color: '#F1F5F9' }}>{row.leads7d}</strong> em 7 d
       </div>
-      <div style={{ color: '#64748B' }}>Sync: {timeAgo(row.lastSyncAt)}</div>
+      <div style={{ color: 'var(--text-dim)' }}>Sync: {timeAgo(row.lastSyncAt)}</div>
     </div>
   );
 }
@@ -234,7 +234,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             >
               Clientes
             </h1>
-            <p style={{ fontSize: '0.82rem', color: '#64748B', margin: '2px 0 0' }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
               {clients.length} {clients.length === 1 ? 'cliente cadastrado' : 'clientes cadastrados'}
             </p>
           </div>
@@ -282,7 +282,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Clientes ativos
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#10B981', marginTop: '4px' }}>
@@ -297,7 +297,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Em onboarding
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0EA5E9', marginTop: '4px' }}>
@@ -312,7 +312,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Valor dos contratos ativos
           </div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
@@ -412,7 +412,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             style={{
               padding: '60px 24px',
               textAlign: 'center',
-              color: '#64748B',
+              color: 'var(--text-dim)',
               fontSize: '0.9rem',
             }}
           >
@@ -451,7 +451,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 ? 'Nenhum cliente encontrado'
                 : 'Nenhum cliente cadastrado'}
             </div>
-            <div style={{ fontSize: '0.84rem', color: '#64748B', marginBottom: '20px' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-dim)', marginBottom: '20px' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Tente alterar os filtros de busca'
                 : canManageClients
@@ -493,7 +493,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
                 fontSize: '0.72rem',
                 fontWeight: 600,
-                color: '#64748B',
+                color: 'var(--text-dim)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.05em',
               }}
@@ -555,7 +555,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                     <div
                       style={{
                         fontSize: '0.74rem',
-                        color: '#64748B',
+                        color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '8px',
@@ -585,7 +585,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       ? formatCurrency(client.contractTotalCents)
                       : '—'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
                     {client.billingType === 'MENSAL'
                       ? '/mês'
                       : client.billingType === 'UNICO'
@@ -618,7 +618,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 </div>
 
                 {/* Date */}
-                <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
                   {formatDate(client.createdAt)}
                 </div>
 

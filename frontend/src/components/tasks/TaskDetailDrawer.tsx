@@ -50,6 +50,7 @@ import {
   type TaskComment,
   type TaskHistoryEvent,
 } from './taskApi';
+import { confirmDialog } from '../ui/ConfirmDialog';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -421,7 +422,7 @@ export function TaskDetailDrawer({
     const msg = isOpenOccurrenceOfActiveSeries
       ? `Excluir a tarefa "${task.title}"?\n\nAtenção: ela é a ocorrência aberta de uma série recorrente ativa — excluir também ENCERRA a série (nenhuma nova ocorrência será criada).\n\nEsta ação não pode ser desfeita pela tela.`
       : `Excluir a tarefa "${task.title}"? Esta ação não pode ser desfeita pela tela.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmDialog({ title: 'Excluir tarefa?', message: msg, confirmLabel: 'Excluir', tone: 'danger' }))) return;
     // Só fecha se a exclusão deu certo (o board tira a tarefa da lista e fecha o drawer)
     await runAction(() => onDeleteTask(task.id));
   };
@@ -473,7 +474,7 @@ export function TaskDetailDrawer({
   };
 
   const handleEndSeries = async () => {
-    const ok = window.confirm('Deseja realmente encerrar esta série recorrente? Nenhuma nova ocorrência automática será criada após esta.');
+    const ok = await confirmDialog({ title: 'Encerrar série recorrente?', message: 'Nenhuma nova ocorrência automática será criada após esta.', confirmLabel: 'Encerrar série', tone: 'danger' });
     if (!ok) return;
     try {
       setIsEndingSeries(true);

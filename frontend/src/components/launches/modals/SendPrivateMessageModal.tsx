@@ -5,6 +5,7 @@ import { createPrivateMessage } from '../launchApi';
 import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
 import { Send, ShieldAlert, Sparkles } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface SendPrivateMessageModalProps {
   launch: Launch;
@@ -36,7 +37,7 @@ export function SendPrivateMessageModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (composerData.type === 'TEXT' && !composerData.content.trim()) {
-      alert('Digite o texto da mensagem');
+      toast('Digite o texto da mensagem');
       return;
     }
 
@@ -55,7 +56,7 @@ export function SendPrivateMessageModal({
       onSuccess();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Erro ao iniciar disparo privado');
+      toast.error(err.message || 'Erro ao iniciar disparo privado');
     } finally {
       setSubmitting(false);
     }
@@ -68,10 +69,10 @@ export function SendPrivateMessageModal({
             {/* Left Column */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sp-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Segmentação do Público
-                </label>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                </div>
+                <div role="group" aria-labelledby="sp-grp-1" style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setAudienceFilter('ALL_ACTIVE')}

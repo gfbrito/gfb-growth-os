@@ -47,6 +47,7 @@ import { TaskCard } from './TaskCard';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { TaskForm } from './TaskForm';
 import { TaskRoutinesModal } from './TaskRoutinesModal';
+import { confirmDialog, promptDialog } from '../ui/ConfirmDialog';
 
 interface TaskBoardProps {
   scope: TaskScope;
@@ -304,7 +305,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
     let partial: Partial<Task> = { status: targetStatus };
     if (targetStatus === 'WAITING') {
-      const reason = window.prompt('O que estamos esperando? (Obrigatório)');
+      const reason = await promptDialog({ title: 'Aguardando', label: 'O que estamos esperando?', required: true, confirmLabel: 'Registrar' });
       if (reason === null) return false;
       if (!reason.trim()) {
         throw new Error('É obrigatório informar o que estamos esperando.');
@@ -314,7 +315,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       if (!task.clientId) {
         throw new Error('Tarefa interna sem cliente não pode ir para aprovação do cliente.');
       }
-      const ok = window.confirm('Esta tarefa é interna. Torná-la visível ao cliente para pedir aprovação?');
+      const ok = await confirmDialog({ title: 'Pedir aprovação do cliente?', message: 'Esta tarefa é interna. Torná-la visível ao cliente para pedir aprovação?', confirmLabel: 'Tornar visível e pedir' });
       if (!ok) return false;
       partial = { status: 'AWAITING_APPROVAL', visibility: 'CLIENT' };
     }

@@ -890,10 +890,10 @@ export function ClientWhatsApp({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+              <label htmlFor="clientwhat-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
                 Template com Spintax aninhado e variáveis:
               </label>
-              <textarea
+              <textarea id="clientwhat-1"
                 value={spintaxInput}
                 onChange={(e) => setSpintaxInput(e.target.value)}
                 rows={2}
@@ -974,8 +974,8 @@ export function ClientWhatsApp({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
-                <input
+                <label htmlFor="clientwhat-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nicho / Especialidade</label>
+                <input id="clientwhat-2"
                   type="text"
                   value={radarNiche}
                   onChange={(e) => setRadarNiche(e.target.value)}
@@ -993,8 +993,8 @@ export function ClientWhatsApp({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
-                <input
+                <label htmlFor="clientwhat-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Cidade / Região</label>
+                <input id="clientwhat-3"
                   type="text"
                   value={radarLocation}
                   onChange={(e) => setRadarLocation(e.target.value)}

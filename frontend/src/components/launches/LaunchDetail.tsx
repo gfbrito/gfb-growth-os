@@ -31,6 +31,7 @@ import {
   Globe,
   Settings,
 } from 'lucide-react';
+import { toast } from '../ui/Toast';
 
 interface LaunchDetailProps {
   launchId: string;
@@ -86,7 +87,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
       const updated = await updateLaunch(launch.id, { status: nextStatus });
       setLaunch(updated);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar status');
+      toast.error(err.message || 'Erro ao alterar status');
     } finally {
       setTogglingStatus(false);
     }

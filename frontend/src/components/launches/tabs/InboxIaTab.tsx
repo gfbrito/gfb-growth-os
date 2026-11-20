@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Clock,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface InboxIaTabProps {
   launch: Launch;
@@ -61,7 +62,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       const updated = await updateLaunch(launch.id, { aiAutoReply: nextVal });
       onLaunchUpdated(updated);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar auto-resposta');
+      toast.error(err.message || 'Erro ao alterar auto-resposta');
     }
   };
 
@@ -72,7 +73,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await sendInboxReply(launch.id, msgId, text);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao enviar resposta');
+      toast.error(err.message || 'Erro ao enviar resposta');
     } finally {
       setActingId(null);
     }
@@ -84,7 +85,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await rejectInboxReply(launch.id, msgId);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao rejeitar sugestão');
+      toast.error(err.message || 'Erro ao rejeitar sugestão');
     } finally {
       setActingId(null);
     }
@@ -96,7 +97,7 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       await ignoreInboxReply(launch.id, msgId);
       loadInbox();
     } catch (err: any) {
-      alert(err.message || 'Erro ao ignorar');
+      toast.error(err.message || 'Erro ao ignorar');
     } finally {
       setActingId(null);
     }

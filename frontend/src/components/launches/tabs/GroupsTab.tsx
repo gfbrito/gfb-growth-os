@@ -27,6 +27,8 @@ import {
   ToggleRight,
   ShieldAlert,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
+import { confirmDialog } from '../../ui/ConfirmDialog';
 
 interface GroupsTabProps {
   launch: Launch;
@@ -72,7 +74,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
       setGroups(updated);
       if (onRefreshStats) onRefreshStats();
     } catch (e: any) {
-      alert(e.message || 'Erro ao sincronizar grupos');
+      toast.error(e.message || 'Erro ao sincronizar grupos');
     } finally {
       setSyncing(false);
     }
@@ -84,18 +86,18 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
       const updated = await updateGroup(launch.id, group.id, { status: nextStatus });
       setGroups((prev) => prev.map((g) => (g.id === group.id ? updated : g)));
     } catch (e: any) {
-      alert(e.message || 'Erro ao atualizar status');
+      toast.error(e.message || 'Erro ao atualizar status');
     }
   };
 
   const handleRemove = async (group: LaunchGroup) => {
-    if (confirm(`Desvincular o grupo "${group.name}" deste lançamento? O grupo continuará existindo no WhatsApp.`)) {
+    if (await confirmDialog({ title: 'Desvincular grupo?', message: `Desvincular o grupo "${group.name}" deste lançamento? O grupo continuará existindo no WhatsApp.`, confirmLabel: 'Desvincular', tone: 'danger' })) {
       try {
         await removeGroup(launch.id, group.id);
         setGroups((prev) => prev.filter((g) => g.id !== group.id));
         if (expandedGroupId === group.id) setExpandedGroupId(null);
       } catch (e: any) {
-        alert(e.message || 'Erro ao desvincular grupo');
+        toast.error(e.message || 'Erro ao desvincular grupo');
       }
     }
   };

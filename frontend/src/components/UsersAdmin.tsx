@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
 import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, type ModuleKey, type TabModule } from '../auth';
+import { toast } from './ui/Toast';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 type Role = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 
@@ -52,6 +54,13 @@ const ROLE_INFO: Record<Role, { label: string; group: 'agency' | 'client'; hint:
 };
 
 const CLIENT_ROLES: Role[] = ['CLIENT', 'COLLABORATOR'];
+
+/** Preset do backend (users.routes): dono da conta = orgânico, tráfego e tarefas; atendente = orgânico e tráfego; demais = tudo. */
+function presetModules(role: Role): AccessKey[] {
+  if (role === 'CLIENT') return ['organic', 'traffic', 'tasks'];
+  if (role === 'COLLABORATOR') return ['organic', 'traffic'];
+  return [...MODULE_KEYS];
+}
 const UNRESTRICTED_ROLES: Role[] = ['OWNER', 'ADMIN'];
 
 /** Rótulos completos (usados se a API não mandar a lista). */
@@ -184,7 +193,7 @@ function AccessEditor({
   const setClient = (c: ClientOption, on: boolean) =>
     onChange(
       on
-        ? [...value.filter((a) => a.clientId !== c.id), { clientId: c.id, clientName: c.name, modules: [...MODULE_KEYS] }]
+        ? [...value.filter((a) => a.clientId !== c.id), { clientId: c.id, clientName: c.name, modules: presetModules(role) }]
         : value.filter((a) => a.clientId !== c.id),
     );
   // Clientes que só existem no acesso salvo (ex.: lista ainda carregando) também aparecem
@@ -648,14 +657,14 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
 
   const toggleActive = async (u: UserRow) => {
     const action = u.isActive ? 'desativar' : 'reativar';
-    if (!window.confirm(`Deseja ${action} o acesso de ${u.name}?`)) return;
+    if (!(await confirmDialog({ title: `${action.charAt(0).toUpperCase()}${action.slice(1)} acesso?`, message: `Deseja ${action} o acesso de ${u.name}?`, confirmLabel: action.charAt(0).toUpperCase() + action.slice(1), tone: u.isActive ? 'danger' : 'default' }))) return;
     const r = await fetch(`/api/admin/users/${u.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive: !u.isActive }),
     });
     if (!r.ok) {
-      window.alert(await readError(r));
+      toast.error(await readError(r));
       return;
     }
     const { user } = await r.json();
@@ -717,7 +726,7 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', minWidth: '720px' }}>
             <thead>
-              <tr style={{ textAlign: 'left', color: '#64748B', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <tr style={{ textAlign: 'left', color: 'var(--text-dim)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
                 <th style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>

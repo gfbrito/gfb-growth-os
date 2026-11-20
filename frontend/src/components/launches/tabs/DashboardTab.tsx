@@ -18,6 +18,7 @@ import {
   ToggleLeft,
   ToggleRight,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
 
 interface DashboardTabProps {
   launch: Launch;
@@ -61,7 +62,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
       const updated = await updateLaunch(launch.id, { status: nextStatus });
       onLaunchUpdated(updated);
     } catch (err: any) {
-      alert(err.message || 'Erro ao alterar status');
+      toast.error(err.message || 'Erro ao alterar status');
     } finally {
       setTogglingStatus(false);
     }

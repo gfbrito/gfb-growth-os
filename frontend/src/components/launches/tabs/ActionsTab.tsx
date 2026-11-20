@@ -16,6 +16,8 @@ import {
   XCircle,
   Trash2,
 } from 'lucide-react';
+import { toast } from '../../ui/Toast';
+import { confirmDialog } from '../../ui/ConfirmDialog';
 
 interface ActionsTabProps {
   launch: Launch;
@@ -48,12 +50,12 @@ export function ActionsTab({ launch }: ActionsTabProps) {
   }, [launch.id]);
 
   const handleCancel = async (actionId: string) => {
-    if (confirm('Deseja realmente cancelar este agendamento?')) {
+    if (await confirmDialog({ title: 'Cancelar agendamento?', message: 'Deseja realmente cancelar este agendamento?', confirmLabel: 'Cancelar agendamento', cancelLabel: 'Manter', tone: 'danger' })) {
       try {
         await cancelLaunchAction(launch.id, actionId);
         loadData();
       } catch (e: any) {
-        alert(e.message || 'Erro ao cancelar ação');
+        toast.error(e.message || 'Erro ao cancelar ação');
       }
     }
   };

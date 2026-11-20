@@ -593,7 +593,7 @@ function Section({
         </h3>
       </div>
       {description && (
-        <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '0 0 16px 38px' }}>
+        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
           {description}
         </p>
       )}
@@ -1511,7 +1511,7 @@ function TabIntegracoes({
                               background: isSelected
                                 ? 'rgba(16, 185, 129, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
-                              color: isSelected ? '#10B981' : '#64748B',
+                              color: isSelected ? '#10B981' : 'var(--text-dim)',
                               transition: 'all 0.15s',
                             }}
                           >
@@ -1699,7 +1699,7 @@ function TabIntegracoes({
                               background: isSelected
                                 ? 'rgba(232, 121, 249, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
-                              color: isSelected ? '#E879F9' : '#64748B',
+                              color: isSelected ? '#E879F9' : 'var(--text-dim)',
                               transition: 'all 0.15s',
                             }}
                           >
@@ -1811,7 +1811,7 @@ function TabIntegracoes({
       {clientId ? (
         <ClientPixelsPanel clientId={clientId} />
       ) : (
-        <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '0 0 24px 38px' }}>
+        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 24px 38px' }}>
           Salve o cliente para cadastrar o pixel do site e copiar o snippet.
         </p>
       )}
@@ -2147,7 +2147,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
               <h1 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
                 {isEditing ? `Editar Cliente: ${form.name || '...'}` : 'Novo Cliente'}
               </h1>
-              <p style={{ fontSize: '0.82rem', color: '#64748B', margin: '2px 0 0' }}>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
                 {isEditing
                   ? 'Atualize dados, contratos e selecione as contas de anúncio e Instagram vinculadas'
                   : 'Preencha os dados abaixo para cadastrar um novo cliente na agência'}
@@ -2205,7 +2205,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 border: 'none',
                 cursor: 'pointer',
                 background: isActive ? '#141B2C' : 'transparent',
-                color: isActive ? '#F8FAFC' : '#64748B',
+                color: isActive ? '#F8FAFC' : 'var(--text-dim)',
                 fontSize: '0.82rem',
                 fontWeight: 600,
                 display: 'flex',
