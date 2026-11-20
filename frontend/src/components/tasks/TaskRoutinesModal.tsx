@@ -39,6 +39,7 @@ import { toast } from '../ui/Toast';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../organic/ui/Modal';
 import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 /** Valor do seletor de destino que representa a própria agência (rotinas internas). */
 const AGENCY_TARGET = '__agency__';
@@ -579,48 +580,26 @@ export function TaskRoutinesModal({
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label htmlFor="taskroutin-1" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                        Nome da Rotina *
-                      </label>
+                    <Field label="Nome da Rotina *">
                       <input id="taskroutin-1"
                         type="text"
                         value={routineFormName}
                         onChange={(e) => setRoutineFormName(e.target.value)}
                         placeholder="Ex: Meta Ads Padrão, SEO Mensal"
                         required
-                        style={{
-                          width: '100%',
-                          background: '#040711',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          borderRadius: '8px',
-                          padding: '8px 12px',
-                          color: 'var(--white)',
-                          fontSize: '0.84rem',
-                        }}
+                        className="gfb-input"
                       />
-                    </div>
+                    </Field>
 
-                    <div>
-                      <label htmlFor="taskroutin-2" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                        Descrição
-                      </label>
+                    <Field label="Descrição">
                       <input id="taskroutin-2"
                         type="text"
                         value={routineFormDesc}
                         onChange={(e) => setRoutineFormDesc(e.target.value)}
                         placeholder="Ex: Gestão semanal de tráfego pago e relatórios"
-                        style={{
-                          width: '100%',
-                          background: '#040711',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          borderRadius: '8px',
-                          padding: '8px 12px',
-                          color: 'var(--white)',
-                          fontSize: '0.84rem',
-                        }}
+                        className="gfb-input"
                       />
-                    </div>
+                    </Field>
                   </div>
 
                   {/* Template Tasks in Routine */}
@@ -670,44 +649,22 @@ export function TaskRoutinesModal({
                           </div>
 
                           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '8px' }}>
-                            <div>
-                              <label htmlFor="taskroutin-3" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Título da Tarefa
-                              </label>
+                            <Field label="Título da Tarefa">
                               <input id="taskroutin-3"
                                 type="text"
                                 value={tpl.title}
                                 onChange={(e) => handleUpdateTemplate(idx, { title: e.target.value })}
                                 placeholder="Ex: Check diário de campanhas"
                                 required
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 10px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               />
-                            </div>
+                            </Field>
 
-                            <div>
-                              <label htmlFor="taskroutin-4" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Área
-                              </label>
+                            <Field label="Área">
                               <select id="taskroutin-4"
                                 value={tpl.area}
                                 onChange={(e) => handleUpdateTemplate(idx, { area: e.target.value as TaskArea })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 {Object.entries(AREA_CONFIG).map(([k, conf]) => (
                                   <option key={k} value={k}>
@@ -715,24 +672,13 @@ export function TaskRoutinesModal({
                                   </option>
                                 ))}
                               </select>
-                            </div>
+                            </Field>
 
-                            <div>
-                              <label htmlFor="taskroutin-5" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Prioridade
-                              </label>
+                            <Field label="Prioridade">
                               <select id="taskroutin-5"
                                 value={tpl.priority}
                                 onChange={(e) => handleUpdateTemplate(idx, { priority: e.target.value as TaskPriority })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 {Object.entries(PRIORITY_CONFIG).map(([k, conf]) => (
                                   <option key={k} value={k}>
@@ -740,15 +686,12 @@ export function TaskRoutinesModal({
                                   </option>
                                 ))}
                               </select>
-                            </div>
+                            </Field>
                           </div>
 
                           {/* Recurrence frequency & day */}
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                            <div>
-                              <label htmlFor="taskroutin-6" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Frequência
-                              </label>
+                            <Field label="Frequência">
                               <select id="taskroutin-6"
                                 value={tpl.frequency}
                                 onChange={(e) =>
@@ -756,39 +699,20 @@ export function TaskRoutinesModal({
                                     frequency: e.target.value as TaskRecurrenceFrequency,
                                   })
                                 }
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 <option value="WEEKLY">Toda semana</option>
                                 <option value="BIWEEKLY">A cada 15 dias</option>
                                 <option value="MONTHLY">Todo mês</option>
                               </select>
-                            </div>
+                            </Field>
 
                             {tpl.frequency !== 'MONTHLY' ? (
-                              <div>
-                                <label htmlFor="taskroutin-7" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                  Dia da Semana
-                                </label>
+                              <Field label="Dia da Semana">
                                 <select id="taskroutin-7"
                                   value={tpl.weekday !== undefined ? tpl.weekday : 1}
                                   onChange={(e) => handleUpdateTemplate(idx, { weekday: Number(e.target.value) })}
-                                  style={{
-                                    width: '100%',
-                                    background: '#040711',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderRadius: '6px',
-                                    padding: '6px 8px',
-                                    color: 'var(--white)',
-                                    fontSize: '0.8rem',
-                                  }}
+                                  className="gfb-input"
                                 >
                                   {weekdays.map((w) => (
                                     <option key={w.val} value={w.val}>
@@ -796,12 +720,9 @@ export function TaskRoutinesModal({
                                     </option>
                                   ))}
                                 </select>
-                              </div>
+                              </Field>
                             ) : (
-                              <div>
-                                <label htmlFor="taskroutin-8" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                  Dia do Mês (1-31)
-                                </label>
+                              <Field label="Dia do Mês (1-31)">
                                 <input id="taskroutin-8"
                                   type="number"
                                   min={1}
@@ -810,73 +731,36 @@ export function TaskRoutinesModal({
                                   onChange={(e) =>
                                     handleUpdateTemplate(idx, { dayOfMonth: Math.max(1, Math.min(31, Number(e.target.value))) })
                                   }
-                                  style={{
-                                    width: '100%',
-                                    background: '#040711',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderRadius: '6px',
-                                    padding: '6px 8px',
-                                    color: 'var(--white)',
-                                    fontSize: '0.8rem',
-                                  }}
+                                  className="gfb-input"
                                 />
-                              </div>
+                              </Field>
                             )}
 
-                            <div>
-                              <label htmlFor="taskroutin-9" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Visibilidade Padrão
-                              </label>
+                            <Field label="Visibilidade Padrão">
                               <select id="taskroutin-9"
                                 value={tpl.visibility}
                                 onChange={(e) => handleUpdateTemplate(idx, { visibility: e.target.value as any })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 <option value="INTERNAL">🔒 Interna</option>
                                 <option value="CLIENT">👥 Visível ao Cliente</option>
                               </select>
-                            </div>
+                            </Field>
                           </div>
 
                           {/* Descrição (vai para a tarefa gerada) */}
-                          <div>
-                            <label htmlFor="taskroutin-10" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                              Descrição da Tarefa (Markdown)
-                            </label>
+                          <Field label="Descrição da Tarefa (Markdown)">
                             <textarea id="taskroutin-10"
                               rows={2}
                               value={tpl.descriptionMarkdown || ''}
                               onChange={(e) => handleUpdateTemplate(idx, { descriptionMarkdown: e.target.value })}
                               placeholder="Instruções que aparecerão na tarefa gerada"
-                              style={{
-                                width: '100%',
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                                borderRadius: '6px',
-                                padding: '6px 10px',
-                                color: 'var(--white)',
-                                fontSize: '0.78rem',
-                                resize: 'vertical',
-                              }}
+                              className="gfb-input" style={{ resize: 'vertical' }}
                             />
-                          </div>
+                          </Field>
 
                           {/* Default checklists: um item por linha */}
-                          <div>
-                            <label
-                              htmlFor={`tpl-checklist-${tpl.id || idx}`}
-                              style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}
-                            >
-                              Itens de Checklist Padrão (um por linha)
-                            </label>
+                          <Field label="Itens de Checklist Padrão (um por linha)">
                             <textarea
                               id={`tpl-checklist-${tpl.id || idx}`}
                               rows={3}
@@ -890,18 +774,9 @@ export function TaskRoutinesModal({
                                 setChecklistDrafts((prev) => ({ ...prev, [tpl.id]: value }));
                               }}
                               placeholder={'Ex:\nVerificar saldo\nAjustar lances\nChecar criativos'}
-                              style={{
-                                width: '100%',
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                                borderRadius: '6px',
-                                padding: '6px 10px',
-                                color: 'var(--white)',
-                                fontSize: '0.78rem',
-                                resize: 'vertical',
-                              }}
+                              className="gfb-input" style={{ resize: 'vertical' }}
                             />
-                          </div>
+                          </Field>
                         </div>
                       ))}
                     </div>
@@ -941,7 +816,7 @@ export function TaskRoutinesModal({
                 <div style={{ flex: 1 }}>
                   <label
                     htmlFor="routine-target-select"
-                    style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}
+                    className="gfb-field__label"
                   >
                     {allowAgencyTarget ? 'Selecione a Agência ou um Cliente:' : 'Selecione o Cliente para Gerenciar Rotinas:'}
                   </label>
@@ -949,17 +824,7 @@ export function TaskRoutinesModal({
                     id="routine-target-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(e.target.value)}
-                    style={{
-                      width: '100%',
-                      maxWidth: '360px',
-                      background: '#040711',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.88rem',
-                      fontWeight: 600,
-                    }}
+                    className="gfb-input" style={{ maxWidth: '360px', fontWeight: 600 }}
                   >
                     {allowAgencyTarget && <option value={AGENCY_TARGET}>Agência (interna)</option>}
                     {!allowAgencyTarget && clients.length === 0 && <option value="">Nenhum cliente disponível</option>}
@@ -1075,14 +940,6 @@ export function TaskRoutinesModal({
                               onChange={(e) => {
                                 const value = e.target.value;
                                 setActivationAssignee((prev) => ({ ...prev, [rtn.id]: value }));
-                              }}
-                              style={{
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.12)',
-                                borderRadius: '6px',
-                                padding: '5px 8px',
-                                color: 'var(--white)',
-                                fontSize: '0.76rem',
                               }}
                             >
                               <option value="">Sem responsável</option>

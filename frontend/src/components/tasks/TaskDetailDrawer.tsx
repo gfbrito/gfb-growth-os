@@ -859,16 +859,7 @@ export function TaskDetailDrawer({
                     placeholder="Descreva detalhadamente o ajuste necessário..."
                     required
                     autoFocus
-                    style={{
-                      width: '100%',
-                      background: '#040711',
-                      border: '1px solid rgba(234, 179, 8, 0.5)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.82rem',
-                      outline: 'none',
-                    }}
+                    className="gfb-input"
                   />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                     <Button
@@ -1134,16 +1125,7 @@ export function TaskDetailDrawer({
                             }
                           }}
                           autoFocus
-                          style={{
-                            background: '#040711',
-                            border: '1px solid var(--accent-cyan)',
-                            borderRadius: '4px',
-                            color: 'var(--white)',
-                            fontSize: '0.82rem',
-                            padding: '3px 6px',
-                            width: '100%',
-                            outline: 'none',
-                          }}
+                          className="gfb-input"
                         />
                       ) : (
                         <span tabIndex={0} onKeyDown={activateOnKey} role="button"
@@ -1234,16 +1216,7 @@ export function TaskDetailDrawer({
                     value={newChecklistTitle}
                     onChange={(e) => setNewChecklistTitle(e.target.value)}
                     placeholder="Adicionar item ao checklist..."
-                    style={{
-                      flex: 1,
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '7px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.8rem',
-                      outline: 'none',
-                    }}
+                    style={{ flex: 1 }}
                   />
                   <Button
                     type="submit"
@@ -1317,30 +1290,12 @@ export function TaskDetailDrawer({
                   placeholder="Título do link (ex: Briefing no Google Docs)"
                   value={attachmentTitle}
                   onChange={(e) => setAttachmentTitle(e.target.value)}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '6px',
-                    padding: '7px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                    outline: 'none',
-                  }}
                 />
                 <input
                   type="url"
                   placeholder="URL (deve iniciar com https:// ou http://)"
                   value={attachmentUrl}
                   onChange={(e) => setAttachmentUrl(e.target.value)}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '6px',
-                    padding: '7px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                    outline: 'none',
-                  }}
                 />
                 {attachmentError && (
                   <div style={{ color: '#EF4444', fontSize: '0.72rem' }}>{attachmentError}</div>
@@ -1467,17 +1422,7 @@ export function TaskDetailDrawer({
                 value={newCommentBody}
                 onChange={(e) => setNewCommentBody(e.target.value)}
                 placeholder="Escreva um comentário..."
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.82rem',
-                  outline: 'none',
-                  resize: 'vertical',
-                }}
+                className="gfb-input" style={{ resize: 'vertical' }}
               />
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

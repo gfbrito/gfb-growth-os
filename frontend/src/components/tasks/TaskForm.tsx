@@ -17,6 +17,7 @@ import {
 import { fetchAssignableUsers } from './taskApi';
 import { Modal } from '../organic/ui/Modal';
 import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 interface TaskFormProps {
   isOpen: boolean;
@@ -233,10 +234,7 @@ export function TaskForm({
           )}
 
           {/* Title Input */}
-          <div>
-            <label htmlFor="taskform-1" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Título da Tarefa * ({title.length}/140)
-            </label>
+          <Field label={<>Título da Tarefa * ({title.length}/140)</>}>
             <input id="taskform-1"
               type="text"
               value={title}
@@ -244,38 +242,17 @@ export function TaskForm({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ex: Blindagem do CAPI v3.0 e validação de tokens"
               required
-              style={{
-                width: '100%',
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                color: 'var(--white)',
-                fontSize: '0.88rem',
-                outline: 'none',
-              }}
+              className="gfb-input"
             />
-          </div>
+          </Field>
 
           {/* Client Select (Agency Scope only) */}
           {isAgencyScope && (
-            <div>
-              <label htmlFor="taskform-2" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Cliente Vinculado
-              </label>
+            <Field label="Cliente Vinculado">
               <select id="taskform-2"
                 value={clientId || ''}
                 onChange={(e) => setClientId(e.target.value ? e.target.value : null)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input"
               >
                 <option value="">Interna (sem cliente)</option>
                 {clients.map((c) => (
@@ -284,29 +261,17 @@ export function TaskForm({
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
           )}
 
           {/* Assignee & Priority Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
-              <div>
-                <label htmlFor="taskform-3" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  Responsável
-                </label>
+              <Field label="Responsável">
                 <select id="taskform-3"
                   value={assignedUserId || ''}
                   onChange={(e) => setAssignedUserId(e.target.value ? e.target.value : null)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.04)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                    outline: 'none',
-                  }}
+                  className="gfb-input"
                 >
                   <option value="">Sem responsável</option>
                   {assignedUserId && !assignableUsers.some((u) => u.id === assignedUserId) && (
@@ -318,26 +283,14 @@ export function TaskForm({
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
             )}
 
-            <div>
-              <label htmlFor="taskform-4" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Prioridade
-              </label>
+            <Field label="Prioridade">
               <select id="taskform-4"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input"
               >
                 {(Object.keys(PRIORITY_CONFIG) as TaskPriority[]).map((p) => (
                   <option key={p} value={p}>
@@ -345,53 +298,29 @@ export function TaskForm({
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
           </div>
 
           {/* Tipo, Área, Visibilidade & Prazo Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
-            <div>
-              <label htmlFor="taskform-5" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Tipo da Tarefa
-              </label>
+            <Field label="Tipo da Tarefa">
               <select id="taskform-5"
                 value={kind}
                 onChange={(e) => setKind(e.target.value as TaskKind)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input"
               >
                 <option value="PROJECT">Projeto (Pontual)</option>
                 <option value="RECURRING">Recorrente (Rotina)</option>
               </select>
-            </div>
+            </Field>
             )}
 
-            <div>
-              <label htmlFor="taskform-6" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Área de Atuação
-              </label>
+            <Field label="Área de Atuação">
               <select id="taskform-6"
                 value={area}
                 onChange={(e) => setArea(e.target.value as TaskArea)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input"
               >
                 {(Object.keys(AREA_CONFIG) as TaskArea[]).map((a) => (
                   <option key={a} value={a}>
@@ -399,7 +328,7 @@ export function TaskForm({
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
           </div>
 
           {/* Configuração de Recorrência (spec 9.1: Frequência, Dia da semana ou Dia do mês) */}
@@ -415,48 +344,24 @@ export function TaskForm({
                 gap: '12px',
               }}
             >
-              <div>
-                <label htmlFor="taskform-7" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
-                  Frequência da Recorrência
-                </label>
+              <Field label="Frequência da Recorrência">
                 <select id="taskform-7"
                   value={frequency}
                   onChange={(e) => setFrequency(e.target.value as RecurrenceFrequency)}
-                  style={{
-                    width: '100%',
-                    background: '#040711',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.82rem',
-                    outline: 'none',
-                  }}
+                  className="gfb-input"
                 >
                   <option value="WEEKLY">Semanal</option>
                   <option value="BIWEEKLY">Quinzenal</option>
                   <option value="MONTHLY">Mensal</option>
                 </select>
-              </div>
+              </Field>
 
               {frequency !== 'MONTHLY' ? (
-                <div>
-                  <label htmlFor="taskform-8" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
-                    Dia da Semana
-                  </label>
+                <Field label="Dia da Semana">
                   <select id="taskform-8"
                     value={weekday}
                     onChange={(e) => setWeekday(Number(e.target.value))}
-                    style={{
-                      width: '100%',
-                      background: '#040711',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.82rem',
-                      outline: 'none',
-                    }}
+                    className="gfb-input"
                   >
                     <option value={1}>Segunda-feira</option>
                     <option value={2}>Terça-feira</option>
@@ -466,30 +371,18 @@ export function TaskForm({
                     <option value={6}>Sábado</option>
                     <option value={0}>Domingo</option>
                   </select>
-                </div>
+                </Field>
               ) : (
-                <div>
-                  <label htmlFor="taskform-9" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-cyan)', marginBottom: '6px' }}>
-                    Dia do Mês (1 a 31)
-                  </label>
+                <Field label="Dia do Mês (1 a 31)">
                   <input id="taskform-9"
                     type="number"
                     min={1}
                     max={31}
                     value={dayOfMonth}
                     onChange={(e) => setDayOfMonth(Math.max(1, Math.min(31, Number(e.target.value))))}
-                    style={{
-                      width: '100%',
-                      background: '#040711',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.82rem',
-                      outline: 'none',
-                    }}
+                    className="gfb-input"
                   />
-                </div>
+                </Field>
               )}
             </div>
           )}
@@ -535,104 +428,52 @@ export function TaskForm({
 
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
-              <div>
-                <label htmlFor="taskform-10" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                  Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: '0.7rem' }}>(Travada em Interna)</span>}
-                </label>
+              <Field label={<>Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: '0.7rem' }}>(Travada em Interna)</span>}</>}>
                 <select id="taskform-10"
                   value={!clientId ? 'INTERNAL' : visibility}
                   disabled={!clientId}
                   onChange={(e) => setVisibility(e.target.value as TaskVisibility)}
-                  style={{
-                    width: '100%',
-                    background: !clientId ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.04)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    color: !clientId ? 'var(--text-dim)' : 'var(--white)',
-                    fontSize: '0.85rem',
-                    outline: 'none',
-                    cursor: !clientId ? 'not-allowed' : 'pointer',
-                  }}
+                  className="gfb-input" style={{ background: !clientId ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.04)', color: !clientId ? 'var(--text-dim)' : 'var(--white)', cursor: !clientId ? 'not-allowed' : 'pointer' }}
                 >
                   <option value="INTERNAL">Interna (só agência)</option>
                   <option value="CLIENT">Visível ao cliente</option>
                 </select>
-              </div>
+              </Field>
             )}
 
-            <div>
-              <label htmlFor="taskform-11" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Prazo Final
-              </label>
+            <Field label="Prazo Final">
               <input id="taskform-11"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '8px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input"
               />
-            </div>
+            </Field>
           </div>
 
           {/* Description Markdown */}
-          <div>
-            <label htmlFor="taskform-12" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Descrição e Instruções (Markdown)
-            </label>
+          <Field label="Descrição e Instruções (Markdown)">
             <textarea id="taskform-12"
               rows={4}
               value={descriptionMarkdown}
               onChange={(e) => setDescriptionMarkdown(e.target.value)}
               placeholder="Instruções da tarefa, links de apoio ou critérios de validação..."
-              style={{
-                width: '100%',
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-                outline: 'none',
-                resize: 'vertical',
-                lineHeight: 1.5,
-              }}
+              className="gfb-input" style={{ resize: 'vertical', lineHeight: 1.5 }}
             />
-          </div>
+          </Field>
 
           {/* Time Estimate (só aparece se apontamento de tempo estiver ligado) */}
           {timeTrackingEnabled && (
-            <div>
-              <label htmlFor="taskform-13" style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-                Estimativa de Tempo (Minutos)
-              </label>
+            <Field label="Estimativa de Tempo (Minutos)">
               <input id="taskform-13"
                 type="number"
                 min={0}
                 step={15}
                 value={timeEstimateMinutes}
                 onChange={(e) => setTimeEstimateMinutes(Number(e.target.value))}
-                style={{
-                  width: '100%',
-                  maxWidth: '160px',
-                  background: 'rgba(255, 255, 255, 0.04)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
-                  padding: '8px 12px',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  outline: 'none',
-                }}
+                className="gfb-input" style={{ maxWidth: '160px' }}
               />
-            </div>
+            </Field>
           )}
 
           {/* Form Actions */}

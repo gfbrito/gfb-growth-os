@@ -680,16 +680,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar tarefas..."
-              style={{
-                width: '100%',
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '6px 12px 6px 30px',
-                color: 'var(--white)',
-                fontSize: '0.8rem',
-                outline: 'none',
-              }}
+              className="gfb-input" style={{ paddingLeft: '30px' }}
             />
           </div>
         </div>
@@ -701,16 +692,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             <select
               value={filterClient}
               onChange={(e) => setFilterClient(e.target.value)}
-              style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                color: 'var(--white)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
-                outline: 'none',
-              }}
+              style={{ cursor: 'pointer' }}
             >
               <option value="ALL">Todos os Clientes</option>
               <option value="internal">Somente Internas (Agência)</option>
@@ -726,16 +708,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <select
             value={filterKind}
             onChange={(e) => setFilterKind(e.target.value)}
-            style={{
-              background: 'rgba(255, 255, 255, 0.04)',
-              color: 'var(--white)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              fontSize: '0.75rem',
-              cursor: 'pointer',
-              outline: 'none',
-            }}
+            style={{ cursor: 'pointer' }}
           >
             <option value="ALL">Todos os Tipos</option>
             <option value="PROJECT">Projeto</option>
@@ -746,16 +719,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <select
             value={filterArea}
             onChange={(e) => setFilterArea(e.target.value)}
-            style={{
-              background: 'rgba(255, 255, 255, 0.04)',
-              color: 'var(--white)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              fontSize: '0.75rem',
-              cursor: 'pointer',
-              outline: 'none',
-            }}
+            style={{ cursor: 'pointer' }}
           >
             <option value="ALL">Todas as Áreas</option>
             {(Object.keys(AREA_CONFIG) as TaskArea[]).map((a) => (
@@ -770,16 +734,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             <select
               value={filterAssignee}
               onChange={(e) => setFilterAssignee(e.target.value)}
-              style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                color: 'var(--white)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
-                outline: 'none',
-              }}
+              style={{ cursor: 'pointer' }}
             >
               <option value="ALL">Todos os Responsáveis</option>
               {assignableUsers.map((u) => (
@@ -794,16 +749,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <select
             value={filterPriority}
             onChange={(e) => setFilterPriority(e.target.value)}
-            style={{
-              background: 'rgba(255, 255, 255, 0.04)',
-              color: 'var(--white)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              fontSize: '0.75rem',
-              cursor: 'pointer',
-              outline: 'none',
-            }}
+            style={{ cursor: 'pointer' }}
           >
             <option value="ALL">Todas as Prioridades</option>
             {(Object.keys(PRIORITY_CONFIG) as TaskPriority[]).map((p) => (
@@ -817,16 +763,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            style={{
-              background: 'rgba(255, 255, 255, 0.04)',
-              color: 'var(--white)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              fontSize: '0.75rem',
-              cursor: 'pointer',
-              outline: 'none',
-            }}
+            style={{ cursor: 'pointer' }}
           >
             <option value="ALL">Todos os Status</option>
             {(Object.keys(STATUS_CONFIG) as TaskStatus[]).map((s) => (
@@ -865,17 +802,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               <select
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value as any)}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  color: 'var(--accent-cyan)',
-                  fontWeight: 600,
-                  border: '1px solid var(--accent-cyan)',
-                  borderRadius: '8px',
-                  padding: '6px 10px',
-                  fontSize: '0.75rem',
-                  cursor: 'pointer',
-                  outline: 'none',
-                }}
+                style={{ fontWeight: 600, cursor: 'pointer' }}
               >
                 <option value="CLIENT">Por Cliente (padrão)</option>
                 <option value="ASSIGNEE">Por Responsável</option>
