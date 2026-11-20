@@ -5,6 +5,7 @@ import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
+import { participantTransition } from "./launch.participants.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -838,46 +839,34 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
 
 export async function enrichLeads(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id },
-    select: { id: true, phone: true },
-  });
-
-  // Busca os leads do CRM do mesmo cliente em lote (primeiro lead por telefone)
-  const phones = [...new Set(participants.map((p) => p.phone))];
-  const crmLeads =
-    phones.length > 0
-      ? await prisma.lead.findMany({
-          where: { clientId: launch.clientId, phone: { in: phones } },
-          select: { id: true, name: true, phone: true },
-        })
-      : [];
-  const leadByPhone = new Map<string, { id: string; name: string }>();
-  for (const l of crmLeads) if (!leadByPhone.has(l.phone)) leadByPhone.set(l.phone, l);
-
-  const updates = participants
-    .filter((p) => leadByPhone.has(p.phone))
-    .map((p) => {
-      const crmLead = leadByPhone.get(p.phone)!;
-      return prisma.launchParticipant.update({
-        where: { id: p.id },
-        data: { crmLeadId: crmLead.id, name: crmLead.name },
-      });
-    });
-  if (updates.length > 0) await prisma.$transaction(updates);
-  const enrichedCount = updates.length;
+  // Um único UPDATE ... FROM: casa o telefone do participante com o lead do CRM do mesmo cliente
+  // pelos dígitos do telefone (E.164 do CRM × só dígitos do webhook), primeiro lead por id — sem carregar nada na memória nem N updates numa transação.
+  const [enrichedCount, totalCount] = await Promise.all([
+    prisma.$executeRaw`
+      UPDATE launch_participants p
+         SET crm_lead_id = l.id, name = l.name
+        FROM (SELECT DISTINCT ON (digits) id, name, digits
+                FROM (SELECT id, name, regexp_replace(phone, '\\D', '', 'g') AS digits
+                        FROM leads WHERE client_id = ${launch.clientId}) x
+               WHERE length(digits) >= 10
+               ORDER BY digits, id) l
+       WHERE p.launch_id = ${id}
+         AND l.digits = regexp_replace(p.phone, '\\D', '', 'g')`,
+    prisma.launchParticipant.count({ where: { launchId: id } }),
+  ]);
 
   res.json({
     success: true,
     enrichedCount,
-    totalCount: participants.length,
-    message: `${enrichedCount} de ${participants.length} leads vinculados ao CRM com sucesso!`,
+    matchedCount: enrichedCount,
+    totalCount,
+    message: `${enrichedCount} de ${totalCount} leads vinculados ao CRM com sucesso!`,
   });
 }
 
@@ -1476,76 +1465,68 @@ export async function toggleGroupStatus(req: Request, res: Response): Promise<vo
   res.json({ success: true, group: updated });
 }
 
+/**
+ * Webhook público de entrada/saída em grupo (aberto só com launch_webhooks em PUBLIC_INGEST_ENABLED).
+ * Idempotente (participantTransition) e sem devolver dados: a resposta é sempre { ok: true }.
+ */
 export async function handleGroupParticipantWebhook(req: Request, res: Response): Promise<void> {
-  const { groupId, phone, name, action } = req.body;
-  if (!groupId || !phone) {
-    res.status(400).json({ error: "groupId e phone são obrigatórios" });
+  const { groupId, name } = req.body ?? {};
+  const action: "join" | "leave" = req.body?.action === "leave" ? "leave" : "join";
+  const phone = String(req.body?.phone ?? "").replace(/\D/g, "");
+  if (!groupId || typeof groupId !== "string" || phone.length < 10 || phone.length > 15) {
+    res.status(400).json({ ok: false, error: "groupId e phone são obrigatórios" });
     return;
   }
 
-  const existingGroup = await prisma.launchGroup.findUnique({ where: { id: String(groupId) } });
-  if (!existingGroup) {
-    res.status(404).json({ error: "Grupo não encontrado" });
+  const group = await prisma.launchGroup.findUnique({ where: { id: groupId }, select: { launchId: true } });
+  if (!group) {
+    res.json({ ok: true }); // não revela se o grupo existe
     return;
   }
-  const launchId = existingGroup.launchId;
+  const launchId = group.launchId;
 
-  // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante.
-  // memberCount é ajustado com UPDATE atômico (sem read-modify-write).
-  const result = await prisma.$transaction(async (tx) => {
+  // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante
+  await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-participant:${launchId}:${phone}`);
+    const current = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
+    const t = participantTransition(current, groupId, action);
+    if (!t.next) return;
+    const now = nowIso();
 
-    let participant = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
-
-    if (action === "leave") {
-      if (participant) {
-        participant = await tx.launchParticipant.update({
-          where: { id: participant.id },
-          data: {
-            status: "LEFT",
-            leftAt: nowIso(),
-            groupIds: participant.groupIds.filter((gid) => gid !== groupId),
-          },
-        });
-      }
-      await tx.$executeRaw`
-        UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
+    if (t.create) {
+      await tx.launchParticipant.create({
+        data: {
+          id: genId("part"),
+          launchId,
+          phone,
+          name: typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : null,
+          groupIds: t.next.groupIds,
+          status: "ACTIVE",
+          engagementScore: 50,
+          classification: "WARM",
+          joinedAt: now,
+        },
+      });
     } else {
-      // join
-      if (!participant) {
-        participant = await tx.launchParticipant.create({
-          data: {
-            id: genId("part"),
-            launchId,
-            phone,
-            name: name || null,
-            groupIds: [groupId],
-            status: "ACTIVE",
-            engagementScore: 50,
-            classification: "WARM",
-            joinedAt: nowIso(),
-          },
-        });
-      } else {
-        participant = await tx.launchParticipant.update({
-          where: { id: participant.id },
-          data: {
-            status: "ACTIVE",
-            leftAt: null,
-            groupIds: participant.groupIds.includes(groupId)
-              ? participant.groupIds
-              : [...participant.groupIds, groupId],
-          },
-        });
-      }
+      // leftAt fica como histórico da última saída (reentrada não apaga)
+      await tx.launchParticipant.update({
+        where: { id: current!.id },
+        data: {
+          groupIds: t.next.groupIds,
+          status: t.next.status,
+          ...(t.next.status === "LEFT" ? { leftAt: now } : {}),
+        },
+      });
+    }
+    if (t.counterDelta === 1) {
       await tx.$executeRaw`
         UPDATE launch_groups SET member_count = LEAST(max_members, member_count + 1) WHERE id = ${groupId}`;
+    } else if (t.counterDelta === -1) {
+      await tx.$executeRaw`
+        UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
     }
-
-    const group = await tx.launchGroup.findUnique({ where: { id: groupId } });
     await refreshLaunchCounters(launchId, tx);
-    return { participant, group };
   });
 
-  res.json({ success: true, participant: result.participant, group: result.group });
+  res.json({ ok: true });
 }
