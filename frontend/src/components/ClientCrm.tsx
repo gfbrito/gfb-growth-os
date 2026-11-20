@@ -60,6 +60,8 @@ import { activateOnKey } from './ui/clickable';
 import { DialogBehavior } from './ui/DialogBehavior';
 import { CrmBroadcasts } from './crm/CrmBroadcasts';
 import { CrmSettingsTab } from './crm/CrmSettingsTab';
+import { CrmNotificationsTab } from './crm/CrmNotificationsTab';
+import { useCrmNotifications } from './crm/useCrmNotifications';
 import { useCrmSettings } from './crm/useCrmSettings';
 import type { ClientCrmProps, CrmDataScope } from './crm/types';
 import { subTabTitles } from './crm/subTabTitles';
@@ -99,6 +101,7 @@ function ClientCrmInner({
   };
   const scope: CrmDataScope = { clientId, currentTab, reloadKey, setLoadError, onLoadError };
 
+  const notificationsData = useCrmNotifications(scope);
   const settingsData = useCrmSettings(scope, isAttendant);
 
   // -------------------------------------------------------------
@@ -167,12 +170,6 @@ function ClientCrmInner({
   // -------------------------------------------------------------
   const [subscriptionsList, setSubscriptionsList] = useState<SubscriptionItem[]>([]);
   const [subMetrics, setSubMetrics] = useState({ totalActive: 0, mrr: 0, renewalDueCount: 0, expiredCount: 0 });
-
-  // -------------------------------------------------------------
-  // STATE: NOTIFICATIONS
-  // -------------------------------------------------------------
-  const [notificationsList, setNotificationsList] = useState<OperationalNotification[]>([]);
-  const [notifFilter, setNotifFilter] = useState<'ALL' | 'UNREAD' | 'CRITICAL'>('ALL');
 
   // -------------------------------------------------------------
   // STATE: CSV IMPORT WIZARD (4 Steps)
@@ -256,7 +253,6 @@ function ClientCrmInner({
           if (d.metrics) setSubMetrics(d.metrics);
         })
         .catch(onLoadError);
-    if (currentTab === 'notifications') getJson(`/api/crm/notifications?clientId=${enc}`, sig).then((d) => setNotificationsList(d.notifications || [])).catch(onLoadError);
     return () => ctrl.abort();
   }, [clientId, currentTab, reloadKey]);
 
@@ -629,21 +625,6 @@ function ClientCrmInner({
       return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString('pt-BR');
     } catch {
       return dateStr;
-    }
-  };
-
-  // -------------------------------------------------------------
-  // HANDLERS: NOTIFICAÇÕES
-  // -------------------------------------------------------------
-  const handleMarkNotificationRead = async (id: string) => {
-    try {
-      const res = await fetch(`/api/crm/notifications/${id}/read`, { method: 'PATCH' });
-      if (!res.ok) return;
-      setNotificationsList(
-        notificationsList.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-    } catch (err) {
-      console.error(err);
     }
   };
 
@@ -2768,77 +2749,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 10: NOTIFICAÇÕES & PENDÊNCIAS */}
       {/* ======================================================== */}
-      {currentTab === 'notifications' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              {[
-                { id: 'ALL', label: 'Todas as Notificações' },
-                { id: 'UNREAD', label: 'Não Lidas' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setNotifFilter(f.id as any)}
-                  className={notifFilter === f.id ? 'btn btn-primary' : 'btn btn-secondary'}
-                  style={{ padding: '6px 12px', fontSize: '0.75rem' }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {notificationsList
-              .filter((n) => (notifFilter === 'UNREAD' ? !n.isRead : true))
-              .map((n) => (
-                <div
-                  key={n.id}
-                  className="glass-panel"
-                  style={{
-                    padding: '16px 20px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    borderLeft: `3px solid ${n.severity === 'CRITICAL' ? 'var(--accent-rose)' : n.severity === 'WARNING' ? 'var(--accent-amber)' : 'var(--accent-cyan)'}`,
-                    background: n.isRead ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <Bell size={18} color={n.severity === 'WARNING' ? 'var(--accent-amber)' : 'var(--accent-cyan)'} />
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '0.88rem', color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {n.title}
-                        {!n.isRead && <span className="badge badge-rose" style={{ fontSize: '0.62rem' }}>Nova</span>}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '2px' }}>{n.message}</div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
-                      {new Date(n.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    {!n.isRead && (
-                      <button
-                        onClick={() => handleMarkNotificationRead(n.id)}
-                        className="btn btn-secondary"
-                        style={{ padding: '4px 10px', fontSize: '0.72rem' }}
-                      >
-                        Marcar como Lida
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            {notificationsList.length === 0 && (
-              <div className="glass-panel" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)' }}>
-                Nenhuma notificação operacional pendente.
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {currentTab === 'notifications' && <CrmNotificationsTab notifications={notificationsData} />}
 
       {/* ======================================================== */}
       {/* SUB-TAB 11: CONFIGURAÇÕES DO CRM */}
