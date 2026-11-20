@@ -83,7 +83,7 @@ export function TaskCard({
           {task.isOverdue && (
             <span
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 700,
                 color: 'var(--white)',
                 background: '#F43F5E',
@@ -100,7 +100,7 @@ export function TaskCard({
           {areaInfo && (
             <span
               style={{
-                fontSize: '0.68rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 700,
                 color: 'var(--text-muted)',
                 background: 'rgba(255, 255, 255, 0.05)',
@@ -119,7 +119,7 @@ export function TaskCard({
           {isAgencyRole && task.visibility === 'INTERNAL' && (
             <span
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 color: '#CBD5E1',
                 background: 'rgba(100, 116, 139, 0.2)',
                 border: '1px solid rgba(100, 116, 139, 0.3)',
@@ -135,7 +135,7 @@ export function TaskCard({
             <span
               title="Tarefa recorrente (série)"
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 600,
                 color: '#38BDF8',
                 background: 'rgba(56, 189, 248, 0.12)',
@@ -154,7 +154,7 @@ export function TaskCard({
 
         <span
           style={{
-            fontSize: '0.68rem',
+            fontSize: 'var(--fs-xs)',
             fontWeight: 700,
             color: priorityInfo.color,
             background: `${priorityInfo.color}18`,
@@ -168,7 +168,7 @@ export function TaskCard({
       </div>
 
       {/* Task Title */}
-      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+      <div style={{ fontWeight: 700, fontSize: 'var(--fs-base)', color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
         {task.title}
       </div>
 
@@ -176,7 +176,7 @@ export function TaskCard({
       {task.status === 'WAITING' && task.waitingReason && (
         <div
           style={{
-            fontSize: '0.72rem',
+            fontSize: 'var(--fs-xs)',
             color: '#F59E0B',
             background: 'rgba(245, 158, 11, 0.1)',
             border: '1px solid rgba(245, 158, 11, 0.25)',
@@ -194,7 +194,7 @@ export function TaskCard({
 
       {/* Client indicator in Agency Scope */}
       {isAgencyScope && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.72rem', color: 'var(--accent-cyan)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)' }}>
           <Building2 size={12} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {task.clientName || 'Interna (Agência)'}
@@ -210,7 +210,7 @@ export function TaskCard({
           alignItems: 'center',
           paddingTop: '8px',
           borderTop: '1px solid rgba(255, 255, 255, 0.04)',
-          fontSize: '0.72rem',
+          fontSize: 'var(--fs-xs)',
           color: 'var(--text-dim)',
         }}
       >
@@ -275,7 +275,7 @@ export function TaskCard({
                 background: 'rgba(56, 189, 248, 0.15)',
                 border: '1px solid rgba(56, 189, 248, 0.4)',
                 color: '#38BDF8',
-                fontSize: '0.6rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 800,
               }}
             >

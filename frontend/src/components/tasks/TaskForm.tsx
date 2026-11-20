@@ -222,7 +222,7 @@ export function TaskForm({
                 padding: '10px 14px',
                 borderRadius: '8px',
                 color: '#EF4444',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -400,10 +400,10 @@ export function TaskForm({
                 gap: '8px',
               }}
             >
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#FCD34D' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: '#FCD34D' }}>
                 Esta tarefa faz parte de uma série recorrente. Como deseja salvar?
               </div>
-              <div style={{ display: 'flex', gap: '16px', fontSize: '0.78rem', color: 'var(--white)' }}>
+              <div style={{ display: 'flex', gap: '16px', fontSize: 'var(--fs-sm)', color: 'var(--white)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
                     type="radio"
@@ -428,7 +428,7 @@ export function TaskForm({
 
           <div style={{ display: 'grid', gridTemplateColumns: isAgencyRole ? '1fr 1fr' : '1fr', gap: '14px' }}>
             {isAgencyRole && (
-              <Field label={<>Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: '0.7rem' }}>(Travada em Interna)</span>}</>}>
+              <Field label={<>Visibilidade {!clientId && <span style={{ color: 'var(--accent-amber)', fontSize: 'var(--fs-xs)' }}>(Travada em Interna)</span>}</>}>
                 <select id="taskform-10"
                   value={!clientId ? 'INTERNAL' : visibility}
                   disabled={!clientId}

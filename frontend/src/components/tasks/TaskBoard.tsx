@@ -402,7 +402,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
   if (isAttendant) {
     return (
       <div className="glass-panel" style={{ padding: '32px', textAlign: 'center' }}>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-base)' }}>
           🔒 O perfil de atendente não possui permissão para visualizar o quadro de tarefas.
         </p>
       </div>
@@ -427,7 +427,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             borderRadius: '10px',
             padding: '12px 16px',
             color: 'var(--white)',
-            fontSize: '0.82rem',
+            fontSize: 'var(--fs-md)',
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
@@ -461,15 +461,15 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>
+            <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)' }}>
               <CheckCircle2 size={11} />
               GESTÃO DE SPRINT
             </span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }} aria-live="polite">
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }} aria-live="polite">
               {loading ? 'Carregando tarefas…' : loadError ? 'Falha ao atualizar' : 'Sincronizado com o servidor'}
             </span>
           </div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>
+          <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>
             {isAgencyScope ? 'Quadro Geral de Tarefas' : `Tarefas • ${scope.clientName}`}
           </h2>
         </div>
@@ -489,7 +489,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                 borderRadius: '8px',
                 padding: '7px 12px',
                 color: timeTrackingEnabled ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                fontSize: '0.78rem',
+                fontSize: 'var(--fs-sm)',
                 fontWeight: 600,
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
@@ -546,8 +546,8 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para ver todas as tarefas abertas"
         >
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>Tarefas Abertas</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.open}</div>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>Tarefas Abertas</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.open}</div>
         </div>
 
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
@@ -566,10 +566,10 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas atrasadas"
         >
-          <div style={{ fontSize: '0.75rem', color: '#F43F5E', marginBottom: '4px', fontWeight: 700 }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: '#F43F5E', marginBottom: '4px', fontWeight: 700 }}>
             Atrasadas {filterOverdue && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : 'var(--white)' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: counts.overdue > 0 ? '#F43F5E' : 'var(--white)' }}>
             {counts.overdue}
           </div>
         </div>
@@ -590,10 +590,10 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas aguardando aprovação"
         >
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>
             Aguardando Aprovação {filterStatus === 'AWAITING_APPROVAL' && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.awaitingApproval}</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.awaitingApproval}</div>
         </div>
 
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
@@ -611,10 +611,10 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           }}
           title="Clique para filtrar tarefas que vencem hoje"
         >
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '4px' }}>
             Vencendo Hoje {filterDueToday && '✓'}
           </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--white)' }}>{counts.dueToday}</div>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>{counts.dueToday}</div>
         </div>
       </div>
 
@@ -639,7 +639,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               style={{
                 padding: '5px 10px',
                 borderRadius: '6px',
-                fontSize: '0.78rem',
+                fontSize: 'var(--fs-sm)',
                 fontWeight: 600,
                 border: 'none',
                 cursor: 'pointer',
@@ -657,7 +657,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               style={{
                 padding: '5px 10px',
                 borderRadius: '6px',
-                fontSize: '0.78rem',
+                fontSize: 'var(--fs-sm)',
                 fontWeight: 600,
                 border: 'none',
                 cursor: 'pointer',
@@ -783,7 +783,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               border: `1px solid ${filterOverdue ? '#F43F5E' : 'var(--border-subtle)'}`,
               borderRadius: '8px',
               padding: '6px 10px',
-              fontSize: '0.75rem',
+              fontSize: 'var(--fs-sm)',
               fontWeight: 600,
               cursor: 'pointer',
               display: 'flex',
@@ -798,7 +798,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           {/* Group By Selector (List View Only, spec 8.4) */}
           {viewMode === 'LIST' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '6px' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>Agrupar:</span>
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>Agrupar:</span>
               <select
                 value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value as any)}
@@ -822,7 +822,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
         >
           <AlertCircle size={22} color="#F43F5E" />
           <div style={{ color: 'var(--white)', fontWeight: 700 }}>Não foi possível carregar as tarefas</div>
-          <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>{loadError}</div>
+          <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>{loadError}</div>
           <Button onClick={() => loadData()} disabled={loading}>
             {loading ? 'Tentando…' : 'Tentar novamente'}
           </Button>
@@ -897,7 +897,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         background: colConfig.color,
                       }}
                     />
-                    <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--white)' }}>
+                    <span style={{ fontWeight: 700, fontSize: 'var(--fs-base)', color: 'var(--white)' }}>
                       {colConfig.label}
                     </span>
                   </div>
@@ -907,7 +907,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                       color: 'var(--text-dim)',
                       padding: '2px 8px',
                       borderRadius: '10px',
-                      fontSize: '0.72rem',
+                      fontSize: 'var(--fs-xs)',
                       fontWeight: 700,
                     }}
                   >
@@ -934,7 +934,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         padding: '28px 16px',
                         textAlign: 'center',
                         color: 'var(--text-dim)',
-                        fontSize: '0.78rem',
+                        fontSize: 'var(--fs-sm)',
                         border: '1px dashed rgba(255, 255, 255, 0.06)',
                         borderRadius: '10px',
                       }}
@@ -978,13 +978,13 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                       {isCollapsed ? <ChevronRight size={16} color="var(--text-dim)" /> : <ChevronDown size={16} color="var(--accent-cyan)" />}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         {groupBy === 'CLIENT' ? <Building2 size={14} color="var(--accent-cyan)" /> : <User size={14} color="var(--accent-cyan)" />}
-                        <span style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--white)' }}>
+                        <span style={{ fontWeight: 700, fontSize: 'var(--fs-base)', color: 'var(--white)' }}>
                           {groupName}
                         </span>
                       </div>
                       <span
                         style={{
-                          fontSize: '0.72rem',
+                          fontSize: 'var(--fs-xs)',
                           fontWeight: 700,
                           color: 'var(--accent-cyan)',
                           background: 'rgba(56, 189, 248, 0.1)',
@@ -995,7 +995,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                         {groupList.length} {groupList.length === 1 ? 'tarefa' : 'tarefas'}
                       </span>
                     </div>
-                    <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>
+                    <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                       {isCollapsed ? 'Clique para expandir' : 'Clique para recolher'}
                     </span>
                   </div>
@@ -1003,7 +1003,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                   {/* Group Table */}
                   {!isCollapsed && (
                     <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-md)', textAlign: 'left' }}>
 <caption className="sr-only">Tarefas</caption>
                         <thead>
                           <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
@@ -1054,7 +1054,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                       border: `1px solid ${colConfig.border}`,
                                       padding: '3px 8px',
                                       borderRadius: '6px',
-                                      fontSize: '0.72rem',
+                                      fontSize: 'var(--fs-xs)',
                                       fontWeight: 700,
                                     }}
                                   >
@@ -1071,7 +1071,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                                       background: `${priorityInfo.color}15`,
                                       padding: '2px 8px',
                                       borderRadius: '10px',
-                                      fontSize: '0.72rem',
+                                      fontSize: 'var(--fs-xs)',
                                       fontWeight: 700,
                                     }}
                                   >
@@ -1135,7 +1135,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           ) : (
             /* Non-grouped flat table */
             <div className="glass-panel" style={{ overflowX: 'auto', borderRadius: '12px' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-md)', textAlign: 'left' }}>
 <caption className="sr-only">Tarefas</caption>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
@@ -1184,7 +1184,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                               border: `1px solid ${colConfig.border}`,
                               padding: '3px 8px',
                               borderRadius: '6px',
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 700,
                             }}
                           >
@@ -1201,7 +1201,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                               background: `${priorityInfo.color}15`,
                               padding: '2px 8px',
                               borderRadius: '10px',
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 700,
                             }}
                           >

@@ -349,7 +349,7 @@ export function TaskRoutinesModal({
               borderBottom: '1px solid rgba(16, 185, 129, 0.3)',
               padding: '10px 24px',
               color: '#34D399',
-              fontSize: '0.82rem',
+              fontSize: 'var(--fs-md)',
               fontWeight: 600,
               display: 'flex',
               alignItems: 'center',
@@ -404,7 +404,7 @@ export function TaskRoutinesModal({
                       marginBottom: '16px',
                     }}
                   >
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                       Rotinas configuradas na agência ({routines.length}):
                     </div>
                     <Button
@@ -433,7 +433,7 @@ export function TaskRoutinesModal({
                     >
                       <Layers size={32} color="var(--text-dim)" style={{ marginBottom: '10px' }} />
                       <div style={{ color: 'var(--white)', fontWeight: 600 }}>Nenhuma rotina cadastrada</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                      <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: '4px' }}>
                         Crie pacotes de tarefas padrão para facilitar a ativação em novos clientes.
                       </div>
                     </div>
@@ -454,11 +454,11 @@ export function TaskRoutinesModal({
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                             <div>
-                              <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--white)' }}>
+                              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>
                                 {rtn.name}
                               </div>
                               {rtn.description && (
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', marginTop: '4px' }}>
                                   {rtn.description}
                                 </div>
                               )}
@@ -482,7 +482,7 @@ export function TaskRoutinesModal({
 
                           {/* Templates list */}
                           <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.06)', paddingTop: '10px' }}>
-                            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-dim)', marginBottom: '8px' }}>
+                            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--text-dim)', marginBottom: '8px' }}>
                               Tarefas-modelo incluídas ({rtn.templates?.length || 0}):
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -512,11 +512,11 @@ export function TaskRoutinesModal({
                                     }}
                                   >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)' }}>
+                                      <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--white)' }}>
                                         {tpl.title}
                                       </span>
                                       {areaInfo && (
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                                           {areaInfo.iconEmoji} {areaInfo.label}
                                         </span>
                                       )}
@@ -525,7 +525,7 @@ export function TaskRoutinesModal({
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                       <span
                                         style={{
-                                          fontSize: '0.68rem',
+                                          fontSize: 'var(--fs-xs)',
                                           color: prioInfo.color,
                                           background: `${prioInfo.color}15`,
                                           padding: '2px 6px',
@@ -537,7 +537,7 @@ export function TaskRoutinesModal({
                                       </span>
                                       <span
                                         style={{
-                                          fontSize: '0.7rem',
+                                          fontSize: 'var(--fs-xs)',
                                           color: 'var(--accent-blue)',
                                           background: 'rgba(56, 189, 248, 0.1)',
                                           padding: '2px 8px',
@@ -548,7 +548,7 @@ export function TaskRoutinesModal({
                                         {scheduleText}
                                       </span>
                                       {tpl.defaultChecklists && tpl.defaultChecklists.length > 0 && (
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                                           ☑ {tpl.defaultChecklists.length} itens
                                         </span>
                                       )}
@@ -567,7 +567,7 @@ export function TaskRoutinesModal({
                 /* Edit Routine Form */
                 <form onSubmit={handleSaveRoutine} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+                    <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                       {routineFormId ? 'Editar Rotina' : 'Nova Rotina de Serviço'}
                     </h3>
                     <Button
@@ -605,7 +605,7 @@ export function TaskRoutinesModal({
                   {/* Template Tasks in Routine */}
                   <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '14px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)' }}>
+                      <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>
                         Tarefas-Modelo da Rotina ({routineTemplates.length})
                       </span>
                       <Button
@@ -634,7 +634,7 @@ export function TaskRoutinesModal({
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--accent-blue)' }}>
+                            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, color: 'var(--accent-blue)' }}>
                               #{idx + 1} Modelo
                             </span>
                             {routineTemplates.length > 1 && (
@@ -836,18 +836,18 @@ export function TaskRoutinesModal({
                   </select>
                 </div>
 
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', maxWidth: '300px' }}>
+                <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', maxWidth: '300px' }}>
                   Ao ligar uma rotina, a 1ª ocorrência das tarefas é gerada automaticamente com a data correta.
                 </div>
               </div>
 
               {selectedClientId === AGENCY_TARGET && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '12px' }}>
                   Rotinas da agência geram tarefas internas (sem cliente, visíveis só para a equipe).
                 </div>
               )}
               {subscriptionsError && (
-                <div role="alert" style={{ fontSize: '0.8rem', color: '#F87171', marginBottom: '12px' }}>
+                <div role="alert" style={{ fontSize: 'var(--fs-md)', color: '#F87171', marginBottom: '12px' }}>
                   {subscriptionsError}{' '}
                   <Button
                     type="button"
@@ -859,7 +859,7 @@ export function TaskRoutinesModal({
                 </div>
               )}
               {subscriptionsLoading && (
-                <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '12px' }}>
+                <div role="status" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '12px' }}>
                   Carregando rotinas ativas…
                 </div>
               )}
@@ -888,12 +888,12 @@ export function TaskRoutinesModal({
                     >
                       <div style={{ flex: 1, minWidth: '240px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--white)' }}>
+                          <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>
                             {rtn.name}
                           </span>
                           <span
                             style={{
-                              fontSize: '0.65rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 800,
                               color: isEnabled ? '#34D399' : 'var(--text-dim)',
                               background: isEnabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
@@ -906,11 +906,11 @@ export function TaskRoutinesModal({
                           </span>
                         </div>
                         {rtn.description && (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: '4px' }}>
                             {rtn.description}
                           </div>
                         )}
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '6px' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '6px' }}>
                           {rtn.templates?.length || 0} tarefas-modelo incluídas
                         </div>
                       </div>
@@ -919,7 +919,7 @@ export function TaskRoutinesModal({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                         {isEnabled ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
                               Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Sem responsável'}</strong>
                             </span>
                             <Button variant="danger"
@@ -933,7 +933,7 @@ export function TaskRoutinesModal({
                           </div>
                         ) : (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span>Responsável:</span>
                             <select
                               value={activationAssignee[rtn.id] || ''}

@@ -582,7 +582,7 @@ export function TaskDetailDrawer({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span
               style={{
-                fontSize: '0.72rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 700,
                 color: priorityInfo.color,
                 background: `${priorityInfo.color}18`,
@@ -597,7 +597,7 @@ export function TaskDetailDrawer({
             {areaInfo && (
               <span
                 style={{
-                  fontSize: '0.72rem',
+                  fontSize: 'var(--fs-xs)',
                   fontWeight: 600,
                   color: 'var(--text-muted)',
                   background: 'rgba(255, 255, 255, 0.05)',
@@ -612,7 +612,7 @@ export function TaskDetailDrawer({
             {isAgencyRole && visibilityInfo && (
               <span
                 style={{
-                  fontSize: '0.72rem',
+                  fontSize: 'var(--fs-xs)',
                   color: visibilityInfo.color,
                   background: `${visibilityInfo.color}15`,
                   padding: '3px 8px',
@@ -662,7 +662,7 @@ export function TaskDetailDrawer({
                 borderRadius: '10px',
                 padding: '10px 14px',
                 color: '#FCA5A5',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -682,7 +682,7 @@ export function TaskDetailDrawer({
           )}
           {/* Title */}
           <div>
-            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+            <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
               {task.title}
             </h2>
             {!isAgencyRole && (
@@ -692,7 +692,7 @@ export function TaskDetailDrawer({
                     display: 'inline-block',
                     padding: '3px 10px',
                     borderRadius: '999px',
-                    fontSize: '0.75rem',
+                    fontSize: 'var(--fs-sm)',
                     fontWeight: 700,
                     color: STATUS_CONFIG[task.status]?.color,
                     background: STATUS_CONFIG[task.status]?.bg,
@@ -728,7 +728,7 @@ export function TaskDetailDrawer({
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
               gap: '14px',
-              fontSize: '0.78rem',
+              fontSize: 'var(--fs-sm)',
             }}
           >
             <div>
@@ -767,7 +767,7 @@ export function TaskDetailDrawer({
                 {task.isOverdue && (
                   <span
                     style={{
-                      fontSize: '0.62rem',
+                      fontSize: 'var(--fs-xs)',
                       color: 'var(--white)',
                       background: '#F43F5E',
                       padding: '1px 5px',
@@ -791,7 +791,7 @@ export function TaskDetailDrawer({
                 borderRadius: '10px',
                 padding: '12px 16px',
                 color: '#F59E0B',
-                fontSize: '0.82rem',
+                fontSize: 'var(--fs-md)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
@@ -818,10 +818,10 @@ export function TaskDetailDrawer({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <AlertCircle size={18} color="#F59E0B" />
                 <div>
-                  <div style={{ fontWeight: 800, color: 'var(--white)', fontSize: '0.9rem' }}>
+                  <div style={{ fontWeight: 800, color: 'var(--white)', fontSize: 'var(--fs-base)' }}>
                     Aprovação Pendente
                   </div>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)' }}>
                     Esta tarefa foi concluída pela agência e está aguardando sua revisão e aprovação.
                   </div>
                 </div>
@@ -849,7 +849,7 @@ export function TaskDetailDrawer({
                 </div>
               ) : (
                 <form onSubmit={handleRequestChanges} style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
-                  <div style={{ fontSize: '0.78rem', color: '#FCD34D', fontWeight: 600 }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: '#FCD34D', fontWeight: 600 }}>
                     O que precisa ser ajustado na tarefa? (Obrigatório)
                   </div>
                   <textarea
@@ -888,7 +888,7 @@ export function TaskDetailDrawer({
           {/* 3. Mover Status (Agency Role) */}
           {isAgencyRole && (
             <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
                 Mover Status
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -907,7 +907,7 @@ export function TaskDetailDrawer({
                         border: `1px solid ${isCurrent ? conf.color : conf.border}`,
                         borderRadius: '8px',
                         padding: '6px 12px',
-                        fontSize: '0.75rem',
+                        fontSize: 'var(--fs-sm)',
                         fontWeight: 700,
                         cursor: 'pointer',
                         transition: 'all 0.15s ease',
@@ -937,9 +937,9 @@ export function TaskDetailDrawer({
               }}
             >
               <div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Apontamento de Horas</div>
-                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--white)' }}>
-                  {task.timeSpentMinutes || 0}m <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>/ {task.timeEstimateMinutes || 0}m estimados</span>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Apontamento de Horas</div>
+                <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>
+                  {task.timeSpentMinutes || 0}m <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>/ {task.timeEstimateMinutes || 0}m estimados</span>
                 </div>
               </div>
 
@@ -974,15 +974,15 @@ export function TaskDetailDrawer({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Repeat size={16} color="#38BDF8" />
                   <div>
-                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--white)' }}>
+                    <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>
                       Série: {getRecurrenceLabel(task.recurrence)}
                     </span>
                     {task.seriesEndedAt ? (
-                      <div style={{ fontSize: '0.72rem', color: '#EF4444', marginTop: '2px', fontWeight: 600 }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: '#EF4444', marginTop: '2px', fontWeight: 600 }}>
                         Série encerrada em {formatDatePtBr(task.seriesEndedAt)}
                       </div>
                     ) : (
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
                         Nova ocorrência gerada automaticamente ao concluir
                       </div>
                     )}
@@ -1003,7 +1003,7 @@ export function TaskDetailDrawer({
               {/* Mini-list of occurrences */}
               {seriesOccurrences.length > 0 && (
                 <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.07)', paddingTop: '10px' }}>
-                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-dim)', marginBottom: '8px' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--text-dim)', marginBottom: '8px' }}>
                     Ocorrências da série ({seriesOccurrences.length}):
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
@@ -1030,7 +1030,7 @@ export function TaskDetailDrawer({
                             border: `1px solid ${isCurrent ? 'rgba(56, 189, 248, 0.4)' : 'rgba(255, 255, 255, 0.05)'}`,
                             borderRadius: '8px',
                             padding: '7px 10px',
-                            fontSize: '0.76rem',
+                            fontSize: 'var(--fs-sm)',
                             cursor: isCurrent ? 'default' : 'pointer',
                             transition: 'background 0.15s ease',
                           }}
@@ -1040,17 +1040,17 @@ export function TaskDetailDrawer({
                               {occ.title}
                             </span>
                             {isCurrent && (
-                              <span style={{ fontSize: '0.65rem', background: '#0284C7', color: 'var(--white)', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
+                              <span style={{ fontSize: 'var(--fs-xs)', background: '#0284C7', color: 'var(--white)', padding: '1px 5px', borderRadius: '4px', fontWeight: 700 }}>
                                 Atual
                               </span>
                             )}
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>{dateStr}</span>
+                            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{dateStr}</span>
                             <span
                               style={{
-                                fontSize: '0.65rem',
+                                fontSize: 'var(--fs-xs)',
                                 fontWeight: 700,
                                 color: occStatusConf.color,
                                 background: `${occStatusConf.color}15`,
@@ -1074,7 +1074,7 @@ export function TaskDetailDrawer({
           {/* 4. Checklist: marcar, adicionar, renomear, remover, reordenar */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)' }}>
                 Checklist ({doneChecklists} de {checklists.length})
               </div>
             </div>
@@ -1138,7 +1138,7 @@ export function TaskDetailDrawer({
                           }}
                           title={isAgencyRole ? 'Clique para renomear' : undefined}
                           style={{
-                            fontSize: '0.82rem',
+                            fontSize: 'var(--fs-md)',
                             color: chk.done ? 'var(--text-dim)' : 'var(--white)',
                             textDecoration: chk.done ? 'line-through' : 'none',
                             cursor: isAgencyRole ? 'pointer' : 'default',
@@ -1203,7 +1203,7 @@ export function TaskDetailDrawer({
               })}
 
               {checklists.length === 0 && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
                   Nenhum item no checklist.
                 </div>
               )}
@@ -1232,7 +1232,7 @@ export function TaskDetailDrawer({
 
           {/* 5. Descrição renderizada */}
           <div>
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
+            <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
               Descrição
             </div>
             <div
@@ -1241,7 +1241,7 @@ export function TaskDetailDrawer({
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '10px',
                 padding: '14px 16px',
-                fontSize: '0.85rem',
+                fontSize: 'var(--fs-base)',
                 color: task.descriptionMarkdown ? '#E2E8F0' : 'var(--text-dim)',
                 lineHeight: 1.6,
                 whiteSpace: 'pre-wrap',
@@ -1255,7 +1255,7 @@ export function TaskDetailDrawer({
           {/* 6. Anexos: lista de links com título; adicionar e remover */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <Paperclip size={14} /> Anexos e Links de Apoio ({task.attachments?.length || 0})
               </div>
               {isAgencyRole && (
@@ -1298,7 +1298,7 @@ export function TaskDetailDrawer({
                   onChange={(e) => setAttachmentUrl(e.target.value)}
                 />
                 {attachmentError && (
-                  <div style={{ color: '#EF4444', fontSize: '0.72rem' }}>{attachmentError}</div>
+                  <div style={{ color: '#EF4444', fontSize: 'var(--fs-xs)' }}>{attachmentError}</div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
                   <Button type="submit" variant="primary" size="sm">
@@ -1333,7 +1333,7 @@ export function TaskDetailDrawer({
                       gap: '8px',
                       color: 'var(--accent-cyan)',
                       textDecoration: 'none',
-                      fontSize: '0.82rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 600,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -1364,7 +1364,7 @@ export function TaskDetailDrawer({
               ))}
 
               {(!task.attachments || task.attachments.length === 0) && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
                   Nenhum anexo adicionado.
                 </div>
               )}
@@ -1373,7 +1373,7 @@ export function TaskDetailDrawer({
 
           {/* 7. Comentários: ordem cronológica, autor, data e hora pt-BR, novo comentário */}
           <div>
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <MessageSquare size={14} /> Comentários ({comments.length})
             </div>
 
@@ -1388,28 +1388,28 @@ export function TaskDetailDrawer({
                     padding: '12px 14px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', fontSize: '0.75rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', fontSize: 'var(--fs-sm)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <span style={{ fontWeight: 700, color: 'var(--white)' }}>{cmt.authorName}</span>
                       {cmt.internal && (
-                        <span className="badge badge-gray" style={{ fontSize: '0.62rem' }}>
+                        <span className="badge badge-gray" style={{ fontSize: 'var(--fs-xs)' }}>
                           🔒 Interno Agência
                         </span>
                       )}
                     </div>
                     <span style={{ color: 'var(--text-dim)' }}>{formatDatePtBr(cmt.createdAt)}</span>
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: '#CBD5E1', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                  <div style={{ fontSize: 'var(--fs-md)', color: '#CBD5E1', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
                     {cmt.body}
                   </div>
                 </div>
               ))}
 
               {commentsError && (
-                <div style={{ fontSize: '0.75rem', color: '#F59E0B' }}>{commentsError}</div>
+                <div style={{ fontSize: 'var(--fs-sm)', color: '#F59E0B' }}>{commentsError}</div>
               )}
               {!commentsError && comments.length === 0 && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', fontStyle: 'italic', padding: '4px 0' }}>
                   Nenhum comentário registrado.
                 </div>
               )}
@@ -1427,7 +1427,7 @@ export function TaskDetailDrawer({
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 {isAgencyRole ? (
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={isInternalComment}
@@ -1462,7 +1462,7 @@ export function TaskDetailDrawer({
                 background: 'transparent',
                 border: 'none',
                 color: 'var(--text-muted)',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 fontWeight: 700,
                 cursor: 'pointer',
                 padding: '6px 0',
@@ -1484,7 +1484,7 @@ export function TaskDetailDrawer({
                       border: '1px solid rgba(255, 255, 255, 0.04)',
                       borderRadius: '8px',
                       padding: '8px 12px',
-                      fontSize: '0.74rem',
+                      fontSize: 'var(--fs-sm)',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -1501,17 +1501,17 @@ export function TaskDetailDrawer({
                           </span>
                         </>
                       )}
-                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Por: {evt.authorName}</div>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Por: {evt.authorName}</div>
                     </div>
-                    <span style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>{formatDatePtBr(evt.createdAt)}</span>
+                    <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>{formatDatePtBr(evt.createdAt)}</span>
                   </div>
                 ))}
 
                 {historyError && (
-                  <div style={{ fontSize: '0.75rem', color: '#F59E0B' }}>{historyError}</div>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: '#F59E0B' }}>{historyError}</div>
                 )}
                 {!historyError && historyEvents.length === 0 && (
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontStyle: 'italic' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', fontStyle: 'italic' }}>
                     Nenhum registro de histórico encontrado.
                   </div>
                 )}
