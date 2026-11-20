@@ -213,6 +213,15 @@ export function toStorySequencias(stories: StoryRow[]): StorySequencia[] {
   return out.sort((a, b) => (a.data < b.data ? 1 : -1));
 }
 
+/**
+ * Retenção média das sequências do dia (último story ÷ primeiro). Só entram dias com 2+ stories e
+ * alcance do primeiro e do último; média simples entre dias (cada dia pesa igual).
+ */
+export function retencaoMediaStories(seqs: Array<{ retencaoFinalPct: number | null }>): { pct: number | null; sequencias: number } {
+  const v = seqs.map((s) => s.retencaoFinalPct).filter((x): x is number => x != null);
+  return { pct: v.length ? round(v.reduce((a, c) => a + c, 0) / v.length, 0) : null, sequencias: v.length };
+}
+
 // ==== Token ====
 
 export const ESCOPOS_OBRIGATORIOS = ["instagram_basic", "instagram_manage_insights", "instagram_manage_comments"];

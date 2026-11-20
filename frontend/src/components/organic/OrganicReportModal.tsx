@@ -154,6 +154,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
               <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
                 {fmtInt(b.extras.stories.n)} {plural(b.extras.stories.n, 'Story', 'Stories')} · alcance médio {fmtInt(b.extras.stories.alcanceMedio)}
                 {b.extras.stories.saidaPct != null ? ` · taxa de saída ${fmtPct(b.extras.stories.saidaPct, 1)}` : ''}
+                {b.extras.stories.retencaoPct != null ? ` · retenção ${fmtPct(b.extras.stories.retencaoPct, 0)} (último ÷ primeiro story do dia, média de ${fmtInt(b.extras.stories.sequenciasRetencao)} ${plural(b.extras.stories.sequenciasRetencao, 'dia', 'dias')})` : ''}
               </div>
             ) : <div className="o-muted">Sem Stories guardados no mês.</div>}
           </div>

@@ -153,9 +153,24 @@ test("resumoReels e resumoStories", () => {
   assert.equal(r?.maisViews?.views, 300);
   assert.equal(resumoStories([]), null);
   const s = resumoStories([
-    { reach: 100, navigationTotal: 50, tapExit: 5 } as any,
-    { reach: 200, navigationTotal: 50, tapExit: 15 } as any,
+    { reach: 100, navigationTotal: 50, tapExit: 5, postedAt: "2026-10-10T13:00:00Z" } as any,
+    { reach: 200, navigationTotal: 50, tapExit: 15, postedAt: "2026-10-10T14:00:00Z" } as any,
   ]);
   assert.equal(s?.alcanceMedio, 150);
   assert.equal(s?.saidaPct, 20);
+});
+
+test("retenção dos stories: último ÷ primeiro por dia, média entre os dias", () => {
+  const st = (postedAt: string, reach: number | null) => ({ id: postedAt, mediaType: "IMAGE", postedAt, reach, navigationTotal: null, tapExit: null } as any);
+  // dia 1 (BRT): 100 → 80 → 50 = 50%; dia 2: 200 → 100 = 50%... usa 150 para dar 75%; dia 3: um story só (fora)
+  const r = resumoStories([
+    st("2026-10-10T13:00:00Z", 100), st("2026-10-10T15:00:00Z", 80), st("2026-10-10T18:00:00Z", 50),
+    st("2026-10-11T13:00:00Z", 200), st("2026-10-11T18:00:00Z", 150),
+    st("2026-10-12T13:00:00Z", 90),
+  ]);
+  assert.equal(r?.sequenciasRetencao, 2);
+  assert.equal(r?.retencaoPct, 63); // (50 + 75) / 2 = 62,5
+  const sem = resumoStories([st("2026-10-10T13:00:00Z", 100), st("2026-10-10T18:00:00Z", null)]);
+  assert.equal(sem?.retencaoPct, null);
+  assert.equal(sem?.sequenciasRetencao, 0);
 });

@@ -228,6 +228,7 @@ function StoriesBody({
       {d.historicoDesde ? `Histórico desde ${fmtDateBR(d.historicoDesde)}` : 'Sem histórico de stories guardado'}
       {d.ultimaColeta ? ` · Atualizado ${fmtRelative(d.ultimaColeta)}` : ''}
       {` · ${fmtInt(d.total)} ${d.total === 1 ? 'story' : 'stories'} no período, ${fmtInt(d.comMetricas)} com métricas`}
+      {d.retencaoMediaPct != null ? ` · retenção média ${fmtPct(d.retencaoMediaPct, 0)} (último ÷ primeiro story, em ${fmtInt(d.sequenciasRetencao)} ${d.sequenciasRetencao === 1 ? 'dia' : 'dias'} com 2+ stories)` : ''}
     </p>
   );
 

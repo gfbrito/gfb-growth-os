@@ -44,6 +44,7 @@ import {
   toReelDTO,
   toComentarioDTO,
   toStorySequencias,
+  retencaoMediaStories,
   toTokenStatusDTO,
   STATUS_DOMINIO,
 } from "./organic.dto.js";
@@ -571,9 +572,13 @@ router.get(`${BASE}/stories`, asyncHandler(async (req, res) => {
     getStoriesCoverage(clientId, igUserId),
     getLastStoriesSyncAt(clientId, igUserId),
   ]);
+  const sequencias = toStorySequencias(stories);
+  const ret = retencaoMediaStories(sequencias);
   const body: StoriesResponse = {
     periodo: p.periodo,
-    sequencias: toStorySequencias(stories),
+    sequencias,
+    retencaoMediaPct: ret.pct,
+    sequenciasRetencao: ret.sequencias,
     total: stories.length,
     comMetricas: stories.filter((s) => !s.lessThan5 && s.reach != null).length,
     historicoDesde: cov.first,
