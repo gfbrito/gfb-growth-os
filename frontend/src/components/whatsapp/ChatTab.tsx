@@ -16,7 +16,6 @@ interface ChatTabProps {
 export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
   const {
     conversations,
-    activeChatId,
     setActiveChatId,
     activeConversation,
     chatMessages,
@@ -120,7 +119,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             </div>
           )}
           {visibleConversations.map((conv) => {
-            const isSelected = conv.id === activeChatId;
+            const isSelected = conv.id === activeConversation?.id;
             return (
               <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                 key={conv.id}
