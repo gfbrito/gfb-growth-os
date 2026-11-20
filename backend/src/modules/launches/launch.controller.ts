@@ -4,6 +4,7 @@ import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
 import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
+import { participantsCsv } from "./launch.csv.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -476,7 +477,7 @@ export async function deleteLaunch(req: Request, res: Response): Promise<void> {
 // ----------------------------------------------------------------------
 export async function getLaunchDashboard(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
@@ -882,18 +883,21 @@ export async function enrichLeads(req: Request, res: Response): Promise<void> {
 
 export async function exportLeadsCsv(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id },
-    orderBy: { joinedAt: "asc" },
-  });
-
-  let csv = "Telefone,Nome,Status,Classificacao,Pontos,Grupos,Entrada,Saida\n";
-  for (const p of participants) {
-    csv += `"${p.phone}","${p.name || ""}","${p.status}","${p.classification}",${p.engagementScore},"${p.groupIds.join(";") || ""}","${p.joinedAt}","${p.leftAt || ""}"\n`;
+  // Escopo do cliente aqui também (não só no middleware): o CSV leva telefone e nome de todos os participantes
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
   }
+  const [participants, groups] = await Promise.all([
+    prisma.launchParticipant.findMany({ where: { launchId: id }, orderBy: { joinedAt: "asc" } }),
+    prisma.launchGroup.findMany({ where: { launchId: id }, select: { id: true, name: true } }),
+  ]);
+  const csv = participantsCsv(participants, new Map(groups.map((g) => [g.id, g.name])));
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename=leads_${id}.csv`);
+  res.setHeader("Content-Disposition", `attachment; filename="participantes_${launch.slug.replace(/[^a-z0-9-]/gi, "")}.csv"`);
+  res.setHeader("Cache-Control", "no-store");
   res.send(csv);
 }
 
@@ -1153,7 +1157,7 @@ export async function cancelLaunchAction(req: Request, res: Response): Promise<v
 // ----------------------------------------------------------------------
 export async function getLaunchAnalytics(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
