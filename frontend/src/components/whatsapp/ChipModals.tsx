@@ -16,7 +16,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
       {/* QR Code Reconnect Modal */}
       <Modal open={chips.showQrModal} onClose={() => chips.setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
           <div style={{ textAlign: 'center' }}>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
+            <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '18px' }}>
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
@@ -24,14 +24,14 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
               {chips.qrCodeData ? (
                 <img src={chips.qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
               ) : (
-                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}>
+                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center' }}>
                   {chips.qrError || 'QR Code indisponível.'}
                 </div>
               )}
             </div>
 
             {chips.qrCodeData && (
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginBottom: '18px' }}>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-green)', marginBottom: '18px' }}>
                 Aguardando leitura do QR Code pelo WhatsApp...
               </div>
             )}

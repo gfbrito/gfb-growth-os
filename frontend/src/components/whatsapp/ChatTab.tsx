@@ -52,7 +52,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            fontSize: '0.82rem',
+            fontSize: 'var(--fs-md)',
           }}
         >
           <span style={{ color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -107,7 +107,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
 
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {visibleConversations.length === 0 && (
-            <div style={{ padding: '20px 14px', fontSize: '0.78rem', color: 'var(--text-dim)', textAlign: 'center' }}>
+            <div style={{ padding: '20px 14px', fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textAlign: 'center' }}>
               Nenhuma conversa encontrada.
             </div>
           )}
@@ -126,15 +126,15 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.85rem' }}>{conv.contactName}</span>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>{conv.lastMessageTime}</span>
+                  <span style={{ fontWeight: 700, fontSize: 'var(--fs-base)' }}>{conv.contactName}</span>
+                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{conv.lastMessageTime}</span>
                 </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {conv.lastMessage}
                 </div>
                 <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
-                  <span className="badge badge-green" style={{ fontSize: '0.65rem', padding: '1px 5px' }}>{conv.chipKey}</span>
-                  <span className="badge badge-cyan" style={{ fontSize: '0.65rem', padding: '1px 5px' }}>{conv.stage}</span>
+                  <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px' }}>{conv.chipKey}</span>
+                  <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px' }}>{conv.stage}</span>
                 </div>
               </div>
             );
@@ -147,8 +147,8 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)' }}>
             <div>
-              <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{activeConversation.contactName}</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+              <div style={{ fontWeight: 800, fontSize: 'var(--fs-lg)' }}>{activeConversation.contactName}</div>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                 {activeConversation.contactPhone} • Chip ativo: <span style={{ color: 'var(--accent-green)' }}>{activeConversation.chipKey}</span>
               </div>
             </div>
@@ -170,18 +170,18 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                     color: 'var(--white)',
                     padding: '10px 14px',
                     borderRadius: isAgent ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                    fontSize: '0.84rem',
+                    fontSize: 'var(--fs-base)',
                     boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
                   }}
                 >
                   <div>{m.text}</div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '0.65rem', opacity: 0.8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: 'var(--fs-xs)', opacity: 0.8 }}>
                     <span>{m.time}</span>
                     {isAgent && m.status === 'SENT' && <CheckCheck size={12} aria-label="Enviada" />}
                     {isAgent && m.status !== 'SENT' && <span>· {sendStatusLabel(m.status).label}</span>}
                   </div>
                   {isAgent && m.statusReason && m.status !== 'SENT' && (
-                    <div style={{ fontSize: '0.65rem', opacity: 0.9, marginTop: '2px' }}>{m.statusReason}</div>
+                    <div style={{ fontSize: 'var(--fs-xs)', opacity: 0.9, marginTop: '2px' }}>{m.statusReason}</div>
                   )}
                 </div>
               );
@@ -189,7 +189,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
           </div>
 
           {chatError && (
-            <div role="alert" style={{ padding: '6px 12px', fontSize: '0.75rem', color: 'var(--accent-rose)' }}>{chatError}</div>
+            <div role="alert" style={{ padding: '6px 12px', fontSize: 'var(--fs-sm)', color: 'var(--accent-rose)' }}>{chatError}</div>
           )}
           <form onSubmit={handleSendMessage} style={{ padding: '12px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.02)' }}>
             <input
@@ -207,8 +207,8 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
           <MessageSquare size={44} color="var(--text-dim)" style={{ marginBottom: '14px', opacity: 0.5 }} />
-          <div style={{ fontWeight: 750, color: 'var(--white)', fontSize: '1rem', marginBottom: '6px' }}>Nenhuma conversa selecionada</div>
-          <div style={{ fontSize: '0.8rem', maxWidth: '300px', lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 700, color: 'var(--white)', fontSize: 'var(--fs-lg)', marginBottom: '6px' }}>Nenhuma conversa selecionada</div>
+          <div style={{ fontSize: 'var(--fs-md)', maxWidth: '300px', lineHeight: 1.5 }}>
             Selecione uma conversa na lista ou inicie um atendimento pelo CRM.
           </div>
         </div>
@@ -217,7 +217,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
       {/* COLUMN 3: CRM DETAILS PANEL */}
       <div style={{ borderLeft: '1px solid var(--border-subtle)', padding: '18px', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <h4 style={{ fontSize: '0.9rem', fontWeight: 800 }}>Ficha 360° do Lead</h4>
+          <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 800 }}>Ficha 360° do Lead</h4>
           {linkedLead && (
             <Button
               type="button"
@@ -232,7 +232,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
         </div>
 
         {linkedLead ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.8rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: 'var(--fs-md)' }}>
             <div>
               <span style={{ color: 'var(--text-dim)' }}>Nome:</span>
               <div style={{ fontWeight: 700, color: 'var(--white)' }}>{linkedLead.name}</div>
@@ -257,12 +257,12 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', background: 'rgba(255,255,255,0.02)', padding: '10px', borderRadius: '8px' }}>
               <div>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Pontos RFM</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--accent-green)' }}>{linkedLead.rfmPoints || 0} pts</div>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Pontos RFM</div>
+                <div style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--accent-green)' }}>{linkedLead.rfmPoints || 0} pts</div>
               </div>
               <div>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Total Gasto</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)' }}>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Total Gasto</div>
+                <div style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>
                   R$ {Number(linkedLead.totalSpent || (linkedLead.totalSpentCents ? Number(linkedLead.totalSpentCents) / 100 : 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </div>
               </div>
@@ -280,12 +280,12 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             {linkedLead.attributionSource && (
               <div>
                 <span style={{ color: 'var(--text-dim)' }}>Atribuição:</span>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{linkedLead.attributionSource}</div>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{linkedLead.attributionSource}</div>
               </div>
             )}
           </div>
         ) : activeConversation ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.8rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: 'var(--fs-md)' }}>
             <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', padding: '12px', borderRadius: '8px', color: 'var(--accent-amber)' }}>
               ⚠️ Contato não vinculado a um lead existente no CRM.
             </div>
@@ -304,7 +304,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               </Button>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: 600 }}>Selecione um lead da base:</div>
+                <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>Selecione um lead da base:</div>
                 <select
                   onChange={(e) => {
                     const leadId = e.target.value;
@@ -326,7 +326,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             )}
           </div>
         ) : (
-          <div style={{ color: 'var(--text-dim)', fontSize: '0.8rem', textAlign: 'center', marginTop: '30px' }}>
+          <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)', textAlign: 'center', marginTop: '30px' }}>
             Nenhum lead selecionado.
           </div>
         )}

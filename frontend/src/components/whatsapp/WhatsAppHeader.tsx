@@ -25,12 +25,12 @@ export function WhatsAppHeader({ waSubTab, instances }: WhatsAppHeaderProps) {
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span className="badge badge-green">WHATSAPP</span>
-          <span style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>•</span>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>•</span>
+          <span style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', fontWeight: 600 }}>
             {SUBTAB_EYEBROW[waSubTab]}
           </span>
         </div>
-        <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px', letterSpacing: '-0.02em' }}>
+        <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px', letterSpacing: '-0.02em' }}>
           {SUBTAB_TITLE[waSubTab]}
         </h2>
       </div>

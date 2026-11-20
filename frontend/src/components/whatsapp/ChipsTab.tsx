@@ -20,8 +20,8 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
       {/* Header Action Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Multi-Instância WhatsApp & Reputação Anti-Ban</h3>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800 }}>Multi-Instância WhatsApp & Reputação Anti-Ban</h3>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
             Controle o ciclo de vida dos seus números, conexão por QR Code e pausas preventivas automáticas.
           </p>
         </div>
@@ -46,7 +46,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         </div>
       </div>
       {chips.statusMsg && (
-        <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{chips.statusMsg}</div>
+        <div role="status" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>{chips.statusMsg}</div>
       )}
 
       {/* Active Chips Cards */}
@@ -68,21 +68,21 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                 </span>
                 {inst.proxy && <span className="badge badge-cyan">{inst.proxy}</span>}
               </div>
-              <h4 style={{ fontSize: '1.1rem', fontWeight: 800 }}>{inst.name}</h4>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '16px' }}>
+              <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800 }}>{inst.name}</h4>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '16px' }}>
                 Instância: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
                 <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Risco de Ban</div>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Risco de Ban</div>
+                  <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                     {inst.banRiskScore ?? 0}%
                   </div>
                 </div>
               </div>
 
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '14px' }}>
                 Envios hoje: <strong>{inst.sentTodayCount ?? 0} / {inst.dailySendCap ?? '—'}</strong>
               </div>
 
@@ -128,7 +128,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Radio size={18} color="var(--accent-cyan)" />
-            <h4 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Simulador de Spintax & Pacing Anti-Ban SendGate</h4>
+            <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700 }}>Simulador de Spintax & Pacing Anti-Ban SendGate</h4>
           </div>
           <div style={{ display: 'flex', gap: '6px' }}>
             <span className="badge badge-green">Horário Comercial: 08h-21h</span>
@@ -183,26 +183,26 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
               display: 'flex',
               flexDirection: 'column',
               gap: '8px',
-              fontSize: '0.78rem',
+              fontSize: 'var(--fs-sm)',
             }}
           >
             <div>
               <span style={{ color: 'var(--text-dim)' }}>Variação Resolvida:</span>
-              <div style={{ color: 'var(--accent-green)', fontWeight: 700, marginTop: '2px', fontSize: '0.85rem' }}>
+              <div style={{ color: 'var(--accent-green)', fontWeight: 700, marginTop: '2px', fontSize: 'var(--fs-base)' }}>
                 "{spintax.spintaxResult.parsedMessage}"
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '6px' }}>
               <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Jitter Gaussiano</div>
-                <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Jitter Gaussiano</div>
+                <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                   {spintax.spintaxResult.gaussianDelaySeconds} segundos
                 </div>
               </div>
               <div style={{ background: 'rgba(255,255,255,0.03)', padding: '8px 10px', borderRadius: '6px' }}>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>Diagnóstico Anti-Ban</div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--white)' }}>
+                <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Diagnóstico Anti-Ban</div>
+                <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--white)' }}>
                   {spintax.spintaxResult.diagnostic}
                 </div>
               </div>

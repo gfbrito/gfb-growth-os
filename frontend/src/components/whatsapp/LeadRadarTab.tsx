@@ -15,8 +15,8 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
       <div className="glass-panel" style={{ padding: '24px' }}>
         <div style={{ marginBottom: '14px' }}>
           <span className="badge badge-cyan" style={{ marginBottom: '6px' }}>Prospecção B2B Outbound</span>
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>LeadRadar: Busca de Empresas & Enriquecimento WhatsApp</h3>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800 }}>LeadRadar: Busca de Empresas & Enriquecimento WhatsApp</h3>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
             Encontre clínicas, médicos e profissionais no OpenStreetMap com validação de número de WhatsApp para disparo seguro.
           </p>
         </div>
@@ -62,13 +62,13 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
         </div>
 
         {radar.radarMessage && (
-          <div role="status" style={{ marginTop: '12px', padding: '10px', border: '1px solid var(--accent-amber)', borderRadius: '8px', color: 'var(--accent-amber)', fontSize: '0.8rem' }}>
+          <div role="status" style={{ marginTop: '12px', padding: '10px', border: '1px solid var(--accent-amber)', borderRadius: '8px', color: 'var(--accent-amber)', fontSize: 'var(--fs-md)' }}>
             {radar.radarMessage}
           </div>
         )}
 
         {radar.radarFeedback && (
-          <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--accent-green)', borderRadius: '8px', color: 'var(--accent-green)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--accent-green)', borderRadius: '8px', color: 'var(--accent-green)', fontSize: 'var(--fs-md)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <CheckCircle2 size={16} /> {radar.radarFeedback}
           </div>
         )}
@@ -77,8 +77,8 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
       {/* Results Table */}
       <div className="glass-panel" style={{ padding: '20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <h4 style={{ fontSize: '1rem', fontWeight: 800 }}>Resultados Encontrados ({radar.radarResults.length})</h4>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{radar.radarConfigured ? 'Fonte de prospecção ativa' : 'Fonte de prospecção não configurada'}</span>
+          <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 800 }}>Resultados Encontrados ({radar.radarResults.length})</h4>
+          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{radar.radarConfigured ? 'Fonte de prospecção ativa' : 'Fonte de prospecção não configurada'}</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -101,16 +101,16 @@ export function LeadRadarTab({ radar }: LeadRadarTabProps) {
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>{item.businessName}</span>
+                    <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)' }}>{item.businessName}</span>
                     {item.hasWhatsApp && <span className="badge badge-green">✓ WhatsApp Válido</span>}
-                    <span style={{ fontSize: '0.75rem', color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                    <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: '2px' }}>
                       <Star size={12} fill="currentColor" /> {item.rating} ({item.reviewCount})
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                     Contato: <strong>{item.contactName}</strong> • {item.category}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <MapPin size={12} /> {item.address}, {item.city} - {item.state} • {item.formattedPhone}
                   </div>
                 </div>

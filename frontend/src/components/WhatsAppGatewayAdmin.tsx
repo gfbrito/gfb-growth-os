@@ -45,7 +45,7 @@ const cardStyle: React.CSSProperties = {
   background: 'var(--bg-card, rgba(255,255,255,0.03))', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '18px',
   display: 'flex', flexDirection: 'column', gap: '14px',
 };
-const hintStyle: React.CSSProperties = { fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)' };
+const hintStyle: React.CSSProperties = { fontSize: 'var(--fs-xs)', fontWeight: 400, color: 'var(--text-muted)' };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -156,7 +156,7 @@ export function WhatsAppGatewayAdmin() {
   if (loadError) {
     return (
       <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
-        <div role="alert" style={{ color: 'var(--accent-rose)', fontSize: '0.85rem' }}>Não foi possível carregar: {loadError}</div>
+        <div role="alert" style={{ color: 'var(--accent-rose)', fontSize: 'var(--fs-base)' }}>Não foi possível carregar: {loadError}</div>
         <Button type="button" onClick={() => void load()}>Tentar de novo</Button>
       </div>
     );
@@ -165,7 +165,7 @@ export function WhatsAppGatewayAdmin() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '720px' }}>
       <div>
-        <h2 style={{ margin: 0, fontSize: '1.2rem' }}>WhatsApp (gateway)</h2>
+        <h2 style={{ margin: 0, fontSize: 'var(--fs-xl)' }}>WhatsApp (gateway)</h2>
         <p style={{ margin: '4px 0 0', ...hintStyle }}>
           Gateway usado nos lançamentos, no chat e nas conversões. Sem ele, nenhuma mensagem sai.
           {saved?.source ? ` Configuração atual: ${saved.source}.` : ' Ainda não configurado.'}
@@ -214,7 +214,7 @@ export function WhatsAppGatewayAdmin() {
         )}
 
         {formError && (
-          <div id={`${id}-err`} role="alert" style={{ color: 'var(--accent-rose)', fontSize: '0.8rem' }}>{formError}</div>
+          <div id={`${id}-err`} role="alert" style={{ color: 'var(--accent-rose)', fontSize: 'var(--fs-md)' }}>{formError}</div>
         )}
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -226,11 +226,11 @@ export function WhatsAppGatewayAdmin() {
       </form>
 
       <section style={cardStyle} aria-labelledby={`${id}-brake`}>
-        <h3 id={`${id}-brake`} style={{ margin: 0, fontSize: '0.95rem' }}>Freio global de envios</h3>
+        <h3 id={`${id}-brake`} style={{ margin: 0, fontSize: 'var(--fs-lg)' }}>Freio global de envios</h3>
         {globalDisabled === null ? (
           <span style={hintStyle}>Estado indisponível.</span>
         ) : (
-          <div style={{ fontSize: '0.85rem', color: globalDisabled ? 'var(--accent-amber)' : 'var(--accent-green)', fontWeight: 600 }}>
+          <div style={{ fontSize: 'var(--fs-base)', color: globalDisabled ? 'var(--accent-amber)' : 'var(--accent-green)', fontWeight: 600 }}>
             {globalDisabled ? 'Ligado: nenhum envio sai (WHATSAPP_SENDS_DISABLED).' : 'Desligado: os envios estão liberados.'}
           </div>
         )}
@@ -238,7 +238,7 @@ export function WhatsAppGatewayAdmin() {
       </section>
 
       <section style={cardStyle} aria-labelledby={`${id}-test`}>
-        <h3 id={`${id}-test`} style={{ margin: 0, fontSize: '0.95rem' }}>Testar conexão</h3>
+        <h3 id={`${id}-test`} style={{ margin: 0, fontSize: 'var(--fs-lg)' }}>Testar conexão</h3>
         <span style={hintStyle}>Consulta o status dos chips no gateway já salvo. Não envia mensagem. Salve antes de testar mudanças.</span>
         <div>
           <Button type="button" onClick={() => void test()} loading={testing}>
@@ -248,7 +248,7 @@ export function WhatsAppGatewayAdmin() {
         </div>
         <div role={testResult && !testResult.ok ? 'alert' : 'status'} aria-live="polite">
           {testResult && (
-            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.8rem', color: testResult.ok ? 'var(--accent-green)' : 'var(--accent-amber)' }}>
+            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: 'var(--fs-md)', color: testResult.ok ? 'var(--accent-green)' : 'var(--accent-amber)' }}>
               {testResult.lines.map((l, i) => <li key={i} style={i === 0 ? { fontWeight: 600 } : undefined}>{l}</li>)}
             </ul>
           )}
