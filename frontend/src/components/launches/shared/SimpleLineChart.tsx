@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 
 interface LinePoint {
   label: string;
-  value: number;
+  /** null = sem dado no dia (a linha quebra; não vira zero) */
+  value: number | null;
 }
 
 interface SimpleLineChartProps {
@@ -30,7 +31,8 @@ export function SimpleLineChart({
     );
   }
 
-  const maxValue = Math.max(...data.map((d) => d.value), 1);
+  const values = data.map((d) => d.value).filter((v): v is number => v != null);
+  const maxValue = Math.max(...values, 1);
   const width = 500;
   const paddingX = 20;
   const paddingY = 16;
@@ -39,16 +41,32 @@ export function SimpleLineChart({
 
   const points = data.map((d, idx) => {
     const x = paddingX + (idx / Math.max(1, data.length - 1)) * chartWidth;
-    const y = height - paddingY - (d.value / maxValue) * chartHeight;
-    return { x, y, ...d };
+    const y = d.value == null ? null : height - paddingY - (d.value / maxValue) * chartHeight;
+    return { x, y, label: d.label, value: d.value };
   });
 
-  const pathD = points.reduce((acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`, '');
-  const areaD = `${pathD} L ${points[points.length - 1].x} ${height - paddingY} L ${points[0].x} ${height - paddingY} Z`;
+  // Um trecho por sequência de dias com dado: dia sem dado quebra a linha
+  const segments: Array<Array<{ x: number; y: number }>> = [];
+  let cur: Array<{ x: number; y: number }> = [];
+  for (const pt of points) {
+    if (pt.y == null) {
+      if (cur.length) segments.push(cur);
+      cur = [];
+    } else cur.push({ x: pt.x, y: pt.y });
+  }
+  if (cur.length) segments.push(cur);
+  const pathD = segments.map((seg) => seg.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')).join(' ');
+  const areaD = segments
+    .filter((seg) => seg.length > 1)
+    .map((seg) => `${seg.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')} L ${seg[seg.length - 1].x} ${height - paddingY} L ${seg[0].x} ${height - paddingY} Z`)
+    .join(' ');
+  const fmt = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}${valueSuffix}`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', position: 'relative' }}>
       <svg
+        role="img"
+        aria-label={`Série de ${data.length} dias; máximo ${fmt(maxValue)}`}
         viewBox={`0 0 ${width} ${height}`}
         style={{ width: '100%', height: `${height}px`, overflow: 'visible' }}
       >
@@ -64,6 +82,10 @@ export function SimpleLineChart({
         <line x1={paddingX} y1={height / 2} x2={width - paddingX} y2={height / 2} stroke="rgba(255,255,255,0.05)" strokeDasharray="3 3" />
         <line x1={paddingX} y1={height - paddingY} x2={width - paddingX} y2={height - paddingY} stroke="rgba(255,255,255,0.1)" />
 
+        {/* Eixo: 0 e máximo */}
+        <text x={2} y={paddingY + 4} fontSize="10" fill="rgba(255,255,255,0.45)">{fmt(maxValue)}</text>
+        <text x={2} y={height - paddingY - 2} fontSize="10" fill="rgba(255,255,255,0.45)">{fmt(0)}</text>
+
         {/* Fill Area */}
         <path d={areaD} fill={`url(#grad-${strokeColor.replace(/[^a-zA-Z0-9]/g, '')})`} />
 
@@ -71,7 +93,7 @@ export function SimpleLineChart({
         <path d={pathD} fill="none" stroke={strokeColor} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
 
         {/* Interactive Points */}
-        {points.map((pt, idx) => (
+        {points.map((pt, idx) => pt.y == null ? null : (
           <g key={idx}>
             <circle
               cx={pt.x}
@@ -107,7 +129,7 @@ export function SimpleLineChart({
         >
           <span style={{ color: 'var(--text-dim)' }}>{points[hoveredIdx].label}:</span>
           <strong style={{ color: strokeColor }}>
-            {points[hoveredIdx].value.toLocaleString('pt-BR')}{valueSuffix}
+            {points[hoveredIdx].value == null ? 'sem dado' : fmt(points[hoveredIdx].value!)}
           </strong>
         </div>
       )}

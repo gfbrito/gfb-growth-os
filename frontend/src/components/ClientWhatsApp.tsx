@@ -31,6 +31,9 @@ import {
 } from 'lucide-react';
 
 import type { WhatsAppSubTab } from '../types/crm';
+import { sendStatusLabel } from './launches/shared/sendStatus';
+import WhatsAppSendBanner from './launches/shared/WhatsAppSendBanner';
+import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 
@@ -89,11 +92,12 @@ export function ClientWhatsApp({
   };
 
   const [groups, setGroups] = useState<any[]>([]);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   // Chat state
   const [conversations, setConversations] = useState<any[]>([]);
-  const [activeChatId, setActiveChatId] = useState<string>('chat_1');
+  const [activeChatId, setActiveChatId] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [chatSearch, setChatSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'ALL' | 'UNREAD'>('ALL');
@@ -110,15 +114,18 @@ export function ClientWhatsApp({
   const [instances, setInstances] = useState<any[]>([]);
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrCodeData, setQrCodeData] = useState<string>('');
-  const [activeInstanceKey, setActiveInstanceKey] = useState<string>('aqc_chip_01');
+  const [activeInstanceKey, setActiveInstanceKey] = useState<string>('');
+  const [qrError, setQrError] = useState<string | null>(null);
   const [showAddInstanceModal, setShowAddInstanceModal] = useState(false);
   const [newInstanceName, setNewInstanceName] = useState('');
   const [newInstancePhone, setNewInstancePhone] = useState('');
 
 
   // LeadRadar state
-  const [radarNiche, setRadarNiche] = useState('Acupuntura');
-  const [radarLocation, setRadarLocation] = useState('São Paulo');
+  const [radarNiche, setRadarNiche] = useState('');
+  const [radarLocation, setRadarLocation] = useState('');
+  const [radarMessage, setRadarMessage] = useState<string | null>(null);
+  const [radarConfigured, setRadarConfigured] = useState(false);
   const [radarOnlyWpp, setRadarOnlyWpp] = useState(true);
   const [radarResults, setRadarResults] = useState<any[]>([]);
   const [isSearchingRadar, setIsSearchingRadar] = useState(false);
@@ -138,13 +145,18 @@ export function ClientWhatsApp({
 
     fetch('/api/whatsapp/instances')
       .then((res) => res.json())
-      .then((data) => setInstances(data.instances || []))
+      .then((data) => {
+        const list = data.instances || [];
+        setInstances(list);
+        // Chip padrão do teste de SendGate: o primeiro chip real deste cliente (sem chave fixa)
+        setActiveInstanceKey((cur) => cur || list[0]?.instanceKey || '');
+      })
       .catch((err) => console.error(err));
   };
 
+  // O LeadRadar só busca quando o usuário clica em Buscar (nada de chamada no carregamento da tela)
   useEffect(() => {
     loadData();
-    handleSearchRadar();
   }, []);
 
   useEffect(() => {
@@ -190,6 +202,23 @@ export function ClientWhatsApp({
 
   const activeConversation = conversations.find((c) => c.id === activeChatId) || conversations[0];
 
+  // Histórico da conversa aberta (a lista de conversas não traz as mensagens)
+  const activeConversationId = activeConversation?.id;
+  const loadChatMessages = (convId: string) =>
+    fetch(`/api/whatsapp/chats/${encodeURIComponent(convId)}/messages`)
+      .then((res) => (res.ok ? res.json() : { messages: [] }))
+      .then((data) => setChatMessages(data.messages || []))
+      .catch(() => setChatMessages([]));
+  useEffect(() => {
+    setChatMessages([]);
+    setChatError(null);
+    if (!activeConversationId) return;
+    loadChatMessages(activeConversationId);
+    // Mensagens na fila mudam de estado quando o executor envia: relê a cada 15 s
+    const iv = setInterval(() => loadChatMessages(activeConversationId), 15_000);
+    return () => clearInterval(iv);
+  }, [activeConversationId]);
+
   const linkedLead = activeConversation
     ? allLeads.find((l) => l.id === activeConversation.leadId) ||
       allLeads.find((l) => {
@@ -199,44 +228,28 @@ export function ClientWhatsApp({
       })
     : null;
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(`${window.location.origin}/l/vip`);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
-
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!messageInput.trim() || !activeConversation) return;
 
-    const newMsg = {
-      id: `msg_${Date.now()}`,
-      sender: 'AGENT',
-      text: messageInput,
-      time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      status: 'DELIVERED',
-    };
-
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id === activeConversation.id
-          ? {
-              ...c,
-              messages: [...c.messages, newMsg],
-              lastMessage: messageInput,
-              lastMessageTime: newMsg.time,
-            }
-          : c
-      )
-    );
-
+    const text = messageInput;
+    setChatError(null);
+    // O status vem do servidor: "na fila" até o gateway confirmar; sem gateway, "não enviada" com o motivo
     fetch('/api/whatsapp/chats/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: activeConversation.id, text: messageInput }),
-    }).catch((err) => console.error(err));
-
-    setMessageInput('');
+      body: JSON.stringify({ conversationId: activeConversation.id, text }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao registrar a mensagem');
+        setChatMessages((prev) => [...prev, data.message]);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConversation.id ? { ...c, lastMessage: text, lastMessageTime: data.message?.time } : c))
+        );
+        setMessageInput('');
+      })
+      .catch((err) => setChatError(err.message));
   };
 
   const handleSuggestAiReply = () => {
@@ -259,7 +272,7 @@ export function ClientWhatsApp({
       body: JSON.stringify({
         text: spintaxInput,
         leadName: 'Beatriz',
-        instanceKey: activeInstanceKey || 'aqc_chip_01',
+        instanceKey: activeInstanceKey,
       }),
     })
       .then((res) => res.json())
@@ -271,13 +284,19 @@ export function ClientWhatsApp({
   // Instance QR Connect
   const handleOpenQrModal = (instanceKey: string) => {
     setActiveInstanceKey(instanceKey);
-    fetch(`/api/whatsapp/connect/${instanceKey}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setQrCodeData(data.qrCodeBase64 || '');
+    setQrCodeData('');
+    setQrError(null);
+    fetch(`/api/whatsapp/connect/${encodeURIComponent(instanceKey)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.qrCodeBase64) setQrError(data.error || 'Não foi possível gerar o QR Code agora.');
+        else setQrCodeData(data.qrCodeBase64);
         setShowQrModal(true);
       })
-      .catch((err) => console.error(err));
+      .catch(() => {
+        setQrError('Não foi possível gerar o QR Code agora.');
+        setShowQrModal(true);
+      });
   };
 
   // Toggle Instance status (Connected <-> Disconnected)
@@ -304,7 +323,7 @@ export function ClientWhatsApp({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: newInstanceName,
-        phone: newInstancePhone || '+5511999990000',
+        phone: newInstancePhone || undefined,
       }),
     })
       .then((res) => res.json())
@@ -323,7 +342,11 @@ export function ClientWhatsApp({
     setIsSearchingRadar(true);
     fetch(`/api/whatsapp/leadradar?niche=${encodeURIComponent(radarNiche)}&location=${encodeURIComponent(radarLocation)}&onlyWithWhatsApp=${radarOnlyWpp}`)
       .then((res) => res.json())
-      .then((data) => setRadarResults(data.results || []))
+      .then((data) => {
+        setRadarResults(data.results || []);
+        setRadarConfigured(!!data.configured);
+        setRadarMessage(data.message || null);
+      })
       .catch((err) => console.error(err))
       .finally(() => setIsSearchingRadar(false));
   };
@@ -337,13 +360,14 @@ export function ClientWhatsApp({
         items: [item],
       }),
     })
-      .then((res) => res.json())
-      .then(() => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao importar');
         setImportedRadarIds((prev) => new Set([...prev, item.id]));
         setRadarFeedback(`Lead "${item.contactName || item.businessName}" importado para o CRM!`);
         setTimeout(() => setRadarFeedback(null), 3000);
       })
-      .catch((err) => console.error(err));
+      .catch((err) => setRadarMessage(err.message));
   };
 
   const handleImportAllRadar = () => {
@@ -358,8 +382,9 @@ export function ClientWhatsApp({
         items: toImport,
       }),
     })
-      .then((res) => res.json())
-      .then((data) => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha ao importar');
         toImport.forEach((i) => setImportedRadarIds((prev) => new Set([...prev, i.id])));
         setRadarFeedback(`${data.importedCount} leads importados para o CRM com sucesso!`);
         setTimeout(() => setRadarFeedback(null), 3500);
@@ -369,6 +394,8 @@ export function ClientWhatsApp({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {clientId && <WhatsAppSendBanner clientId={clientId} />}
+
       {/* Sub-view Header (navegação orientada pelo Sidebar) */}
       <div
         style={{
@@ -556,7 +583,7 @@ export function ClientWhatsApp({
               </div>
 
               <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {(activeConversation.messages || []).map((m: any) => {
+                {chatMessages.map((m: any) => {
                   const isAgent = m.sender === 'AGENT';
                   return (
                     <div
@@ -575,13 +602,20 @@ export function ClientWhatsApp({
                       <div>{m.text}</div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '0.65rem', opacity: 0.8 }}>
                         <span>{m.time}</span>
-                        {isAgent && <CheckCheck size={12} />}
+                        {isAgent && m.status === 'SENT' && <CheckCheck size={12} aria-label="Enviada" />}
+                        {isAgent && m.status !== 'SENT' && <span>· {sendStatusLabel(m.status).label}</span>}
                       </div>
+                      {isAgent && m.statusReason && m.status !== 'SENT' && (
+                        <div style={{ fontSize: '0.65rem', opacity: 0.9, marginTop: '2px' }}>{m.statusReason}</div>
+                      )}
                     </div>
                   );
                 })}
               </div>
 
+              {chatError && (
+                <div role="alert" style={{ padding: '6px 12px', fontSize: '0.75rem', color: 'var(--accent-rose)' }}>{chatError}</div>
+              )}
               <form onSubmit={handleSendMessage} style={{ padding: '12px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.02)' }}>
                 <input
                   type="text"
@@ -787,24 +821,24 @@ export function ClientWhatsApp({
                     <span className={isConnected ? 'badge badge-green' : 'badge badge-amber'}>
                       {isConnected ? 'Conectado · Ativo' : inst.status}
                     </span>
-                    <span className="badge badge-cyan">{inst.proxy || 'Proxy Residencial SP'}</span>
+                    {inst.proxy && <span className="badge badge-cyan">{inst.proxy}</span>}
                   </div>
                   <h4 style={{ fontSize: '1.1rem', fontWeight: 800 }}>{inst.name}</h4>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '16px' }}>
-                    Instância: {inst.instanceKey} ({inst.phone})
+                    Instância: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
                     <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '8px' }}>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>Risco de Ban</div>
                       <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                        {inst.banRiskScore || 8}% (Seguro)
+                        {inst.banRiskScore ?? 0}%
                       </div>
                     </div>
                   </div>
 
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                    Envios hoje: <strong>{inst.sentTodayCount || 26} / {inst.dailySendCap || 80}</strong>
+                    Envios hoje: <strong>{inst.sentTodayCount ?? 0} / {inst.dailySendCap ?? '—'}</strong>
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px' }}>
@@ -826,7 +860,7 @@ export function ClientWhatsApp({
                         color: isConnected ? 'var(--accent-amber)' : 'var(--accent-green)',
                       }}
                     >
-                      <Power size={14} /> {isConnected ? 'Simular Queda' : 'Reconectar'}
+                      <Power size={14} /> {isConnected ? 'Marcar como desconectado' : 'Marcar como conectado'}
                     </button>
                   </div>
                 </div>
@@ -980,6 +1014,7 @@ export function ClientWhatsApp({
                 </button>
                 <button
                   onClick={handleImportAllRadar}
+                  disabled={!radarConfigured || radarResults.length === 0}
                   className="btn btn-secondary"
                   style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
                 >
@@ -987,6 +1022,12 @@ export function ClientWhatsApp({
                 </button>
               </div>
             </div>
+
+            {radarMessage && (
+              <div role="status" style={{ marginTop: '12px', padding: '10px', border: '1px solid var(--accent-amber)', borderRadius: '8px', color: 'var(--accent-amber)', fontSize: '0.8rem' }}>
+                {radarMessage}
+              </div>
+            )}
 
             {radarFeedback && (
               <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--accent-green)', borderRadius: '8px', color: 'var(--accent-green)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -999,7 +1040,7 @@ export function ClientWhatsApp({
           <div className="glass-panel" style={{ padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <h4 style={{ fontSize: '1rem', fontWeight: 800 }}>Resultados Encontrados ({radarResults.length})</h4>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Geolocalização + Validação de WhatsApp Ativa</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{radarConfigured ? 'Fonte de prospecção ativa' : 'Fonte de prospecção não configurada'}</span>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1060,70 +1101,48 @@ export function ClientWhatsApp({
       )}
 
       {/* QR Code Reconnect Modal */}
-      {showQrModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.8)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 110,
-          }}
-          onClick={() => setShowQrModal(false)}
-        >
-          <div className="glass-panel-elevated" style={{ width: '380px', padding: '28px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>Conectar Instância WhatsApp</h3>
+      <Modal open={showQrModal} onClose={() => setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
+          <div style={{ textAlign: 'center' }}>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
             <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
-              <img
-                src={qrCodeData || 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=WPP_DEMO'}
-                alt="QR Code WhatsApp"
-                style={{ width: '180px', height: '180px', display: 'block' }}
-              />
+              {qrCodeData ? (
+                <img src={qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
+              ) : (
+                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}>
+                  {qrError || 'QR Code indisponível.'}
+                </div>
+              )}
             </div>
 
-            <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginBottom: '18px' }}>
-              ✓ Aguardando leitura do QR Code pelo WhatsApp...
-            </div>
+            {qrCodeData && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginBottom: '18px' }}>
+                Aguardando leitura do QR Code pelo WhatsApp...
+              </div>
+            )}
 
             <button className="btn btn-secondary" onClick={() => setShowQrModal(false)} style={{ width: '100%' }}>
               Fechar
             </button>
           </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Add Instance Modal */}
-      {showAddInstanceModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.8)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 110,
-          }}
-          onClick={() => setShowAddInstanceModal(false)}
-        >
-          <div className="glass-panel-elevated" style={{ width: '420px', padding: '28px' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>Nova Instância de WhatsApp</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Cadastre um novo número para a esteira de atendimento.
-            </p>
+      <Modal
+        open={showAddInstanceModal}
+        onClose={() => setShowAddInstanceModal(false)}
+        title="Nova instância de WhatsApp"
+        description="Cadastre o chip; ele nasce desconectado até ser pareado no gateway."
+        size="md"
+      >
 
             <form onSubmit={handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
+                <label htmlFor="wa-new-instance-name" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
                 <input
+                  id="wa-new-instance-name"
                   type="text"
                   placeholder="Ex: Atendimento Suporte #03"
                   value={newInstanceName}
@@ -1142,9 +1161,10 @@ export function ClientWhatsApp({
               </div>
 
               <div>
-                <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
+                <label htmlFor="wa-new-instance-phone" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
                 <input
-                  type="text"
+                  id="wa-new-instance-phone"
+                  type="tel"
                   placeholder="+55 11 98888-0003"
                   value={newInstancePhone}
                   onChange={(e) => setNewInstancePhone(e.target.value)}
@@ -1169,9 +1189,7 @@ export function ClientWhatsApp({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

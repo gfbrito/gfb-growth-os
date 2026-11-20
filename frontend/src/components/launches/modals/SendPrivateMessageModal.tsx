@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchMessage } from '../launchTypes';
 import { createPrivateMessage } from '../launchApi';
 import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
-import { X, Send, ShieldAlert, Sparkles } from 'lucide-react';
+import { Send, ShieldAlert, Sparkles } from 'lucide-react';
 
 interface SendPrivateMessageModalProps {
   launch: Launch;
@@ -61,52 +62,7 @@ export function SendPrivateMessageModal({
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div
-        className="modal-card"
-        style={{
-          maxWidth: '1000px',
-          width: '95%',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: '24px',
-          overflowY: 'auto',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Mensagem Privada aos Leads</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-              Disparo 1 a 1 para participantes ativos dos grupos do lançamento.
-            </p>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Warning Banner */}
-        <div
-          style={{
-            background: 'rgba(245, 158, 11, 0.08)',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            borderRadius: '10px',
-            padding: '12px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            fontSize: '0.8rem',
-            color: '#fde68a',
-            marginBottom: '16px',
-          }}
-        >
-          <ShieldAlert size={22} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
-          <span>
-            <strong>Diretriz WhatsApp Anti-Ban:</strong> Mensagens no privado exigem Spintax humanizado e intervalos superiores a 15 segundos entre contatos para evitar risco de denúncia de spam.
-          </span>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Mensagem Privada aos Leads" description="Disparo 1 a 1 para participantes ativos dos grupos do lançamento." size="xl">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(320px, 1fr)', gap: '24px' }}>
             {/* Left Column */}
@@ -182,7 +138,6 @@ export function SendPrivateMessageModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch } from '../launchTypes';
 import { linkExistingGroup, fetchLinkableGroups } from '../launchApi';
-import { X, Link2, Plus, MessageSquare } from 'lucide-react';
+import { Link2, Plus, MessageSquare } from 'lucide-react';
 
 interface LinkGroupModalProps {
   launch: Launch;
@@ -18,17 +19,19 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
   const [manualInviteUrl, setManualInviteUrl] = useState<string>('');
   const [isManual, setIsManual] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [linkableReason, setLinkableReason] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setLoadingAvailable(true);
       fetchLinkableGroups(launch.id)
-        .then((groups) => {
+        .then(({ groups, reason }) => {
+          setLinkableReason(reason);
           setAvailableGroups(groups);
           if (groups.length > 0) {
             setSelectedJid(groups[0].jid);
             setManualName(groups[0].name);
-            setManualInviteUrl(groups[0].inviteUrl || '');
+            setManualInviteUrl('');
           } else {
             setIsManual(true);
           }
@@ -51,7 +54,6 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
         const found = availableGroups.find((g) => g.jid === selectedJid);
         if (found) {
           name = found.name;
-          inviteUrl = found.inviteUrl || '';
         }
       }
 
@@ -71,18 +73,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '520px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Link2 size={20} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Vincular Grupo do WhatsApp</h3>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Vincular Grupo do WhatsApp" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Mode Switcher */}
           <div style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.04)', padding: '4px', borderRadius: '8px' }}>
@@ -119,6 +110,11 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               Inserir Manualmente
             </button>
           </div>
+          {linkableReason && (
+            <p role="status" style={{ fontSize: '0.78rem', color: 'var(--accent-amber)', margin: 0 }}>
+              {linkableReason}
+            </p>
+          )}
 
           {!isManual ? (
             <div>
@@ -208,7 +204,6 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import './launches.css';
 import type { Launch, LaunchDetailTab } from './launchTypes';
 import { getLaunch, updateLaunch } from './launchApi';
 import { DashboardTab } from './tabs/DashboardTab';
@@ -11,6 +12,7 @@ import { MessagesTab } from './tabs/MessagesTab';
 import { PrivateMessagesTab } from './tabs/PrivateMessagesTab';
 import { IntegrationsTab } from './tabs/IntegrationsTab';
 import { ConfigTab } from './tabs/ConfigTab';
+import WhatsAppSendBanner from './shared/WhatsAppSendBanner';
 import {
   ArrowLeft,
   Rocket,
@@ -198,6 +200,8 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
               onClick={handleToggleStatus}
               disabled={togglingStatus}
               className="btn-icon"
+              aria-label="Captação do lançamento ativa"
+              aria-pressed={launch.status === 'ACTIVE'}
               style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
             >
               {launch.status === 'ACTIVE' ? (
@@ -250,6 +254,8 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           })}
         </div>
       </div>
+
+      <WhatsAppSendBanner clientId={launch.clientId} />
 
       {/* Render Active Tab */}
       <div>

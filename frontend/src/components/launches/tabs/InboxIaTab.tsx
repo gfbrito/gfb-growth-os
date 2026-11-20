@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchInboxMessage } from '../launchTypes';
+import { sendStatusLabel } from '../shared/sendStatus';
 import {
   fetchLaunchInbox,
   sendInboxReply,
@@ -27,7 +28,7 @@ interface InboxIaTabProps {
 
 export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
   const [messages, setMessages] = useState<LaunchInboxMessage[]>([]);
-  const [statusFilter, setStatusFilter] = useState<'PENDING' | 'SENT' | 'REJECTED' | 'IGNORED'>('PENDING');
+  const [statusFilter, setStatusFilter] = useState<LaunchInboxMessage['status']>('PENDING');
   const [loading, setLoading] = useState<boolean>(true);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [actingId, setActingId] = useState<string | null>(null);
@@ -148,6 +149,8 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
           <button
             onClick={handleToggleAutoReply}
             className="btn-icon"
+            aria-label="Resposta automática da IA"
+            aria-pressed={launch.aiAutoReply}
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
           >
             {launch.aiAutoReply ? (
@@ -163,7 +166,10 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
       <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '8px' }}>
         {[
           { id: 'PENDING', label: 'Pendentes de Aprovação' },
+          { id: 'QUEUED', label: 'Na fila' },
           { id: 'SENT', label: 'Enviadas' },
+          { id: 'NOT_SENT', label: 'Não enviadas' },
+          { id: 'FAILED', label: 'Falharam' },
           { id: 'REJECTED', label: 'Rejeitadas' },
           { id: 'IGNORED', label: 'Ignoradas' },
         ].map((tab) => (
@@ -280,6 +286,12 @@ export function InboxIaTab({ launch, onLaunchUpdated }: InboxIaTabProps) {
                   ) : (
                     <div style={{ fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.4 }}>
                       {msg.replyText || msg.suggestedReply}
+                      <div style={{ marginTop: '6px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span className={sendStatusLabel(msg.status).className} style={{ fontSize: '0.68rem' }}>
+                          {sendStatusLabel(msg.status).label}
+                        </span>
+                        {msg.statusReason && <span style={{ fontSize: '0.72rem', color: 'var(--accent-rose)' }}>{msg.statusReason}</span>}
+                      </div>
                     </div>
                   )}
 

@@ -1,0 +1,202 @@
+/**
+ * Gateway de WhatsApp: uma interface, dois adaptadores (EvoGo e Evolution API v2), escolhido por configuração.
+ *
+ * Configuração (por organização, app_settings "whatsapp.gateway", editada só por OWNER):
+ *   { provider: "evogo" | "evolution", url, token }
+ *   - evogo:     POST {url}/send/text, cabeçalho apikey = token da instância (o token define o chip).
+ *                Só envia texto; criar/alterar/listar grupos não é suportado por este adaptador.
+ *   - evolution: Evolution API v2, cabeçalho apikey = chave global; o chip é o instanceKey do lançamento/conversa.
+ * Sem linha em app_settings, vale EVOLUTION_API_URL + EVOLUTION_API_KEY do ambiente (provider evolution).
+ * Sem nenhum dos dois: null = "WhatsApp não configurado" (ninguém marca envio como feito).
+ *
+ * É separado do canal do aviso de novo lead (leadNotify.whatsapp): aquele chip só fala com a equipe/cliente.
+ */
+import { env } from "../../config/env.js";
+import { prisma } from "../../services/db.js";
+
+export const GATEWAY_KEY = "whatsapp.gateway";
+export const GATEWAY_TIMEOUT_MS = 30_000;
+
+export type GatewayProvider = "evogo" | "evolution";
+export interface GatewayConfig {
+  provider: GatewayProvider;
+  url: string;
+  token: string;
+}
+
+export interface GroupInfo {
+  jid: string;
+  name: string;
+  memberCount: number | null;
+}
+export type GroupChange =
+  | { kind: "subject"; value: string }
+  | { kind: "description"; value: string }
+  | { kind: "picture"; value: string }
+  | { kind: "announce"; value: boolean };
+
+export interface WhatsAppGateway {
+  readonly provider: GatewayProvider;
+  sendText(instanceKey: string, to: string, text: string): Promise<{ providerMessageId: string | null }>;
+  createGroup(instanceKey: string, subject: string, description: string): Promise<{ jid: string; inviteUrl: string | null }>;
+  listGroups(instanceKey: string): Promise<GroupInfo[]>;
+  updateGroup(instanceKey: string, jid: string, change: GroupChange): Promise<void>;
+}
+
+/** O gateway não faz esta operação: não é falha passageira (não adianta tentar de novo). */
+export class GatewayUnsupportedError extends Error {}
+
+const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+export function parseGatewayConfig(v: unknown): GatewayConfig {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return {
+    provider: o.provider === "evolution" ? "evolution" : "evogo",
+    url: str(o.url).replace(/\/+$/, ""),
+    token: str(o.token),
+  };
+}
+
+export const gatewayConfigReady = (c: GatewayConfig | null | undefined): c is GatewayConfig =>
+  !!(c && c.url && c.token && /^https?:\/\/\S+$/i.test(c.url));
+
+/** Configuração efetiva: a da organização; sem ela, a Evolution do ambiente; senão null. */
+export function resolveGatewayConfig(
+  stored: unknown,
+  envCfg: { url?: string; key?: string } = { url: env.EVOLUTION_API_URL, key: env.EVOLUTION_API_KEY },
+): GatewayConfig | null {
+  if (stored && typeof stored === "object" && Object.keys(stored).length) {
+    const c = parseGatewayConfig(stored);
+    return gatewayConfigReady(c) ? c : null;
+  }
+  const c: GatewayConfig = { provider: "evolution", url: str(envCfg.url).replace(/\/+$/, ""), token: str(envCfg.key) };
+  return gatewayConfigReady(c) ? c : null;
+}
+
+export async function loadGatewayConfig(organizationId: string): Promise<GatewayConfig | null> {
+  const row = await prisma.appSetting.findUnique({
+    where: { organizationId_key: { organizationId, key: GATEWAY_KEY } },
+  });
+  return resolveGatewayConfig(row?.value);
+}
+
+export async function loadGateway(organizationId: string): Promise<WhatsAppGateway | null> {
+  const cfg = await loadGatewayConfig(organizationId);
+  return cfg ? createGateway(cfg) : null;
+}
+
+export function createGateway(cfg: GatewayConfig, fetchFn: typeof fetch = fetch): WhatsAppGateway {
+  return cfg.provider === "evolution" ? evolutionGateway(cfg, fetchFn) : evoGoGateway(cfg, fetchFn);
+}
+
+/** Telefone só com dígitos; JID de grupo (…@g.us) fica como está. */
+export function gatewayNumber(to: string): string {
+  return /@g\.us$/i.test(to) ? to : to.replace(/\D/g, "");
+}
+
+async function call(fetchFn: typeof fetch, label: string, url: string, token: string, init: { method: string; body?: unknown }) {
+  const r = await fetchFn(url, {
+    method: init.method,
+    headers: { "Content-Type": "application/json", apikey: token },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+  });
+  const text = await r.text().catch(() => "");
+  if (!r.ok) throw new Error(`${label} ${r.status}: ${text.slice(0, 200)}`);
+  try {
+    return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function pickId(body: Record<string, unknown>): string | null {
+  const key = body.key as Record<string, unknown> | undefined;
+  const data = body.data as Record<string, unknown> | undefined;
+  const dataKey = data?.key as Record<string, unknown> | undefined;
+  const id = key?.id ?? dataKey?.id ?? body.id ?? data?.id ?? body.messageId ?? data?.messageId;
+  return typeof id === "string" && id ? id.slice(0, 200) : null;
+}
+
+function evoGoGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGateway {
+  const unsupported = (what: string) =>
+    Promise.reject(new GatewayUnsupportedError(`A EvoGo configurada não ${what} pelo Growth OS (use a Evolution API ou faça no WhatsApp e vincule)`));
+  return {
+    provider: "evogo",
+    async sendText(_instanceKey, to, text) {
+      const body = await call(fetchFn, "EvoGo", `${cfg.url}/send/text`, cfg.token, {
+        method: "POST",
+        body: { number: gatewayNumber(to), text },
+      });
+      return { providerMessageId: pickId(body) };
+    },
+    createGroup: () => unsupported("cria grupos"),
+    listGroups: () => unsupported("lista grupos"),
+    updateGroup: () => unsupported("altera grupos"),
+  };
+}
+
+function evolutionGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGateway {
+  const inst = (k: string) => encodeURIComponent(k);
+  const q = (jid: string) => `groupJid=${encodeURIComponent(jid)}`;
+  return {
+    provider: "evolution",
+    async sendText(instanceKey, to, text) {
+      const body = await call(fetchFn, "Evolution", `${cfg.url}/message/sendText/${inst(instanceKey)}`, cfg.token, {
+        method: "POST",
+        body: { number: gatewayNumber(to), text },
+      });
+      return { providerMessageId: pickId(body) };
+    },
+    async createGroup(instanceKey, subject, description) {
+      const body = await call(fetchFn, "Evolution", `${cfg.url}/group/create/${inst(instanceKey)}`, cfg.token, {
+        method: "POST",
+        body: { subject, description, participants: [] },
+      });
+      const jid = String(body.id ?? (body.groupMetadata as Record<string, unknown> | undefined)?.id ?? "");
+      if (!/@g\.us$/.test(jid)) throw new Error("Evolution: resposta sem o ID do grupo criado");
+      let inviteUrl: string | null = null;
+      try {
+        const inv = await call(fetchFn, "Evolution", `${cfg.url}/group/inviteCode/${inst(instanceKey)}?${q(jid)}`, cfg.token, { method: "GET" });
+        const u = String(inv.inviteUrl ?? "");
+        inviteUrl = /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+$/.test(u) ? u : null;
+      } catch {
+        inviteUrl = null; // grupo existe; sem link ele fica pausado até alguém vincular o convite
+      }
+      return { jid, inviteUrl };
+    },
+    async listGroups(instanceKey) {
+      const r = await fetchFn(`${cfg.url}/group/fetchAllGroups/${inst(instanceKey)}?getParticipants=false`, {
+        headers: { apikey: cfg.token },
+        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`Evolution ${r.status}: ${(await r.text().catch(() => "")).slice(0, 200)}`);
+      const list = (await r.json().catch(() => [])) as unknown;
+      if (!Array.isArray(list)) return [];
+      return list
+        .map((g) => g as Record<string, unknown>)
+        .filter((g) => typeof g.id === "string" && /@g\.us$/.test(g.id as string))
+        .map((g) => ({
+          jid: g.id as string,
+          name: String(g.subject ?? g.id).slice(0, 200),
+          memberCount: typeof g.size === "number" ? g.size : null,
+        }));
+    },
+    async updateGroup(instanceKey, jid, change) {
+      const base = `${cfg.url}/group`;
+      const i = inst(instanceKey);
+      if (change.kind === "subject") {
+        await call(fetchFn, "Evolution", `${base}/updateGroupSubject/${i}?${q(jid)}`, cfg.token, { method: "POST", body: { subject: change.value } });
+      } else if (change.kind === "description") {
+        await call(fetchFn, "Evolution", `${base}/updateGroupDescription/${i}?${q(jid)}`, cfg.token, { method: "POST", body: { description: change.value } });
+      } else if (change.kind === "picture") {
+        await call(fetchFn, "Evolution", `${base}/updateGroupPicture/${i}?${q(jid)}`, cfg.token, { method: "POST", body: { image: change.value } });
+      } else {
+        await call(fetchFn, "Evolution", `${base}/updateSetting/${i}?${q(jid)}`, cfg.token, {
+          method: "POST",
+          body: { action: change.value ? "announcement" : "not_announcement" },
+        });
+      }
+    },
+  };
+}

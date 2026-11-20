@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
-import { MockChatMessage } from "../../services/domainTypes.js";
-import { prisma, toJson, fromJson } from "../../services/db.js";
+import { prisma, toJson, genId } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
-import { sendGateService } from "../../services/sendGateService.js";
+import { loadGatewayConfig } from "./gateway.js";
+import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from "./sendGate.js";
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { isScopedUser } from "../../middlewares/access.js";
@@ -28,8 +28,16 @@ function scopedClientId(req: Request, requested: unknown): string | undefined {
   return typeof requested === "string" && requested ? requested : undefined;
 }
 
+/** Proxy sem credenciais (user:senha@ vira ***@); usuário restrito não vê proxy nenhum. */
+export function maskProxy(proxy: string | null, scoped: boolean): string | null {
+  if (!proxy || scoped) return null;
+  return proxy.replace(/\/\/[^/@\s]*@/, "//***@").replace(/^[^/@\s:]+:[^/@\s]+@/, "***@");
+}
+
 export async function listInstances(req: Request, res: Response): Promise<void> {
-  const instances = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
+  const scoped = isScopedUser(req.user);
+  const rows = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), orderBy: { id: "asc" } });
+  const instances = rows.map((i) => ({ ...i, proxy: maskProxy(i.proxy, scoped) }));
   const disconnectedCount = instances.filter((i) => i.status === "DISCONNECTED").length;
 
   res.json({
@@ -43,19 +51,31 @@ export async function listInstances(req: Request, res: Response): Promise<void> 
 export async function createInstance(req: Request, res: Response): Promise<void> {
   const { name, phone, instanceKey } = req.body;
 
-  const key = instanceKey || `aqc_inst_${Date.now().toString().slice(-4)}`;
+  const key = String(instanceKey || "").trim() || `inst_${Date.now().toString(36)}`;
+  if (!/^[A-Za-z0-9_-]{3,64}$/.test(key)) {
+    res.status(400).json({ error: "Chave do chip: use 3 a 64 letras, números, _ ou -" });
+    return;
+  }
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (phone && (digits.length < 10 || digits.length > 15)) {
+    res.status(400).json({ error: "Telefone inválido" });
+    return;
+  }
+  // Nada inventado: sem telefone, proxy, aquecimento ou risco fictícios. Nasce desconectado até parear.
   const instanceData = {
-    id: `inst_${Date.now()}`,
-    name: name || `Chip Atendimento ${key}`,
+    id: genId("inst"),
+    name: String(name || "").trim().slice(0, 100) || `Chip ${key}`,
     instanceKey: key,
-    phone: phone || "+5511999990000",
-    status: "QR_READY",
-    warmingScore: 10,
-    banRiskScore: 15,
-    dailySendCap: 30,
+    phone: digits ? `+${digits}` : "",
+    status: "DISCONNECTED",
+    warmingScore: 0,
+    banRiskScore: 0,
+    ...(Number.isInteger(Number(req.body.dailySendCap)) && Number(req.body.dailySendCap) > 0
+      ? { dailySendCap: Math.min(1000, Number(req.body.dailySendCap)) }
+      : {}),
     sentTodayCount: 0,
-    lastActive: "Agora mesmo",
-    proxy: "Proxy Residencial SP-01",
+    lastActive: null,
+    proxy: null,
     // Chip criado por usuário restrito pertence ao cliente-alvo (não vira chip compartilhado)
     ...(isScopedUser(req.user) ? { clientId: req.user?.clientId ?? null } : {}),
   };
@@ -63,6 +83,7 @@ export async function createInstance(req: Request, res: Response): Promise<void>
   let newInst;
   try {
     newInst = await prisma.whatsAppInstance.create({ data: instanceData });
+    newInst = { ...newInst, proxy: maskProxy(newInst.proxy, isScopedUser(req.user)) };
   } catch (err) {
     // instanceKey é única no banco (o mock aceitava duplicatas silenciosamente)
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -125,28 +146,35 @@ export async function connectInstance(req: Request, res: Response): Promise<void
       return;
     }
   }
-  const instanceKey = String(req.params.instanceKey || "aqc_demo_01");
-
-  // Try Evolution API if configured, otherwise provide dynamic QR
-  const realQr = await evolutionClient.connectInstance(instanceKey);
-
-  if (realQr && realQr.base64) {
-    res.json({
-      status: "QR_READY",
-      qrCodeBase64: realQr.base64,
-    });
+  if (!req.params.instanceKey) {
+    res.status(400).json({ error: "Informe o chip a conectar" });
     return;
   }
+  const instanceKey = String(req.params.instanceKey);
 
-  // Fallback mock QR code com payload dinâmico
-  const qrSvg = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220"><rect width="220" height="220" fill="%23ffffff"/><rect x="20" y="20" width="60" height="60" fill="%230f172a"/><rect x="30" y="30" width="40" height="40" fill="%23ffffff"/><rect x="40" y="40" width="20" height="20" fill="%230f172a"/><rect x="140" y="20" width="60" height="60" fill="%230f172a"/><rect x="150" y="30" width="40" height="40" fill="%23ffffff"/><rect x="160" y="40" width="20" height="20" fill="%230f172a"/><rect x="20" y="140" width="60" height="60" fill="%230f172a"/><rect x="30" y="150" width="40" height="40" fill="%23ffffff"/><rect x="40" y="160" width="20" height="20" fill="%230f172a"/><circle cx="110" cy="110" r="18" fill="%2322c55e"/><text x="110" y="115" font-size="12" text-anchor="middle" fill="white" font-weight="bold">WA</text></svg>`;
-
-  res.json({
-    status: "QR_READY",
-    instanceKey,
-    qrCodeBase64: qrSvg,
-    instructions: "Escaneie o código com seu WhatsApp para conectar a esteira anti-ban.",
+  // QR real só pela Evolution API do ambiente; sem ela não há QR (nada de imagem de mentira)
+  const realQr = await evolutionClient.connectInstance(instanceKey);
+  if (realQr && realQr.base64) {
+    res.json({ status: "QR_READY", instanceKey, qrCodeBase64: realQr.base64 });
+    return;
+  }
+  res.status(503).json({
+    error: "Pareamento indisponível: a Evolution API não está configurada (ou não respondeu). Conecte o chip direto no gateway.",
+    code: "WHATSAPP_NOT_CONFIGURED",
   });
+}
+
+/** Mensagem de chat no formato da tela. */
+function chatMessageView(m: { id: string; sender: string; text: string; status: string; statusReason: string | null; createdAt: Date }) {
+  return {
+    id: m.id,
+    sender: m.sender,
+    text: m.text,
+    time: m.createdAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }),
+    createdAt: m.createdAt.toISOString(),
+    status: m.status,
+    statusReason: m.statusReason,
+  };
 }
 
 export async function listChats(req: Request, res: Response): Promise<void> {
@@ -157,11 +185,15 @@ export async function listChats(req: Request, res: Response): Promise<void> {
       where: clientId ? { clientId: String(clientId) } : {},
       // ids "chat_<timestamp>": desc = mais recentes primeiro (o mock fazia unshift)
       orderBy: { id: "desc" },
+      take: 200,
+      // Sem o histórico (coluna JSON legada): as mensagens vêm de /api/whatsapp/chats/:id/messages
+      omit: { messages: true },
     }),
   ]);
 
   const enriched = conversations.map((c) => ({
     ...c,
+    potentialCents: Number(c.potentialCents),
     phone: c.phone || (c.contactPhone ? '+' + c.contactPhone.replace(/\D/g, '') : ''),
     leadId: c.leadId || null,
   }));
@@ -266,21 +298,41 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     lastMessageTime: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     tags: ["Lead"],
     notes: "",
-    messages: [] as MockChatMessage[],
   };
 
   const created = await prisma.chatConversation.create({
-    data: { ...newConv, messages: toJson(newConv.messages) },
+    data: { ...newConv, messages: toJson([]) },
+    omit: { messages: true },
   });
   res.status(201).json({ conversation: created });
 }
 
+/** Histórico de uma conversa (mais antigas primeiro), até 500 mensagens. */
+export async function listChatMessages(req: Request, res: Response): Promise<void> {
+  const conv = await prisma.chatConversation.findUnique({ where: { id: String(req.params.id) }, select: { id: true, clientId: true } });
+  if (!conv || (isScopedUser(req.user) && conv.clientId !== req.user?.clientId)) {
+    res.status(404).json({ error: "Conversa não encontrada" });
+    return;
+  }
+  const rows = await prisma.chatMessage.findMany({
+    where: { conversationId: conv.id },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  res.json({ messages: rows.reverse().map(chatMessageView) });
+}
+
+/**
+ * Resposta da equipe na conversa: entra na fila de envio (outbox) e passa pelo SendGate.
+ * O status da mensagem só vira SENT quando o gateway responder; sem gateway, NOT_SENT na hora.
+ */
 export async function sendChatMessage(req: Request, res: Response): Promise<void> {
-  const { conversationId, text } = req.body;
+  const { conversationId } = req.body;
+  const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
   const conv = conversationId
     ? await prisma.chatConversation.findUnique({
         where: { id: String(conversationId) },
-        select: { id: true, chipKey: true, contactName: true, clientId: true },
+        select: { id: true, chipKey: true, contactName: true, clientId: true, phone: true, contactPhone: true },
       })
     : null;
   // Restrito só envia em conversas do cliente-alvo
@@ -288,129 +340,101 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
     res.status(404).json({ error: "Conversa não encontrada" });
     return;
   }
-
-  // Passar pelo crivo do SendGate Anti-Ban
-  const instanceKey = conv.chipKey || "";
-  const dispatchPlan = await sendGateService.planDispatch({
-    instanceKey,
-    rawText: text,
-    leadName: conv.contactName,
-  });
-
-  if (!dispatchPlan.canSendNow) {
-    res.status(403).json({
-      success: false,
-      error: dispatchPlan.reason,
-      scheduledFor: dispatchPlan.scheduledFor,
-    });
+  if (!text || text.length > 4096) {
+    res.status(400).json({ error: "Escreva a mensagem (até 4096 caracteres)" });
+    return;
+  }
+  const phone = (conv.phone || conv.contactPhone || "").replace(/\D/g, "");
+  if (phone.length < 10) {
+    res.status(400).json({ error: "Conversa sem telefone válido" });
     return;
   }
 
-  const finalMsgText = dispatchPlan.messageText;
+  const client = await prisma.client.findUnique({ where: { id: conv.clientId }, select: { organizationId: true } });
+  const gateway = client ? await loadGatewayConfig(client.organizationId).catch(() => null) : null;
+  const msgId = genId("cmsg");
+  const outboxId = genId("wob");
 
-  const newMsg = {
-    id: `msg_${Date.now()}`,
-    sender: "AGENT" as const,
-    text: finalMsgText,
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-    status: "DELIVERED" as const,
-  };
-
-  // Append em messages (Json) por read-modify-write dentro de transação, com lock da
-  // linha (FOR UPDATE) para não perder mensagens enviadas em paralelo.
-  const appended = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id = ${conv.id} FOR UPDATE`;
-    const fresh = await tx.chatConversation.findUnique({ where: { id: conv.id }, select: { messages: true } });
-    if (!fresh) return false;
-    const messages = fromJson<MockChatMessage[]>(fresh.messages, []);
-    messages.push(newMsg);
-    await tx.chatConversation.update({
-      where: { id: conv.id },
+  const created = await prisma.$transaction(async (tx) => {
+    if (gateway) {
+      await tx.whatsAppOutbox.create({
+        data: {
+          id: outboxId,
+          clientId: conv.clientId,
+          instanceKey: conv.chipKey || null,
+          sourceType: "CHAT",
+          sourceId: msgId,
+          recipient: phone,
+          recipientKind: "CONTACT",
+          recipientName: conv.contactName,
+          text,
+          expiresAt: new Date(Date.now() + MAX_HOLD_MS),
+          createdByUserId: req.user?.id ?? null,
+        },
+      });
+    }
+    const m = await tx.chatMessage.create({
       data: {
-        messages: toJson(messages),
-        lastMessage: finalMsgText,
-        lastMessageTime: newMsg.time,
+        id: msgId,
+        conversationId: conv.id,
+        sender: "AGENT",
+        text,
+        status: gateway ? "QUEUED" : "NOT_SENT",
+        statusReason: gateway ? (sendsGloballyDisabled() ? "envios de WhatsApp desligados no momento" : null) : NOT_CONFIGURED,
+        outboxId: gateway ? outboxId : null,
+        createdByUserId: req.user?.id ?? null,
       },
     });
-    return true;
+    await tx.chatConversation.update({
+      where: { id: conv.id },
+      data: { lastMessage: text.slice(0, 200), lastMessageTime: chatMessageView(m).time },
+    });
+    return m;
   });
 
-  if (!appended) {
-    res.status(404).json({ error: "Conversa não encontrada" });
-    return;
-  }
-
-  res.json({
-    success: true,
-    message: newMsg,
-    sendGate: {
-      delaySeconds: dispatchPlan.delaySeconds,
-      isCoffeeBreak: dispatchPlan.isCoffeeBreak,
-      diagnostic: dispatchPlan.reason,
-    },
-  });
+  res.status(gateway ? 202 : 200).json({ success: Boolean(gateway), message: chatMessageView(created) });
 }
 
 /**
  * Preview do motor SendGate (Spintax + Jitter Gaussiano)
  */
 export async function previewSendGate(req: Request, res: Response): Promise<void> {
-  const { text, instanceKey = "", leadName = "Contato" } = req.body;
-
-  if (instanceKey && isScopedUser(req.user)) {
-    const inst = await prisma.whatsAppInstance.findFirst({
-      where: { instanceKey: String(instanceKey), ...instanceScope(req) },
-      select: { id: true },
-    });
-    if (!inst) {
-      res.status(404).json({ error: "Instância não encontrada" });
-      return;
-    }
-  }
-
-  const plan = await sendGateService.planDispatch({
-    instanceKey,
-    rawText: text || "{Olá|Oi|Tudo bem}, {nome}! Segue seu {acesso|link exclusivo}.",
-    leadName,
-  });
-
+  const { text, leadName = "Contato" } = req.body;
+  const p = previewText(text || "{Olá|Oi|Tudo bem}, {nome}! Segue seu {acesso|link exclusivo}.", String(leadName));
   res.json({
     success: true,
     originalText: text,
-    parsedMessage: plan.messageText,
-    gaussianDelaySeconds: plan.delaySeconds,
-    isCoffeeBreak: plan.isCoffeeBreak,
-    canSendNow: plan.canSendNow,
-    diagnostic: plan.reason,
+    parsedMessage: p.text,
+    gaussianDelaySeconds: p.delaySeconds,
+    isCoffeeBreak: false,
+    diagnostic: `Intervalo sorteado de ${p.delaySeconds}s entre envios do mesmo chip (mínimo de 15s). Só pré-visualização: nada foi enviado.`,
   });
 }
 
 // ==================== LEADRADAR B2B SEARCH ====================
 
 export async function searchLeadRadar(req: Request, res: Response): Promise<void> {
+  const clientId = scopedClientId(req, req.query.clientId);
   const { niche, location, onlyWithWhatsApp } = req.query;
-
   const result = await leadRadarService.search({
+    clientId,
     niche: niche as string,
     location: location as string,
     onlyWithWhatsApp: onlyWithWhatsApp === "true",
   });
-
   res.json(result);
 }
 
 export async function importLeadRadar(req: Request, res: Response): Promise<void> {
-  const { items } = req.body;
   const clientId = scopedClientId(req, req.body.clientId);
-  if (!Array.isArray(items) || items.length === 0) {
-    res.status(400).json({ error: "Nenhum lead selecionado para importação" });
-    return;
-  }
-
   if (!clientId) {
     res.status(400).json({ error: "clientId é obrigatório" });
     return;
   }
-  const result = await leadRadarService.importToCrm(items, clientId as string);
-  res.json({ success: true, ...result });
+  const result = await leadRadarService.importToCrm(req.body.items, clientId);
+  if (!result.ok) {
+    res.status(409).json({ error: result.error, code: "LEADRADAR_SOURCE_NOT_CONFIGURED" });
+    return;
+  }
+  res.json({ success: true, importedCount: result.importedCount });
 }

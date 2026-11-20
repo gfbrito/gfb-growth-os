@@ -80,7 +80,9 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
       setTestingId(webhookId);
       const delivery = await testWebhook(launch.id, webhookId);
       setRecentDeliveries((prev) => [delivery, ...prev]);
-      alert(`Webhook testado com sucesso! Resposta HTTP ${delivery.status}`);
+      const ok = delivery.status >= 200 && delivery.status < 300;
+      const err = (delivery.payload && (delivery.payload as { deliveryError?: string }).deliveryError) || '';
+      alert(ok ? `Entregue: o destino respondeu HTTP ${delivery.status}.` : `Não entregue${delivery.status ? ` (HTTP ${delivery.status})` : ''}${err ? `: ${err}` : ''}.`);
     } catch (err: any) {
       alert(err.message || 'Erro ao testar webhook');
     } finally {
@@ -198,7 +200,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span style={{ fontWeight: 750, fontSize: '0.92rem', color: '#fff' }}>{wh.name}</span>
-                    <span className="badge badge-green" style={{ fontSize: '0.68rem' }}>Ativo</span>
+                    <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: '0.68rem' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
+                    {wh.secretLast4 && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--accent-cyan)', marginTop: '2px' }}>
                     <code>{wh.url}</code>
@@ -245,8 +248,8 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                     <tr key={del.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
                       <td style={{ padding: '8px', color: 'var(--accent-cyan)', fontWeight: 600 }}>{del.event}</td>
                       <td style={{ padding: '8px' }}>
-                        <span className={del.status === 200 ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
-                          {del.status} OK
+                        <span className={del.status >= 200 && del.status < 300 ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
+                          {del.status === 0 ? 'sem resposta' : del.status >= 200 && del.status < 300 ? `${del.status} OK` : `${del.status} erro`}
                         </span>
                       </td>
                       <td style={{ padding: '8px', color: 'var(--text-dim)' }}>

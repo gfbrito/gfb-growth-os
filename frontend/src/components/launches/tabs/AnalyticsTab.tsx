@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Launch, LaunchAnalytics } from '../launchTypes';
+import { fmtPct } from '../shared/format';
 import { fetchLaunchAnalytics } from '../launchApi';
 import { SimpleBarChart } from '../shared/SimpleBarChart';
 import {
@@ -113,9 +114,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Conversão Média</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '4px' }}>
-            {a.conversionRatePct}%
+            {fmtPct(a.conversionRatePct)}
           </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '2px' }}>clique / entrada</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '2px' }}>entradas ÷ visitantes únicos</div>
         </div>
       </div>
 
@@ -152,7 +153,6 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
                   <th style={{ padding: '8px' }}>Grupo</th>
                   <th style={{ padding: '8px' }}>Membros</th>
                   <th style={{ padding: '8px' }}>Ocupação</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Saídas</th>
                 </tr>
               </thead>
               <tbody>
@@ -161,12 +161,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
                     <td style={{ padding: '10px 8px', fontWeight: 600, color: '#fff' }}>{grp.name}</td>
                     <td style={{ padding: '10px 8px' }}>{grp.memberCount} / {grp.maxMembers}</td>
                     <td style={{ padding: '10px 8px' }}>
-                      <span style={{ color: grp.occupancyPct > 90 ? 'var(--accent-rose)' : 'var(--accent-green)', fontWeight: 700 }}>
-                        {grp.occupancyPct}%
+                      <span style={{ color: (grp.occupancyPct ?? 0) > 90 ? 'var(--accent-rose)' : 'var(--accent-green)', fontWeight: 700 }}>
+                        {fmtPct(grp.occupancyPct)}
                       </span>
-                    </td>
-                    <td style={{ padding: '10px 8px', textAlign: 'right', color: 'var(--accent-rose)' }}>
-                      -{grp.exitsCount}
                     </td>
                   </tr>
                 ))}
@@ -187,7 +184,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
                   <th style={{ padding: '8px' }}>UTM Source</th>
-                  <th style={{ padding: '8px' }}>Entradas</th>
+                  <th style={{ padding: '8px' }}>Visitantes únicos</th>
                   <th style={{ padding: '8px', textAlign: 'right' }}>Participação (%)</th>
                 </tr>
               </thead>
@@ -199,7 +196,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
                     </td>
                     <td style={{ padding: '10px 8px', color: '#fff', fontWeight: 700 }}>{utm.count}</td>
                     <td style={{ padding: '10px 8px', textAlign: 'right', color: 'var(--accent-green)' }}>
-                      {utm.pct}%
+                      {fmtPct(utm.pct)}
                     </td>
                   </tr>
                 ))}

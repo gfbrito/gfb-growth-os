@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchWebhook } from '../launchTypes';
 import { createWebhook } from '../launchApi';
-import { X, Webhook as WebhookIcon, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -14,12 +15,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   const [name, setName] = useState<string>('Webhook Principal');
   const [url, setUrl] = useState<string>('');
   const [secretToken, setSecretToken] = useState<string>('');
-  const [events, setEvents] = useState<string[]>([
-    'lead.joined',
-    'lead.left',
-    'group.created',
-    'group.full',
-  ]);
+  const [events, setEvents] = useState<string[]>(['lead.joined', 'lead.left']);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   if (!isOpen) return null;
@@ -27,9 +23,6 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   const allEvents = [
     { id: 'lead.joined', label: 'lead.joined — Novo lead entrou no grupo' },
     { id: 'lead.left', label: 'lead.left — Lead saiu do grupo' },
-    { id: 'group.created', label: 'group.created — Novo grupo criado pela fila' },
-    { id: 'group.full', label: 'group.full — Grupo atingiu limite' },
-    { id: 'message.sent', label: 'message.sent — Mensagem disparada' },
   ];
 
   const toggleEvent = (eventId: string) => {
@@ -40,20 +33,25 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!url.startsWith('http')) {
-      alert('URL inválida. Deve iniciar com https:// ou http://');
+    if (!url.startsWith('https://')) {
+      alert('URL inválida. Use um endereço https://');
+      return;
+    }
+    if (events.length === 0) {
+      alert('Escolha pelo menos um evento');
       return;
     }
 
     try {
       setSubmitting(true);
-      await createWebhook(launch.id, {
+      const { secret } = await createWebhook(launch.id, {
         name,
         url,
         secretToken: secretToken || undefined,
         events,
-        isActive: true,
       });
+      // Única vez em que o segredo aparece inteiro
+      window.prompt('Webhook criado. Copie o segredo de assinatura agora (ele não será mostrado de novo):', secret);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -64,18 +62,7 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div className="modal-card" style={{ maxWidth: '540px', width: '100%', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <WebhookIcon size={20} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Novo Webhook de Saída</h3>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Novo Webhook de Saída" size="md">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
@@ -107,12 +94,12 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
 
           <div>
             <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Secret Token (Opcional - Header X-Growth-Secret)
+              Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp
             </label>
             <input
               type="password"
               className="input-field"
-              placeholder="seu-token-secreto"
+              placeholder="deixe em branco para gerar"
               value={secretToken}
               onChange={(e) => setSecretToken(e.target.value)}
             />
@@ -145,7 +132,6 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

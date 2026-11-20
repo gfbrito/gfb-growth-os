@@ -1,6 +1,13 @@
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, nowIso, genId, toJson, compact } from "../../services/db.js";
+import { loadGateway, GatewayUnsupportedError } from "../whatsapp/gateway.js";
+import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
+import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
+import { participantsCsv } from "./launch.csv.js";
+import { participantTransition } from "./launch.participants.js";
+import { lastDaysBrt, publicLaunchLink, ratePct } from "./launch.metrics.js";
+import { WEBHOOK_EVENTS, deliverWebhook, emitLaunchEvent, newWebhookSecret, webhookUrlProblem } from "./launch.webhooks.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import {
   launchRouterService,
@@ -124,7 +131,7 @@ interface LaunchAggregates {
   maxMembers: number;
   groupCount: number;
   totalLeads: number;
-  conversionRatePct: number;
+  conversionRatePct: number | null;
 }
 
 async function computeAggregates(launchIds: string[]): Promise<Map<string, LaunchAggregates>> {
@@ -138,11 +145,10 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
       _sum: { memberCount: true, maxMembers: true },
       _count: { _all: true },
     }),
-    prisma.launchClick.groupBy({
-      by: ["launchId"],
-      where: { launchId: { in: launchIds } },
-      _count: { _all: true },
-    }),
+    // Visitantes únicos (não cliques brutos): recarregar a página não derruba a taxa
+    prisma.$queryRaw<Array<{ launchId: string; n: number }>>`
+      SELECT launch_id AS "launchId", count(DISTINCT visitor_id)::int AS n
+        FROM launch_clicks WHERE launch_id = ANY(${launchIds}) GROUP BY 1`,
     prisma.launchParticipant.groupBy({
       by: ["launchId"],
       where: { launchId: { in: launchIds } },
@@ -151,7 +157,7 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
   ]);
 
   const groupsBy = new Map(groupAgg.map((g) => [g.launchId, g]));
-  const clicksBy = new Map(clickAgg.map((c) => [c.launchId, c._count._all]));
+  const clicksBy = new Map(clickAgg.map((c) => [c.launchId, c.n]));
   const partsBy = new Map(partAgg.map((p) => [p.launchId, p._count._all]));
 
   for (const id of launchIds) {
@@ -163,7 +169,7 @@ async function computeAggregates(launchIds: string[]): Promise<Map<string, Launc
       maxMembers: g?._sum.maxMembers ?? 0,
       groupCount: g?._count._all ?? 0,
       totalLeads: participants,
-      conversionRatePct: clicks > 0 ? Number(((participants / clicks) * 100).toFixed(1)) : 0,
+      conversionRatePct: ratePct(participants, clicks),
     });
   }
   return result;
@@ -249,7 +255,7 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
   const now = nowIso();
   const launchId = genId("lnc");
   const memberLimit = Number(memberLimitPerGroup) || 1000;
-  const countToCreate = Math.max(1, Number(initialGroupCount) || 1);
+  const countToCreate = Math.min(MAX_GROUPS_PER_REQUEST, Math.max(0, Number(initialGroupCount) || 0));
 
   // Tenta algumas vezes: outro request pode ter pego o mesmo slug entre a checagem e o INSERT
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -277,48 +283,48 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
       aiSystemPrompt: "",
       aiAutoReply: false,
       currentMembers: 0,
-      maxMembers: memberLimit * (Number(initialGroupCount) || 1),
-      groupCount: Number(initialGroupCount) || 1,
+      maxMembers: 0,
+      groupCount: 0,
       totalLeads: 0,
       conversionRatePct: 0,
       createdAt: now,
       updatedAt: now,
     };
 
-    // Criar grupos iniciais junto com o lançamento (mesma transação)
-    const groupsData: Prisma.LaunchGroupCreateManyInput[] = [];
+    // Grupos iniciais vão para a fila de criação: só o executor cria, pelo gateway real (nada de ID inventado)
+    const queueData: Prisma.LaunchQueueItemCreateManyInput[] = [];
     for (let i = 1; i <= countToCreate; i++) {
-      const formattedName = (launchData.groupNamePattern || "{nome} - Grupo {n}")
-        .replace("{nome}", launchData.name)
-        .replace("{n}", String(i));
-
-      groupsData.push({
-        id: genId("grp"),
-        launchId,
-        name: formattedName,
-        number: i,
-        memberCount: 0,
-        maxMembers: memberLimit,
-        status: "RECEIVING",
-        inviteUrl: `https://chat.whatsapp.com/invite_${slug}_${i}`,
-        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${i}@g.us`,
-        position: i,
-        createdAt: now,
-      });
+      queueData.push({ id: genId("que"), launchId, groupNumber: i, status: "PENDING", createdAt: now, createdByUserId: user?.id ?? null });
     }
 
     try {
       const [newLaunch] = await prisma.$transaction([
         prisma.launch.create({ data: launchData }),
-        prisma.launchGroup.createMany({ data: groupsData }),
+        prisma.launchQueueItem.createMany({ data: queueData }),
       ]);
-      res.status(201).json({ success: true, launch: newLaunch });
+      res.status(201).json({ success: true, launch: newLaunch, queuedGroups: queueData.length });
       return;
     } catch (err) {
       if (isUniqueViolation(err) && attempt < 2) continue;
       throw err;
     }
   }
+}
+
+/** Grupos por pedido (criação inicial ou "criar mais"). */
+const MAX_GROUPS_PER_REQUEST = 20;
+
+/** Gateway de WhatsApp da organização do cliente (null = não configurado). */
+async function gatewayForClient(clientId: string) {
+  const c = await prisma.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+  return c ? loadGateway(c.organizationId).catch(() => null) : null;
+}
+
+/** Data/hora de agendamento: vazio = agora (null); inválida = erro. Devolve ISO UTC. */
+function parseSchedule(v: unknown): { ok: true; iso: string | null } | { ok: false } {
+  if (v === undefined || v === null || v === "") return { ok: true, iso: null };
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? { ok: true, iso: new Date(t).toISOString() } : { ok: false };
 }
 
 /** Busca o lançamento respeitando o escopo do usuário cliente (404 se fora do escopo). */
@@ -471,97 +477,85 @@ export async function deleteLaunch(req: Request, res: Response): Promise<void> {
 // ----------------------------------------------------------------------
 // 3. DASHBOARD DO LANÇAMENTO (spec 12.5 & 15.1)
 // ----------------------------------------------------------------------
+interface DayRow { day: string; entries: number; exits: number; clicks: number; visitors: number; base: number }
+
+/**
+ * Séries diárias em BRT: entradas, saídas, cliques, visitantes únicos e a base ativa no início do dia
+ * (entrou antes do dia e não tinha saído antes dele). Uma consulta, só a janela pedida.
+ */
+async function dailySeries(launchId: string, fromDay: string, toDay: string): Promise<DayRow[]> {
+  return prisma.$queryRaw<DayRow[]>`
+    WITH days AS (SELECT generate_series(${fromDay}::date, ${toDay}::date, interval '1 day')::date AS d),
+    p AS (SELECT (joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS jd,
+                 (left_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS ld
+            FROM launch_participants WHERE launch_id = ${launchId}),
+    c AS (SELECT (created_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS cd, visitor_id
+            FROM launch_clicks
+           WHERE launch_id = ${launchId} AND created_at >= ${new Date(Date.parse(fromDay) - 86_400_000).toISOString()})
+    SELECT to_char(days.d, 'YYYY-MM-DD') AS day,
+           (SELECT count(*) FROM p WHERE p.jd = days.d)::int AS entries,
+           (SELECT count(*) FROM p WHERE p.ld = days.d)::int AS exits,
+           (SELECT count(*) FROM c WHERE c.cd = days.d)::int AS clicks,
+           (SELECT count(DISTINCT visitor_id) FROM c WHERE c.cd = days.d)::int AS visitors,
+           (SELECT count(*) FROM p WHERE p.jd < days.d AND (p.ld IS NULL OR p.ld >= days.d))::int AS base
+      FROM days ORDER BY days.d`;
+}
+
+/** Visitantes únicos do link (um visitor_id conta uma vez; recarregar não infla a taxa). */
+async function uniqueVisitors(launchId: string): Promise<number> {
+  const r = await prisma.$queryRaw<Array<{ n: number }>>`
+    SELECT count(DISTINCT visitor_id)::int AS n FROM launch_clicks WHERE launch_id = ${launchId}`;
+  return r[0]?.n ?? 0;
+}
+
 export async function getLaunchDashboard(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  // Janela das séries diárias (últimos 14 dias) — mesma regra de datas do mock
-  const days: Array<{ dateStr: string; label: string }> = [];
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    days.push({
-      dateStr: d.toISOString().split("T")[0],
-      label: `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`,
-    });
-  }
-  const windowStart = days[0].dateStr;
-  const todayStr = new Date().toISOString().split("T")[0];
-  const sinceStart = windowStart < todayStr ? windowStart : todayStr;
-
-  // Contagens agregadas no banco; apenas a janela recente é carregada para as séries
-  const [groupAgg, totalEntries, activeLeads, totalClicksCount, recentClicks, recentParticipants, queueCount] =
-    await Promise.all([
-      prisma.launchGroup.aggregate({
-        where: { launchId: id },
-        _sum: { memberCount: true, maxMembers: true },
-      }),
-      prisma.launchParticipant.count({ where: { launchId: id } }),
-      prisma.launchParticipant.count({ where: { launchId: id, status: "ACTIVE" } }),
-      prisma.launchClick.count({ where: { launchId: id } }),
-      prisma.launchClick.findMany({
-        where: { launchId: id, createdAt: { gte: sinceStart } },
-        select: { createdAt: true },
-      }),
-      prisma.launchParticipant.findMany({
-        where: {
-          launchId: id,
-          OR: [{ joinedAt: { gte: sinceStart } }, { leftAt: { gte: sinceStart } }],
-        },
-        select: { joinedAt: true, leftAt: true },
-      }),
-      prisma.launchQueueItem.count({ where: { launchId: id, status: "PENDING" } }),
-    ]);
+  const days = lastDaysBrt(14);
+  const [groupAgg, totalEntries, activeLeads, totalClicksCount, visitors, series, queueCount] = await Promise.all([
+    prisma.launchGroup.aggregate({ where: { launchId: id }, _sum: { memberCount: true, maxMembers: true } }),
+    prisma.launchParticipant.count({ where: { launchId: id } }),
+    prisma.launchParticipant.count({ where: { launchId: id, status: "ACTIVE" } }),
+    prisma.launchClick.count({ where: { launchId: id } }),
+    uniqueVisitors(id),
+    dailySeries(id, days[0].key, days[days.length - 1].key),
+    prisma.launchQueueItem.count({ where: { launchId: id, status: { in: ["PENDING", "CREATING"] } } }),
+  ]);
 
   const totalCapacity = groupAgg._sum.maxMembers ?? 0;
   const totalOccupied = groupAgg._sum.memberCount ?? 0;
-  const totalOccupiedPct = totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : 0;
-
-  const conversionRate = totalClicksCount > 0 ? Number(((totalEntries / totalClicksCount) * 100).toFixed(1)) : 0;
-
-  const todayClicks = recentClicks.filter((c) => c.createdAt.startsWith(todayStr)).length;
-  const todayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(todayStr)).length;
-  const todayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(todayStr)).length;
-
-  // Séries diárias dos últimos 14 dias
-  const entriesPerDay: Array<{ date: string; count: number }> = [];
-  const entryRatePerDay: Array<{ date: string; rate: number }> = [];
-  const exitRatePerDay: Array<{ date: string; rate: number }> = [];
-
-  for (const { dateStr, label } of days) {
-    const dayEntries = recentParticipants.filter((p) => p.joinedAt.startsWith(dateStr)).length;
-    const dayClicks = recentClicks.filter((c) => c.createdAt.startsWith(dateStr)).length;
-    const dayExits = recentParticipants.filter((p) => p.leftAt && p.leftAt.startsWith(dateStr)).length;
-
-    entriesPerDay.push({ date: label, count: dayEntries });
-    entryRatePerDay.push({ date: label, rate: dayClicks > 0 ? Number(((dayEntries / dayClicks) * 100).toFixed(1)) : 0 });
-    exitRatePerDay.push({ date: label, rate: activeLeads > 0 ? Number(((dayExits / activeLeads) * 100).toFixed(1)) : 0 });
-  }
+  const byDay = new Map(series.map((r) => [r.day, r]));
+  const row = (k: string): DayRow => byDay.get(k) ?? { day: k, entries: 0, exits: 0, clicks: 0, visitors: 0, base: 0 };
+  const today = row(days[days.length - 1].key);
+  const last7 = days.slice(-7).map((d) => row(d.key));
 
   res.json({
     totalLeads: totalEntries,
     activeLeads,
     totalClicks: totalClicksCount,
-    todayClicks,
+    uniqueVisitors: visitors,
+    todayClicks: today.clicks,
     totalEntries,
-    todayEntries,
-    todayExits,
-    conversionRatePct: conversionRate,
-    entriesPerDay,
-    entryRatePerDay,
-    exitRatePerDay,
+    todayEntries: today.entries,
+    todayExits: today.exits,
+    // entradas ÷ visitantes únicos do link (entradas sem clique, como grupo vinculado, também contam)
+    conversionRatePct: ratePct(totalEntries, visitors),
+    entriesPerDay: days.map((d) => ({ date: d.label, count: row(d.key).entries })),
+    entryRatePerDay: days.map((d) => ({ date: d.label, rate: ratePct(row(d.key).entries, row(d.key).visitors) })),
+    exitRatePerDay: days.map((d) => ({ date: d.label, rate: ratePct(row(d.key).exits, row(d.key).base) })),
     totalCapacity,
     totalOccupied,
-    totalOccupiedPct,
+    totalOccupiedPct: totalCapacity > 0 ? Math.round((totalOccupied / totalCapacity) * 100) : null,
     creationQueueCount: queueCount,
-    publicLink: `http://localhost:3000/l/${launch.slug}`,
+    ...publicLaunchLink(launch.slug),
     recentActivity: {
-      entries7d: totalEntries,
-      clicks7d: totalClicksCount,
+      entries7d: last7.reduce((a, r) => a + r.entries, 0),
+      clicks7d: last7.reduce((a, r) => a + r.clicks, 0),
     },
   });
 }
@@ -580,51 +574,74 @@ export async function listGroups(req: Request, res: Response): Promise<void> {
 
 export async function enqueueGroups(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const count = Math.max(1, Number(req.body.count) || 1);
+  const count = Math.min(MAX_GROUPS_PER_REQUEST, Math.max(1, Number(req.body.count) || 1));
 
-  // Lock por lançamento: numeração dos grupos não colide em requests simultâneos
-  const created = await prisma.$transaction(async (tx) => {
+  // Lock por lançamento: numeração não colide em requests simultâneos. Os grupos entram na fila de criação;
+  // o executor cria pelo gateway real (sem gateway, ficam pendentes com o motivo).
+  const queued = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-groups:${id}`);
-    const existingCount = await tx.launchGroup.count({ where: { launchId: id } });
-    const rows: LaunchGroup[] = [];
-
+    const existing = await tx.launchGroup.count({ where: { launchId: id } });
+    const inQueue = await tx.launchQueueItem.count({ where: { launchId: id, status: { in: ["PENDING", "CREATING"] } } });
+    const rows: Prisma.LaunchQueueItemCreateManyInput[] = [];
     for (let i = 1; i <= count; i++) {
-      const nextNumber = existingCount + i;
-      const formattedName = (launch.groupNamePattern || "{nome} - Grupo {n}")
-        .replace("{nome}", launch.name)
-        .replace("{n}", String(nextNumber));
-
       rows.push({
-        id: genId("grp"),
+        id: genId("que"),
         launchId: id,
-        name: formattedName,
-        number: nextNumber,
-        memberCount: 0,
-        maxMembers: launch.memberLimitPerGroup,
-        status: "RECEIVING",
-        inviteUrl: `https://chat.whatsapp.com/invite_${launch.slug}_${nextNumber}`,
-        whatsappGroupId: `1203630${Date.now().toString().slice(-4)}${nextNumber}@g.us`,
-        position: nextNumber,
+        groupNumber: existing + inQueue + i,
+        status: "PENDING",
         createdAt: nowIso(),
+        createdByUserId: req.user?.id ?? null,
       });
     }
-    await tx.launchGroup.createMany({ data: rows });
-    await refreshLaunchCounters(id, tx);
-    return rows;
+    await tx.launchQueueItem.createMany({ data: rows });
+    return rows.length;
   });
 
-  res.json({ success: true, groups: created, countCreated: created.length });
+  const gateway = await gatewayForClient(launch.clientId);
+  res.status(202).json({
+    success: true,
+    groups: [],
+    queuedCount: queued,
+    message: gateway
+      ? `${queued} grupo(s) na fila de criação no WhatsApp.`
+      : `${queued} grupo(s) pendente(s): ${NOT_CONFIGURED.replace("não enviado — ", "")}. Serão criados quando o gateway for configurado.`,
+  });
+}
+
+/** Fila de criação de grupos do lançamento (pendentes com o motivo, falhas e concluídos recentes). */
+export async function listGroupQueue(req: Request, res: Response): Promise<void> {
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const items = await prisma.launchQueueItem.findMany({
+    where: { launchId: launch.id },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  res.json({ items });
 }
 
 export async function linkExistingGroup(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const { whatsappGroupId, name, inviteUrl } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { name, inviteUrl } = req.body;
+  const jid = String(req.body.whatsappGroupId ?? req.body.jid ?? "").trim();
+  if (!/^\d{10,}(-\d+)?@g\.us$/.test(jid)) {
+    res.status(400).json({ error: "Informe o ID real do grupo no WhatsApp (termina em @g.us)", code: "INVALID_GROUP_JID" });
+    return;
+  }
   const invite = optionalField(inviteUrl, isWhatsAppInviteUrl);
   if (!invite.ok) {
     res.status(400).json({ error: "Link de convite inválido: use um link https://chat.whatsapp.com/...", code: "INVALID_INVITE_URL" });
@@ -633,19 +650,22 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
 
   const newGroup = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-groups:${id}`);
+    const dup = await tx.launchGroup.findFirst({ where: { launchId: id, whatsappGroupId: jid }, select: { id: true } });
+    if (dup) return null;
     const nextNumber = (await tx.launchGroup.count({ where: { launchId: id } })) + 1;
 
     const group = await tx.launchGroup.create({
       data: {
         id: genId("grp_link"),
         launchId: id,
-        name: name || `Grupo Vinculado ${nextNumber}`,
+        name: String(name || "").trim().slice(0, 100) || `Grupo Vinculado ${nextNumber}`,
         number: nextNumber,
         memberCount: 0,
-        maxMembers: 1000,
-        status: "RECEIVING",
-        inviteUrl: invite.value || `https://chat.whatsapp.com/linked_${nextNumber}`,
-        whatsappGroupId: whatsappGroupId || `1203630_linked_${nextNumber}@g.us`,
+        maxMembers: launch.memberLimitPerGroup,
+        // Sem convite o roteador não tem para onde mandar o lead: fica pausado até alguém informar o link
+        status: invite.value ? "RECEIVING" : "PAUSED",
+        inviteUrl: invite.value || "",
+        whatsappGroupId: jid,
         position: nextNumber,
         createdAt: nowIso(),
       },
@@ -653,16 +673,42 @@ export async function linkExistingGroup(req: Request, res: Response): Promise<vo
     await refreshLaunchCounters(id, tx);
     return group;
   });
+  if (!newGroup) {
+    res.status(409).json({ error: "Este grupo já está vinculado ao lançamento", code: "GROUP_ALREADY_LINKED" });
+    return;
+  }
 
   res.json({ success: true, group: newGroup });
 }
 
 export async function getLinkableGroups(req: Request, res: Response): Promise<void> {
-  const linkable = [
-    { whatsappGroupId: "120363011111@g.us", name: "Grupo Geral de Avisos", memberCount: 140 },
-    { whatsappGroupId: "120363022222@g.us", name: "Comunidade Alunos Antigos", memberCount: 320 },
-  ];
-  res.json({ groups: linkable });
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const gateway = await gatewayForClient(launch.clientId);
+  if (!gateway) {
+    res.json({ groups: [], reason: NOT_CONFIGURED });
+    return;
+  }
+  if (!launch.instanceKey) {
+    res.json({ groups: [], reason: "Escolha o chip de WhatsApp do lançamento para listar os grupos" });
+    return;
+  }
+  try {
+    const [all, linked] = await Promise.all([
+      gateway.listGroups(launch.instanceKey),
+      prisma.launchGroup.findMany({ where: { launchId: launch.id }, select: { whatsappGroupId: true } }),
+    ]);
+    const taken = new Set(linked.map((g) => g.whatsappGroupId));
+    res.json({
+      groups: all.filter((g) => !taken.has(g.jid)).map((g) => ({ whatsappGroupId: g.jid, jid: g.jid, name: g.name, memberCount: g.memberCount })),
+    });
+  } catch (err) {
+    const reason = err instanceof GatewayUnsupportedError ? (err as Error).message : "Não foi possível listar os grupos no WhatsApp agora";
+    res.json({ groups: [], reason });
+  }
 }
 
 export async function syncGroups(req: Request, res: Response): Promise<void> {
@@ -782,63 +828,54 @@ export async function listLaunchLeads(req: Request, res: Response): Promise<void
 
 export async function enrichLeads(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id },
-    select: { id: true, phone: true },
-  });
-
-  // Busca os leads do CRM do mesmo cliente em lote (primeiro lead por telefone)
-  const phones = [...new Set(participants.map((p) => p.phone))];
-  const crmLeads =
-    phones.length > 0
-      ? await prisma.lead.findMany({
-          where: { clientId: launch.clientId, phone: { in: phones } },
-          select: { id: true, name: true, phone: true },
-        })
-      : [];
-  const leadByPhone = new Map<string, { id: string; name: string }>();
-  for (const l of crmLeads) if (!leadByPhone.has(l.phone)) leadByPhone.set(l.phone, l);
-
-  const updates = participants
-    .filter((p) => leadByPhone.has(p.phone))
-    .map((p) => {
-      const crmLead = leadByPhone.get(p.phone)!;
-      return prisma.launchParticipant.update({
-        where: { id: p.id },
-        data: { crmLeadId: crmLead.id, name: crmLead.name },
-      });
-    });
-  if (updates.length > 0) await prisma.$transaction(updates);
-  const enrichedCount = updates.length;
+  // Um único UPDATE ... FROM: casa o telefone do participante com o lead do CRM do mesmo cliente
+  // pelos dígitos do telefone (E.164 do CRM × só dígitos do webhook), primeiro lead por id — sem carregar nada na memória nem N updates numa transação.
+  const [enrichedCount, totalCount] = await Promise.all([
+    prisma.$executeRaw`
+      UPDATE launch_participants p
+         SET crm_lead_id = l.id, name = l.name
+        FROM (SELECT DISTINCT ON (digits) id, name, digits
+                FROM (SELECT id, name, regexp_replace(phone, '\\D', '', 'g') AS digits
+                        FROM leads WHERE client_id = ${launch.clientId}) x
+               WHERE length(digits) >= 10
+               ORDER BY digits, id) l
+       WHERE p.launch_id = ${id}
+         AND l.digits = regexp_replace(p.phone, '\\D', '', 'g')`,
+    prisma.launchParticipant.count({ where: { launchId: id } }),
+  ]);
 
   res.json({
     success: true,
     enrichedCount,
-    totalCount: participants.length,
-    message: `${enrichedCount} de ${participants.length} leads vinculados ao CRM com sucesso!`,
+    matchedCount: enrichedCount,
+    totalCount,
+    message: `${enrichedCount} de ${totalCount} leads vinculados ao CRM com sucesso!`,
   });
 }
 
 export async function exportLeadsCsv(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const participants = await prisma.launchParticipant.findMany({
-    where: { launchId: id },
-    orderBy: { joinedAt: "asc" },
-  });
-
-  let csv = "Telefone,Nome,Status,Classificacao,Pontos,Grupos,Entrada,Saida\n";
-  for (const p of participants) {
-    csv += `"${p.phone}","${p.name || ""}","${p.status}","${p.classification}",${p.engagementScore},"${p.groupIds.join(";") || ""}","${p.joinedAt}","${p.leftAt || ""}"\n`;
+  // Escopo do cliente aqui também (não só no middleware): o CSV leva telefone e nome de todos os participantes
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
   }
+  const [participants, groups] = await Promise.all([
+    prisma.launchParticipant.findMany({ where: { launchId: id }, orderBy: { joinedAt: "asc" } }),
+    prisma.launchGroup.findMany({ where: { launchId: id }, select: { id: true, name: true } }),
+  ]);
+  const csv = participantsCsv(participants, new Map(groups.map((g) => [g.id, g.name])));
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename=leads_${id}.csv`);
+  res.setHeader("Content-Disposition", `attachment; filename="participantes_${launch.slug.replace(/[^a-z0-9-]/gi, "")}.csv"`);
+  res.setHeader("Cache-Control", "no-store");
   res.send(csv);
 }
 
@@ -854,57 +891,110 @@ export async function listLaunchMessages(req: Request, res: Response): Promise<v
   res.json({ messages });
 }
 
-export async function createLaunchMessage(req: Request, res: Response): Promise<void> {
+/**
+ * Valida e grava uma mensagem do lançamento como SCHEDULED (agora ou na data escolhida). Quem envia é o executor,
+ * pelo SendGate; o status só vira SENT com resposta do gateway.
+ */
+async function scheduleLaunchMessage(req: Request, res: Response, kind: "GROUPS" | "PRIVATE"): Promise<void> {
   const id = String(req.params.id);
-  const {
-    title,
-    type,
-    content,
-    mediaUrl,
-    pollOptions,
-    pollMaxAnswers,
-    scheduledAt,
-    targetType = "ALL_GROUPS",
-    selectedGroupIds,
-    mentionAll,
-    linkPreview,
-    delayMinSeconds = 5,
-    delayMaxSeconds = 15,
-  } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { title, content, mediaUrl, pollOptions, pollMaxAnswers, mentionAll, linkPreview } = req.body;
+  const type = String(req.body.type || "TEXT");
+  // A tela manda targetGroups ALL|SPECIFIC + targetGroupIds; a API antiga, targetType + selectedGroupIds
+  const specific = req.body.targetType === "SELECTED_GROUPS" || req.body.targetGroups === "SPECIFIC";
+  const targetType = kind === "PRIVATE" ? "PRIVATE_ACTIVE_LEADS" : specific ? "SELECTED_GROUPS" : "ALL_GROUPS";
+  const rawIds = req.body.selectedGroupIds ?? req.body.targetGroupIds;
+  const selectedGroupIds: string[] = Array.isArray(rawIds) ? rawIds.map(String) : [];
+  if (targetType === "SELECTED_GROUPS" && selectedGroupIds.length === 0) {
+    res.status(400).json({ error: "Escolha pelo menos um grupo.", code: "NO_GROUPS_SELECTED" });
+    return;
+  }
 
-  if (type === "POLL") {
-    if (!pollOptions || !Array.isArray(pollOptions) || pollOptions.length < 2) {
-      res.status(400).json({ error: "Enquetes exigem no mínimo 2 opções." });
-      return;
-    }
+  if (type !== "TEXT") {
+    res.status(422).json({ error: "Por enquanto só mensagens de texto são enviadas pelo WhatsApp.", code: "TYPE_NOT_SUPPORTED" });
+    return;
+  }
+  const text = typeof content === "string" ? content.trim() : "";
+  if (!text || text.length > 4096) {
+    res.status(400).json({ error: "Escreva o texto da mensagem (até 4096 caracteres).", code: "INVALID_CONTENT" });
+    return;
+  }
+  const sched = parseSchedule(req.body.scheduledAt);
+  if (!sched.ok) {
+    res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
+    return;
+  }
+  const when = sched.iso ? new Date(sched.iso) : new Date();
+  if (sched.iso && when.getTime() < Date.now() - 60_000) {
+    res.status(400).json({ error: "A data de agendamento já passou.", code: "SCHEDULE_IN_PAST" });
+    return;
+  }
+  if (!isWithinSendingHours(when)) {
+    res.status(422).json({ error: "Envios automáticos só saem entre 08h e 21h (horário de Brasília). Escolha outro horário.", code: "OUTSIDE_SENDING_HOURS" });
+    return;
+  }
+
+  // Teto de destinatários já na criação (o executor confere de novo na hora do envio)
+  let recipients: number;
+  if (targetType === "PRIVATE_ACTIVE_LEADS") {
+    const parts = await prisma.launchParticipant.findMany({ where: { launchId: id, status: "ACTIVE" }, select: { phone: true } });
+    const phones = [...new Set(parts.map((p) => p.phone.replace(/\D/g, "")).filter((d) => d.length >= 10))];
+    const out = await optedOutSet(launch.clientId, phones);
+    recipients = phones.length - out.size;
+  } else {
+    const groups = await prisma.launchGroup.findMany({
+      where: { launchId: id, status: { not: "PAUSED" }, ...(targetType === "SELECTED_GROUPS" ? { id: { in: selectedGroupIds } } : {}) },
+      select: { whatsappGroupId: true, inviteUrl: true },
+    });
+    recipients = groups.filter(isRealGroup).length;
+  }
+  if (recipients === 0) {
+    res.status(422).json({ error: targetType === "PRIVATE_ACTIVE_LEADS" ? "Nenhum participante ativo (sem opt-out) para receber." : "Nenhum grupo real do lançamento para receber.", code: "NO_RECIPIENTS" });
+    return;
+  }
+  if (recipients > MAX_RECIPIENTS) {
+    res.status(422).json({ error: `São ${recipients} destinatários; o teto por envio é ${MAX_RECIPIENTS}.`, code: "TOO_MANY_RECIPIENTS" });
+    return;
   }
 
   const now = nowIso();
+  const gateway = await gatewayForClient(launch.clientId);
   const newMsg = await prisma.launchMessage.create({
     data: {
-      id: genId("msg"),
+      id: genId(kind === "PRIVATE" ? "pmsg" : "msg"),
       launchId: id,
-      title: title || "Mensagem",
-      type: type || "TEXT",
-      content: content || "",
+      title: String(title || (kind === "PRIVATE" ? "Mensagem Privada" : "Mensagem")).slice(0, 200),
+      type,
+      content: text,
       mediaUrl: mediaUrl || null,
-      pollOptions: pollOptions || [],
+      pollOptions: Array.isArray(pollOptions) ? pollOptions.map(String) : [],
       pollMaxAnswers: Number(pollMaxAnswers) || 1,
-      scheduledAt: scheduledAt || null,
-      status: scheduledAt ? "SCHEDULED" : "SENT",
+      scheduledAt: sched.iso,
+      status: "SCHEDULED",
+      statusReason: gateway ? null : `${NOT_CONFIGURED}: a mensagem não sairá enquanto o gateway não for configurado`,
       targetType,
-      selectedGroupIds: selectedGroupIds || [],
+      selectedGroupIds,
       mentionAll: Boolean(mentionAll),
       linkPreview: Boolean(linkPreview),
-      delayMinSeconds: Number(delayMinSeconds) || 5,
-      delayMaxSeconds: Number(delayMaxSeconds) || 15,
+      // Ritmo real é do SendGate (mínimo de MIN_INTERVAL_S por chip); estes campos só registram o pedido
+      delayMinSeconds: Math.max(MIN_INTERVAL_S, Number(req.body.delayMinSeconds) || MIN_INTERVAL_S),
+      delayMaxSeconds: Math.max(MIN_INTERVAL_S, Number(req.body.delayMaxSeconds) || 45),
       deliveries: toJson([]),
+      createdByUserId: req.user?.id ?? null,
       createdAt: now,
       updatedAt: now,
     },
   });
 
-  res.status(201).json({ success: true, message: newMsg });
+  res.status(201).json({ success: true, message: newMsg, targetCount: recipients });
+}
+
+export async function createLaunchMessage(req: Request, res: Response): Promise<void> {
+  await scheduleLaunchMessage(req, res, "GROUPS");
 }
 
 export async function cancelLaunchMessage(req: Request, res: Response): Promise<void> {
@@ -915,12 +1005,24 @@ export async function cancelLaunchMessage(req: Request, res: Response): Promise<
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
+  if (msg.status !== "SCHEDULED" && msg.status !== "SENDING") {
+    res.status(409).json({ error: "Só dá para cancelar mensagem agendada ou em envio", code: "NOT_CANCELABLE" });
+    return;
+  }
 
-  const updated = await prisma.launchMessage.update({
-    where: { id: msg.id },
-    data: { status: "CANCELED", updatedAt: nowIso() },
+  // Cancela o que ainda não saiu; o que já saiu fica registrado (a mensagem vira PARTIAL/SENT no fechamento)
+  const canceled = await prisma.$transaction(async (tx) => {
+    const r = await tx.whatsAppOutbox.updateMany({
+      where: { sourceType: "LAUNCH_MESSAGE", sourceId: msg.id, status: { in: ["PENDING", "RETRY"] } },
+      data: { status: "CANCELED", statusReason: `cancelado por ${req.user?.id ?? "usuário"}` },
+    });
+    if (msg.status === "SCHEDULED") {
+      await tx.launchMessage.updateMany({ where: { id: msg.id, status: "SCHEDULED" }, data: { status: "CANCELED", statusReason: null, updatedAt: nowIso() } });
+    }
+    return r.count;
   });
-  res.json({ success: true, message: updated });
+  const updated = await prisma.launchMessage.findUnique({ where: { id: msg.id } });
+  res.json({ success: true, message: updated, canceledRecipients: canceled });
 }
 
 export async function listPrivateMessages(req: Request, res: Response): Promise<void> {
@@ -933,43 +1035,7 @@ export async function listPrivateMessages(req: Request, res: Response): Promise<
 }
 
 export async function createPrivateMessage(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id);
-  const { title, type, content, mediaUrl, scheduledAt, delayMinSeconds = 5, delayMaxSeconds = 15 } = req.body;
-
-  const activeParticipants = await prisma.launchParticipant.findMany({
-    where: { launchId: id, status: "ACTIVE" },
-    select: { phone: true, name: true },
-    orderBy: { joinedAt: "asc" },
-  });
-
-  const now = nowIso();
-  const newMsg = await prisma.launchMessage.create({
-    data: {
-      id: genId("pmsg"),
-      launchId: id,
-      title: title || "Mensagem Privada",
-      type: type || "TEXT",
-      content: content || "",
-      mediaUrl: mediaUrl || null,
-      scheduledAt: scheduledAt || null,
-      status: scheduledAt ? "SCHEDULED" : "SENT",
-      targetType: "PRIVATE_ACTIVE_LEADS",
-      delayMinSeconds: Number(delayMinSeconds) || 5,
-      delayMaxSeconds: Number(delayMaxSeconds) || 15,
-      deliveries: toJson(
-        activeParticipants.map((p) => ({
-          targetId: p.phone,
-          targetName: p.name || p.phone,
-          status: "SENT",
-          sentAt: now,
-        }))
-      ),
-      createdAt: now,
-      updatedAt: now,
-    },
-  });
-
-  res.status(201).json({ success: true, message: newMsg, targetCount: activeParticipants.length });
+  await scheduleLaunchMessage(req, res, "PRIVATE");
 }
 
 // ----------------------------------------------------------------------
@@ -986,20 +1052,57 @@ export async function listLaunchActions(req: Request, res: Response): Promise<vo
 
 export async function createLaunchAction(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const { type, payload, scheduledAt, applyToFuture, applyToAllGroups, selectedGroupIds } = req.body;
+  const launch = await findScopedLaunch(req, id);
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const { applyToFuture, applyToAllGroups } = req.body;
+  const type = String(req.body.type || "");
+  const payload = typeof req.body.payload === "string" ? req.body.payload.trim() : "";
+  const selectedGroupIds: string[] = Array.isArray(req.body.selectedGroupIds) ? req.body.selectedGroupIds.map(String) : [];
+
+  if (!(ACTION_TYPES as readonly string[]).includes(type)) {
+    res.status(400).json({ error: "Tipo de ação inválido", code: "INVALID_ACTION_TYPE" });
+    return;
+  }
+  if ((type === "CHANGE_NAME" || type === "CHANGE_DESCRIPTION") && !payload) {
+    res.status(400).json({ error: "Informe o novo texto", code: "INVALID_PAYLOAD" });
+    return;
+  }
+  if (type === "CHANGE_PHOTO" && !isSafeHttpsUrl(payload)) {
+    res.status(400).json({ error: "Foto: informe uma URL https://", code: "INVALID_PAYLOAD" });
+    return;
+  }
+  const sched = parseSchedule(req.body.scheduledAt);
+  if (!sched.ok) {
+    res.status(400).json({ error: "Data de agendamento inválida.", code: "INVALID_SCHEDULE" });
+    return;
+  }
+  const all = applyToAllGroups === undefined ? selectedGroupIds.length === 0 : Boolean(applyToAllGroups);
+  if (!all) {
+    const owned = await prisma.launchGroup.count({ where: { launchId: id, id: { in: selectedGroupIds } } });
+    if (!selectedGroupIds.length || owned !== selectedGroupIds.length) {
+      res.status(400).json({ error: "Escolha grupos deste lançamento", code: "INVALID_GROUPS" });
+      return;
+    }
+  }
 
   const now = nowIso();
+  const gateway = await gatewayForClient(launch.clientId);
   const newAction = await prisma.launchScheduledGroupAction.create({
     data: {
       id: genId("act"),
       launchId: id,
       type,
-      payload: payload || "",
-      scheduledAt: scheduledAt || now,
+      payload,
+      scheduledAt: sched.iso || now,
       applyToFuture: Boolean(applyToFuture),
-      applyToAllGroups: Boolean(applyToAllGroups),
-      selectedGroupIds: selectedGroupIds || [],
+      applyToAllGroups: all,
+      selectedGroupIds: all ? [] : selectedGroupIds,
       status: "SCHEDULED",
+      statusReason: gateway ? null : `${NOT_CONFIGURED}: a ação não será aplicada enquanto o gateway não for configurado`,
+      createdByUserId: req.user?.id ?? null,
       createdAt: now,
     },
   });
@@ -1015,11 +1118,15 @@ export async function cancelLaunchAction(req: Request, res: Response): Promise<v
     res.status(404).json({ error: "Ação não encontrada" });
     return;
   }
-
-  const updated = await prisma.launchScheduledGroupAction.update({
-    where: { id: act.id },
+  const r = await prisma.launchScheduledGroupAction.updateMany({
+    where: { id: act.id, status: "SCHEDULED" },
     data: { status: "CANCELED" },
   });
+  if (!r.count) {
+    res.status(409).json({ error: "Só dá para cancelar ação ainda agendada", code: "NOT_CANCELABLE" });
+    return;
+  }
+  const updated = await prisma.launchScheduledGroupAction.findUnique({ where: { id: act.id } });
   res.json({ success: true, action: updated });
 }
 
@@ -1028,112 +1135,75 @@ export async function cancelLaunchAction(req: Request, res: Response): Promise<v
 // ----------------------------------------------------------------------
 export async function getLaunchAnalytics(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const launch = await prisma.launch.findUnique({ where: { id } });
+  const launch = await findScopedLaunch(req, id);
   if (!launch) {
     res.status(404).json({ error: "Lançamento não encontrado" });
     return;
   }
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-
-  const [groups, statusCounts, totalClicks, utmAgg, entriesToday] = await Promise.all([
+  const periodDays = req.query.period === "30d" ? 30 : req.query.period === "14d" ? 14 : 7;
+  const days = lastDaysBrt(periodDays);
+  const since7d = new Date(Date.now() - periodDays * 86_400_000).toISOString();
+  const [groups, statusCounts, totalClicks, visitors, series, utmRows, hourly] = await Promise.all([
     prisma.launchGroup.findMany({ where: { launchId: id }, orderBy: { createdAt: "asc" } }),
-    prisma.launchParticipant.groupBy({
-      by: ["status"],
-      where: { launchId: id },
-      _count: { _all: true },
-    }),
+    prisma.launchParticipant.groupBy({ by: ["status"], where: { launchId: id }, _count: { _all: true } }),
     prisma.launchClick.count({ where: { launchId: id } }),
-    prisma.launchClick.groupBy({
-      by: ["utmSource", "utmMedium", "utmCampaign"],
-      where: { launchId: id },
-      _count: { _all: true },
-      _min: { createdAt: true },
-    }),
-    prisma.launchParticipant.count({
-      where: { launchId: id, joinedAt: { gte: todayStart.toISOString() } },
-    }),
+    uniqueVisitors(id),
+    dailySeries(id, days[0].key, days[days.length - 1].key),
+    prisma.$queryRaw<Array<{ source: string | null; medium: string | null; campaign: string | null; clicks: number; visitors: number; first: string }>>`
+      SELECT NULLIF(utm_source, '') AS source, NULLIF(utm_medium, '') AS medium, NULLIF(utm_campaign, '') AS campaign,
+             count(*)::int AS clicks, count(DISTINCT visitor_id)::int AS visitors, min(created_at) AS first
+        FROM launch_clicks WHERE launch_id = ${id}
+       GROUP BY 1, 2, 3 ORDER BY first`,
+    prisma.$queryRaw<Array<{ h: number; n: number }>>`
+      SELECT extract(hour FROM joined_at::timestamptz AT TIME ZONE 'America/Sao_Paulo')::int AS h, count(*)::int AS n
+        FROM launch_participants WHERE launch_id = ${id} AND joined_at >= ${since7d}
+       GROUP BY 1`,
   ]);
 
   const totalEntries = statusCounts.reduce((acc, c) => acc + c._count._all, 0);
   const activeLeads = statusCounts.find((c) => c.status === "ACTIVE")?._count._all ?? 0;
   const totalExits = statusCounts.find((c) => c.status === "LEFT")?._count._all ?? 0;
-  const conversionRate = totalClicks > 0 ? Number(((totalEntries / totalClicks) * 100).toFixed(1)) : 0;
+  const today = series.find((r) => r.day === days[days.length - 1].key);
+  const byHour = new Map(hourly.map((r) => [r.h, r.n]));
 
-  // UTM breakdown (ordem de primeira aparição, como no mock; null e "" caem no mesmo balde)
-  utmAgg.sort((a, b) => (a._min.createdAt || "").localeCompare(b._min.createdAt || ""));
-  const utmGroups: Record<string, { source: string; medium: string; campaign: string; clicks: number; entries: number }> = {};
-  for (const c of utmAgg) {
-    const key = `${c.utmSource || "(direto)"}|${c.utmMedium || "(nenhum)"}|${c.utmCampaign || "(nenhuma)"}`;
-    if (!utmGroups[key]) {
-      utmGroups[key] = {
-        source: c.utmSource || "(direto)",
-        medium: c.utmMedium || "(nenhum)",
-        campaign: c.utmCampaign || "(nenhuma)",
-        clicks: 0,
-        entries: 0,
-      };
-    }
-    utmGroups[key].clicks += c._count._all;
-    // se visitorId virou participante
-    utmGroups[key].entries += c._count._all;
-  }
-
-  const utmTable = Object.values(utmGroups).map((u) => ({
-    ...u,
-    conversion: u.clicks > 0 ? Number(((u.entries / u.clicks) * 100).toFixed(1)) : 0,
+  // UTM: só cliques e visitantes únicos. Entrada não carrega o visitante até o grupo, então não há
+  // "conversão por UTM" medida (o código antigo somava cliques como entradas: sempre 100%).
+  const utmTable = utmRows.map((u) => ({
+    source: u.source || "(direto)",
+    medium: u.medium || "(nenhum)",
+    campaign: u.campaign || "(nenhuma)",
+    clicks: u.clicks,
+    visitors: u.visitors,
   }));
 
   res.json({
     totalLeads: totalEntries,
     totalClicks,
+    uniqueVisitors: visitors,
     totalEntries,
-    conversionRatePct: conversionRate,
+    conversionRatePct: ratePct(totalEntries, visitors),
     activeLeads,
     totalExits,
-    retentionRatePct: totalEntries > 0 ? Number(((activeLeads / totalEntries) * 100).toFixed(1)) : 0,
-    quickBounceCount: 1, // saiu em menos de 10 min
-    avgTimeToJoinMinutes: 8,
-    activeSpoken7d: Math.round(activeLeads * 0.4),
-    activeSpoken7dPct: 40,
-    leads7d: totalEntries,
-    entriesToday,
-    exitsToday: totalExits,
-    hourlyFlow: [
-      { hour: "08h", count: 12 },
-      { hour: "10h", count: 34 },
-      { hour: "12h", count: 48 },
-      { hour: "14h", count: 32 },
-      { hour: "16h", count: 28 },
-      { hour: "18h", count: 56 },
-      { hour: "20h", count: 72 },
-      { hour: "22h", count: 40 },
-    ],
-    groupsBreakdown: groups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      memberCount: g.memberCount,
-      maxMembers: g.maxMembers,
-      retentionRate: 92.5,
-      entries7d: g.memberCount,
-      exits7d: 2,
-      speedPerHour: 4.2,
-      fillProjectionDate: "15/10/2026",
-    })),
+    retentionRatePct: ratePct(activeLeads, totalEntries),
+    leads7d: series.reduce((a, r) => a + r.entries, 0),
+    entriesToday: today?.entries ?? 0,
+    exitsToday: today?.exits ?? 0,
+    periodDays,
+    // Entradas do período por hora do dia (BRT)
+    hourlyFlow: Array.from({ length: 24 }, (_, h) => ({ hour: `${String(h).padStart(2, "0")}h`, count: byHour.get(h) ?? 0 })),
     groupPerformance: groups.map((g) => ({
       id: g.id,
       name: g.name,
       memberCount: g.memberCount,
       maxMembers: g.maxMembers,
-      occupancyPct: Math.round((g.memberCount / g.maxMembers) * 100),
-      exitsCount: 2,
+      occupancyPct: g.maxMembers > 0 ? Math.round((g.memberCount / g.maxMembers) * 100) : null,
     })),
     utmTable,
     utmSources: utmTable.map((u) => ({
       source: u.source,
-      count: u.entries,
-      pct: u.conversion,
+      count: u.visitors,
+      pct: ratePct(u.visitors, visitors), // participação nos visitantes únicos
     })),
   });
 }
@@ -1160,18 +1230,59 @@ async function updateInboxItem(
 }
 
 export async function sendInboxReply(req: Request, res: Response): Promise<void> {
-  const { text } = req.body;
-  const item = await updateInboxItem(String(req.params.id), String(req.params.inboxId), (it) => ({
-    status: "SENT",
-    replyText: text || it.suggestedReply || "",
-    repliedAt: nowIso(),
-  }));
-  if (!item) {
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  const item = launch
+    ? await prisma.launchInboxMessage.findFirst({ where: { launchId: launch.id, id: String(req.params.inboxId) } })
+    : null;
+  if (!launch || !item) {
     res.status(404).json({ error: "Mensagem não encontrada" });
     return;
   }
+  if (!["PENDING", "FAILED", "NOT_SENT"].includes(item.status)) {
+    res.status(409).json({ error: "Esta mensagem já foi respondida ou está na fila", code: "ALREADY_HANDLED" });
+    return;
+  }
+  const text = String(req.body?.text || req.body?.replyText || item.suggestedReply || "").trim();
+  const phone = item.participantPhone.replace(/\D/g, "");
+  if (!text || phone.length < 10) {
+    res.status(400).json({ error: "Resposta vazia ou telefone inválido", code: "INVALID_REPLY" });
+    return;
+  }
 
-  res.json({ success: true, item });
+  // Resposta vai pela fila de envio; o status só vira SENT com resposta do gateway
+  const gateway = await gatewayForClient(launch.clientId);
+  const updated = await prisma.$transaction(async (tx) => {
+    if (gateway) {
+      await tx.whatsAppOutbox.deleteMany({ where: { sourceType: "LAUNCH_INBOX", sourceId: item.id, status: { in: ["FAILED", "NOT_SENT", "SKIPPED", "CANCELED"] } } });
+      await tx.whatsAppOutbox.create({
+        data: {
+          id: genId("wob"),
+          clientId: launch.clientId,
+          instanceKey: launch.instanceKey,
+          sourceType: "LAUNCH_INBOX",
+          sourceId: item.id,
+          launchId: launch.id,
+          recipient: phone,
+          recipientKind: "CONTACT",
+          recipientName: item.participantName,
+          text,
+          expiresAt: new Date(Date.now() + MAX_HOLD_MS),
+          createdByUserId: req.user?.id ?? null,
+        },
+      });
+    }
+    return tx.launchInboxMessage.update({
+      where: { id: item.id },
+      data: {
+        status: gateway ? "QUEUED" : "NOT_SENT",
+        statusReason: gateway ? null : NOT_CONFIGURED,
+        replyText: text,
+        repliedByUserId: req.user?.id ?? null,
+      },
+    });
+  });
+
+  res.status(gateway ? 202 : 200).json({ success: Boolean(gateway), item: updated });
 }
 
 export async function rejectInboxReply(req: Request, res: Response): Promise<void> {
@@ -1198,33 +1309,71 @@ export async function ignoreInboxReply(req: Request, res: Response): Promise<voi
   res.json({ success: true, item });
 }
 
+/** Webhook na tela: o segredo nunca volta inteiro (só os 4 últimos caracteres). */
+function webhookView(w: { id: string; launchId: string; name: string; targetUrl: string; events: string[]; secret: string; enabled: boolean; createdAt: string }) {
+  return {
+    id: w.id,
+    launchId: w.launchId,
+    name: w.name,
+    url: w.targetUrl,
+    events: w.events,
+    isActive: w.enabled,
+    secretLast4: w.secret.slice(-4),
+    createdAt: w.createdAt,
+  };
+}
+
 export async function listWebhooks(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const webhooks = await prisma.launchWebhook.findMany({
     where: { launchId: id },
     orderBy: { createdAt: "asc" },
   });
-  res.json({ webhooks });
+  res.json({ webhooks: webhooks.map(webhookView) });
 }
 
 export async function createWebhook(req: Request, res: Response): Promise<void> {
-  const id = String(req.params.id);
-  const { name, targetUrl, events } = req.body;
+  const launch = await findScopedLaunch(req, String(req.params.id));
+  if (!launch) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  const targetUrl = String(req.body.targetUrl ?? req.body.url ?? "").trim();
+  const problem = await webhookUrlProblem(targetUrl);
+  if (problem) {
+    res.status(400).json({ error: `URL do webhook: ${problem}`, code: "INVALID_WEBHOOK_URL" });
+    return;
+  }
+  const events = (Array.isArray(req.body.events) ? req.body.events.map(String) : []).filter((e: string) =>
+    (WEBHOOK_EVENTS as readonly string[]).includes(e),
+  );
+  if (!events.length) {
+    res.status(400).json({ error: `Escolha pelo menos um evento (${WEBHOOK_EVENTS.join(", ")})`, code: "INVALID_EVENTS" });
+    return;
+  }
+  // Segredo informado precisa ser forte; vazio = gerado com crypto
+  const given = typeof req.body.secretToken === "string" ? req.body.secretToken.trim() : "";
+  if (given && given.length < 24) {
+    res.status(400).json({ error: "Segredo com pelo menos 24 caracteres (ou deixe em branco para gerar)", code: "WEAK_SECRET" });
+    return;
+  }
+  const secret = given || newWebhookSecret();
 
   const newWebhook = await prisma.launchWebhook.create({
     data: {
       id: genId("whk"),
-      launchId: id,
-      name: name || "Webhook",
-      targetUrl: targetUrl || "",
-      events: events || ["LEAD_JOINED"],
-      secret: `whsec_${Math.random().toString(36).substring(2, 12)}`,
+      launchId: launch.id,
+      name: String(req.body.name || "Webhook").slice(0, 100),
+      targetUrl,
+      events,
+      secret,
       enabled: true,
       createdAt: nowIso(),
     },
   });
 
-  res.status(201).json({ success: true, webhook: newWebhook });
+  // O segredo volta inteiro só aqui, para o usuário copiar
+  res.status(201).json({ success: true, webhook: webhookView(newWebhook), secret });
 }
 
 export async function testWebhook(req: Request, res: Response): Promise<void> {
@@ -1235,20 +1384,9 @@ export async function testWebhook(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Webhook não encontrado" });
     return;
   }
-
-  const delivery = await prisma.launchWebhookDelivery.create({
-    data: {
-      id: genId("del"),
-      webhookId,
-      launchId: id,
-      event: "TEST",
-      status: 200,
-      occurredAt: nowIso(),
-      payload: toJson({ test: true, message: "Teste de envio de webhook do Growth OS" }),
-    },
-  });
-
-  res.json({ success: true, delivery });
+  // Envio real e assinado; a resposta traz o status HTTP que o destino devolveu (0 = sem resposta)
+  const delivery = await deliverWebhook(webhook, "test", { message: "Teste de envio de webhook do Growth OS" });
+  res.json({ success: delivery.status >= 200 && delivery.status < 300, delivery });
 }
 
 export async function listWebhookDeliveries(req: Request, res: Response): Promise<void> {
@@ -1306,76 +1444,73 @@ export async function toggleGroupStatus(req: Request, res: Response): Promise<vo
   res.json({ success: true, group: updated });
 }
 
+/**
+ * Webhook público de entrada/saída em grupo (aberto só com launch_webhooks em PUBLIC_INGEST_ENABLED).
+ * Idempotente (participantTransition) e sem devolver dados: a resposta é sempre { ok: true }.
+ */
 export async function handleGroupParticipantWebhook(req: Request, res: Response): Promise<void> {
-  const { groupId, phone, name, action } = req.body;
-  if (!groupId || !phone) {
-    res.status(400).json({ error: "groupId e phone são obrigatórios" });
+  const { groupId, name } = req.body ?? {};
+  const action: "join" | "leave" = req.body?.action === "leave" ? "leave" : "join";
+  const phone = String(req.body?.phone ?? "").replace(/\D/g, "");
+  if (!groupId || typeof groupId !== "string" || phone.length < 10 || phone.length > 15) {
+    res.status(400).json({ ok: false, error: "groupId e phone são obrigatórios" });
     return;
   }
 
-  const existingGroup = await prisma.launchGroup.findUnique({ where: { id: String(groupId) } });
-  if (!existingGroup) {
-    res.status(404).json({ error: "Grupo não encontrado" });
+  const group = await prisma.launchGroup.findUnique({ where: { id: groupId }, select: { launchId: true } });
+  if (!group) {
+    res.json({ ok: true }); // não revela se o grupo existe
     return;
   }
-  const launchId = existingGroup.launchId;
+  const launchId = group.launchId;
 
-  // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante.
-  // memberCount é ajustado com UPDATE atômico (sem read-modify-write).
-  const result = await prisma.$transaction(async (tx) => {
+  // Lock por (lançamento, telefone): eventos simultâneos do mesmo número não duplicam o participante
+  const changed = await prisma.$transaction(async (tx) => {
     await acquireTxLock(tx, `launch-participant:${launchId}:${phone}`);
+    const current = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
+    const t = participantTransition(current, groupId, action);
+    if (!t.next) return null;
+    const now = nowIso();
 
-    let participant = await tx.launchParticipant.findFirst({ where: { launchId, phone } });
-
-    if (action === "leave") {
-      if (participant) {
-        participant = await tx.launchParticipant.update({
-          where: { id: participant.id },
-          data: {
-            status: "LEFT",
-            leftAt: nowIso(),
-            groupIds: participant.groupIds.filter((gid) => gid !== groupId),
-          },
-        });
-      }
-      await tx.$executeRaw`
-        UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
+    if (t.create) {
+      await tx.launchParticipant.create({
+        data: {
+          id: genId("part"),
+          launchId,
+          phone,
+          name: typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : null,
+          groupIds: t.next.groupIds,
+          status: "ACTIVE",
+          engagementScore: 50,
+          classification: "WARM",
+          joinedAt: now,
+        },
+      });
     } else {
-      // join
-      if (!participant) {
-        participant = await tx.launchParticipant.create({
-          data: {
-            id: genId("part"),
-            launchId,
-            phone,
-            name: name || null,
-            groupIds: [groupId],
-            status: "ACTIVE",
-            engagementScore: 50,
-            classification: "WARM",
-            joinedAt: nowIso(),
-          },
-        });
-      } else {
-        participant = await tx.launchParticipant.update({
-          where: { id: participant.id },
-          data: {
-            status: "ACTIVE",
-            leftAt: null,
-            groupIds: participant.groupIds.includes(groupId)
-              ? participant.groupIds
-              : [...participant.groupIds, groupId],
-          },
-        });
-      }
+      // leftAt fica como histórico da última saída (reentrada não apaga)
+      await tx.launchParticipant.update({
+        where: { id: current!.id },
+        data: {
+          groupIds: t.next.groupIds,
+          status: t.next.status,
+          ...(t.next.status === "LEFT" ? { leftAt: now } : {}),
+        },
+      });
+    }
+    if (t.counterDelta === 1) {
       await tx.$executeRaw`
         UPDATE launch_groups SET member_count = LEAST(max_members, member_count + 1) WHERE id = ${groupId}`;
+    } else if (t.counterDelta === -1) {
+      await tx.$executeRaw`
+        UPDATE launch_groups SET member_count = GREATEST(0, member_count - 1) WHERE id = ${groupId}`;
     }
-
-    const group = await tx.launchGroup.findUnique({ where: { id: groupId } });
     await refreshLaunchCounters(launchId, tx);
-    return { participant, group };
+    return t.counterDelta;
   });
 
-  res.json({ success: true, participant: result.participant, group: result.group });
+  // Webhooks de saída só quando algo mudou de verdade (evento repetido não dispara de novo)
+  if (changed === 1) emitLaunchEvent(launchId, "lead.joined", { groupId, phone });
+  else if (changed === -1) emitLaunchEvent(launchId, "lead.left", { groupId, phone });
+
+  res.json({ ok: true });
 }

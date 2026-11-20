@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Modal } from '../../organic/ui/Modal';
 import type { Launch, LaunchGroup, LaunchMessage } from '../launchTypes';
 import { createLaunchMessage } from '../launchApi';
 import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
-import { X, Send, Calendar, Users } from 'lucide-react';
+import { Send, Calendar, Users } from 'lucide-react';
 
 interface ScheduleMessageModalProps {
   launch: Launch;
@@ -78,31 +79,7 @@ export function ScheduleMessageModal({
   };
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 1200 }}>
-      <div
-        className="modal-card"
-        style={{
-          maxWidth: '1000px',
-          width: '95%',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: '24px',
-          overflowY: 'auto',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-          <div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Nova Mensagem para os Grupos</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-              Disparo humanizado com anti-ban SendGate, Spintax e prévia em tempo real.
-            </p>
-          </div>
-          <button onClick={onClose} className="btn-icon" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}>
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal open={isOpen} onClose={onClose} title="Nova Mensagem para os Grupos" description="Disparo humanizado com anti-ban SendGate, Spintax e prévia em tempo real." size="xl">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Main 2-column layout: Form vs Preview */}
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(320px, 1fr)', gap: '24px' }}>
@@ -259,7 +236,6 @@ export function ScheduleMessageModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

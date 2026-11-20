@@ -208,6 +208,9 @@ model Client {
   leadNotifyEnabled       Boolean @default(false) @map("lead_notify_enabled")
   leadNotifyWhatsapp      String? @map("lead_notify_whatsapp")
   leadNotifyEmail         String? @map("lead_notify_email")
+  /// Freio de emergência: preenchido = nenhum envio automático de WhatsApp deste cliente sai (modules/whatsapp/sendGate.ts)
+  whatsappSendsPausedAt   DateTime? @map("whatsapp_sends_paused_at") @db.Timestamptz(3)
+  whatsappSendsPausedBy   String?   @map("whatsapp_sends_paused_by")
   /// Array<{ serviceId, serviceName, negotiatedPriceCents, startDate, isActive }>
   services                Json    @default("[]")
 
@@ -548,6 +551,12 @@ model WhatsAppInstance {
   sentTodayCount Int     @default(0) @map("sent_today_count")
   proxy          String?
   lastActive     String? @map("last_active")
+  /// Dia (YYYY-MM-DD, BRT) a que sent_today_count se refere; outro dia = contador zerado na próxima reserva
+  sentCountDay   String?   @map("sent_count_day")
+  /// Próximo envio permitido neste chip (intervalo mínimo entre envios, aplicado no banco)
+  nextSendAt     DateTime? @map("next_send_at") @db.Timestamptz(3)
+  /// Falhas seguidas do gateway neste chip; ao chegar no limite o chip vai para QUARANTINED
+  consecutiveFailures Int  @default(0) @map("consecutive_failures")
 
   @@map("whatsapp_instances")
 }
@@ -568,11 +577,61 @@ model ChatConversation {
   lastMessageTime String   @default("") @map("last_message_time")
   tags            String[] @default([])
   notes           String   @default("")
-  /// MockChatMessage[]
+  /// Legado (só leitura): as mensagens agora ficam em chat_messages
   messages        Json     @default("[]")
 
   @@index([clientId])
   @@map("chat_conversations")
+}
+
+/// Mensagens das conversas do WhatsApp (uma linha por mensagem; antes era o JSON chat_conversations.messages).
+model ChatMessage {
+  id              String   @id @default(cuid())
+  conversationId  String   @map("conversation_id")
+  sender          String // CONTACT | AGENT | AI
+  text            String
+  /// RECEIVED | QUEUED | SENT | FAILED | NOT_SENT | SKIPPED (envio pelo outbox)
+  status          String
+  statusReason    String?  @map("status_reason")
+  outboxId        String?  @map("outbox_id")
+  createdByUserId String?  @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
+}
+
+/// Fila única de envios de WhatsApp (uma linha por destinatário). Só o executor
+/// (modules/whatsapp/outbox.executor.ts) muda o status para SENT, e só depois da resposta do gateway.
+model WhatsAppOutbox {
+  id                String    @id @default(cuid())
+  clientId          String    @map("client_id")
+  instanceKey       String?   @map("instance_key")
+  /// LAUNCH_MESSAGE | LAUNCH_INBOX | CHAT
+  sourceType        String    @map("source_type")
+  sourceId          String    @map("source_id")
+  launchId          String?   @map("launch_id")
+  /// Telefone só com dígitos (CONTACT) ou JID do grupo (GROUP)
+  recipient         String
+  recipientKind     String    @map("recipient_kind")
+  recipientName     String?   @map("recipient_name")
+  text              String
+  /// PENDING | SENDING | RETRY | SENT | FAILED | NOT_SENT | SKIPPED | CANCELED
+  status            String    @default("PENDING")
+  statusReason      String?   @map("status_reason")
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  /// Depois disto, o que ainda não saiu vira NOT_SENT (pausa longa não solta envio velho)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  providerMessageId String?   @map("provider_message_id")
+  createdByUserId   String?   @map("created_by_user_id")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@unique([sourceType, sourceId, recipient])
+  @@index([status, nextAttemptAt])
+  @@index([clientId, sentAt])
+  @@map("whatsapp_outbox")
 }
 
 // -----------------------------------------------------------------------------
@@ -668,6 +727,9 @@ model LaunchQueueItem {
   error       String?
   createdAt   String  @map("created_at")
   processedAt String? @map("processed_at")
+  attempts        Int       @default(0)
+  nextAttemptAt   DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  createdByUserId String?   @map("created_by_user_id")
 
   @@index([launchId])
   @@map("launch_creation_queue")
@@ -683,7 +745,10 @@ model LaunchMessage {
   pollOptions      String[] @default([]) @map("poll_options")
   pollMaxAnswers   Int?     @map("poll_max_answers")
   scheduledAt      String?  @map("scheduled_at")
+  /// SCHEDULED | SENDING | SENT | PARTIAL | FAILED | NOT_SENT | CANCELED (SENT só com resposta do gateway)
   status           String   @default("SCHEDULED")
+  statusReason     String?  @map("status_reason")
+  createdByUserId  String?  @map("created_by_user_id")
   targetType       String   @map("target_type") // ALL_GROUPS | SELECTED_GROUPS | PRIVATE_ACTIVE_LEADS
   selectedGroupIds String[] @default([]) @map("selected_group_ids")
   mentionAll       Boolean? @map("mention_all")
@@ -708,7 +773,10 @@ model LaunchScheduledGroupAction {
   applyToFuture    Boolean  @default(false) @map("apply_to_future")
   applyToAllGroups Boolean  @default(true) @map("apply_to_all_groups")
   selectedGroupIds String[] @default([]) @map("selected_group_ids")
-  status           String   @default("SCHEDULED") // SCHEDULED | EXECUTED | CANCELED
+  status           String   @default("SCHEDULED") // SCHEDULED | RUNNING | EXECUTED | PARTIAL | FAILED | NOT_SENT | CANCELED
+  statusReason     String?  @map("status_reason")
+  attempts         Int      @default(0)
+  createdByUserId  String?  @map("created_by_user_id")
   executedAt       String?  @map("executed_at")
   /// Array<{ groupId, status, error? }>
   results          Json?
@@ -726,7 +794,9 @@ model LaunchInboxMessage {
   origin            String // GROUP | PRIVATE
   groupId           String?  @map("group_id")
   messageText       String   @map("message_text")
-  status            String   @default("PENDING") // PENDING | SENT | REJECTED | IGNORED
+  status            String   @default("PENDING") // PENDING | QUEUED | SENT | FAILED | NOT_SENT | REJECTED | IGNORED
+  statusReason      String?  @map("status_reason")
+  repliedByUserId   String?  @map("replied_by_user_id")
   suggestedReply    String?  @map("suggested_reply")
   confidencePercent Int?     @map("confidence_percent")
   isAutoReplied     Boolean? @map("is_auto_replied")

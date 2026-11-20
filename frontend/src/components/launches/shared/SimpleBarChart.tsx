@@ -44,7 +44,8 @@ export function SimpleBarChart({
         }}
       >
         {data.map((item, idx) => {
-          const pct = Math.max(4, Math.round((item.value / maxValue) * 100));
+          // Zero é zero (sem barra mínima); valores pequenos ganham só um piso visível
+          const pct = item.value === 0 ? 0 : Math.max(2, Math.round((item.value / maxValue) * 100));
           const isHovered = hoveredIdx === idx;
 
           return (

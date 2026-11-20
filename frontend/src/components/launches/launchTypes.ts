@@ -25,7 +25,8 @@ export interface Launch {
   maxMembers: number;
   groupCount: number;
   totalLeads: number;
-  conversionRatePct: number;
+  /** entradas ÷ visitantes únicos; null sem visitantes */
+  conversionRatePct: number | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -73,15 +74,18 @@ export interface LaunchMetrics {
   totalEntries: number;
   todayEntries: number;
   todayExits: number;
-  conversionRatePct: number;
+  uniqueVisitors?: number;
+  conversionRatePct: number | null;
   entriesPerDay: Array<{ date: string; count: number }>;
-  entryRatePerDay: Array<{ date: string; rate: number }>;
-  exitRatePerDay: Array<{ date: string; rate: number }>;
+  /** null = dia sem visitante / sem base ativa (não é 0%) */
+  entryRatePerDay: Array<{ date: string; rate: number | null }>;
+  exitRatePerDay: Array<{ date: string; rate: number | null }>;
   totalCapacity: number;
   totalOccupied: number;
-  totalOccupiedPct: number;
+  totalOccupiedPct: number | null;
   creationQueueCount: number;
-  publicLink: string;
+  publicLink: string | null;
+  publicPath?: string;
   recentActivity: {
     entries7d: number;
     clicks7d: number;
@@ -96,8 +100,14 @@ export interface LaunchMessage {
   mediaUrl?: string | null;
   caption?: string | null;
   pollOptions?: string[] | null;
-  status: 'DRAFT' | 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELED';
-  targetGroups: 'ALL' | 'SPECIFIC';
+  status: 'SCHEDULED' | 'SENDING' | 'SENT' | 'PARTIAL' | 'FAILED' | 'NOT_SENT' | 'CANCELED';
+  /** Motivo de "não enviada", falha ou envio parcial (vem do executor) */
+  statusReason?: string | null;
+  targetType?: 'ALL_GROUPS' | 'SELECTED_GROUPS' | 'PRIVATE_ACTIVE_LEADS';
+  selectedGroupIds?: string[];
+  deliveries?: Array<{ targetId: string; targetName: string; status: string; sentAt: string | null; error: string | null }>;
+  /** Só no envio: 'SPECIFIC' = grupos escolhidos */
+  targetGroups?: 'ALL' | 'SPECIFIC';
   targetGroupIds?: string[];
   scheduledAt?: string | null;
   delayMinSeconds: number;
@@ -115,9 +125,10 @@ export interface LaunchScheduledGroupAction {
   applyToFuture: boolean;
   applyToAllGroups: boolean;
   selectedGroupIds?: string[];
-  status: 'SCHEDULED' | 'EXECUTED' | 'CANCELED';
+  status: 'SCHEDULED' | 'RUNNING' | 'EXECUTED' | 'PARTIAL' | 'FAILED' | 'NOT_SENT' | 'CANCELED';
+  statusReason?: string | null;
   executedAt?: string;
-  results?: Array<{ groupId: string; status: 'SUCCESS' | 'FAILED'; error?: string }>;
+  results?: Array<{ groupId: string; status: 'SUCCESS' | 'FAILED' | 'NOT_SENT'; error?: string }>;
   createdAt: string;
 }
 
@@ -129,7 +140,8 @@ export interface LaunchInboxMessage {
   origin: 'GROUP' | 'PRIVATE';
   groupId?: string;
   messageText: string;
-  status: 'PENDING' | 'SENT' | 'REJECTED' | 'IGNORED';
+  status: 'PENDING' | 'QUEUED' | 'SENT' | 'FAILED' | 'NOT_SENT' | 'REJECTED' | 'IGNORED';
+  statusReason?: string | null;
   suggestedReply?: string;
   confidencePercent?: number;
   isAutoReplied?: boolean;
@@ -144,7 +156,10 @@ export interface LaunchWebhook {
   name: string;
   url: string;
   events: string[];
+  /** só no envio da criação */
   secretToken?: string;
+  /** 4 últimos caracteres do segredo (o inteiro só aparece na criação) */
+  secretLast4?: string;
   isActive: boolean;
   createdAt: string;
 }
@@ -163,10 +178,11 @@ export interface LaunchAnalytics {
   leads7d: number;
   entriesToday: number;
   exitsToday: number;
-  conversionRatePct: number;
+  conversionRatePct: number | null;
   hourlyFlow: Array<{ hour: string; count: number }>;
-  utmSources: Array<{ source: string; count: number; pct: number }>;
-  groupPerformance: Array<{ id: string; name: string; memberCount: number; maxMembers: number; occupancyPct: number; exitsCount: number }>;
+  /** count = visitantes únicos; pct = participação nos visitantes */
+  utmSources: Array<{ source: string; count: number; pct: number | null }>;
+  groupPerformance: Array<{ id: string; name: string; memberCount: number; maxMembers: number; occupancyPct: number | null }>;
 }
 
 export type LaunchDetailTab =

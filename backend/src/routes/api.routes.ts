@@ -71,6 +71,7 @@ import {
   listLaunchGroups,
   toggleGroupStatus,
   handleGroupParticipantWebhook,
+  listGroupQueue,
 } from "../modules/launches/launch.controller.js";
 import {
   listInstances,
@@ -83,7 +84,11 @@ import {
   previewSendGate,
   searchLeadRadar,
   importLeadRadar,
+  listChatMessages,
 } from "../modules/whatsapp/whatsapp.controller.js";
+import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
+import { requireRole } from "../middlewares/scope.js";
+import { UserRole } from "@prisma/client";
 import {
   listLeads,
   createLead,
@@ -235,6 +240,7 @@ router.post("/api/launches/:id/groups/sync", syncGroups);
 router.patch("/api/launches/:id/groups/:groupId", updateGroup);
 router.delete("/api/launches/:id/groups/:groupId", removeGroup);
 router.get("/api/launches/:id/groups/:groupId/participants", getGroupParticipants);
+router.get("/api/launches/:id/groups-queue", listGroupQueue);
 
 // Launch Leads
 router.get("/api/launches/:id/leads", listLaunchLeads);
@@ -276,6 +282,11 @@ router.post("/api/whatsapp/chats/send", sendChatMessage);
 router.post("/api/whatsapp/sendgate/preview", previewSendGate);
 router.get("/api/whatsapp/leadradar", searchLeadRadar);
 router.post("/api/whatsapp/leadradar/import", importLeadRadar);
+router.get("/api/whatsapp/chats/:id/messages", listChatMessages);
+router.get("/api/whatsapp/status", getWhatsAppStatus);
+router.put("/api/whatsapp/clients/:clientId/pause", setClientSendsPaused);
+router.get("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), getGatewaySettings);
+router.put("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), putGatewaySettings);
 
 // CRM, Leads, Sales & Recovery Routes
 router.get("/api/crm/leads", listLeads);
