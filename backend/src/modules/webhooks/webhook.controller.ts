@@ -6,7 +6,9 @@
 
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
-import { isScopedUser } from "../../middlewares/access.js";
+import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { prisma } from "../../services/db.js";
+import { centsToBigInt } from "../../utils/money.js";
 import { authenticateSalesWebhook, type SalesPlatform } from "./webhookAuth.js";
 import { parseEduzz, parseHotmart, parseKiwify, validateSaleEvent, type SaleEvent } from "./platforms.js";
 import { ingestSaleEvent } from "./salesIngest.js";
@@ -48,74 +50,52 @@ export const handleHotmartWebhook = salesWebhookHandler("HOTMART", parseHotmart)
 export const handleEduzzWebhook = salesWebhookHandler("EDUZZ", parseEduzz);
 
 /**
- * Endpoint de Simulação em 1 Clique para Teste da Agência/Cliente
+ * Simulação de venda (botão do CRM). Só agência irrestrita (OWNER/ADMIN): grava um pedido com
+ * status TEST, que não entra em receita, não soma no LTV e não vai para a Meta (PAY-10, IAM-3).
  */
 export const simulateWebhook = async (req: Request, res: Response) => {
+  if (!req.user || isScopedUser(req.user) || !isUnrestrictedRole(req.user.role)) {
+    return res.status(403).json({ success: false, error: "Só a agência (dono ou administrador) pode simular vendas." });
+  }
+  const clientId = resolveSimulationClientId(req);
+  if (!clientId) return res.status(400).json({ success: false, error: "Informe o cliente (?clientId=...)" });
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } });
+  if (!client) return res.status(404).json({ success: false, error: "Cliente não encontrado" });
+
+  const b = req.body || {};
+  const type = b.type === "CART_ABANDONED" ? "CART_ABANDONED" : b.type === "PURCHASE" || b.type === undefined ? "PURCHASE" : null;
+  if (!type) return res.status(400).json({ success: false, error: "Tipo de simulação desconhecido" });
+  const platform = b.platform ?? "KIWIFY";
+  if (!["KIWIFY", "HOTMART", "EDUZZ"].includes(platform)) return res.status(400).json({ success: false, error: "Plataforma inválida" });
+  const amountCents = centsToBigInt(b.amountCents ?? 0);
+  if (amountCents === null || amountCents <= 0n) return res.status(422).json({ success: false, error: "Valor da simulação inválido" });
+  const str = (v: unknown, fallback: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : fallback);
+
+  const ev: SaleEvent = {
+    platform,
+    kind: type === "PURCHASE" ? "ORDER" : "ABANDONED",
+    externalOrderId: `sim_ord_${Date.now()}`,
+    status: type === "PURCHASE" ? "CONFIRMED" : null,
+    rawStatus: "simulado",
+    grossCents: amountCents,
+    netCents: null,
+    currency: "BRL",
+    customer: { name: str(b.customerName, "Contato de teste"), email: str(b.customerEmail, ""), phone: str(b.customerPhone, ""), cpf: null },
+    productName: `[TESTE] ${str(b.productName, "Produto de teste")}`,
+    paymentMethod: null,
+    approvedAt: null,
+    utms: {},
+    capiIdx: null,
+    checkoutUrl: null,
+  };
+  const valid = validateSaleEvent(ev);
+  if (!valid.ok) return res.status(valid.status).json({ success: false, error: valid.error });
   try {
-    // Usuário restrito só simula no cliente-alvo (ignora header/body)
-    const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : resolveSimulationClientId(req);
-    if (!clientId) {
-      return res.status(400).json({ error: "Informe o cliente (?clientId=...)" });
-    }
-    const {
-      type = "PURCHASE",
-      customerName = "Marcos Vinicius Teste",
-      customerEmail = "marcos.teste@gmail.com",
-      customerPhone = "+5511995544332",
-      productName = "Programa Primeira Página (PPP)",
-      amountCents = 99700,
-      platform = "KIWIFY",
-    } = req.body;
-
-    if (type === "PURCHASE") {
-      const ev: SaleEvent = {
-        platform: ["KIWIFY", "HOTMART", "EDUZZ"].includes(platform) ? platform : "KIWIFY",
-        kind: "ORDER",
-        externalOrderId: `sim_ord_${Date.now()}`,
-        status: "CONFIRMED",
-        rawStatus: "simulado",
-        grossCents: BigInt(amountCents),
-        netCents: null,
-        currency: "BRL",
-        customer: { name: customerName, email: customerEmail, phone: customerPhone, cpf: null },
-        productName,
-        paymentMethod: null,
-        approvedAt: null,
-        utms: {},
-        capiIdx: null,
-        checkoutUrl: null,
-      };
-      const result = await ingestSaleEvent(clientId, ev);
-      return res.status(200).json({ success: true, action: "COMPRA_SIMULADA_COM_SUCESSO", result });
-    }
-
-    if (type === "CART_ABANDONED") {
-      const result = await identityService.processAbandonedCart({
-        clientId,
-        customerName,
-        customerEmail,
-        customerPhone,
-        productName,
-        amountCents: BigInt(amountCents),
-        platform: platform as any,
-        utms: {
-          utm_source: "google_ads",
-          utm_campaign: "Search_PPP",
-        },
-      });
-
-      return res.status(200).json({
-        success: true,
-        action: "CARRINHO_ABANDONADO_SIMULADO",
-        lead: result.lead,
-        recoveryItem: result.recoveryItem,
-        deduplicated: result.isDuplicate,
-      });
-    }
-
-    return res.status(400).json({ success: false, message: "Tipo de simulação desconhecido" });
+    const result = await ingestSaleEvent(clientId, ev, { forceStatus: "TEST" });
+    return res.status(200).json({ success: true, simulated: true, result });
   } catch (error: any) {
-    return res.status(500).json({ success: false, error: error.message });
+    logger.error({ clientId, err: error?.message }, "Erro na simulação de venda");
+    return res.status(500).json({ success: false, error: "Erro ao simular a venda." });
   }
 };
 

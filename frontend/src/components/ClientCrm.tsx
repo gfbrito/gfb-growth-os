@@ -704,32 +704,31 @@ export function ClientCrm({
   // HANDLERS: WEBHOOK SIMULATOR
   // -------------------------------------------------------------
   const handleRunSimulation = (eventType: 'PURCHASE' | 'CART_ABANDON') => {
+    if (!clientId) return;
     setIsSimulating(true);
-    setSimulationStatus('Disparando Webhook simulado e cruzando Identity Graph...');
-    fetch('/api/webhooks/simulate', {
+    setSimulationStatus('Gravando venda de teste...');
+    fetch(`/api/webhooks/simulate?clientId=${encodeURIComponent(clientId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        clientId,
-        eventType,
-        email: selectedLead?.email || 'camila.ribeiro@gmail.com',
-        phone: selectedLead?.phone || '+5511987654321',
-        name: selectedLead?.name || 'Camila Ribeiro',
-        productName: 'Programa Primeira Página (PPP)',
-        amountCents: 99700,
+        type: eventType === 'PURCHASE' ? 'PURCHASE' : 'CART_ABANDONED',
+        customerEmail: selectedLead?.email || 'teste@exemplo.com',
+        customerPhone: selectedLead?.phone || '',
+        customerName: selectedLead?.name || 'Contato de teste',
+        productName: 'Produto de teste',
+        amountCents: 100,
       }),
     })
-      .then((res) => res.json())
-      .then((data) => {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Falha na simulação');
         setSimulationStatus(
-          data.isIdentityMatched
-            ? `✅ Sucesso! Cruzamento de identidade confirmado (Lead atualizado, CAPI disparado).`
-            : `✅ Novo Lead criado na esteira com sucesso.`
+          eventType === 'PURCHASE'
+            ? '✅ Venda de teste gravada (status TESTE: fora da receita e da Meta).'
+            : '✅ Carrinho abandonado de teste gravado na recuperação.'
         );
         reloadCrmData();
-        if (selectedLead) {
-          handleOpenLeadProfile(selectedLead);
-        }
+        if (selectedLead) handleOpenLeadProfile(selectedLead);
       })
       .catch((err) => {
         setSimulationStatus(`❌ Falha na simulação: ${err.message}`);
@@ -905,7 +904,7 @@ export function ClientCrm({
                       <span className="badge badge-cyan" style={{ fontSize: '0.62rem' }}>Identity Graph Ativo</span>
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                      Teste em 1 clique o ciclo completo: Webhook Kiwify → Atualização de Lead → Fechamento de Recuperação → Meta CAPI.
+                      Teste em 1 clique: a venda simulada entra como TESTE (não soma em receita nem no LTV e não vai para a Meta).
                     </div>
                   </div>
                 </div>

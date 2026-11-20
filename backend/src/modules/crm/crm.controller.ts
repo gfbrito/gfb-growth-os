@@ -249,6 +249,8 @@ export async function listSales(req: Request, res: Response): Promise<void> {
   const confirmedOrders = enriched.filter((o) => o.status === "CONFIRMED");
   const totalRevenue = confirmedOrders.reduce((acc, curr) => acc + curr.grossAmount, 0);
   const averageTicket = confirmedOrders.length > 0 ? totalRevenue / confirmedOrders.length : 0;
+  // Simulações (TEST) não entram em nenhuma métrica
+  orders = orders.filter((o) => o.status !== "TEST");
   const approvalRatePct = orders.length > 0 ? Math.round((confirmedOrders.length / orders.length) * 100) : 0;
 
   res.json({
