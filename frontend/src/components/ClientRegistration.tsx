@@ -25,6 +25,11 @@ import {
 } from 'lucide-react';
 import { ClientPixelsPanel } from './ClientPixelsPanel';
 import { activateOnKey } from './ui/clickable';
+import { Button } from './ui/Button';
+import { Field as SharedField } from './ui/Field';
+
+/** id e aria-describedby que o Field compartilhado passa ao controle (label associado). */
+type FieldControlProps = { id?: string; 'aria-describedby'?: string };
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -262,42 +267,15 @@ function formatCep(value: string): string {
 // ===========================
 // Styled Components
 // ===========================
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '10px 14px',
-  background: '#0B0F19',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '8px',
-  color: '#F8FAFC',
-  fontSize: '0.88rem',
-  fontFamily: 'inherit',
-  transition: 'border-color 0.15s, box-shadow 0.15s',
-  outline: 'none',
-};
-
-const inputFocusStyle: React.CSSProperties = {
-  borderColor: 'var(--accent-green)',
-  boxShadow: '0 0 0 2px rgba(16, 185, 129, 0.15)',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '0.78rem',
-  fontWeight: 600,
-  color: '#94A3B8',
-  marginBottom: '6px',
-  letterSpacing: '0.01em',
-};
-
-const selectStyle: React.CSSProperties = {
-  ...inputStyle,
-  cursor: 'pointer',
+// Campos usam a regra única do index.css (.gfb-input); o select mantém só a seta própria.
+const selectArrow: React.CSSProperties = {
   appearance: 'none' as const,
   backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748B' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
   backgroundPosition: 'right 10px center',
   backgroundRepeat: 'no-repeat',
   backgroundSize: '18px 18px',
   paddingRight: '36px',
+  cursor: 'pointer',
 };
 
 // ===========================
@@ -317,16 +295,13 @@ function Field({
   span?: number;
 }) {
   return (
-    <div style={{ gridColumn: span ? `span ${span}` : undefined }}>
-      <label style={labelStyle}>
-        {label}
-        {required && <span style={{ color: '#F43F5E', marginLeft: '3px' }}>*</span>}
-      </label>
+    <SharedField
+      label={<>{label}{required && <span style={{ color: '#F43F5E', marginLeft: '3px' }}>*</span>}</>}
+      hint={hint}
+      style={span ? { gridColumn: `span ${span}` } : undefined}
+    >
       {children}
-      {hint && (
-        <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '4px' }}>{hint}</div>
-      )}
-    </div>
+    </SharedField>
   );
 }
 
@@ -338,6 +313,7 @@ function TextInput({
   icon,
   disabled,
   maxLength,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -346,8 +322,7 @@ function TextInput({
   icon?: React.ReactNode;
   disabled?: boolean;
   maxLength?: number;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <div style={{ position: 'relative' }}>
       {icon && (
@@ -371,14 +346,9 @@ function TextInput({
         placeholder={placeholder}
         disabled={disabled}
         maxLength={maxLength}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          ...inputStyle,
-          ...(focused ? inputFocusStyle : {}),
-          ...(icon ? { paddingLeft: '38px' } : {}),
-          ...(disabled ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
-        }}
+        {...aria}
+        className="gfb-input"
+        style={icon ? { paddingLeft: '38px' } : undefined}
       />
     </div>
   );
@@ -389,25 +359,21 @@ function SelectInput({
   onChange,
   options,
   disabled,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   disabled?: boolean;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={{
-        ...selectStyle,
-        ...(focused ? inputFocusStyle : {}),
-        ...(disabled ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
-      }}
+      {...aria}
+      className="gfb-input"
+      style={selectArrow}
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>
@@ -423,24 +389,22 @@ function TextArea({
   onChange,
   placeholder,
   rows = 3,
+  ...aria
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
-}) {
-  const [focused, setFocused] = useState(false);
+} & FieldControlProps) {
   return (
     <textarea
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       rows={rows}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      {...aria}
+      className="gfb-input"
       style={{
-        ...inputStyle,
-        ...(focused ? inputFocusStyle : {}),
         resize: 'vertical' as const,
         minHeight: `${rows * 24 + 20}px`,
       }}
@@ -464,13 +428,13 @@ function Toggle({
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: '10px',
+        gap: 'var(--space-3)',
         background: 'transparent',
         border: 'none',
         cursor: 'pointer',
-        padding: '8px 0',
+        padding: 'var(--space-2) 0',
         color: '#F8FAFC',
-        fontSize: '0.85rem',
+        fontSize: 'var(--fs-base)',
       }}
     >
       <div
@@ -507,14 +471,13 @@ function CurrencyInput({
   value,
   onChange,
   placeholder,
+  ...aria
 }: {
   value: number;
   onChange: (cents: number) => void;
   placeholder?: string;
-}) {
+} & FieldControlProps) {
   const [displayVal, setDisplayVal] = useState(value > 0 ? (value / 100).toFixed(2).replace('.', ',') : '');
-  const [focused, setFocused] = useState(false);
-
   return (
     <div style={{ position: 'relative' }}>
       <div
@@ -524,7 +487,7 @@ function CurrencyInput({
           top: '50%',
           transform: 'translateY(-50%)',
           color: '#475569',
-          fontSize: '0.85rem',
+          fontSize: 'var(--fs-base)',
           fontWeight: 600,
           pointerEvents: 'none',
         }}
@@ -540,18 +503,14 @@ function CurrencyInput({
           onChange(parseCurrencyInput(raw));
         }}
         placeholder={placeholder || '0,00'}
-        onFocus={() => setFocused(true)}
         onBlur={() => {
-          setFocused(false);
           if (value > 0) {
             setDisplayVal((value / 100).toFixed(2).replace('.', ','));
           }
         }}
-        style={{
-          ...inputStyle,
-          paddingLeft: '42px',
-          ...(focused ? inputFocusStyle : {}),
-        }}
+        {...aria}
+        className="gfb-input"
+        style={{ paddingLeft: '42px' }}
       />
     </div>
   );
@@ -572,13 +531,13 @@ function Section({
   description?: string;
 }) {
   return (
-    <div style={{ marginBottom: '32px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+    <div style={{ marginBottom: 'var(--space-7)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: '6px' }}>
         <div
           style={{
             width: '28px',
             height: '28px',
-            borderRadius: '6px',
+            borderRadius: 'var(--radius-sm)',
             background: 'rgba(16, 185, 129, 0.1)',
             border: '1px solid rgba(16, 185, 129, 0.2)',
             display: 'flex',
@@ -589,12 +548,12 @@ function Section({
         >
           {icon}
         </div>
-        <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>
+        <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: '#F1F5F9', margin: 0 }}>
           {title}
         </h3>
       </div>
       {description && (
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
+        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', margin: '0 0 16px 38px' }}>
           {description}
         </p>
       )}
@@ -602,7 +561,7 @@ function Section({
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
-          gap: '16px',
+          gap: 'var(--space-4)',
           marginLeft: '38px',
         }}
       >
@@ -637,7 +596,7 @@ function TabDados({
             value={form.name}
             onChange={(v) => updateField('name', v)}
             placeholder="Ex: GFB Digital Marketing Ltda"
-            icon={<Building2 size={15} />}
+            icon={<Building2 size={16} />}
           />
         </Field>
         <Field label="Nome Fantasia">
@@ -673,7 +632,7 @@ function TabDados({
             value={form.contactName}
             onChange={(v) => updateField('contactName', v)}
             placeholder="Nome do responsável"
-            icon={<User size={15} />}
+            icon={<User size={16} />}
           />
         </Field>
         <Field label="Cargo">
@@ -688,7 +647,7 @@ function TabDados({
             value={form.whatsapp}
             onChange={(v) => updateField('whatsapp', formatPhone(v))}
             placeholder="(00) 00000-0000"
-            icon={<Phone size={15} />}
+            icon={<Phone size={16} />}
           />
         </Field>
         <Field label="E-mail">
@@ -697,7 +656,7 @@ function TabDados({
             onChange={(v) => updateField('email', v)}
             placeholder="contato@empresa.com"
             type="email"
-            icon={<Mail size={15} />}
+            icon={<Mail size={16} />}
           />
         </Field>
         <Field label="Telefone fixo">
@@ -791,7 +750,7 @@ function TabDados({
             value={form.website}
             onChange={(v) => updateField('website', v)}
             placeholder="https://seusite.com.br"
-            icon={<Globe size={15} />}
+            icon={<Globe size={16} />}
           />
         </Field>
         <Field label="Instagram">
@@ -799,7 +758,7 @@ function TabDados({
             value={form.instagramHandle}
             onChange={(v) => updateField('instagramHandle', v)}
             placeholder="@perfil"
-            icon={<InstagramIcon size={15} />}
+            icon={<InstagramIcon size={16} />}
           />
         </Field>
         <Field label="Status">
@@ -834,7 +793,7 @@ function TabDados({
             value={form.relationshipStartDate}
             onChange={(v) => updateField('relationshipStartDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
       </Section>
@@ -905,7 +864,7 @@ function TabContrato({
             value={form.billingEmail}
             onChange={(v) => updateField('billingEmail', v)}
             placeholder="financeiro@empresa.com"
-            icon={<Mail size={15} />}
+            icon={<Mail size={16} />}
             type="email"
           />
         </Field>
@@ -925,7 +884,7 @@ function TabContrato({
             value={form.contractStartDate}
             onChange={(v) => updateField('contractStartDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
         <Field label="Fim do contrato">
@@ -933,7 +892,7 @@ function TabContrato({
             value={form.contractEndDate}
             onChange={(v) => updateField('contractEndDate', v)}
             type="date"
-            icon={<Calendar size={15} />}
+            icon={<Calendar size={16} />}
           />
         </Field>
         <Field label="Duração (meses)">
@@ -1224,7 +1183,7 @@ function TabIntegracoes({
           span={3}
           hint="O token é verificado em tempo real diretamente na Graph API da Meta"
         >
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
             <div style={{ flex: 1 }}>
               <TextInput
                 value={form.metaToken}
@@ -1239,29 +1198,14 @@ function TabIntegracoes({
                       : 'Token salvo. Deixe em branco para manter.'
                     : 'EAAxxxxxxxxxxxxxxx...'
                 }
-                icon={<Shield size={15} />}
+                icon={<Shield size={16} />}
               />
             </div>
-            <button
+            <Button variant="primary"
               type="button"
               onClick={handleValidateToken}
               disabled={validating || !canValidate}
-              style={{
-                padding: '10px 20px',
-                borderRadius: '8px',
-                border: 'none',
-                background: canValidate ? 'var(--accent-green)' : '#1E293B',
-                color: 'var(--white)',
-                fontWeight: 600,
-                fontSize: '0.85rem',
-                cursor: canValidate ? 'pointer' : 'not-allowed',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                opacity: validating ? 0.7 : 1,
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap',
-              }}
+              style={{ whiteSpace: 'nowrap' }}
             >
               {validating ? (
                 <>
@@ -1274,21 +1218,21 @@ function TabIntegracoes({
                   {validationResult?.valid ? 'Atualizar Ativos' : 'Validar Token'}
                 </>
               )}
-            </button>
+            </Button>
           </div>
         </Field>
       </Section>
 
       {/* Validation results / Asset selector */}
       {validationResult && (
-        <div style={{ marginLeft: '38px', marginBottom: '24px' }}>
+        <div style={{ marginLeft: '38px', marginBottom: 'var(--space-6)' }}>
           {validationResult.valid ? (
             <div
               style={{
                 background: 'rgba(16, 185, 129, 0.04)',
                 border: '1px solid rgba(16, 185, 129, 0.2)',
-                borderRadius: '12px',
-                padding: '24px',
+                borderRadius: 'var(--radius-lg)',
+                padding: 'var(--space-6)',
               }}
             >
               {/* Header Status */}
@@ -1297,30 +1241,30 @@ function TabIntegracoes({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  paddingBottom: '16px',
+                  paddingBottom: 'var(--space-4)',
                   borderBottom: '1px solid rgba(255,255,255,0.06)',
-                  marginBottom: '20px',
+                  marginBottom: 'var(--space-5)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                   <div
                     style={{
                       width: '32px',
                       height: '32px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(16, 185, 129, 0.15)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    <CheckCircle2 size={18} color="#10B981" />
+                    <CheckCircle2 size={20} color="#10B981" />
                   </div>
                   <div>
-                    <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: '0.95rem' }}>
+                    <div style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: 'var(--fs-lg)' }}>
                       Token Meta Conectado com Sucesso
                     </div>
-                    <div style={{ fontSize: '0.74rem', color: '#94A3B8' }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8' }}>
                       {validationResult.user?.name ? `Usuário: ${validationResult.user.name} · ` : ''}
                       Marque abaixo as contas e perfis que devem ser atribuídos a este cliente.
                     </div>
@@ -1332,16 +1276,16 @@ function TabIntegracoes({
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: 'var(--space-2)',
                       padding: '4px 10px',
                       background: 'rgba(14, 165, 233, 0.1)',
                       border: '1px solid rgba(14, 165, 233, 0.2)',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      fontSize: 'var(--fs-sm)',
                       color: '#0EA5E9',
                     }}
                   >
-                    <Building2 size={13} />
+                    <Building2 size={14} />
                     <span>BM: {validationResult.businesses[0].name}</span>
                   </div>
                 )}
@@ -1354,20 +1298,20 @@ function TabIntegracoes({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: '12px',
+                    marginBottom: 'var(--space-3)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <TrendingUp size={16} color="#10B981" />
-                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.92rem' }}>
+                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       1. Contas de Anúncios do Cliente
                     </span>
                     <span
                       style={{
-                        fontSize: '0.7rem',
+                        fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         background:
                           form.selectedAdAccountIds.length > 0
                             ? 'rgba(16, 185, 129, 0.2)'
@@ -1381,38 +1325,22 @@ function TabIntegracoes({
                   </div>
 
                   {adAccounts.length > 1 && (
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllAdAccounts}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#0EA5E9',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#0EA5E9' }}
                       >
                         Marcar todas
-                      </button>
-                      <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
-                      <button
+                      </Button>
+                      <span style={{ color: '#475569', fontSize: 'var(--fs-sm)' }}>·</span>
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllAdAccounts}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#94A3B8',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#94A3B8' }}
                       >
                         Desmarcar todas
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1420,18 +1348,18 @@ function TabIntegracoes({
                 {adAccounts.length === 0 ? (
                   <div
                     style={{
-                      padding: '16px',
+                      padding: 'var(--space-4)',
                       background: 'rgba(255, 255, 255, 0.02)',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
-                      fontSize: '0.82rem',
+                      fontSize: 'var(--fs-md)',
                     }}
                   >
                     Nenhuma conta de anúncios encontrada vinculada a este token.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {adAccounts.map((acc: any) => {
                       const isSelected = form.selectedAdAccountIds.includes(acc.id);
                       return (
@@ -1442,8 +1370,8 @@ function TabIntegracoes({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '12px 16px',
-                            borderRadius: '8px',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-md)',
                             background: isSelected
                               ? 'rgba(16, 185, 129, 0.12)'
                               : 'rgba(255, 255, 255, 0.03)',
@@ -1454,12 +1382,12 @@ function TabIntegracoes({
                             transition: 'all 0.15s ease',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                             <div
                               style={{
                                 width: '20px',
                                 height: '20px',
-                                borderRadius: '5px',
+                                borderRadius: 'var(--radius-sm)',
                                 border: isSelected ? '2px solid #10B981' : '2px solid #475569',
                                 background: isSelected ? 'var(--accent-green)' : 'transparent',
                                 display: 'flex',
@@ -1476,18 +1404,18 @@ function TabIntegracoes({
                                 style={{
                                   fontWeight: 600,
                                   color: isSelected ? '#FFFFFF' : '#E2E8F0',
-                                  fontSize: '0.88rem',
+                                  fontSize: 'var(--fs-base)',
                                 }}
                               >
                                 {acc.name}
                               </div>
                               <div
                                 style={{
-                                  fontSize: '0.74rem',
+                                  fontSize: 'var(--fs-sm)',
                                   color: '#94A3B8',
                                   marginTop: '2px',
                                   display: 'flex',
-                                  gap: '8px',
+                                  gap: 'var(--space-2)',
                                 }}
                               >
                                 <span>ID: {acc.accountId || acc.account_id || acc.id}</span>
@@ -1505,10 +1433,10 @@ function TabIntegracoes({
 
                           <span
                             style={{
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
-                              borderRadius: '12px',
+                              borderRadius: 'var(--radius-lg)',
                               background: isSelected
                                 ? 'rgba(16, 185, 129, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
@@ -1516,7 +1444,7 @@ function TabIntegracoes({
                               transition: 'all 0.15s',
                             }}
                           >
-                            {isSelected ? '✓ Marcada' : 'Marcar'}
+                            {isSelected ? <><Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Marcada</> : 'Marcar'}
                           </span>
                         </div>
                       );
@@ -1532,20 +1460,20 @@ function TabIntegracoes({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: '12px',
+                    marginBottom: 'var(--space-3)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     <InstagramIcon size={16} color="#E879F9" />
-                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.92rem' }}>
+                    <span style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)' }}>
                       2. Perfis do Instagram do Cliente
                     </span>
                     <span
                       style={{
-                        fontSize: '0.7rem',
+                        fontSize: 'var(--fs-xs)',
                         fontWeight: 700,
                         padding: '2px 8px',
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         background:
                           form.selectedInstagramIds.length > 0
                             ? 'rgba(232, 121, 249, 0.2)'
@@ -1559,38 +1487,22 @@ function TabIntegracoes({
                   </div>
 
                   {instagramAccounts.length > 1 && (
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
+                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={selectAllInstagrams}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#E879F9',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#E879F9' }}
                       >
                         Marcar todos
-                      </button>
-                      <span style={{ color: '#475569', fontSize: '0.75rem' }}>·</span>
-                      <button
+                      </Button>
+                      <span style={{ color: '#475569', fontSize: 'var(--fs-sm)' }}>·</span>
+                      <Button variant="ghost" size="sm"
                         type="button"
                         onClick={deselectAllInstagrams}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#94A3B8',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          padding: '2px 6px',
-                        }}
+                        style={{ color: '#94A3B8' }}
                       >
                         Desmarcar todos
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1598,18 +1510,18 @@ function TabIntegracoes({
                 {instagramAccounts.length === 0 ? (
                   <div
                     style={{
-                      padding: '16px',
+                      padding: 'var(--space-4)',
                       background: 'rgba(255, 255, 255, 0.02)',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       border: '1px dashed rgba(255, 255, 255, 0.1)',
                       color: '#94A3B8',
-                      fontSize: '0.82rem',
+                      fontSize: 'var(--fs-md)',
                     }}
                   >
                     Nenhum perfil de Instagram comercial encontrado vinculado a este token ou às Páginas do Facebook.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {instagramAccounts.map((ig: any) => {
                       const isSelected = form.selectedInstagramIds.includes(ig.id);
                       return (
@@ -1620,8 +1532,8 @@ function TabIntegracoes({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '12px 16px',
-                            borderRadius: '8px',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-md)',
                             background: isSelected
                               ? 'rgba(232, 121, 249, 0.12)'
                               : 'rgba(255, 255, 255, 0.03)',
@@ -1632,12 +1544,12 @@ function TabIntegracoes({
                             transition: 'all 0.15s ease',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                             <div
                               style={{
                                 width: '20px',
                                 height: '20px',
-                                borderRadius: '5px',
+                                borderRadius: 'var(--radius-sm)',
                                 border: isSelected ? '2px solid #E879F9' : '2px solid #475569',
                                 background: isSelected ? '#E879F9' : 'transparent',
                                 display: 'flex',
@@ -1650,37 +1562,37 @@ function TabIntegracoes({
                               {isSelected && <Check size={14} color="#fff" strokeWidth={3} />}
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                               <div
                                 style={{
                                   width: '32px',
                                   height: '32px',
-                                  borderRadius: '8px',
+                                  borderRadius: 'var(--radius-md)',
                                   background: 'rgba(232, 121, 249, 0.15)',
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
                                 }}
                               >
-                                <InstagramIcon size={18} color="#E879F9" />
+                                <InstagramIcon size={20} color="#E879F9" />
                               </div>
                               <div>
                                 <div
                                   style={{
                                     fontWeight: 700,
                                     color: isSelected ? '#FFFFFF' : '#E2E8F0',
-                                    fontSize: '0.88rem',
+                                    fontSize: 'var(--fs-base)',
                                   }}
                                 >
                                   @{ig.username}
                                 </div>
                                 <div
                                   style={{
-                                    fontSize: '0.74rem',
+                                    fontSize: 'var(--fs-sm)',
                                     color: '#94A3B8',
                                     marginTop: '2px',
                                     display: 'flex',
-                                    gap: '8px',
+                                    gap: 'var(--space-2)',
                                   }}
                                 >
                                   {ig.pageName && <span>Página: {ig.pageName}</span>}
@@ -1693,10 +1605,10 @@ function TabIntegracoes({
 
                           <span
                             style={{
-                              fontSize: '0.72rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 600,
                               padding: '4px 10px',
-                              borderRadius: '12px',
+                              borderRadius: 'var(--radius-lg)',
                               background: isSelected
                                 ? 'rgba(232, 121, 249, 0.25)'
                                 : 'rgba(255, 255, 255, 0.05)',
@@ -1704,7 +1616,7 @@ function TabIntegracoes({
                               transition: 'all 0.15s',
                             }}
                           >
-                            {isSelected ? '✓ Marcado' : 'Marcar'}
+                            {isSelected ? <><Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Marcado</> : 'Marcar'}
                           </span>
                         </div>
                       );
@@ -1718,19 +1630,19 @@ function TabIntegracoes({
               style={{
                 background: 'rgba(244, 63, 94, 0.08)',
                 border: '1px solid rgba(244, 63, 94, 0.25)',
-                borderRadius: '10px',
-                padding: '16px 20px',
+                borderRadius: 'var(--radius-md)',
+                padding: 'var(--space-4) var(--space-5)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '10px',
+                gap: 'var(--space-3)',
               }}
             >
-              <AlertCircle size={18} color="#F43F5E" />
+              <AlertCircle size={20} color="#F43F5E" />
               <div>
-                <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
+                <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                   {usedStoredToken ? 'Não foi possível consultar a Meta com o token salvo' : 'Token inválido'}
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8', marginTop: '2px' }}>
                   {validationResult.error || 'Verifique o token e tente novamente'}
                 </div>
               </div>
@@ -1739,33 +1651,33 @@ function TabIntegracoes({
           {showSavedAccounts && (
             <div
               style={{
-                marginTop: '12px',
+                marginTop: 'var(--space-3)',
                 background: 'rgba(255, 255, 255, 0.02)',
                 border: '1px solid rgba(255, 255, 255, 0.08)',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 padding: '14px 16px',
               }}
             >
-              <div style={{ fontSize: '0.8rem', color: '#94A3B8', marginBottom: '8px' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: '#94A3B8', marginBottom: 'var(--space-2)' }}>
                 Perfis do Instagram vinculados (mantidos ao salvar):
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                 {form.selectedInstagramAccounts.map((ig) => (
                   <div
                     key={ig.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '10px',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-2) var(--space-3)',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(232, 121, 249, 0.12)',
                       border: '1px solid rgba(232, 121, 249, 0.45)',
                       minWidth: 0,
                     }}
                   >
                     <Check size={14} color="#E879F9" strokeWidth={3} />
-                    <span style={{ color: '#E2E8F0', fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
+                    <span style={{ color: '#E2E8F0', fontSize: 'var(--fs-base)', overflowWrap: 'anywhere' }}>
                       @{ig.username}
                       {ig.pageName ? ` · ${ig.pageName}` : ''}
                     </span>
@@ -1782,9 +1694,9 @@ function TabIntegracoes({
           marginLeft: '38px',
           background: 'rgba(14, 165, 233, 0.06)',
           border: '1px solid rgba(14, 165, 233, 0.15)',
-          borderRadius: '10px',
-          padding: '16px 20px',
-          fontSize: '0.82rem',
+          borderRadius: 'var(--radius-md)',
+          padding: 'var(--space-4) var(--space-5)',
+          fontSize: 'var(--fs-md)',
           color: '#94A3B8',
           lineHeight: 1.6,
         }}
@@ -1796,7 +1708,7 @@ function TabIntegracoes({
             marginBottom: '6px',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: 'var(--space-2)',
           }}
         >
           <Shield size={14} />
@@ -1812,7 +1724,7 @@ function TabIntegracoes({
       {clientId ? (
         <ClientPixelsPanel clientId={clientId} />
       ) : (
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-dim)', margin: '0 0 24px 38px' }}>
+        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', margin: '0 0 24px 38px' }}>
           Salve o cliente para cadastrar o pixel do site e copiar o snippet.
         </p>
       )}
@@ -2128,12 +2040,12 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       {/* Header */}
       <div style={{ marginBottom: '28px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <div
               style={{
                 width: '44px',
                 height: '44px',
-                borderRadius: '10px',
+                borderRadius: 'var(--radius-md)',
                 background: isEditing ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
                 border: isEditing ? '1px solid rgba(14, 165, 233, 0.25)' : '1px solid rgba(16, 185, 129, 0.25)',
                 display: 'flex',
@@ -2142,13 +2054,13 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                 color: isEditing ? '#0EA5E9' : 'var(--accent-green)',
               }}
             >
-              {isEditing ? <Building2 size={22} /> : <Plus size={22} />}
+              {isEditing ? <Building2 size={20} /> : <Plus size={20} />}
             </div>
             <div>
-              <h1 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
+              <h1 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: '#F8FAFC', margin: 0, letterSpacing: '-0.02em' }}>
                 {isEditing ? `Editar Cliente: ${form.name || '...'}` : 'Novo Cliente'}
               </h1>
-              <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
+              <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', margin: '2px 0 0' }}>
                 {isEditing
                   ? 'Atualize dados, contratos e selecione as contas de anúncio e Instagram vinculadas'
                   : 'Preencha os dados abaixo para cadastrar um novo cliente na agência'}
@@ -2156,25 +2068,12 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             </div>
           </div>
           {onCancel && (
-            <button
+            <Button
               onClick={onCancel}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255,255,255,0.12)',
-                background: 'transparent',
-                color: '#94A3B8',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
             >
               <X size={14} />
               Cancelar
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -2183,10 +2082,10 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       <div
         style={{
           display: 'flex',
-          gap: '4px',
+          gap: 'var(--space-1)',
           background: '#0B0F19',
-          borderRadius: '10px',
-          padding: '4px',
+          borderRadius: 'var(--radius-md)',
+          padding: 'var(--space-1)',
           marginBottom: '28px',
           border: '1px solid rgba(255,255,255,0.08)',
         }}
@@ -2202,17 +2101,17 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
               style={{
                 flex: 1,
                 padding: '10px 16px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 border: 'none',
                 cursor: 'pointer',
                 background: isActive ? '#141B2C' : 'transparent',
                 color: isActive ? '#F8FAFC' : 'var(--text-dim)',
-                fontSize: '0.82rem',
+                fontSize: 'var(--fs-md)',
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '8px',
+                gap: 'var(--space-2)',
                 transition: 'all 0.15s',
                 boxShadow: isActive ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
                 position: 'relative',
@@ -2256,14 +2155,14 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
         style={{
           background: '#0E131F',
           border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           padding: '28px',
           minHeight: '480px',
         }}
       >
         {/* Tab Description */}
-        <div style={{ marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', color: '#475569' }}>
+        <div style={{ marginBottom: 'var(--space-6)', paddingBottom: 'var(--space-4)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: '#475569' }}>
             <span style={{ color: 'var(--accent-green)', fontWeight: 700 }}>
               {String(currentTabIndex + 1).padStart(2, '0')}
             </span>
@@ -2280,41 +2179,31 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: 'var(--space-3)',
               flexWrap: 'wrap',
-              marginBottom: '20px',
+              marginBottom: 'var(--space-5)',
               padding: '14px 16px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(244, 63, 94, 0.08)',
               border: '1px solid rgba(244, 63, 94, 0.25)',
             }}
           >
-            <AlertCircle size={18} color="#F43F5E" />
+            <AlertCircle size={20} color="#F43F5E" />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: '0.88rem' }}>
+              <div style={{ fontWeight: 600, color: '#F43F5E', fontSize: 'var(--fs-base)' }}>
                 Não foi possível carregar o cliente
               </div>
-              <div style={{ fontSize: '0.78rem', color: '#94A3B8', marginTop: '2px', overflowWrap: 'anywhere' }}>
+              <div style={{ fontSize: 'var(--fs-sm)', color: '#94A3B8', marginTop: '2px', overflowWrap: 'anywhere' }}>
                 {loadError}. Salvar fica desativado até os dados carregarem.
               </div>
             </div>
-            <button
+            <Button variant="danger"
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={loadingClient}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                border: '1px solid rgba(244, 63, 94, 0.4)',
-                background: 'transparent',
-                color: '#F43F5E',
-                fontWeight: 600,
-                fontSize: '0.82rem',
-                cursor: loadingClient ? 'not-allowed' : 'pointer',
-              }}
             >
               {loadingClient ? 'Carregando...' : 'Tentar de novo'}
-            </button>
+            </Button>
           </div>
         )}
 
@@ -2328,9 +2217,9 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       {saveResult && (
         <div
           style={{
-            marginTop: '16px',
-            padding: '12px 20px',
-            borderRadius: '10px',
+            marginTop: 'var(--space-4)',
+            padding: 'var(--space-3) var(--space-5)',
+            borderRadius: 'var(--radius-md)',
             background: saveResult.success
               ? 'rgba(16, 185, 129, 0.08)'
               : 'rgba(244, 63, 94, 0.08)',
@@ -2341,14 +2230,14 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             }`,
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            fontSize: '0.88rem',
+            gap: 'var(--space-3)',
+            fontSize: 'var(--fs-base)',
           }}
         >
           {saveResult.success ? (
-            <CheckCircle2 size={18} color="#10B981" />
+            <CheckCircle2 size={20} color="#10B981" />
           ) : (
-            <AlertCircle size={18} color="#F43F5E" />
+            <AlertCircle size={20} color="#F43F5E" />
           )}
           <span style={{ color: saveResult.success ? 'var(--accent-green)' : '#F43F5E', fontWeight: 600 }}>
             {saveResult.message}
@@ -2362,72 +2251,31 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginTop: '20px',
-          paddingTop: '16px',
+          marginTop: 'var(--space-5)',
+          paddingTop: 'var(--space-4)',
           borderTop: '1px solid rgba(255,255,255,0.06)',
         }}
       >
-        <button
+        <Button
           onClick={goPrev}
           disabled={currentTabIndex === 0}
-          style={{
-            padding: '10px 20px',
-            borderRadius: '8px',
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'transparent',
-            color: currentTabIndex === 0 ? '#334155' : '#94A3B8',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: currentTabIndex === 0 ? 'not-allowed' : 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-          }}
         >
           <ChevronLeft size={16} />
           Anterior
-        </button>
+        </Button>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
           {currentTabIndex < TABS.length - 1 ? (
-            <button
+            <Button variant="primary"
               onClick={goNext}
-              style={{
-                padding: '10px 24px',
-                borderRadius: '8px',
-                border: 'none',
-                background: 'var(--accent-green)',
-                color: 'var(--white)',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-              }}
             >
               Próximo
               <ChevronRight size={16} />
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button variant="primary"
               onClick={handleSave}
               disabled={saving || saveBlocked}
-              style={{
-                padding: '10px 28px',
-                borderRadius: '8px',
-                border: 'none',
-                background: saving || saveBlocked ? '#065F46' : 'var(--accent-green)',
-                color: 'var(--white)',
-                fontSize: '0.88rem',
-                fontWeight: 700,
-                cursor: saving || saveBlocked ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-              }}
             >
               {saving ? (
                 <>
@@ -2440,7 +2288,7 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
                   {isEditing ? 'Salvar Alterações' : 'Cadastrar Cliente'}
                 </>
               )}
-            </button>
+            </Button>
           )}
         </div>
       </div>

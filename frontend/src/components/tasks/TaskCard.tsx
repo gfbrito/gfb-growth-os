@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, CheckSquare, AlertCircle, Building2, User, MessageSquare, Repeat } from 'lucide-react';
+import { Clock, CheckSquare, AlertCircle, Building2, User, MessageSquare, Repeat, Lock } from 'lucide-react';
 import {
   type Task,
   type TaskScope,
@@ -59,13 +59,13 @@ export function TaskCard({
       style={{
         background: 'rgba(15, 23, 42, 0.75)',
         border: task.isOverdue ? '1px solid #F43F5E' : '1px solid var(--border-subtle)',
-        borderRadius: '12px',
+        borderRadius: 'var(--radius-lg)',
         padding: '14px 16px',
         cursor: isAgencyRole ? 'grab' : 'pointer',
         transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         display: 'flex',
         flexDirection: 'column',
-        gap: '10px',
+        gap: 'var(--space-3)',
         boxShadow: task.isOverdue ? '0 4px 20px rgba(244, 63, 94, 0.15)' : '0 4px 14px rgba(0, 0, 0, 0.2)',
       }}
       onMouseEnter={(e) => {
@@ -78,37 +78,37 @@ export function TaskCard({
       }}
     >
       {/* Top Header: Area, Priority, Overdue & Visibility */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           {task.isOverdue && (
             <span
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 700,
                 color: 'var(--white)',
                 background: '#F43F5E',
                 padding: '2px 7px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '3px',
               }}
             >
-              <AlertCircle size={11} /> Atrasada
+              <AlertCircle size={14} /> Atrasada
             </span>
           )}
           {areaInfo && (
             <span
               style={{
-                fontSize: '0.68rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 700,
                 color: 'var(--text-muted)',
                 background: 'rgba(255, 255, 255, 0.05)',
                 padding: '2px 7px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: 'var(--space-1)',
               }}
             >
               <span>{areaInfo.iconEmoji}</span>
@@ -119,15 +119,19 @@ export function TaskCard({
           {isAgencyRole && task.visibility === 'INTERNAL' && (
             <span
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 color: '#CBD5E1',
                 background: 'rgba(100, 116, 139, 0.2)',
                 border: '1px solid rgba(100, 116, 139, 0.3)',
                 padding: '1px 6px',
                 borderRadius: '4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)',
+                whiteSpace: 'nowrap',
               }}
             >
-              🔒 Interna
+              <Lock size={14} aria-hidden="true" /> Interna
             </span>
           )}
 
@@ -135,7 +139,7 @@ export function TaskCard({
             <span
               title="Tarefa recorrente (série)"
               style={{
-                fontSize: '0.65rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 600,
                 color: '#38BDF8',
                 background: 'rgba(56, 189, 248, 0.12)',
@@ -147,20 +151,20 @@ export function TaskCard({
                 gap: '3px',
               }}
             >
-              <Repeat size={10} /> Recorrente
+              <Repeat size={14} /> Recorrente
             </span>
           )}
         </div>
 
         <span
           style={{
-            fontSize: '0.68rem',
+            fontSize: 'var(--fs-xs)',
             fontWeight: 700,
             color: priorityInfo.color,
             background: `${priorityInfo.color}18`,
             border: `1px solid ${priorityInfo.color}35`,
             padding: '2px 8px',
-            borderRadius: '12px',
+            borderRadius: 'var(--radius-lg)',
           }}
         >
           {priorityInfo.label}
@@ -168,7 +172,7 @@ export function TaskCard({
       </div>
 
       {/* Task Title */}
-      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+      <div style={{ fontWeight: 700, fontSize: 'var(--fs-base)', color: 'var(--white)', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
         {task.title}
       </div>
 
@@ -176,26 +180,26 @@ export function TaskCard({
       {task.status === 'WAITING' && task.waitingReason && (
         <div
           style={{
-            fontSize: '0.72rem',
+            fontSize: 'var(--fs-xs)',
             color: '#F59E0B',
             background: 'rgba(245, 158, 11, 0.1)',
             border: '1px solid rgba(245, 158, 11, 0.25)',
-            borderRadius: '6px',
-            padding: '4px 8px',
+            borderRadius: 'var(--radius-sm)',
+            padding: 'var(--space-1) var(--space-2)',
             display: 'flex',
             alignItems: 'center',
-            gap: '5px',
+            gap: 'var(--space-1)',
           }}
         >
-          <Clock size={12} />
+          <Clock size={14} />
           <span><strong>Esperando:</strong> {task.waitingReason}</span>
         </div>
       )}
 
       {/* Client indicator in Agency Scope */}
       {isAgencyScope && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.72rem', color: 'var(--accent-cyan)' }}>
-          <Building2 size={12} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)' }}>
+          <Building2 size={14} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {task.clientName || 'Interna (Agência)'}
           </span>
@@ -208,30 +212,30 @@ export function TaskCard({
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          paddingTop: '8px',
+          paddingTop: 'var(--space-2)',
           borderTop: '1px solid rgba(255, 255, 255, 0.04)',
-          fontSize: '0.72rem',
+          fontSize: 'var(--fs-xs)',
           color: 'var(--text-dim)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           {totalChecklists > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: doneChecklists === totalChecklists ? 'var(--accent-green)' : 'inherit' }}>
-              <CheckSquare size={13} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: doneChecklists === totalChecklists ? 'var(--accent-green)' : 'inherit' }}>
+              <CheckSquare size={14} />
               <span>{doneChecklists}/{totalChecklists}</span>
             </div>
           )}
 
           {Boolean(task.commentCount && task.commentCount > 0) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: 'var(--accent-purple)' }}>
-              <MessageSquare size={12} />
+              <MessageSquare size={14} />
               <span>{task.commentCount}</span>
             </div>
           )}
 
           {timeTrackingEnabled && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '3px', color: 'var(--accent-cyan)' }}>
-              <Clock size={11} />
+              <Clock size={14} />
               <span>{task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m</span>
             </div>
           )}
@@ -241,19 +245,19 @@ export function TaskCard({
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: 'var(--space-1)',
                 color: task.isOverdue ? '#EF4444' : 'inherit',
                 fontWeight: task.isOverdue ? 700 : 400,
               }}
             >
-              {task.isOverdue ? <AlertCircle size={13} /> : <Clock size={13} />}
+              {task.isOverdue ? <AlertCircle size={14} /> : <Clock size={14} />}
               <span>{task.dueDate.split('-').reverse().slice(0, 2).join('/')}</span>
             </div>
           )}
         </div>
 
         {/* Assignee Avatar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           {task.assigneeAvatar ? (
             <img
               src={task.assigneeAvatar}
@@ -275,7 +279,7 @@ export function TaskCard({
                 background: 'rgba(56, 189, 248, 0.15)',
                 border: '1px solid rgba(56, 189, 248, 0.4)',
                 color: '#38BDF8',
-                fontSize: '0.6rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 800,
               }}
             >
@@ -296,7 +300,7 @@ export function TaskCard({
                 color: 'var(--text-dim)',
               }}
             >
-              <User size={12} />
+              <User size={14} />
             </span>
           )}
         </div>

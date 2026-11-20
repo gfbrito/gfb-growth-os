@@ -14,6 +14,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface ConfigTabProps {
   launch: Launch;
@@ -98,51 +100,45 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+      <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
         {/* Card 1: Informações Gerais */}
-        <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
-            <Settings size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
+        <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
+            <Settings size={20} color="var(--accent-cyan)" />
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Dados Básicos do Lançamento</h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-            <div>
-              <label htmlFor="configtab-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Nome do Lançamento
-              </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 'var(--space-4)' }}>
+            <Field label="Nome do Lançamento">
               <input id="configtab-1"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
               />
-            </div>
+            </Field>
 
             <div>
-              <label htmlFor="configtab-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-2" className="gfb-field__label">
                 Slug Público (URL /l/:slug)
               </label>
               <input id="configtab-2"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
                 required
               />
-              <span style={{ fontSize: '0.72rem', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
+              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-cyan)', marginTop: '2px', display: 'block' }}>
                 http://localhost:3000/l/{slug}
               </span>
             </div>
 
-            <div>
-              <label htmlFor="configtab-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Instância do WhatsApp Responsável
-              </label>
+            <Field label="Instância do WhatsApp Responsável">
               <select id="configtab-3"
-                className="input-field"
+                className="gfb-input"
                 value={instanceKey}
                 onChange={(e) => setInstanceKey(e.target.value)}
               >
@@ -152,89 +148,77 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
 
-            <div>
-              <label htmlFor="configtab-4" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                URL do Logo (Opcional)
-              </label>
+            <Field label="URL do Logo (Opcional)">
               <input id="configtab-4"
                 type="url"
-                className="input-field"
+                className="gfb-input"
                 placeholder="https://..."
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
               />
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label htmlFor="configtab-5" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Descrição Pública / Objetivos
-            </label>
+          <Field label="Descrição Pública / Objetivos">
             <textarea id="configtab-5"
-              className="input-field"
+              className="gfb-input"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Card 2: Regras dos Grupos & Auto-Criação */}
-        <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
-            <Layers size={18} color="var(--accent-green)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
+        <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
+            <Layers size={20} color="var(--accent-green)" />
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Regras de Distribuição & Grupos</h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
-            <div>
-              <label htmlFor="configtab-6" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Capacidade Máxima por Grupo
-              </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 'var(--space-4)' }}>
+            <Field label="Capacidade Máxima por Grupo">
               <input id="configtab-6"
                 type="number"
                 min={50}
                 max={1024}
-                className="input-field"
+                className="gfb-input"
                 value={memberLimit}
                 onChange={(e) => setMemberLimit(Number(e.target.value))}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label htmlFor="configtab-7" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                Ordem de Preenchimento
-              </label>
+            <Field label="Ordem de Preenchimento">
               <select id="configtab-7"
-                className="input-field"
+                className="gfb-input"
                 value={fillOrder}
                 onChange={(e) => setFillOrder(e.target.value as any)}
               >
                 <option value="PROPORTIONAL">Proporcional (Equilibra membros igualmente)</option>
                 <option value="SEQUENTIAL">Sequencial (Enche grupo 1 até o limite, depois 2...)</option>
               </select>
-            </div>
+            </Field>
 
             <div>
-              <label htmlFor="configtab-8" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+              <label htmlFor="configtab-8" className="gfb-field__label">
                 Padrão de Nome do Grupo
               </label>
               <input id="configtab-8"
                 type="text"
-                className="input-field"
+                className="gfb-input"
                 value={groupNamePattern}
                 onChange={(e) => setGroupNamePattern(e.target.value)}
               />
-              <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+              <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
                 Use <code>{'{nome}'}</code> e <code>{'{n}'}</code>
               </span>
             </div>
           </div>
 
-          <div style={{ background: 'rgba(255,255,255,0.02)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
+          <div style={{ background: 'rgba(255,255,255,0.02)', padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)', color: 'var(--white)', cursor: 'pointer', fontWeight: 600 }}>
               <input
                 type="checkbox"
                 checked={autoCreateEnabled}
@@ -244,45 +228,42 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
             </label>
 
             {autoCreateEnabled && (
-              <div style={{ paddingLeft: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+              <div style={{ paddingLeft: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                   Gera novo grupo automaticamente ao atingir:
                 </span>
                 <input
                   type="number"
                   min={50}
                   max={99}
-                  className="input-field"
-                  style={{ width: '80px', height: '32px' }}
+                  className="gfb-input"
+                  style={{ width: '80px' }}
                   value={autoCreateThreshold}
                   onChange={(e) => setAutoCreateThreshold(Number(e.target.value))}
                 />
-                <span style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)', fontWeight: 700 }}>% das vagas</span>
+                <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', fontWeight: 700 }}>% das vagas</span>
               </div>
             )}
           </div>
 
-          <div>
-            <label htmlFor="configtab-9" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Descrição Padrão dos Grupos
-            </label>
+          <Field label="Descrição Padrão dos Grupos">
             <textarea id="configtab-9"
-              className="input-field"
+              className="gfb-input"
               rows={3}
               value={groupDescription}
               onChange={(e) => setGroupDescription(e.target.value)}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Card 3: IA do Lançamento */}
-        <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
-            <Bot size={18} color="var(--accent-cyan)" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
+        <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 'var(--space-3)' }}>
+            <Bot size={20} color="var(--accent-cyan)" />
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Assistente de IA do Lançamento</h3>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--white)', cursor: 'pointer', fontWeight: 650 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)', color: 'var(--white)', cursor: 'pointer', fontWeight: 600 }}>
             <input
               type="checkbox"
               checked={aiEnabled}
@@ -292,37 +273,34 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
           </label>
 
           {aiEnabled && (
-            <div>
-              <label htmlFor="configtab-10" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                System Prompt / Persona da IA
-              </label>
+            <Field label="System Prompt / Persona da IA">
               <textarea id="configtab-10"
-                className="input-field"
+                className="gfb-input"
                 rows={3}
                 placeholder="Ex: Você é a assistente oficial da Bruna Ortiz. Responda dúvidas sobre inscrições com cordialidade..."
                 value={aiSystemPrompt}
                 onChange={(e) => setAiSystemPrompt(e.target.value)}
               />
-            </div>
+            </Field>
           )}
         </div>
 
         {/* Submit Button */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           {!canManage && (
-            <span style={{ alignSelf: 'center', marginRight: '12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <span style={{ alignSelf: 'center', marginRight: 'var(--space-3)', fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
               Alterar a configuração do lançamento: {ATTENDANT_HINT}
             </span>
           )}
-          <button
+          <Button
             type="submit"
             disabled={saving || !canManage}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 24px', fontSize: '0.9rem' }}
+            variant="primary"
+            style={{ display: 'flex' }}
           >
             {savedSuccess ? <CheckCircle2 size={16} /> : <Save size={16} />}
             {saving ? 'Salvando...' : savedSuccess ? 'Configurações Salvas!' : 'Salvar Alterações'}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -331,55 +309,46 @@ export function ConfigTab({ launch, onLaunchUpdated, onDeleted }: ConfigTabProps
       <div
         className="glass-panel"
         style={{
-          padding: '24px',
+          padding: 'var(--space-6)',
           border: '1px solid rgba(244, 63, 94, 0.4)',
           background: 'rgba(244, 63, 94, 0.04)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: 'var(--space-4)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           <AlertTriangle size={20} color="var(--accent-rose)" />
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--accent-rose)' }}>Zona de Perigo — Excluir Lançamento</h3>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--accent-rose)' }}>Zona de Perigo — Excluir Lançamento</h3>
         </div>
 
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
           Esta ação removerá permanentemente o lançamento e desvinculará todos os grupos. Os grupos reais no WhatsApp <strong>não</strong> serão apagados. Para confirmar a exclusão, digite o nome exato do lançamento abaixo:
         </p>
 
-        <div style={{ background: 'rgba(0,0,0,0.3)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-          <code style={{ color: 'var(--white)', fontSize: '0.88rem', fontWeight: 700 }}>{launch.name}</code>
+        <div style={{ background: 'rgba(0,0,0,0.3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
+          <code style={{ color: 'var(--white)', fontSize: 'var(--fs-base)', fontWeight: 700 }}>{launch.name}</code>
         </div>
 
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
           <input
             type="text"
-            className="input-field"
+            className="gfb-input"
             placeholder="Digite o nome exato aqui..."
             value={deleteConfirmationText}
             onChange={(e) => setDeleteConfirmationText(e.target.value)}
             style={{ maxWidth: '380px' }}
           />
 
-          <button
+          <Button
             type="button"
             onClick={handleDelete}
             disabled={deleteConfirmationText !== launch.name || isDeleting}
-            className="btn btn-secondary"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: deleteConfirmationText === launch.name ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255,255,255,0.02)',
-              border: deleteConfirmationText === launch.name ? '1px solid var(--accent-rose)' : '1px solid var(--border-subtle)',
-              color: deleteConfirmationText === launch.name ? 'var(--accent-rose)' : 'var(--text-dim)',
-              cursor: deleteConfirmationText === launch.name ? 'pointer' : 'not-allowed',
-            }}
+            style={{ display: 'flex', background: deleteConfirmationText === launch.name ? 'rgba(244, 63, 94, 0.2)' : 'rgba(255,255,255,0.02)', border: deleteConfirmationText === launch.name ? '1px solid var(--accent-rose)' : '1px solid var(--border-subtle)', color: deleteConfirmationText === launch.name ? 'var(--accent-rose)' : 'var(--text-dim)', cursor: deleteConfirmationText === launch.name ? 'pointer' : 'not-allowed' }}
           >
             <Trash2 size={16} />
             {isDeleting ? 'Excluindo...' : 'Excluir Definitivamente'}
-          </button>
+          </Button>
         </div>
       </div>
       )}

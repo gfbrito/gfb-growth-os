@@ -6,6 +6,7 @@ import { MessageComposer, type ComposerData } from '../shared/MessageComposer';
 import { WhatsAppPreview } from '../shared/WhatsAppPreview';
 import { Send, ShieldAlert, Sparkles } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface SendPrivateMessageModalProps {
   launch: Launch;
@@ -64,26 +65,26 @@ export function SendPrivateMessageModal({
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Mensagem Privada aos Leads" description="Disparo 1 a 1 para participantes ativos dos grupos do lançamento." size="xl">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(320px, 1fr)', gap: '24px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(320px, 1fr)', gap: 'var(--space-6)' }}>
             {/* Left Column */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               <div>
-                <div id="sp-grp-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
+                <div id="sp-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block', textTransform: 'uppercase' }}>
                   Segmentação do Público
                 </div>
-                <div role="group" aria-labelledby="sp-grp-1" style={{ display: 'flex', gap: '8px' }}>
+                <div role="group" aria-labelledby="sp-grp-1" style={{ display: 'flex', gap: 'var(--space-2)' }}>
                   <button
                     type="button"
                     onClick={() => setAudienceFilter('ALL_ACTIVE')}
                     style={{
                       flex: 1,
-                      padding: '8px',
-                      borderRadius: '6px',
+                      padding: 'var(--space-2)',
+                      borderRadius: 'var(--radius-sm)',
                       background: audienceFilter === 'ALL_ACTIVE' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: audienceFilter === 'ALL_ACTIVE' ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                       color: audienceFilter === 'ALL_ACTIVE' ? 'var(--accent-green)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -95,12 +96,12 @@ export function SendPrivateMessageModal({
                     onClick={() => setAudienceFilter('HOT_ONLY')}
                     style={{
                       flex: 1,
-                      padding: '8px',
-                      borderRadius: '6px',
+                      padding: 'var(--space-2)',
+                      borderRadius: 'var(--radius-sm)',
                       background: audienceFilter === 'HOT_ONLY' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                       border: audienceFilter === 'HOT_ONLY' ? '1px solid var(--accent-amber)' : '1px solid var(--border-subtle)',
                       color: audienceFilter === 'HOT_ONLY' ? 'var(--accent-amber)' : 'var(--text-dim)',
-                      fontSize: '0.8rem',
+                      fontSize: 'var(--fs-md)',
                       fontWeight: 700,
                       cursor: 'pointer',
                     }}
@@ -118,8 +119,8 @@ export function SendPrivateMessageModal({
             </div>
 
             {/* Right Column: Preview */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 Prévia da Conversa Privada
               </span>
               <WhatsAppPreview
@@ -130,13 +131,13 @@ export function SendPrivateMessageModal({
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Send size={15} /> {submitting ? 'Iniciando...' : 'Iniciar Disparo Privado'}
-            </button>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
+              <Send size={16} /> {submitting ? 'Iniciando...' : 'Iniciar Disparo Privado'}
+            </Button>
           </div>
         </form>
     </Modal>

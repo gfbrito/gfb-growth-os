@@ -1,5 +1,7 @@
 import { Modal } from '../organic/ui/Modal';
 import type { ChipActions } from './useChipActions';
+import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 interface ChipModalsProps {
   chips: ChipActions;
@@ -14,29 +16,29 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
       {/* QR Code Reconnect Modal */}
       <Modal open={chips.showQrModal} onClose={() => chips.setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
           <div style={{ textAlign: 'center' }}>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
+            <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '18px' }}>
               Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
-            <div style={{ background: 'var(--white)', padding: '16px', borderRadius: '12px', display: 'inline-block', marginBottom: '16px' }}>
+            <div style={{ background: 'var(--white)', padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', display: 'inline-block', marginBottom: 'var(--space-4)' }}>
               {chips.qrCodeData ? (
                 <img src={chips.qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
               ) : (
-                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: '0.78rem', display: 'flex', alignItems: 'center' }}>
+                <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center' }}>
                   {chips.qrError || 'QR Code indisponível.'}
                 </div>
               )}
             </div>
 
             {chips.qrCodeData && (
-              <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginBottom: '18px' }}>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--accent-green)', marginBottom: '18px' }}>
                 Aguardando leitura do QR Code pelo WhatsApp...
               </div>
             )}
 
-            <button className="btn btn-secondary" onClick={() => chips.setShowQrModal(false)} style={{ width: '100%' }}>
+            <Button onClick={() => chips.setShowQrModal(false)} style={{ width: '100%' }}>
               Fechar
-            </button>
+            </Button>
           </div>
       </Modal>
 
@@ -49,9 +51,8 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
         size="md"
       >
 
-            <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label htmlFor="wa-new-instance-name" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Nome do Chip / Instância</label>
+            <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <Field label="Nome do Chip / Instância">
                 <input
                   id="wa-new-instance-name"
                   type="text"
@@ -59,45 +60,28 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
                   value={chips.newInstanceName}
                   onChange={(e) => chips.setNewInstanceName(e.target.value)}
                   required
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="wa-new-instance-phone" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>Telefone Internacional (E.164)</label>
+              <Field label="Telefone Internacional (E.164)">
                 <input
                   id="wa-new-instance-phone"
                   type="tel"
                   placeholder="+55 11 98888-0003"
                   value={chips.newInstancePhone}
                   onChange={(e) => chips.setNewInstancePhone(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>
+              <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: '10px' }}>
+                <Button type="button" onClick={() => chips.setShowAddInstanceModal(false)} style={{ flex: 1 }}>
                   Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                </Button>
+                <Button type="submit" variant="primary" style={{ flex: 1 }}>
                   Criar Instância
-                </button>
+                </Button>
               </div>
             </form>
       </Modal>

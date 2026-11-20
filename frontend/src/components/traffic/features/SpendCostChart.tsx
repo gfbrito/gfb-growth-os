@@ -290,7 +290,7 @@ export function SpendCostChart(p: {
   const temFaixa = showBand && pontos.some((q) => q.faixa);
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <ChartFrame
         title={p.title}
         summary={summary}
@@ -314,7 +314,7 @@ export function SpendCostChart(p: {
         <span><span className="o-legend-swatch" style={{ background: COLOR_LINE, height: 3, verticalAlign: 3 }} aria-hidden="true" />{r.custo_label}</span>
         {temFaixa && <span><span className="o-legend-swatch" style={{ background: COLOR_BAND, border: `1px solid ${COLOR_BAND_EDGE}` }} aria-hidden="true" />Faixa esperada do {r.custo_label} de 7 dias (80%)</span>}
         {temParcial && <span><span className="o-legend-swatch" style={{ background: 'transparent', border: `1px dashed ${CHART_COLORS.primary}` }} aria-hidden="true" />{p.unidade === 'dia' ? 'Dia' : 'Mês'} em andamento (parcial)</span>}
-        {marcos.length > 0 && <span><span className="t-marco-num" aria-hidden="true" style={{ width: 14, height: 14, fontSize: 9 }}>1</span>Marco de mudança</span>}
+        {marcos.length > 0 && <span><span className="t-marco-num" aria-hidden="true" style={{ width: 14, height: 14, fontSize: 'var(--fs-xs)' }}>1</span>Marco de mudança</span>}
       </div>
       {marcos.length > 0 && (
         <ol className="t-marcos" aria-label="Marcos no período">

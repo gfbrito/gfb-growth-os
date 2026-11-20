@@ -32,10 +32,10 @@ export function TokenBanner(): React.JSX.Element | null {
   // Cliente não executa a reconexão (é a agência): sem jargão, sem diagnóstico técnico
   if (ctx.userRole !== 'MASTER_AGENCY') {
     return (
-      <div role="status" className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 'var(--o-r-card)', border: `1px solid ${s.border}`, background: s.bg }}>
-        <Info size={18} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
+      <div role="status" className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--o-r-card)', border: `1px solid ${s.border}`, background: s.bg }}>
+        <Info size={20} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--o-fs-md)' }}>Estamos ajustando a conexão com o seu Instagram</div>
+          <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--fs-md)' }}>Estamos ajustando a conexão com o seu Instagram</div>
           <div className="o-small" style={{ color: 'var(--o-text)' }}>Nossa equipe já foi avisada e cuida disso. Alguns números podem estar desatualizados até lá.</div>
         </div>
       </div>
@@ -47,14 +47,14 @@ export function TokenBanner(): React.JSX.Element | null {
       role={nivel === 'critico' ? 'alert' : 'status'}
       className="no-print"
       style={{
-        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12,
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-3)',
         padding: '10px 14px', borderRadius: 'var(--o-r-card)',
         border: `1px solid ${s.border}`, background: s.bg,
       }}
     >
-      <Icon size={18} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
+      <Icon size={20} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
       <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-        <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--o-fs-md)' }}>{s.titulo}</div>
+        <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--fs-md)' }}>{s.titulo}</div>
         <div className="o-small" style={{ color: 'var(--o-text)' }}>{t.mensagem ?? fallbackMensagem(t)}</div>
       </div>
       <button type="button" className="o-btn" onClick={ctx.openDiagnostic}>Ver diagnóstico</button>
@@ -85,7 +85,7 @@ export function TokenStatusDetails(p: { token: TokenStatusDTO }) {
     ['Verificado em', t.verificadoEm ? fmtDateTimeBRT(t.verificadoEm) : 'Nunca'],
   ];
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       {t.mensagem && (
         <p className="o-small" style={{ color: t.nivel === 'critico' ? 'var(--o-neg)' : t.nivel === 'ok' ? 'var(--o-text)' : 'var(--o-warn)' }}>
           {t.mensagem}
@@ -97,7 +97,7 @@ export function TokenStatusDetails(p: { token: TokenStatusDTO }) {
           <tbody>
             {rows.map(([k, v]) => (
               <tr key={k}>
-                <th scope="row" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 12, whiteSpace: 'normal' }}>{k}</th>
+                <th scope="row" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', whiteSpace: 'normal' }}>{k}</th>
                 <td style={{ overflowWrap: 'anywhere' }}>{v}</td>
               </tr>
             ))}

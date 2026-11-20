@@ -72,21 +72,21 @@ export function MarkersCard() {
       title={<>Marcos <InfoTip label="O que são marcos?" text="Anotações de mudanças (novo criativo, troca de público, ajuste de verba…). Aparecem como linhas verticais no gráfico diário da Visão geral, para explicar variações de custo." /></>}
       subtitle="Registre mudanças de processo para entender o gráfico depois."
     >
-      <form onSubmit={adicionar} noValidate style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '0 1 170px' }}>
+      <form onSubmit={adicionar} noValidate style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '0 1 170px' }}>
           <label htmlFor={dataId} className="o-label">Data</label>
           <input id={dataId} type="date" value={data} max={hoje} onChange={(e) => setData(e.target.value)} style={controlStyle}
             aria-invalid={(tentou && !!erroData) || undefined} aria-describedby={tentou && erroData ? `${dataId}-err` : undefined} />
           {tentou && erroData && <span id={`${dataId}-err`} role="alert" className="o-xs" style={{ color: 'var(--o-neg)' }}>{erroData}</span>}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 260px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '1 1 260px' }}>
           <label htmlFor={textoId} className="o-label">O que mudou</label>
           <input id={textoId} type="text" value={texto} maxLength={MAX + 20} onChange={(e) => setTexto(e.target.value)} placeholder="ex.: Novo criativo em vídeo no conjunto Advogados SP"
             style={controlStyle} aria-invalid={(tentou && !!erroTexto) || undefined} aria-describedby={`${textoId}-count${tentou && erroTexto ? ` ${textoId}-err` : ''}`} />
           <span id={`${textoId}-count`} className="o-xs o-muted o-num" style={{ color: t.length > MAX ? 'var(--o-neg)' : undefined }}>{t.length}/{MAX} caracteres</span>
           {tentou && erroTexto && <span id={`${textoId}-err`} role="alert" className="o-xs" style={{ color: 'var(--o-neg)' }}>{erroTexto}</span>}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
           <span className="o-label" aria-hidden="true">&nbsp;</span>
           <button type="submit" className="o-btn o-btn--primary" disabled={salvando || !ctx.podeEditar}>
             <Plus size={14} aria-hidden="true" />{salvando ? 'Adicionando…' : 'Adicionar marco'}
@@ -104,12 +104,12 @@ export function MarkersCard() {
         {(d) => (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }} aria-label="Marcos registrados">
             {[...d.marcos].sort((a, b) => b.data.localeCompare(a.data)).map((m) => (
-              <li key={m.id} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--o-border)' }}>
+              <li key={m.id} style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', padding: 'var(--space-2) 0', borderBottom: '1px solid var(--o-border)' }}>
                 <span className="o-num o-small" style={{ flex: '0 0 auto', color: 'var(--o-text-2)' }}>{fmtDateBR(m.data)}</span>
                 <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{m.texto}</span>
                 {ctx.podeEditar && (
                   <button type="button" className="o-btn o-btn--ghost o-btn--icon" onClick={() => { setErroExcluir(null); setExcluir(m); }} aria-label={`Excluir marco de ${fmtDateBR(m.data)}`}>
-                    <Trash2 size={15} aria-hidden="true" />
+                    <Trash2 size={16} aria-hidden="true" />
                   </button>
                 )}
               </li>

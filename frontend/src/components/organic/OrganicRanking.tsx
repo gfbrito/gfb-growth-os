@@ -48,7 +48,7 @@ function ordenar(itens: RankingItem[], c: Criterio, dir: 'desc' | 'asc'): { iten
 function NotaSemValor({ n, criterioLabel }: { n: number; criterioLabel: string }) {
   if (n === 0) return null;
   return (
-    <p className="o-muted" role="note" style={{ margin: '0 0 8px' }}>
+    <p className="o-muted" role="note" style={{ margin: '0 0 var(--space-2)' }}>
       {n === 1 ? '1 post não tem' : `${fmtInt(n)} posts não têm`} valor de {criterioLabel.toLowerCase()} (a Meta não informou) e {n === 1 ? 'aparece' : 'aparecem'} no fim da lista.
     </p>
   );
@@ -56,7 +56,7 @@ function NotaSemValor({ n, criterioLabel }: { n: number; criterioLabel: string }
 
 function IndiceAlcance({ v }: { v: number | null }) {
   return (
-    <p className="o-muted" style={{ margin: '4px 0 0', fontSize: 'var(--o-fs-sm, 12px)' }}>
+    <p className="o-muted" style={{ margin: 'var(--space-1) 0 0', fontSize: 'var(--fs-sm)' }}>
       {GLOSSARY.indiceAlcance.label}: {v === null ? '—' : `${fmtDec(v, 2)}×`}
     </p>
   );
@@ -117,13 +117,13 @@ export function OrganicRanking() {
         const c = d.contagem;
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)', opacity: state.stale ? 0.6 : 1 }} aria-busy={state.stale || undefined}>
-            <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 }}>
+            <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center', minWidth: 0 }}>
               <span className="o-label">Ordenar por</span>
               <ChipGroup<Criterio> ariaLabel="Critério de ordenação" size="sm" options={CRITERIOS} value={criterio} onChange={setCriterio} />
             </div>
             <Card
               title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                   {GLOSSARY.candidatosAnuncio.label}
                   <InfoTip text={GLOSSARY.candidatosAnuncio.tooltip} />
                 </span>
@@ -139,7 +139,7 @@ export function OrganicRanking() {
                 <EmptyState title="Nenhum candidato a anúncio" description={cand.motivoVazio ?? 'Nenhum post passou do corte nesta janela.'} />
               ) : (
                 <>
-                  <p className="o-muted" style={{ margin: '0 0 8px' }}>
+                  <p className="o-muted" style={{ margin: '0 0 var(--space-2)' }}>
                     A seleção usa salvos + compartilhamentos por mil; a ordem abaixo segue o critério escolhido ({criterioLabel.toLowerCase()}).
                   </p>
                   <NotaSemValor n={candOrd.semValor} criterioLabel={criterioLabel} />
@@ -158,7 +158,7 @@ export function OrganicRanking() {
                 </button>
               }
             >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                 <p className="o-muted" style={{ margin: 0 }}>
                   Entram no ranking posts com pelo menos {fmtInt(d.regras.alcanceMinimo)} contas alcançadas e fora da maturação ({fmtHoras(d.regras.idadeMinimaHoras)}; Reels: {fmtHoras(d.regras.idadeMinimaHorasReels)}).
                 </p>

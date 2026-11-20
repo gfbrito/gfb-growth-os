@@ -24,7 +24,7 @@ function NavBar(p: { s: StoryDTO }) {
     return <div className="o-xs o-dim">Navegação: sem dado</div>;
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
       <div
         aria-hidden="true"
         style={{ display: 'flex', height: 14, borderRadius: 4, overflow: 'hidden', background: 'var(--o-card-inset)' }}
@@ -37,7 +37,7 @@ function NavBar(p: { s: StoryDTO }) {
               key={x.key}
               style={{
                 width: `${pct}%`, background: x.color, color: contrastText(x.color),
-                fontSize: 10, fontWeight: 700, lineHeight: '14px', textAlign: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
+                fontSize: 'var(--fs-xs)', fontWeight: 700, lineHeight: '14px', textAlign: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
                 borderRight: '1px solid #0F1524',
               }}
             >
@@ -46,7 +46,7 @@ function NavBar(p: { s: StoryDTO }) {
           );
         })}
       </div>
-      <ul className="o-legend" style={{ listStyle: 'none', gap: '2px 12px', fontSize: 'var(--o-fs-xs)' }}>
+      <ul className="o-legend" style={{ listStyle: 'none', gap: '2px 12px', fontSize: 'var(--fs-xs)' }}>
         {vals.map((x) => (
           <li key={x.key}>
             <span className="o-legend-swatch" style={{ background: x.color, width: 9, height: 9 }} aria-hidden="true" />
@@ -74,12 +74,12 @@ export function StoryRetention(p: { sequencia: StorySequencia }) {
       (seq.maiorQueda ? `. Maior queda no story ${seq.maiorQueda.ordem}: −${fmtPct(seq.maiorQueda.pct, 0)}.` : '.');
 
   return (
-    <div className="o-stack" style={{ gap: 10 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-3)' }}>
       <div className="o-row" style={{ justifyContent: 'space-between' }}>
         <div className="o-small" style={{ fontWeight: 700 }}>
           {fmtDateBR(seq.data)} · {stories.length} {stories.length === 1 ? 'story' : 'stories'}
         </div>
-        <div className="o-row" style={{ gap: 6 }}>
+        <div className="o-row" style={{ gap: 'var(--space-2)' }}>
           {algumParcial && <span className="o-badge o-badge--warn">Métricas parciais: o story ainda pode mudar</span>}
           <span className="o-xs o-muted">{GLOSSARY.retencaoStory.label}</span>
           <InfoTip text={`${GLOSSARY.retencaoStory.tooltip} Barras = contas alcançadas por story (base zero).`} />
@@ -88,16 +88,16 @@ export function StoryRetention(p: { sequencia: StorySequencia }) {
       <p className="o-small o-muted">{resumo}</p>
       {allZero && <p className="o-small" style={{ color: 'var(--o-warn)' }}>Todos os stories desta sequência têm alcance 0.</p>}
 
-      <ol style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 12 }} aria-label={`Stories de ${fmtDateBR(seq.data)}`}>
+      <ol style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-label={`Stories de ${fmtDateBR(seq.data)}`}>
         {stories.map((s, i) => {
           const pctBar = s.reach !== null && max > 0 ? (s.reach / max) * 100 : 0;
           const perda = s.retencaoVsAnteriorPct !== null ? 100 - s.retencaoVsAnteriorPct : null;
           const flagged = i > 0 && perda !== null && perda > DROP_FLAG;
           return (
-            <li key={s.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <li key={s.id} style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
               <PostThumb src={s.thumbnailUrl} alt={`Story ${s.ordem} às ${s.horaBRT}`} size={32} />
-              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div className="o-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                <div className="o-row" style={{ justifyContent: 'space-between', gap: 'var(--space-2)' }}>
                   <span className="o-small" style={{ fontWeight: 700 }}>
                     #{s.ordem} <span className="o-muted" style={{ fontWeight: 500 }}>· {s.horaBRT}</span>
                   </span>
@@ -116,7 +116,7 @@ export function StoryRetention(p: { sequencia: StorySequencia }) {
                   ) : (
                     <>
                       <span className={flagged ? undefined : 'o-muted'} style={flagged ? { color: '#F5B841', fontWeight: 700 } : undefined}>
-                        {flagged && <TrendingDown size={12} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 3 }} />}
+                        {flagged && <TrendingDown size={14} aria-hidden="true" style={{ verticalAlign: -2, marginRight: 3 }} />}
                         {perda === null ? `vs anterior: ${DASH}` : perda >= 0 ? `−${fmtPct(perda, 0)} vs anterior` : `+${fmtPct(-perda, 0)} vs anterior`}
                         {flagged && ' (queda forte)'}
                       </span>

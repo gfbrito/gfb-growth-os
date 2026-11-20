@@ -1,6 +1,7 @@
 import React, { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
+import { Button } from './ui/Button';
 
 interface Props {
   children: ReactNode;
@@ -57,21 +58,21 @@ export class ErrorBoundary extends Component<Props, State> {
             className="glass-panel"
             style={{
               maxWidth: '560px',
-              padding: '32px',
-              borderRadius: '16px',
+              padding: 'var(--space-7)',
+              borderRadius: 'var(--radius-xl)',
               border: '1px solid rgba(244, 63, 94, 0.3)',
               background: 'linear-gradient(135deg, rgba(244, 63, 94, 0.08), rgba(8, 12, 21, 0.9))',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '16px',
+              gap: 'var(--space-4)',
             }}
           >
             <div
               style={{
                 width: '56px',
                 height: '56px',
-                borderRadius: '14px',
+                borderRadius: 'var(--radius-lg)',
                 background: 'rgba(244, 63, 94, 0.15)',
                 display: 'flex',
                 alignItems: 'center',
@@ -83,29 +84,28 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+              <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                 {this.props.fallbackTitle || 'Ops! Ocorreu uma instabilidade nesta seção'}
               </h3>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '8px', lineHeight: 1.5 }}>
+              <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginTop: 'var(--space-2)', lineHeight: 1.5 }}>
                 {this.state.error?.message || 'Um erro inesperado impediu o carregamento completo deste componente.'}
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
-              <button
+            <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
+              <Button
                 onClick={this.handleReload}
-                className="btn btn-secondary"
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}
+                style={{ display: 'flex' }}
               >
                 <RefreshCw size={14} /> Tentar Novamente
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={this.handleHardReset}
-                className="btn btn-primary"
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem' }}
+                variant="primary"
+                style={{ display: 'flex' }}
               >
                 <Home size={14} /> Recarregar Página
-              </button>
+              </Button>
             </div>
           </div>
         </div>

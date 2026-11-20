@@ -92,7 +92,7 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
   if (kpis.roas) cards.push({ id: 'roas', m: kpis.roas, kind: 'roas' });
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <div className="t-kpis">
         {cards.map((c) => {
           const info = isFunilKpi(c.id) ? FUNIL_INFO[c.id] : kpiInfo(c.id, r);
@@ -113,13 +113,13 @@ export function TrafficKpis(p: { kpis: KpisDTO; periodo: PeriodoDTO; r: Resultad
         })}
       </div>
       {avisoMoedaCrm && (
-        <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+        <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
           <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
           <span>{avisoMoedaCrm}</span>
         </p>
       )}
       {kpis.escopo_resultado && (
-        <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+        <p className="o-small o-muted" style={{ margin: 0, display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
           <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
           <span>{kpis.escopo_resultado}</span>
         </p>

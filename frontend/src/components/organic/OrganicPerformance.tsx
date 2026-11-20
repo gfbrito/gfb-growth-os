@@ -38,27 +38,27 @@ function MetaCell({ feito, meta, emAndamento }: { feito: number | null; meta: nu
     : { color: 'var(--o-warn)', Icon: AlertTriangle, texto: `faltaram ${fmtInt(faltam)}` };
   return (
     <div style={{ minWidth: 92 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--o-text)', fontWeight: 600 }}>
-        <ui.Icon size={12} color={ui.color} aria-hidden="true" />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--o-text)', fontWeight: 600 }}>
+        <ui.Icon size={14} color={ui.color} aria-hidden="true" />
         {fmtInt(feito)} / {fmtDec(meta, Number.isInteger(meta) ? 0 : 1)}
       </div>
       <div aria-hidden="true" style={{ height: 4, borderRadius: 2, background: 'var(--o-card-inset)', margin: '4px 0 2px', overflow: 'hidden' }}>
         <div style={{ width: `${pct}%`, height: '100%', background: ui.color }} />
       </div>
-      <div style={{ fontSize: 'var(--o-fs-xs)', color: ui.color }}>{ui.texto}</div>
+      <div style={{ fontSize: 'var(--fs-xs)', color: ui.color }}>{ui.texto}</div>
     </div>
   );
 }
 
 function StatusSemana({ s }: { s: SemanaDTO }) {
   if (s.cumpriu === true) {
-    return <span className="o-badge o-badge--pos"><CheckCircle2 size={12} aria-hidden="true" /> No alvo</span>;
+    return <span className="o-badge o-badge--pos"><CheckCircle2 size={14} aria-hidden="true" /> No alvo</span>;
   }
   if (s.cumpriu === false) {
-    return <span className="o-badge o-badge--warn"><AlertTriangle size={12} aria-hidden="true" /> Abaixo da meta</span>;
+    return <span className="o-badge o-badge--warn"><AlertTriangle size={14} aria-hidden="true" /> Abaixo da meta</span>;
   }
   if (s.emAndamento) {
-    return <span className="o-badge o-badge--info"><Clock size={12} aria-hidden="true" /> Em andamento</span>;
+    return <span className="o-badge o-badge--info"><Clock size={14} aria-hidden="true" /> Em andamento</span>;
   }
   return <span className="o-badge">Sem histórico de stories</span>;
 }
@@ -126,9 +126,9 @@ export function OrganicPerformance() {
                         <tbody>
                           {d.semanas.map((s) => (
                             <tr key={s.inicio}>
-                              <th scope="row" style={{ textAlign: 'left', fontWeight: 600, whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--o-fs-sm)', minWidth: 120 }}>
+                              <th scope="row" style={{ textAlign: 'left', fontWeight: 600, whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', minWidth: 120 }}>
                                 <div style={{ color: 'var(--o-text)' }}>{s.rotulo}</div>
-                                <div className="o-muted" style={{ fontSize: 'var(--o-fs-xs)', fontWeight: 400 }}>
+                                <div className="o-muted" style={{ fontSize: 'var(--fs-xs)', fontWeight: 400 }}>
                                   {fmtDayMonth(s.inicio)} a {fmtDayMonth(s.fim)}
                                   {s.emAndamento ? ` · ${s.diasDecorridos} de 7 dias; meta proporcional` : ''}
                                 </div>
@@ -144,7 +144,7 @@ export function OrganicPerformance() {
                         </tbody>
                       </table>
                     </ScrollTable>
-                    <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--o-fs-sm)' }}>
+                    <p className="o-muted" style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-sm)' }}>
                       {completas > 0
                         ? `${cumpridas} de ${completas} ${plural(completas, 'semana completa', 'semanas completas')} no alvo.`
                         : 'Nenhuma semana completa no histórico ainda.'}

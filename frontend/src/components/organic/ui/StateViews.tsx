@@ -19,7 +19,7 @@ export function LoadingState(p: { variant?: Variant; label?: string }) {
     body = <div className="o-skeleton" style={{ height: 220 }} />;
   } else if (variant === 'list') {
     body = (
-      <div className="o-stack" style={{ gap: 8 }}>
+      <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
         {Array.from({ length: 5 }, (_, i) => <div key={i} className="o-skeleton" style={{ height: 52 }} />)}
       </div>
     );
@@ -41,7 +41,7 @@ export function EmptyState(p: { title?: string; description?: string; action?: {
       <div className="o-state-title">{p.title ?? 'Sem dados no período'}</div>
       {p.description && <div>{p.description}</div>}
       {p.action && (
-        <button type="button" className="o-btn" onClick={p.action.onClick} style={{ marginTop: 4 }}>
+        <button type="button" className="o-btn" onClick={p.action.onClick} style={{ marginTop: 'var(--space-1)' }}>
           {p.action.label}
         </button>
       )}
@@ -59,7 +59,7 @@ export function ErrorState(p: { title?: string; error?: ApiFailure | null; onRet
       {p.error?.message && <div>{p.error.message}</div>}
       {p.error?.retryAfterS ? <div>Tente de novo em {Math.ceil(p.error.retryAfterS)} s.</div> : null}
       {(p.onRetry || showDiag) && (
-        <div className="o-row" style={{ justifyContent: 'center', marginTop: 4 }}>
+        <div className="o-row" style={{ justifyContent: 'center', marginTop: 'var(--space-1)' }}>
           {p.onRetry && (
             <button type="button" className="o-btn" onClick={p.onRetry}>
               <RefreshCw size={14} aria-hidden="true" /> Tentar novamente
@@ -78,7 +78,7 @@ export function PartialBadge(p: { children: React.ReactNode; tone?: 'warn' | 'in
   const tone = p.tone ?? 'warn';
   return (
     <span className={`o-badge o-badge--${tone}`}>
-      {tone === 'warn' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
+      {tone === 'warn' ? <AlertTriangle size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}
       {p.children}
     </span>
   );

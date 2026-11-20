@@ -5,6 +5,7 @@ const MonthlyReport = lazy(() => import('./reports/MonthlyReport').then((m) => (
 import { buildCsv, monthOptions } from './reports/reportModel';
 import { toast } from './ui/Toast';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { Button } from './ui/Button';
 
 interface ClientReportsProps {
   clientId?: string;
@@ -125,17 +126,17 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
 
   return (
     <div className="organic o-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--o-s4, 16px)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
         <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>Relatório do mês</h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+          <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, letterSpacing: '-0.02em', margin: 0 }}>Relatório do mês</h2>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', margin: 'var(--space-1) 0 0' }}>
             {clientName ? `${clientName} · ` : ''}
             {month.label}. Números das integrações do cliente; nada é estimado.
           </p>
         </div>
 
-        <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.85rem' }}>
+        <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-base)' }}>
             Mês
             <select
               value={monthKey}
@@ -144,27 +145,27 @@ export function ClientReports({ clientId = '', clientName = '', igAccounts = [],
                 setNotice(null);
                 setMonthKey(e.target.value);
               }}
-              style={{ minHeight: 36, background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 8, padding: '4px 8px' }}
+              style={{ minHeight: 36, background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', padding: 'var(--space-1) var(--space-2)' }}
             >
               {months.map((m) => (
                 <option key={m.value} value={m.value}>{m.label}</option>
               ))}
             </select>
           </label>
-          <button type="button" onClick={handlePrint} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          <Button type="button" onClick={handlePrint} style={{ display: 'flex' }}>
             <Printer size={14} aria-hidden="true" /> Imprimir / salvar PDF
-          </button>
-          <button type="button" onClick={handleCsv} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          </Button>
+          <Button type="button" onClick={handleCsv} style={{ display: 'flex' }}>
             <Download size={14} aria-hidden="true" /> Exportar CSV
-          </button>
-          <button type="button" onClick={handleSales} disabled={busy === 'sales' || !clientId} className="btn btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
+          </Button>
+          <Button type="button" onClick={handleSales} disabled={busy === 'sales' || !clientId} style={{ display: 'flex' }}>
             <FileText size={14} aria-hidden="true" /> {busy === 'sales' ? 'Gerando…' : 'Extrato de vendas (CSV)'}
-          </button>
+          </Button>
         </div>
       </div>
 
       {notice && (
-        <div role="status" className="no-print" style={{ fontSize: '0.85rem', color: 'var(--accent-amber)' }}>{notice}</div>
+        <div role="status" className="no-print" style={{ fontSize: 'var(--fs-base)', color: 'var(--accent-amber)' }}>{notice}</div>
       )}
 
       {clientId ? (

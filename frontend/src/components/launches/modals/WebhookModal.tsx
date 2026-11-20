@@ -4,6 +4,8 @@ import type { Launch, LaunchWebhook } from '../launchTypes';
 import { createWebhook } from '../launchApi';
 import { Plus } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface WebhookModalProps {
   launch: Launch;
@@ -64,55 +66,46 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Novo Webhook de Saída" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label htmlFor="webhookmod-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Identificação do Webhook
-            </label>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <Field label="Identificação do Webhook">
             <input id="webhookmod-1"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: n8n Lead Receiver / CRM Make"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="webhookmod-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              URL de Destino (Endpoint HTTPS)
-            </label>
+          <Field label="URL de Destino (Endpoint HTTPS)">
             <input id="webhookmod-2"
               type="url"
-              className="input-field"
+              className="gfb-input"
               placeholder="https://webhook.site/..."
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="webhookmod-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-              Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp
-            </label>
+          <Field label={<>Segredo de assinatura (opcional, 24+ caracteres; vazio = gerado). Cada envio leva X-Growth-Signature = sha256=HMAC(segredo, "timestamp.corpo") e X-Growth-Timestamp</>}>
             <input id="webhookmod-3"
               type="password"
-              className="input-field"
+              className="gfb-input"
               placeholder="deixe em branco para gerar"
               value={secretToken}
               onChange={(e) => setSecretToken(e.target.value)}
             />
-          </div>
+          </Field>
 
           <div>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '8px', display: 'block' }}>
+            <label style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: 'var(--space-2)', display: 'block' }}>
               Eventos Assinados
             </label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(0,0,0,0.25)', padding: '12px', borderRadius: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', background: 'rgba(0,0,0,0.25)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)' }}>
               {allEvents.map((ev) => (
-                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--white)', cursor: 'pointer' }}>
+                <label key={ev.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: 'var(--white)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={events.includes(ev.id)}
@@ -124,13 +117,13 @@ export function WebhookModal({ launch, isOpen, onClose, onSuccess }: WebhookModa
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: '6px' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Plus size={15} /> {submitting ? 'Salvando...' : 'Criar Webhook'}
-            </button>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
+              <Plus size={16} /> {submitting ? 'Salvando...' : 'Criar Webhook'}
+            </Button>
           </div>
         </form>
     </Modal>

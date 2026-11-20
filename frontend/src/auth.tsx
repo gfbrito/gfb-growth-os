@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { TrendingUp, LogIn, Loader2 } from 'lucide-react';
+import { Button } from './components/ui/Button';
 
 export type GrowthRole = 'MASTER_AGENCY' | 'AGENCY_OPERATOR' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
 
@@ -206,58 +207,46 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
     }
   };
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    background: 'var(--bg-canvas)',
-    color: 'var(--text-main)',
-    border: '1px solid var(--border-default)',
-    borderRadius: 'var(--radius-sm)',
-    padding: '10px 12px',
-    fontSize: '0.9rem',
-    outline: 'none',
-    boxSizing: 'border-box',
-  };
-
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: 'var(--space-4)' }}>
       <form
         onSubmit={submit}
         className="glass-panel"
-        style={{ width: '100%', maxWidth: '380px', padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}
+        style={{ width: '100%', maxWidth: '380px', padding: '32px 28px', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
           <div
             style={{
-              width: '36px', height: '36px', borderRadius: '8px', background: '#0F1626',
+              width: '36px', height: '36px', borderRadius: 'var(--radius-md)', background: '#0F1626',
               border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
           >
-            <TrendingUp size={19} color="var(--accent-green)" />
+            <TrendingUp size={20} color="var(--accent-green)" />
           </div>
-          <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
+          <span style={{ fontWeight: 800, fontSize: 'var(--fs-xl)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
             GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
           </span>
         </div>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+        <label className="gfb-field">
           E-mail
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} autoFocus />
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className="gfb-input" autoFocus />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+        <label className="gfb-field">
           Senha
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} />
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="gfb-input" />
         </label>
 
         {error && (
-          <div role="alert" style={{ fontSize: '0.8rem', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
+          <div role="alert" style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-rose)', background: 'var(--accent-rose-bg)', border: '1px solid var(--accent-rose-border)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
             {error}
           </div>
         )}
 
-        <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center', padding: '10px' }}>
+        <Button type="submit" variant="primary" disabled={loading} style={{ justifyContent: 'center' }}>
           {loading ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
           {loading ? 'Entrando…' : 'Entrar'}
-        </button>
+        </Button>
       </form>
     </div>
   );
@@ -285,7 +274,7 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
   if (checking) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)' }}>
-        <Loader2 size={22} color="var(--accent-green)" className="animate-spin" />
+        <Loader2 size={20} color="var(--accent-green)" className="animate-spin" />
       </div>
     );
   }

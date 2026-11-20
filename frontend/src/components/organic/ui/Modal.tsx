@@ -98,10 +98,10 @@ export function Modal(p: {
           <div className="o-modal-head no-print">
             <div style={{ flex: '1 1 200px' }}>
               <h2 id={titleId} className="o-modal-title">{p.title}</h2>
-              {p.description && <p id={descId} className="o-card-sub" style={{ marginTop: 4 }}>{p.description}</p>}
+              {p.description && <p id={descId} className="o-card-sub" style={{ marginTop: 'var(--space-1)' }}>{p.description}</p>}
             </div>
             <button type="button" className="o-btn o-btn--ghost o-btn--icon" aria-label="Fechar" onClick={p.onClose}>
-              <X size={18} aria-hidden="true" />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
           <div className={p.printable ? 'o-modal-body o-print-area' : 'o-modal-body'}>{p.children}</div>

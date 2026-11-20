@@ -65,7 +65,7 @@ export function CommentActions(p: {
   const btnCls = p.compact ? 'o-btn' : 'o-btn';
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       {!pendente && (
         <div className="o-xs o-muted">
           {c.status === 'IGNORADO'
@@ -77,7 +77,7 @@ export function CommentActions(p: {
       {pendente && p.podeResponderPeloPainel && showReply && (
         <form
           className="o-stack"
-          style={{ gap: 6 }}
+          style={{ gap: 'var(--space-2)' }}
           onSubmit={(e) => { e.preventDefault(); if (trimmed && !busy) void responder(true); }}
         >
           <label htmlFor={textareaId} className="o-small o-muted">Sua resposta para @{c.usuario}</label>
@@ -101,7 +101,7 @@ export function CommentActions(p: {
         </form>
       )}
 
-      <div className="o-row" style={{ gap: 6 }}>
+      <div className="o-row" style={{ gap: 'var(--space-2)' }}>
         {pendente && p.podeResponderPeloPainel && !showReply && (
           <button type="button" className={`${btnCls} o-btn--primary`} onClick={() => setShowReply(true)}>
             <Send size={14} aria-hidden="true" /> Responder

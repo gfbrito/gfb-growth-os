@@ -24,10 +24,10 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-const fieldStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 200px', minWidth: 0 };
+const fieldStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', flex: '1 1 200px', minWidth: 0 };
 const controlStyle: React.CSSProperties = {
   width: '100%', minHeight: 36, background: 'var(--o-card-inset)', border: '1px solid var(--o-border-strong)',
-  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--o-fs-md)', padding: '7px 10px',
+  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--fs-md)', padding: '7px 10px',
 };
 
 const VISAO_KEY = 'traffic.leads.visao';
@@ -61,7 +61,7 @@ function AvisoStatus({ l }: { l: LeadDTO }) {
   else if (a.status === 'SKIPPED') { texto = erro ?? 'Não avisado'; tone = 'info'; }
   else texto = erro ?? 'Aviso com ressalva';
   return (
-    <span className="o-xs" style={{ display: 'block', marginTop: 4, overflowWrap: 'anywhere' }} title={erro ?? undefined}>
+    <span className="o-xs" style={{ display: 'block', marginTop: 'var(--space-1)', overflowWrap: 'anywhere' }} title={erro ?? undefined}>
       <PartialBadge tone={tone}>{texto}</PartialBadge>
     </span>
   );
@@ -142,15 +142,15 @@ function LeadsCards({ leads, onOpen, onChanged, sel, onToggle, onToggleAll, moed
   const todos = leads.length > 0 && leads.every((l) => sel.has(l.id));
   return (
     <>
-    <label className="o-small" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <label className="o-small" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
       <input type="checkbox" className="t-lead-check" checked={todos} onChange={onToggleAll} />
       Selecionar todos os carregados
     </label>
-    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }} aria-label="Lista de leads">
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }} aria-label="Lista de leads">
       {leads.map((l) => (
-        <li key={l.id} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card)', padding: 12, background: 'var(--o-card-inset)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-            <span style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minWidth: 0 }}>
+        <li key={l.id} style={{ border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card)', padding: 'var(--space-3)', background: 'var(--o-card-inset)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
+            <span style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start', minWidth: 0 }}>
               <input type="checkbox" className="t-lead-check" style={{ marginTop: 3 }} checked={sel.has(l.id)} onChange={() => onToggle(l.id)} aria-label={`Selecionar ${l.nome?.trim() || 'lead sem nome'}`} />
               <NomeBtn l={l} onOpen={onOpen} />
             </span>
@@ -388,7 +388,7 @@ export function TrafficLeads() {
           </>
         }
       >
-        <div role="search" aria-label="Filtrar leads" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+        <div role="search" aria-label="Filtrar leads" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
           <div style={fieldStyle}>
             <label htmlFor={buscaId} className="o-label">Buscar</label>
             <div style={{ position: 'relative' }}>

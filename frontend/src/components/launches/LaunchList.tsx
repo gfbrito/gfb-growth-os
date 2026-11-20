@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import './launches.css';
 import type { Launch } from './launchTypes';
 import { fmtPct } from './shared/format';
 import { fetchLaunches } from './launchApi';
@@ -19,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { activateOnKey } from '../ui/clickable';
+import { Button } from '../ui/Button';
 
 interface LaunchListProps {
   clientId: string;
@@ -67,7 +67,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Top Banner and Action */}
       <div
         className="glass-panel"
@@ -77,16 +77,16 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
           background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.05), rgba(6, 182, 212, 0.05))',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '46px',
               height: '46px',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               background: 'rgba(16, 185, 129, 0.15)',
               display: 'flex',
               alignItems: 'center',
@@ -97,24 +97,24 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             <Rocket size={24} />
           </div>
           <div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+            <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
               Lançamentos & Grupos VIP
             </h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', marginTop: '2px' }}>
               Roteador inteligente de tráfego (/l/:slug), criação em lote e proteção anti-ban.
             </p>
           </div>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsCreateOpen(true)}
           disabled={!canManage}
           title={canManage ? undefined : `Criar lançamentos: ${ATTENDANT_HINT}`}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
           <Plus size={16} /> Novo Lançamento
-        </button>
+        </Button>
       </div>
 
       {/* Filter Bar */}
@@ -126,22 +126,22 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: 'var(--space-3)',
         }}
       >
         <div style={{ position: 'relative', flex: 1, minWidth: '240px', maxWidth: '380px' }}>
-          <Search size={15} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+          <Search size={16} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
-            className="input-field"
+            className="gfb-input"
             placeholder="Buscar lançamento..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ paddingLeft: '34px', height: '36px', fontSize: '0.82rem' }}
+            style={{ paddingLeft: '34px' }}
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
           {[
             { id: 'ALL', label: 'Todos' },
             { id: 'ACTIVE', label: 'Recebendo Leads' },
@@ -152,8 +152,8 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
               onClick={() => setStatusFilter(tab.id)}
               style={{
                 padding: '6px 14px',
-                borderRadius: '6px',
-                fontSize: '0.78rem',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: 'var(--fs-sm)',
                 border: 'none',
                 background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
                 color: statusFilter === tab.id ? 'var(--white)' : 'var(--text-dim)',
@@ -177,7 +177,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           Nenhum lançamento encontrado.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 'var(--space-5)' }}>
           {filtered.map((l) => {
             const isReceiving = l.status === 'ACTIVE';
             const currentMembers = l.currentMembers ?? 0;
@@ -193,7 +193,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                   padding: '22px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '16px',
+                  gap: 'var(--space-4)',
                   cursor: 'pointer',
                   transition: 'transform 0.15s ease, border-color 0.15s ease',
                   border: isReceiving ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid var(--border-subtle)',
@@ -209,20 +209,20 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
               >
                 {/* Top: Name & Status */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                    <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)' }}>
+                    <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
                       {l.name}
                     </h4>
                     <span
                       className={isReceiving ? 'badge badge-green' : 'badge badge-amber'}
-                      style={{ fontSize: '0.68rem', flexShrink: 0 }}
+                      style={{ fontSize: 'var(--fs-xs)', flexShrink: 0 }}
                     >
                       {isReceiving ? 'Recebendo Leads' : 'Pausado'}
                     </span>
                   </div>
 
                   {l.description && (
-                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+                    <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
                       {l.description}
                     </p>
                   )}
@@ -232,15 +232,15 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 <div
                   style={{
                     background: 'rgba(0,0,0,0.3)',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
+                    padding: 'var(--space-2) var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                   }}
                 >
-                  <code style={{ fontSize: '0.78rem', color: 'var(--accent-cyan)' }}>
+                  <code style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)' }}>
                     /l/{l.slug}
                   </code>
                   <button
@@ -248,13 +248,13 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                     title="Copiar Link"
                     style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', padding: '2px' }}
                   >
-                    {copiedId === l.id ? <Check size={13} color="var(--accent-green)" /> : <Copy size={13} />}
+                    {copiedId === l.id ? <Check size={14} color="var(--accent-green)" /> : <Copy size={14} />}
                   </button>
                 </div>
 
                 {/* Capacity Progress Bar */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: 'var(--space-1)' }}>
                     <span style={{ color: 'var(--text-dim)' }}>
                       {currentMembers.toLocaleString('pt-BR')} / {maxMembers.toLocaleString('pt-BR')} membros
                     </span>
@@ -279,23 +279,23 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '1fr 1fr 1fr',
-                    gap: '8px',
-                    paddingTop: '12px',
+                    gap: 'var(--space-2)',
+                    paddingTop: 'var(--space-3)',
                     borderTop: '1px solid var(--border-subtle)',
-                    fontSize: '0.75rem',
+                    fontSize: 'var(--fs-sm)',
                   }}
                 >
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>GRUPOS</div>
-                    <strong style={{ color: 'var(--white)', fontSize: '0.9rem' }}>{l.groupCount ?? 0}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>GRUPOS</div>
+                    <strong style={{ color: 'var(--white)', fontSize: 'var(--fs-base)' }}>{l.groupCount ?? 0}</strong>
                   </div>
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>LEADS</div>
-                    <strong style={{ color: 'var(--accent-cyan)', fontSize: '0.9rem' }}>{l.totalLeads ?? 0}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>LEADS</div>
+                    <strong style={{ color: 'var(--accent-cyan)', fontSize: 'var(--fs-base)' }}>{l.totalLeads ?? 0}</strong>
                   </div>
                   <div>
-                    <div style={{ color: 'var(--text-dim)', fontSize: '0.68rem' }}>CONVERSÃO</div>
-                    <strong style={{ color: 'var(--accent-green)', fontSize: '0.9rem' }}>{fmtPct(l.conversionRatePct)}</strong>
+                    <div style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>CONVERSÃO</div>
+                    <strong style={{ color: 'var(--accent-green)', fontSize: 'var(--fs-base)' }}>{fmtPct(l.conversionRatePct)}</strong>
                   </div>
                 </div>
               </div>

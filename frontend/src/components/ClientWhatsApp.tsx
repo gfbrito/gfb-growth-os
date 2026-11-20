@@ -90,7 +90,7 @@ export function ClientWhatsApp({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {clientId && <WhatsAppSendBanner clientId={clientId} />}
 
       <WhatsAppHeader waSubTab={waSubTab} instances={instances} />

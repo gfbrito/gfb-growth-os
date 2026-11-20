@@ -109,7 +109,7 @@ export function ChartFrame(p: {
                 {p.table.rows.map((r, i) => (
                   <tr key={i}>
                     {r.map((c, j) => (j === 0
-                      ? <th key={j} scope="row" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 12, fontWeight: 600, color: 'var(--o-text)' }}>{c}</th>
+                      ? <th key={j} scope="row" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--o-text)' }}>{c}</th>
                       : <td key={j} className="o-r">{c}</td>))}
                   </tr>
                 ))}

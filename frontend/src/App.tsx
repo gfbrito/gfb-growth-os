@@ -32,6 +32,7 @@ import {
   logout,
 } from './auth';
 import { activateOnKey } from './components/ui/clickable';
+import { Button } from './components/ui/Button';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -72,7 +73,7 @@ const TaskBoard = lazyWithReload(() => import('./components/tasks/TaskBoard').th
 /** Fallback único das telas carregadas sob demanda. */
 function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
   return (
-    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
       {label}
     </div>
   );
@@ -424,25 +425,25 @@ export function App({ user }: { user: AuthUser }) {
   // Usuário restrito sem nenhum cliente liberado
   if (restricted && accessClients.length === 0) {
     return (
-      <div className="app-root" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: '16px' }}>
-        <main className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '28px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
+      <div className="app-root" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)', padding: 'var(--space-4)' }}>
+        <main className="glass-panel" style={{ width: '100%', maxWidth: '440px', padding: '28px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', alignItems: 'center' }}>
           <div
             style={{
-              width: '40px', height: '40px', borderRadius: '10px', background: '#0F1626',
+              width: '40px', height: '40px', borderRadius: 'var(--radius-md)', background: '#0F1626',
               border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
             aria-hidden="true"
           >
             <TrendingUp size={20} color="var(--accent-green)" />
           </div>
-          <h1 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
-          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          <h1 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)' }}>Olá, {user.name}</h1>
+          <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.
           </p>
-          <button type="button" className="btn btn-secondary" onClick={() => logout()}>
+          <Button type="button" onClick={() => logout()}>
             <LogOut size={14} />
             Sair
-          </button>
+          </Button>
         </main>
       </div>
     );
@@ -478,7 +479,7 @@ export function App({ user }: { user: AuthUser }) {
           justifyContent: 'space-between',
         }}
       >
-        <div className="app-header__left" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="app-header__left" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           {/* Hamburger (só aparece no layout mobile, dentro do portal do cliente) */}
           {agencyView === 'client-portal' && activeClient && (
             <button
@@ -497,13 +498,13 @@ export function App({ user }: { user: AuthUser }) {
           <div tabIndex={0} onKeyDown={activateOnKey} role="button"
             className="app-header__brand"
             onClick={goToAgency}
-            style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer' }}
           >
             <div
               style={{
                 width: '32px',
                 height: '32px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-md)',
                 background: '#0F1626',
                 border: '1px solid rgba(16, 185, 129, 0.4)',
                 display: 'flex',
@@ -512,18 +513,18 @@ export function App({ user }: { user: AuthUser }) {
                 boxShadow: '0 1px 3px rgba(0, 0, 0, 0.4)',
               }}
             >
-              <TrendingUp size={17} color="var(--accent-green)" />
+              <TrendingUp size={16} color="var(--accent-green)" />
             </div>
             <div className="app-header__wordmark">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.98rem', letterSpacing: '-0.02em', color: 'var(--white)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
-                <span className="badge app-header__version" style={{ fontSize: '0.62rem', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
+                <span className="badge app-header__version" style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
                   v2.4
                 </span>
               </div>
-              <div className="app-header__tagline" style={{ fontSize: '0.65rem', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
+              <div className="app-header__tagline" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
                 TRAFFIC · CAPI GATEWAY · CRM · ORGANIC
               </div>
             </div>
@@ -533,7 +534,7 @@ export function App({ user }: { user: AuthUser }) {
 
           {/* Active Section Indicator & Breadcrumbs */}
           {agencyView === 'client-portal' && activeClient ? (
-            <div className="app-crumbs" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="app-crumbs" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               {!clientUser && (<>
               <button
                 className="app-crumbs__back"
@@ -542,21 +543,21 @@ export function App({ user }: { user: AuthUser }) {
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: 'var(--space-1)',
                   background: 'rgba(255, 255, 255, 0.05)',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
                   color: '#94A3B8',
-                  borderRadius: '6px',
+                  borderRadius: 'var(--radius-sm)',
                   padding: '4px 10px',
-                  fontSize: '0.74rem',
+                  fontSize: 'var(--fs-sm)',
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
               >
-                <ArrowLeft size={13} />
+                <ArrowLeft size={14} />
                 Clientes
               </button>
-              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={14} color="#64748B" />
               </>)}
               {showClientSwitcher || showOwnerSwitcher ? (
                 <select
@@ -573,15 +574,15 @@ export function App({ user }: { user: AuthUser }) {
                   ))}
                 </select>
               ) : (
-                <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#F1F5F9' }}>
+                <span className="app-crumbs__client" style={{ fontWeight: 700, fontSize: 'var(--fs-md)', color: '#F1F5F9' }}>
                   {activeClient.tradeName || activeClient.name}
                 </span>
               )}
-              <ChevronRight className="app-crumbs__chev" size={13} color="#64748B" />
+              <ChevronRight className="app-crumbs__chev" size={14} color="#64748B" />
               <span
                 className={`app-crumbs__tab${showClientSwitcher || showOwnerSwitcher ? ' app-crumbs__tab--with-switch' : ''}`}
                 style={{
-                  fontSize: '0.74rem',
+                  fontSize: 'var(--fs-sm)',
                   fontWeight: 700,
                   color: clientTab === 'organic' ? '#F472B6' : 'var(--accent-cyan)',
                   background: clientTab === 'organic' ? 'rgba(244, 114, 182, 0.15)' : 'rgba(56, 189, 248, 0.12)',
@@ -593,7 +594,7 @@ export function App({ user }: { user: AuthUser }) {
               </span>
             </div>
           ) : !clientUser ? (
-            <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} aria-label="Seções da agência">
+            <nav className="app-agency-nav" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }} aria-label="Seções da agência">
               {[
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
                 { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
@@ -614,10 +615,10 @@ export function App({ user }: { user: AuthUser }) {
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: 'var(--space-2)',
                         padding: '5px 12px',
-                        borderRadius: '6px',
-                        fontSize: '0.78rem',
+                        borderRadius: 'var(--radius-sm)',
+                        fontSize: 'var(--fs-sm)',
                         fontWeight: 600,
                         cursor: 'pointer',
                         color: active ? '#F8FAFC' : 'var(--text-muted)',
@@ -630,7 +631,7 @@ export function App({ user }: { user: AuthUser }) {
                       {t.id === 'tasks' && (portfolio?.totalOverdueTasks ?? 0) > 0 && (
                         <span
                           className="badge badge-rose"
-                          style={{ fontSize: '0.62rem', padding: '1px 6px' }}
+                          style={{ fontSize: 'var(--fs-xs)', padding: '1px 6px' }}
                           title={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
                           aria-label={`${portfolio?.totalOverdueTasks} tarefas atrasadas`}
                         >
@@ -645,33 +646,31 @@ export function App({ user }: { user: AuthUser }) {
         </div>
 
         {/* Right Status & Profile */}
-        <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           {/* Usuário logado */}
-          <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '8px', borderLeft: '1px solid var(--border-subtle)' }}>
+          <div className="app-header__user" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', paddingLeft: 'var(--space-2)', borderLeft: '1px solid var(--border-subtle)' }}>
             <div className="app-header__user-text" style={{ textAlign: 'right', lineHeight: 1.2 }}>
-              <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
-              <div style={{ fontSize: '0.64rem', color: 'var(--text-dim)' }}>{user.email}</div>
+              <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
+              <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary"
+              iconOnly
               onClick={() => setShowChangePassword(true)}
               title="Trocar minha senha"
               aria-label="Trocar minha senha"
-              style={{ padding: '5px 8px' }}
             >
               <KeyRound size={14} />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary"
+              iconOnly
               onClick={() => logout()}
               title="Sair"
               aria-label="Sair"
-              style={{ padding: '5px 8px' }}
             >
               <LogOut size={14} />
-            </button>
+            </Button>
           </div>
         </div>
       </header>
@@ -711,7 +710,7 @@ export function App({ user }: { user: AuthUser }) {
               {shownTab === 'organic' && (
                 <Suspense
                   fallback={
-                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
                       Carregando painel orgânico…
                     </div>
                   }
@@ -722,7 +721,7 @@ export function App({ user }: { user: AuthUser }) {
               {shownTab === 'traffic' && (
                 <Suspense
                   fallback={
-                    <div role="status" aria-live="polite" style={{ padding: 24, color: 'var(--text-muted)' }}>
+                    <div role="status" aria-live="polite" style={{ padding: 'var(--space-6)', color: 'var(--text-muted)' }}>
                       Carregando painel de tráfego…
                     </div>
                   }
@@ -787,8 +786,8 @@ export function App({ user }: { user: AuthUser }) {
               </Suspense>
               {visibleTabs.length === 0 && (
                 <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                  <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>Nenhuma área liberada</h2>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                  <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>Nenhuma área liberada</h2>
+                  <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                     Seu acesso a este cliente ainda não inclui nenhuma área. Fale com a agência.
                   </p>
                 </div>
@@ -802,11 +801,11 @@ export function App({ user }: { user: AuthUser }) {
             <Suspense fallback={<ScreenFallback />}>
             {clientUser && !activeClient && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
-                <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
+                <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
                 </h2>
                 {!user.clientId && (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Peça para a agência vincular seu usuário a um cliente.</p>
+                  <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>Peça para a agência vincular seu usuário a um cliente.</p>
                 )}
               </div>
             )}

@@ -205,7 +205,7 @@ export function FollowerCurve() {
             : `Total atual: ${fmtInt(d.atual.total)}.`;
           return (
             <div className="o-stack">
-              <div className="o-row" style={{ gap: '4px 16px', alignItems: 'baseline' }}>
+              <div className="o-row" style={{ gap: 'var(--space-1) var(--space-4)', alignItems: 'baseline' }}>
                 <span className="o-kpi-value">{fmtInt(d.atual.total)}</span>
                 <span className="o-muted o-small">seguidores{d.atual.em ? ` em ${fmtDateTimeBRT(d.atual.em).slice(0, 10)}` : ''}</span>
                 {v.abs !== null && (

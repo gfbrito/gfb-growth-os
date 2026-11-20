@@ -134,7 +134,7 @@ function VendaDialog(p: { lote: number | null; moeda: string; onSubmit: (x: Stag
               aria-invalid={tentou && invalido ? true : undefined}
             />
           </div>
-          <p className="o-xs o-muted" style={{ margin: '4px 0 0' }}>Moeda da conta de anúncios: {p.moeda}. Exemplo: 1.250,00</p>
+          <p className="o-xs o-muted" style={{ margin: 'var(--space-1) 0 0' }}>Moeda da conta de anúncios: {p.moeda}. Exemplo: 1.250,00</p>
           {tentou && invalido && <p id={erroId} role="alert" className="t-stage-err">Use um número com até 2 casas decimais, como 1.250,00.</p>}
         </form>
       )}

@@ -57,7 +57,7 @@ function Grid(p: { mapa: MapaCalorDTO; r: ResultadoInfo; unidade: string }) {
   };
 
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <div role="group" aria-label={`Mapa de calor de ${label}: dia da semana por faixa de 3 horas. Use as setas para navegar.`}>
         <div className="t-heat" onMouseLeave={() => setSel(null)}>
           <div aria-hidden="true" />
@@ -97,7 +97,7 @@ function Grid(p: { mapa: MapaCalorDTO; r: ResultadoInfo; unidade: string }) {
         {sel ? describe(sel.r, sel.c) : <span className="o-muted">Toque ou passe o mouse numa célula para ver o detalhe.</span>}
       </div>
       <div className="o-legend" aria-hidden="true">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           <span className="o-xs">0</span>
           <span style={{ width: 110, height: 10, borderRadius: 3, background: `linear-gradient(90deg, ${STOPS[0]}, ${STOPS[1]}, ${STOPS[2]})` }} />
           <span className="o-xs">{fmtCount(max)} {label}</span>

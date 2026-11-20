@@ -73,7 +73,7 @@ export function PostCard(p: {
   const alt = legendaCurta(post.legenda, 80);
   const salvosMil = porMil(post.saved, post.reach);
   const compMil = porMil(post.shares, post.reach);
-  const hl = (k: 'intencao' | 'engajamento' | 'alcance') => (p.destaque === k ? { color: 'var(--o-text)', fontSize: 15 } : undefined);
+  const hl = (k: 'intencao' | 'engajamento' | 'alcance') => (p.destaque === k ? { color: 'var(--o-text)', fontSize: 'var(--fs-lg)' } : undefined);
 
   const header = (
     <>
@@ -89,8 +89,8 @@ export function PostCard(p: {
           </span>
         )}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
-        <div className="o-row" style={{ gap: 6 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: 0, flex: 1 }}>
+        <div className="o-row" style={{ gap: 'var(--space-2)' }}>
           <span className="o-badge" style={{ borderColor: FORMAT_COLORS[post.formato], color: 'var(--o-text)' }}>
             <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: FORMAT_COLORS[post.formato], display: 'inline-block' }} />
             {formato}
@@ -98,7 +98,7 @@ export function PostCard(p: {
           <span className="o-xs o-muted o-num">{data}</span>
           {post.maturando && (
             <span className="o-badge o-badge--info" title={GLOSSARY.maturando.tooltip}>
-              <Hourglass size={11} aria-hidden="true" /> {GLOSSARY.maturando.label}
+              <Hourglass size={14} aria-hidden="true" /> {GLOSSARY.maturando.label}
             </span>
           )}
           {post.impulsionado === true && <span className="o-badge">Impulsionado</span>}
@@ -173,7 +173,7 @@ export function PostCard(p: {
           {header}
         </button>
       ) : (
-        <div style={{ display: 'flex', gap: 12, minWidth: 0 }}>{header}</div>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', minWidth: 0 }}>{header}</div>
       )}
       {metrics}
       {post.avisosPtPt.length > 0 && !p.compact && (
@@ -182,8 +182,8 @@ export function PostCard(p: {
         </ul>
       )}
       {link && (
-        <a href={link} target="_blank" rel="noopener noreferrer" className="o-link o-small" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 28 }}>
-          Ver no Instagram <ExternalLink size={12} aria-hidden="true" />
+        <a href={link} target="_blank" rel="noopener noreferrer" className="o-link o-small" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', minHeight: 28 }}>
+          Ver no Instagram <ExternalLink size={14} aria-hidden="true" />
           <span className="o-sr-only"> (abre em nova aba)</span>
         </a>
       )}

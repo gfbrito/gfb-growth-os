@@ -13,6 +13,7 @@ import {
   Sparkles,
   ToggleLeft,
   ToggleRight,
+  CheckSquare,
 } from 'lucide-react';
 import {
   type TaskRoutine,
@@ -38,6 +39,8 @@ import {
 import { toast } from '../ui/Toast';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../organic/ui/Modal';
+import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 
 /** Valor do seletor de destino que representa a própria agência (rotinas internas). */
 const AGENCY_TARGET = '__agency__';
@@ -347,11 +350,11 @@ export function TaskRoutinesModal({
               borderBottom: '1px solid rgba(16, 185, 129, 0.3)',
               padding: '10px 24px',
               color: '#34D399',
-              fontSize: '0.82rem',
+              fontSize: 'var(--fs-md)',
               fontWeight: 600,
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
+              gap: 'var(--space-2)',
             }}
           >
             <Check size={16} />
@@ -363,47 +366,33 @@ export function TaskRoutinesModal({
         <div
           style={{
             display: 'flex',
-            gap: '8px',
-            padding: '12px 24px',
+            gap: 'var(--space-2)',
+            padding: 'var(--space-3) var(--space-6)',
             borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
             background: 'rgba(0, 0, 0, 0.2)',
           }}
         >
-          <button
+          <Button
             onClick={() => setActiveTab('routines')}
-            className={`btn ${activeTab === 'routines' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{
-              fontSize: '0.82rem',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            variant={activeTab === 'routines' ? 'primary' : 'secondary'}
+            style={{ display: 'flex' }}
           >
             <Layers size={14} />
             <span>Modelos de Rotinas</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             onClick={() => setActiveTab('client_activation')}
-            className={`btn ${activeTab === 'client_activation' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{
-              fontSize: '0.82rem',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            variant={activeTab === 'client_activation' ? 'primary' : 'secondary'}
+            style={{ display: 'flex' }}
           >
             <Users size={14} />
             <span>Ativação por Cliente</span>
-          </button>
+          </Button>
         </div>
 
         {/* Content Body */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)' }}>
           {activeTab === 'routines' && (
             <div>
               {!isEditingRoutine ? (
@@ -413,26 +402,20 @@ export function TaskRoutinesModal({
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      marginBottom: '16px',
+                      marginBottom: 'var(--space-4)',
                     }}
                   >
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)' }}>
                       Rotinas configuradas na agência ({routines.length}):
                     </div>
-                    <button
+                    <Button
                       onClick={handleOpenNewRoutine}
-                      className="btn btn-primary"
-                      style={{
-                        fontSize: '0.82rem',
-                        padding: '8px 14px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
+                      variant="primary"
+                      style={{ display: 'flex' }}
                     >
-                      <Plus size={15} />
+                      <Plus size={16} />
                       <span>Nova Rotina</span>
-                    </button>
+                    </Button>
                   </div>
 
                   {loading ? (
@@ -442,76 +425,68 @@ export function TaskRoutinesModal({
                   ) : routines.length === 0 ? (
                     <div
                       style={{
-                        padding: '40px',
+                        padding: 'var(--space-8)',
                         textAlign: 'center',
                         background: 'rgba(255, 255, 255, 0.02)',
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         border: '1px dashed rgba(255, 255, 255, 0.1)',
                       }}
                     >
                       <Layers size={32} color="var(--text-dim)" style={{ marginBottom: '10px' }} />
                       <div style={{ color: 'var(--white)', fontWeight: 600 }}>Nenhuma rotina cadastrada</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                      <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
                         Crie pacotes de tarefas padrão para facilitar a ativação em novos clientes.
                       </div>
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                       {routines.map((rtn) => (
                         <div
                           key={rtn.id}
                           style={{
                             background: 'rgba(255, 255, 255, 0.03)',
                             border: '1px solid rgba(255, 255, 255, 0.08)',
-                            borderRadius: '12px',
+                            borderRadius: 'var(--radius-lg)',
                             padding: '18px',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '12px',
+                            gap: 'var(--space-3)',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                             <div>
-                              <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--white)' }}>
+                              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>
                                 {rtn.name}
                               </div>
                               {rtn.description && (
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
                                   {rtn.description}
                                 </div>
                               )}
                             </div>
 
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                              <button
+                            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                              <Button
                                 onClick={() => handleEditRoutine(rtn)}
-                                className="btn btn-secondary"
-                                style={{ padding: '6px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                style={{ display: 'flex' }}
                               >
-                                <Edit2 size={13} />
+                                <Edit2 size={14} />
                                 <span>Editar</span>
-                              </button>
-                              <button
+                              </Button>
+                              <Button variant="danger"
                                 onClick={() => handleDeleteRoutine(rtn.id)}
-                                className="btn btn-secondary"
-                                style={{
-                                  padding: '6px 10px',
-                                  fontSize: '0.76rem',
-                                  color: '#F43F5E',
-                                  borderColor: 'rgba(244, 63, 94, 0.3)',
-                                }}
                               >
-                                <Trash2 size={13} />
-                              </button>
+                                <Trash2 size={14} />
+                              </Button>
                             </div>
                           </div>
 
                           {/* Templates list */}
                           <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.06)', paddingTop: '10px' }}>
-                            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-dim)', marginBottom: '8px' }}>
+                            <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--text-dim)', marginBottom: 'var(--space-2)' }}>
                               Tarefas-modelo incluídas ({rtn.templates?.length || 0}):
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                               {rtn.templates?.map((tpl) => {
                                 const areaInfo = AREA_CONFIG[tpl.area];
                                 const prioInfo = PRIORITY_CONFIG[tpl.priority];
@@ -528,30 +503,30 @@ export function TaskRoutinesModal({
                                     style={{
                                       background: 'rgba(0, 0, 0, 0.25)',
                                       border: '1px solid rgba(255, 255, 255, 0.05)',
-                                      borderRadius: '8px',
-                                      padding: '8px 12px',
+                                      borderRadius: 'var(--radius-md)',
+                                      padding: 'var(--space-2) var(--space-3)',
                                       display: 'flex',
                                       justifyContent: 'space-between',
                                       alignItems: 'center',
                                       flexWrap: 'wrap',
-                                      gap: '8px',
+                                      gap: 'var(--space-2)',
                                     }}
                                   >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                      <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--white)' }}>
                                         {tpl.title}
                                       </span>
                                       {areaInfo && (
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                                           {areaInfo.iconEmoji} {areaInfo.label}
                                         </span>
                                       )}
                                     </div>
 
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                       <span
                                         style={{
-                                          fontSize: '0.68rem',
+                                          fontSize: 'var(--fs-xs)',
                                           color: prioInfo.color,
                                           background: `${prioInfo.color}15`,
                                           padding: '2px 6px',
@@ -563,19 +538,19 @@ export function TaskRoutinesModal({
                                       </span>
                                       <span
                                         style={{
-                                          fontSize: '0.7rem',
+                                          fontSize: 'var(--fs-xs)',
                                           color: 'var(--accent-blue)',
                                           background: 'rgba(56, 189, 248, 0.1)',
                                           padding: '2px 8px',
-                                          borderRadius: '6px',
+                                          borderRadius: 'var(--radius-sm)',
                                           fontWeight: 600,
                                         }}
                                       >
                                         {scheduleText}
                                       </span>
                                       {tpl.defaultChecklists && tpl.defaultChecklists.length > 0 && (
-                                        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                                          ☑ {tpl.defaultChecklists.length} itens
+                                        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
+                                          <CheckSquare size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {tpl.defaultChecklists.length} itens
                                         </span>
                                       )}
                                     </div>
@@ -591,99 +566,76 @@ export function TaskRoutinesModal({
                 </>
               ) : (
                 /* Edit Routine Form */
-                <form onSubmit={handleSaveRoutine} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <form onSubmit={handleSaveRoutine} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
+                    <h3 style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                       {routineFormId ? 'Editar Rotina' : 'Nova Rotina de Serviço'}
                     </h3>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setIsEditingRoutine(false)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '0.78rem', padding: '5px 10px' }}
+                      size="sm"
                     >
                       Voltar à Lista
-                    </button>
+                    </Button>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label htmlFor="taskroutin-1" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                        Nome da Rotina *
-                      </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
+                    <Field label="Nome da Rotina *">
                       <input id="taskroutin-1"
                         type="text"
                         value={routineFormName}
                         onChange={(e) => setRoutineFormName(e.target.value)}
                         placeholder="Ex: Meta Ads Padrão, SEO Mensal"
                         required
-                        style={{
-                          width: '100%',
-                          background: '#040711',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          borderRadius: '8px',
-                          padding: '8px 12px',
-                          color: 'var(--white)',
-                          fontSize: '0.84rem',
-                        }}
+                        className="gfb-input"
                       />
-                    </div>
+                    </Field>
 
-                    <div>
-                      <label htmlFor="taskroutin-2" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                        Descrição
-                      </label>
+                    <Field label="Descrição">
                       <input id="taskroutin-2"
                         type="text"
                         value={routineFormDesc}
                         onChange={(e) => setRoutineFormDesc(e.target.value)}
                         placeholder="Ex: Gestão semanal de tráfego pago e relatórios"
-                        style={{
-                          width: '100%',
-                          background: '#040711',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          borderRadius: '8px',
-                          padding: '8px 12px',
-                          color: 'var(--white)',
-                          fontSize: '0.84rem',
-                        }}
+                        className="gfb-input"
                       />
-                    </div>
+                    </Field>
                   </div>
 
                   {/* Template Tasks in Routine */}
                   <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '14px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
+                      <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>
                         Tarefas-Modelo da Rotina ({routineTemplates.length})
                       </span>
-                      <button
+                      <Button
                         type="button"
                         onClick={handleAddTemplate}
-                        className="btn btn-secondary"
-                        style={{ fontSize: '0.76rem', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        size="sm"
+                        style={{ display: 'flex' }}
                       >
-                        <Plus size={13} />
+                        <Plus size={14} />
                         <span>Adicionar Tarefa-Modelo</span>
-                      </button>
+                      </Button>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                       {routineTemplates.map((tpl, idx) => (
                         <div
                           key={tpl.id || idx}
                           style={{
                             background: 'rgba(255, 255, 255, 0.02)',
                             border: '1px solid rgba(255, 255, 255, 0.08)',
-                            borderRadius: '10px',
+                            borderRadius: 'var(--radius-md)',
                             padding: '14px',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '10px',
+                            gap: 'var(--space-3)',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--accent-blue)' }}>
+                            <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, color: 'var(--accent-blue)' }}>
                               #{idx + 1} Modelo
                             </span>
                             {routineTemplates.length > 1 && (
@@ -697,45 +649,23 @@ export function TaskRoutinesModal({
                             )}
                           </div>
 
-                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '8px' }}>
-                            <div>
-                              <label htmlFor="taskroutin-3" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Título da Tarefa
-                              </label>
+                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 'var(--space-2)' }}>
+                            <Field label="Título da Tarefa">
                               <input id="taskroutin-3"
                                 type="text"
                                 value={tpl.title}
                                 onChange={(e) => handleUpdateTemplate(idx, { title: e.target.value })}
                                 placeholder="Ex: Check diário de campanhas"
                                 required
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 10px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               />
-                            </div>
+                            </Field>
 
-                            <div>
-                              <label htmlFor="taskroutin-4" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Área
-                              </label>
+                            <Field label="Área">
                               <select id="taskroutin-4"
                                 value={tpl.area}
                                 onChange={(e) => handleUpdateTemplate(idx, { area: e.target.value as TaskArea })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 {Object.entries(AREA_CONFIG).map(([k, conf]) => (
                                   <option key={k} value={k}>
@@ -743,24 +673,13 @@ export function TaskRoutinesModal({
                                   </option>
                                 ))}
                               </select>
-                            </div>
+                            </Field>
 
-                            <div>
-                              <label htmlFor="taskroutin-5" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Prioridade
-                              </label>
+                            <Field label="Prioridade">
                               <select id="taskroutin-5"
                                 value={tpl.priority}
                                 onChange={(e) => handleUpdateTemplate(idx, { priority: e.target.value as TaskPriority })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 {Object.entries(PRIORITY_CONFIG).map(([k, conf]) => (
                                   <option key={k} value={k}>
@@ -768,15 +687,12 @@ export function TaskRoutinesModal({
                                   </option>
                                 ))}
                               </select>
-                            </div>
+                            </Field>
                           </div>
 
                           {/* Recurrence frequency & day */}
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                            <div>
-                              <label htmlFor="taskroutin-6" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Frequência
-                              </label>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-2)' }}>
+                            <Field label="Frequência">
                               <select id="taskroutin-6"
                                 value={tpl.frequency}
                                 onChange={(e) =>
@@ -784,39 +700,20 @@ export function TaskRoutinesModal({
                                     frequency: e.target.value as TaskRecurrenceFrequency,
                                   })
                                 }
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 <option value="WEEKLY">Toda semana</option>
                                 <option value="BIWEEKLY">A cada 15 dias</option>
                                 <option value="MONTHLY">Todo mês</option>
                               </select>
-                            </div>
+                            </Field>
 
                             {tpl.frequency !== 'MONTHLY' ? (
-                              <div>
-                                <label htmlFor="taskroutin-7" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                  Dia da Semana
-                                </label>
+                              <Field label="Dia da Semana">
                                 <select id="taskroutin-7"
                                   value={tpl.weekday !== undefined ? tpl.weekday : 1}
                                   onChange={(e) => handleUpdateTemplate(idx, { weekday: Number(e.target.value) })}
-                                  style={{
-                                    width: '100%',
-                                    background: '#040711',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderRadius: '6px',
-                                    padding: '6px 8px',
-                                    color: 'var(--white)',
-                                    fontSize: '0.8rem',
-                                  }}
+                                  className="gfb-input"
                                 >
                                   {weekdays.map((w) => (
                                     <option key={w.val} value={w.val}>
@@ -824,12 +721,9 @@ export function TaskRoutinesModal({
                                     </option>
                                   ))}
                                 </select>
-                              </div>
+                              </Field>
                             ) : (
-                              <div>
-                                <label htmlFor="taskroutin-8" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                  Dia do Mês (1-31)
-                                </label>
+                              <Field label="Dia do Mês (1-31)">
                                 <input id="taskroutin-8"
                                   type="number"
                                   min={1}
@@ -838,73 +732,36 @@ export function TaskRoutinesModal({
                                   onChange={(e) =>
                                     handleUpdateTemplate(idx, { dayOfMonth: Math.max(1, Math.min(31, Number(e.target.value))) })
                                   }
-                                  style={{
-                                    width: '100%',
-                                    background: '#040711',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderRadius: '6px',
-                                    padding: '6px 8px',
-                                    color: 'var(--white)',
-                                    fontSize: '0.8rem',
-                                  }}
+                                  className="gfb-input"
                                 />
-                              </div>
+                              </Field>
                             )}
 
-                            <div>
-                              <label htmlFor="taskroutin-9" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                                Visibilidade Padrão
-                              </label>
+                            <Field label="Visibilidade Padrão">
                               <select id="taskroutin-9"
                                 value={tpl.visibility}
                                 onChange={(e) => handleUpdateTemplate(idx, { visibility: e.target.value as any })}
-                                style={{
-                                  width: '100%',
-                                  background: '#040711',
-                                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                                  borderRadius: '6px',
-                                  padding: '6px 8px',
-                                  color: 'var(--white)',
-                                  fontSize: '0.8rem',
-                                }}
+                                className="gfb-input"
                               >
                                 <option value="INTERNAL">🔒 Interna</option>
                                 <option value="CLIENT">👥 Visível ao Cliente</option>
                               </select>
-                            </div>
+                            </Field>
                           </div>
 
                           {/* Descrição (vai para a tarefa gerada) */}
-                          <div>
-                            <label htmlFor="taskroutin-10" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}>
-                              Descrição da Tarefa (Markdown)
-                            </label>
+                          <Field label="Descrição da Tarefa (Markdown)">
                             <textarea id="taskroutin-10"
                               rows={2}
                               value={tpl.descriptionMarkdown || ''}
                               onChange={(e) => handleUpdateTemplate(idx, { descriptionMarkdown: e.target.value })}
                               placeholder="Instruções que aparecerão na tarefa gerada"
-                              style={{
-                                width: '100%',
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                                borderRadius: '6px',
-                                padding: '6px 10px',
-                                color: 'var(--white)',
-                                fontSize: '0.78rem',
-                                resize: 'vertical',
-                              }}
+                              className="gfb-input" style={{ resize: 'vertical' }}
                             />
-                          </div>
+                          </Field>
 
                           {/* Default checklists: um item por linha */}
-                          <div>
-                            <label
-                              htmlFor={`tpl-checklist-${tpl.id || idx}`}
-                              style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '3px' }}
-                            >
-                              Itens de Checklist Padrão (um por linha)
-                            </label>
+                          <Field label="Itens de Checklist Padrão (um por linha)">
                             <textarea
                               id={`tpl-checklist-${tpl.id || idx}`}
                               rows={3}
@@ -918,35 +775,24 @@ export function TaskRoutinesModal({
                                 setChecklistDrafts((prev) => ({ ...prev, [tpl.id]: value }));
                               }}
                               placeholder={'Ex:\nVerificar saldo\nAjustar lances\nChecar criativos'}
-                              style={{
-                                width: '100%',
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
-                                borderRadius: '6px',
-                                padding: '6px 10px',
-                                color: 'var(--white)',
-                                fontSize: '0.78rem',
-                                resize: 'vertical',
-                              }}
+                              className="gfb-input" style={{ resize: 'vertical' }}
                             />
-                          </div>
+                          </Field>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                    <button
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: '10px' }}>
+                    <Button
                       type="button"
                       onClick={() => setIsEditingRoutine(false)}
-                      className="btn btn-secondary"
-                      style={{ padding: '8px 16px' }}
                     >
                       Cancelar
-                    </button>
-                    <button type="submit" className="btn btn-primary" style={{ padding: '8px 20px', fontWeight: 800 }}>
+                    </Button>
+                    <Button type="submit" variant="primary">
                       Salvar Rotina
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -960,18 +806,18 @@ export function TaskRoutinesModal({
                 style={{
                   background: 'rgba(255, 255, 255, 0.03)',
                   border: '1px solid rgba(255, 255, 255, 0.08)',
-                  borderRadius: '12px',
-                  padding: '16px',
-                  marginBottom: '20px',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: 'var(--space-4)',
+                  marginBottom: 'var(--space-5)',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '14px',
+                  gap: 'var(--space-4)',
                 }}
               >
                 <div style={{ flex: 1 }}>
                   <label
                     htmlFor="routine-target-select"
-                    style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}
+                    className="gfb-field__label"
                   >
                     {allowAgencyTarget ? 'Selecione a Agência ou um Cliente:' : 'Selecione o Cliente para Gerenciar Rotinas:'}
                   </label>
@@ -979,17 +825,7 @@ export function TaskRoutinesModal({
                     id="routine-target-select"
                     value={selectedClientId}
                     onChange={(e) => setSelectedClientId(e.target.value)}
-                    style={{
-                      width: '100%',
-                      maxWidth: '360px',
-                      background: '#040711',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      color: 'var(--white)',
-                      fontSize: '0.88rem',
-                      fontWeight: 600,
-                    }}
+                    className="gfb-input" style={{ maxWidth: '360px', fontWeight: 600 }}
                   >
                     {allowAgencyTarget && <option value={AGENCY_TARGET}>Agência (interna)</option>}
                     {!allowAgencyTarget && clients.length === 0 && <option value="">Nenhum cliente disponível</option>}
@@ -1001,37 +837,36 @@ export function TaskRoutinesModal({
                   </select>
                 </div>
 
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', maxWidth: '300px' }}>
+                <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', maxWidth: '300px' }}>
                   Ao ligar uma rotina, a 1ª ocorrência das tarefas é gerada automaticamente com a data correta.
                 </div>
               </div>
 
               {selectedClientId === AGENCY_TARGET && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                   Rotinas da agência geram tarefas internas (sem cliente, visíveis só para a equipe).
                 </div>
               )}
               {subscriptionsError && (
-                <div role="alert" style={{ fontSize: '0.8rem', color: '#F87171', marginBottom: '12px' }}>
+                <div role="alert" style={{ fontSize: 'var(--fs-md)', color: '#F87171', marginBottom: 'var(--space-3)' }}>
                   {subscriptionsError}{' '}
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                    size="sm"
                     onClick={() => loadClientSubscriptions(selectedClientId)}
                   >
                     Tentar novamente
-                  </button>
+                  </Button>
                 </div>
               )}
               {subscriptionsLoading && (
-                <div role="status" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '12px' }}>
+                <div role="status" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: 'var(--space-3)' }}>
                   Carregando rotinas ativas…
                 </div>
               )}
 
               {/* Routines Grid for this client */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                 {routines.map((rtn) => {
                   const sub = clientSubscriptions.find((s) => s.routineId === rtn.id);
                   const isEnabled = Boolean(sub?.enabled);
@@ -1042,87 +877,70 @@ export function TaskRoutinesModal({
                       style={{
                         background: isEnabled ? 'rgba(56, 189, 248, 0.05)' : 'rgba(255, 255, 255, 0.02)',
                         border: `1px solid ${isEnabled ? 'rgba(56, 189, 248, 0.3)' : 'rgba(255, 255, 255, 0.06)'}`,
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-lg)',
                         padding: '18px',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         flexWrap: 'wrap',
-                        gap: '16px',
+                        gap: 'var(--space-4)',
                         transition: 'all 0.2s ease',
                       }}
                     >
                       <div style={{ flex: 1, minWidth: '240px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--white)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                          <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>
                             {rtn.name}
                           </span>
                           <span
                             style={{
-                              fontSize: '0.65rem',
+                              fontSize: 'var(--fs-xs)',
                               fontWeight: 800,
                               color: isEnabled ? '#34D399' : 'var(--text-dim)',
                               background: isEnabled ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)',
                               border: `1px solid ${isEnabled ? 'rgba(16, 185, 129, 0.3)' : 'rgba(255, 255, 255, 0.1)'}`,
                               padding: '2px 8px',
-                              borderRadius: '12px',
+                              borderRadius: 'var(--radius-lg)',
                             }}
                           >
                             {isEnabled ? '● ATIVA' : '○ INATIVA'}
                           </span>
                         </div>
                         {rtn.description && (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
                             {rtn.description}
                           </div>
                         )}
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '6px' }}>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '6px' }}>
                           {rtn.templates?.length || 0} tarefas-modelo incluídas
                         </div>
                       </div>
 
                       {/* Controls */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                         {isEnabled ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
                               Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Sem responsável'}</strong>
                             </span>
-                            <button
+                            <Button variant="danger"
                               onClick={() => handleToggleClientRoutine(rtn.id, true)}
                               disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
-                              className="btn btn-secondary"
-                              style={{
-                                color: '#F43F5E',
-                                borderColor: 'rgba(244, 63, 94, 0.3)',
-                                fontSize: '0.76rem',
-                                padding: '6px 12px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                              }}
+                              style={{ display: 'flex' }}
                             >
                               <ToggleRight size={16} />
                               <span>Desligar Rotina</span>
-                            </button>
+                            </Button>
                           </div>
                         ) : (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                          <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                             <span>Responsável:</span>
                             <select
                               value={activationAssignee[rtn.id] || ''}
                               onChange={(e) => {
                                 const value = e.target.value;
                                 setActivationAssignee((prev) => ({ ...prev, [rtn.id]: value }));
-                              }}
-                              style={{
-                                background: '#040711',
-                                border: '1px solid rgba(255, 255, 255, 0.12)',
-                                borderRadius: '6px',
-                                padding: '5px 8px',
-                                color: 'var(--white)',
-                                fontSize: '0.76rem',
                               }}
                             >
                               <option value="">Sem responsável</option>
@@ -1133,21 +951,15 @@ export function TaskRoutinesModal({
                               ))}
                             </select>
                           </label>
-                          <button
+                          <Button
                             onClick={() => handleToggleClientRoutine(rtn.id, false)}
                             disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
-                            className="btn btn-primary"
-                            style={{
-                              fontSize: '0.78rem',
-                              padding: '6px 14px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
+                            variant="primary"
+                            style={{ display: 'flex' }}
                           >
                             <ToggleLeft size={16} />
                             <span>{togglingRoutineId === rtn.id ? 'Ativando…' : 'Ativar Rotina'}</span>
-                          </button>
+                          </Button>
                           </div>
                         )}
                       </div>

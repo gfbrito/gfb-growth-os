@@ -65,9 +65,9 @@ function Body(p: { d: CriativoDetalheResponse }) {
   const fad = vida.fadiga;
 
   return (
-    <div className="o-stack" style={{ gap: 16 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-4)' }}>
       <div className="tf-det-top">
-        <div className="o-stack" style={{ gap: 8 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
           <div className="tf-det-media">
             {c.video ? (
               <video controls preload="metadata" src={c.video} poster={c.thumb ?? undefined} aria-label={`Vídeo do criativo: ${title}`}>
@@ -78,7 +78,7 @@ function Body(p: { d: CriativoDetalheResponse }) {
             )}
           </div>
           {isVideo && !c.video && <p className="o-xs o-muted" style={{ margin: 0 }}>O vídeo não está disponível agora (a Meta não forneceu o arquivo); mostramos a capa.</p>}
-          <div className="o-row" style={{ gap: 6 }}>
+          <div className="o-row" style={{ gap: 'var(--space-2)' }}>
             <span className="o-badge"><TipoIcon tipo={c.tipo} />{TIPO_LABEL[c.tipo]}</span>
             {c.dinamico && <DynamicBadge n={c.ativos_no_criativo} />}
             <span className={c.ativo ? 'o-badge o-badge--pos' : 'o-badge'}>{c.ativo ? 'Veiculando' : 'Parado'}</span>
@@ -93,7 +93,7 @@ function Body(p: { d: CriativoDetalheResponse }) {
             </p>
           )}
         </div>
-        <div className="o-stack" style={{ gap: 12 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-3)' }}>
           <div className="tf-tiles">
             <KpiCard label={r.label} tooltip={TIPS.resultados(r)} value={fmtCount(m.resultados)} />
             <KpiCard label={r.custo_label} tooltip={TIPS.custo(r)} value={money(m.custo)} />
@@ -107,7 +107,7 @@ function Body(p: { d: CriativoDetalheResponse }) {
             {m.roas !== null && <KpiCard label="ROAS" tooltip={TIPS.roas} value={fmtRoas(m.roas)} />}
           </div>
           {isVideo && (
-            <section aria-labelledby="tf-ret-title" className="o-stack" style={{ gap: 6 }}>
+            <section aria-labelledby="tf-ret-title" className="o-stack" style={{ gap: 'var(--space-2)' }}>
               <h3 id="tf-ret-title" className="o-card-title" style={{ margin: 0 }}>
                 Retenção <InfoTip label="Como a retenção é calculada?" text={TIPS.retencao} />
               </h3>
@@ -136,10 +136,10 @@ function Body(p: { d: CriativoDetalheResponse }) {
       <Card
         title={<>Vida do criativo <InfoTip label="Como a fadiga é avaliada?" text={TIPS.fadiga} /></>}
         subtitle="Desde o primeiro dia de veiculação, independente do período escolhido."
-        badge={<span style={{ marginLeft: 8 }}><FadigaBadge status={fad.status} motivo={fad.motivo} withTip={false} /></span>}
+        badge={<span style={{ marginLeft: 'var(--space-2)' }}><FadigaBadge status={fad.status} motivo={fad.motivo} withTip={false} /></span>}
       >
         <div className="o-stack">
-          <div className="o-row" style={{ gap: '6px 20px', alignItems: 'baseline' }}>
+          <div className="o-row" style={{ gap: 'var(--space-2) var(--space-5)', alignItems: 'baseline' }}>
             <span className="o-small">CTR no início (7 primeiros dias ativos): <b className="o-num">{fmtRate(fad.ctr_inicio)}</b></span>
             <span className="o-small">CTR recente (últimos 7 dias): <b className="o-num">{fmtRate(fad.ctr_recente)}</b></span>
             {fad.ctr_inicio !== null && fad.ctr_recente !== null && fad.ctr_inicio > 0 && (
@@ -197,7 +197,7 @@ function Body(p: { d: CriativoDetalheResponse }) {
               <tbody>
                 {[...d.anuncios].sort((a, b) => b.metricas.investimento - a.metricas.investimento).map((a) => (
                   <tr key={a.id}>
-                    <th scope="row" style={{ minWidth: 160, textTransform: 'none', letterSpacing: 'normal', fontSize: 12, fontWeight: 600, color: 'var(--o-text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a.nome}</th>
+                    <th scope="row" style={{ minWidth: 160, textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--o-text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a.nome}</th>
                     <td style={{ overflowWrap: 'anywhere' }}><div>{a.campanha}</div><div className="o-xs o-muted">{a.conjunto}</div></td>
                     <td><StatusPill status={a.status} /></td>
                     <td className="o-r o-num">{money(a.metricas.investimento)}</td>

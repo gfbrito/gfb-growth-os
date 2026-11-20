@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check } from 'lucide-react';
+import { User, Mail, Phone, Calendar, MapPin, Tag, Plus, Check, Flame, Settings } from 'lucide-react';
 import { Modal } from './organic/ui/Modal';
 import type { Lead } from '../types/crm';
+import { Button } from './ui/Button';
+import { Field } from './ui/Field';
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -183,7 +185,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
   return (
     <Modal open={isOpen} onClose={onClose} title={isEditing ? 'Editar Lead' : 'Novo Lead do CRM'} description={isEditing ? `Atualizando informações de ${lead?.name}` : 'Cadastre um novo contato na esteira de qualificação e vendas'} size="xl">
-        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           {errorMessage && (
             <div
               role="alert"
@@ -193,8 +195,8 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                 border: '1px solid rgba(239, 68, 68, 0.3)',
                 color: '#f87171',
                 padding: '10px 14px',
-                borderRadius: '8px',
-                fontSize: '0.82rem',
+                borderRadius: 'var(--radius-md)',
+                fontSize: 'var(--fs-md)',
               }}
             >
               {errorMessage}
@@ -203,133 +205,67 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 1: Dados Principais */}
           <div>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <User size={15} /> Dados Principais
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <User size={16} /> Dados Principais
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-              <div>
-                <label htmlFor="leadformmo-1" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Nome Completo *
-                </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
+              <Field label="Nome Completo *">
                 <input id="leadformmo-1"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex: Dra. Camila Ribeiro"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-2" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  E-mail Principal *
-                </label>
+              <Field label="E-mail Principal *">
                 <input id="leadformmo-2"
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="camila@exemplo.com"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-3" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  WhatsApp E.164 *
-                </label>
+              <Field label="WhatsApp E.164 *">
                 <input id="leadformmo-3"
                   type="text"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+55 11 98765-4321"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-4" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  CPF
-                </label>
+              <Field label="CPF">
                 <input id="leadformmo-4"
                   type="text"
                   value={cpf}
                   onChange={(e) => setCpf(e.target.value)}
                   placeholder="000.000.000-00"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-5" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Data de Nascimento (YYYY-MM-DD)
-                </label>
+              <Field label="Data de Nascimento (YYYY-MM-DD)">
                 <input id="leadformmo-5"
                   type="date"
                   value={birthDate}
                   onChange={(e) => setBirthDate(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-6" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Origem do Contato
-                </label>
+              <Field label="Origem do Contato">
                 <select id="leadformmo-6"
                   value={origin}
                   onChange={(e) => setOrigin(e.target.value as any)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 >
                   <option value="MANUAL">Manual / Balcão</option>
                   <option value="ADS">Anúncios (Meta / Google)</option>
@@ -337,45 +273,36 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                   <option value="INDICATION">Indicação</option>
                   <option value="IMPORT">Importação CSV</option>
                 </select>
-              </div>
+              </Field>
             </div>
 
             {/* E-mails Secundários */}
-            <div style={{ marginTop: '12px' }}>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: 'var(--space-1)' }}>
                 E-mails Secundários
               </label>
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
                 <input
                   type="email"
                   value={secEmailInput}
                   onChange={(e) => setSecEmailInput(e.target.value)}
                   placeholder="Adicionar e-mail alternativo..."
-                  style={{
-                    flex: 1,
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  style={{ flex: 1 }}
                 />
-                <button
+                <Button
                   type="button"
                   onClick={handleAddSecondaryEmail}
-                  className="btn btn-secondary"
-                  style={{ padding: '0 12px', fontSize: '0.75rem' }}
+                  size="sm"
                 >
                   <Plus size={14} /> Adicionar
-                </button>
+                </Button>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {secondaryEmails.map((em) => (
                   <span
                     key={em}
                     className="badge badge-cyan"
-                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)' }}
                   >
                     {em}
                     <button
@@ -393,59 +320,37 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 2: Temperatura & Qualificação */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-green)', marginBottom: '12px' }}>
-              🔥 Temperatura & Estágio no Funil
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-green)', marginBottom: 'var(--space-3)' }}>
+              <Flame size={16} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Temperatura & Estágio no Funil
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-              <div>
-                <label htmlFor="leadformmo-7" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Temperatura
-                </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
+              <Field label="Temperatura">
                 <select id="leadformmo-7"
                   value={temperature}
                   onChange={(e) => setTemperature(e.target.value as any)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 >
                   <option value="HOT">🔥 Quente</option>
                   <option value="WARM">⚡ Morno</option>
                   <option value="COLD">❄️ Frio</option>
                   <option value="INACTIVE">Inativo</option>
                 </select>
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-8" style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Estágio
-                </label>
+              <Field label="Estágio">
                 <select id="leadformmo-8"
                   value={stage}
                   onChange={(e) => setStage(e.target.value as any)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.85rem',
-                  }}
+                  className="gfb-input"
                 >
                   <option value="LEAD">Lead</option>
                   <option value="BUYER">Comprador</option>
                   <option value="RECURRING">Recorrente</option>
                   <option value="VIP">VIP</option>
                 </select>
-              </div>
+              </Field>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-5)' }}>
                 <input
                   type="checkbox"
                   id="optout"
@@ -453,7 +358,7 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                   onChange={(e) => setWhatsappOptOut(e.target.checked)}
                   style={{ width: '16px', height: '16px', accentColor: 'var(--accent-rose)' }}
                 />
-                <label htmlFor="optout" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <label htmlFor="optout" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', cursor: 'pointer' }}>
                   Solicitou Opt-out do WhatsApp (Não enviar disparos)
                 </label>
               </div>
@@ -461,10 +366,10 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
             {/* Tags */}
             <div style={{ marginTop: '14px' }}>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+              <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', display: 'block', marginBottom: 'var(--space-1)' }}>
                 Tags de Segmentação
               </label>
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
                 <input
                   type="text"
                   value={tagInput}
@@ -476,31 +381,22 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                     }
                   }}
                   placeholder="Digite uma tag e pressione Adicionar..."
-                  style={{
-                    flex: 1,
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 12px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  style={{ flex: 1 }}
                 />
-                <button
+                <Button
                   type="button"
                   onClick={handleAddTag}
-                  className="btn btn-secondary"
-                  style={{ padding: '0 12px', fontSize: '0.75rem' }}
+                  size="sm"
                 >
                   <Plus size={14} /> Tag
-                </button>
+                </Button>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                 {tags.map((t) => (
                   <span
                     key={t}
                     className="badge badge-green"
-                    style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', fontSize: 'var(--fs-xs)' }}
                   >
                     #{t}
                     <button
@@ -518,33 +414,22 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
 
           {/* Section 3: Endereço */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-purple)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <MapPin size={15} /> Endereço Completo
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-purple)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <MapPin size={16} /> Endereço Completo
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-              <div>
-                <label htmlFor="leadformmo-9" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  CEP
-                </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
+              <Field label="CEP">
                 <input id="leadformmo-9"
                   type="text"
                   value={zipCode}
                   onChange={(e) => setZipCode(e.target.value)}
                   placeholder="00000-000"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
               <div style={{ gridColumn: 'span 2' }}>
-                <label htmlFor="leadformmo-10" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
+                <label htmlFor="leadformmo-10" className="gfb-field__label">
                   Logradouro / Rua
                 </label>
                 <input id="leadformmo-10"
@@ -552,219 +437,123 @@ export function LeadFormModal({ isOpen, onClose, onSave, lead, clientId = '' }: 
                   value={street}
                   onChange={(e) => setStreet(e.target.value)}
                   placeholder="Av. Paulista"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
               </div>
 
-              <div>
-                <label htmlFor="leadformmo-11" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Número
-                </label>
+              <Field label="Número">
                 <input id="leadformmo-11"
                   type="text"
                   value={number}
                   onChange={(e) => setNumber(e.target.value)}
                   placeholder="1000"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-12" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Complemento
-                </label>
+              <Field label="Complemento">
                 <input id="leadformmo-12"
                   type="text"
                   value={complement}
                   onChange={(e) => setComplement(e.target.value)}
                   placeholder="Apto 42"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-13" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Bairro
-                </label>
+              <Field label="Bairro">
                 <input id="leadformmo-13"
                   type="text"
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
                   placeholder="Bela Vista"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-14" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Cidade
-                </label>
+              <Field label="Cidade">
                 <input id="leadformmo-14"
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="São Paulo"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-15" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  UF (Estado 2 Letras)
-                </label>
+              <Field label="UF (Estado 2 Letras)">
                 <input id="leadformmo-15"
                   type="text"
                   maxLength={2}
                   value={state}
                   onChange={(e) => setState(e.target.value.toUpperCase())}
                   placeholder="SP"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
             </div>
           </div>
 
           {/* Section 4: Campos Customizados */}
           <div style={{ paddingTop: '14px', borderTop: '1px solid var(--border-subtle)' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-amber)', marginBottom: '12px' }}>
-              ⚙️ Campos Customizados
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--accent-amber)', marginBottom: 'var(--space-3)' }}>
+              <Settings size={16} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Campos Customizados
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-              <div>
-                <label htmlFor="leadformmo-16" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Instagram (@)
-                </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
+              <Field label="Instagram (@)">
                 <input id="leadformmo-16"
                   type="text"
                   value={instagram}
                   onChange={(e) => setInstagram(e.target.value)}
                   placeholder="@perfil"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-17" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Especialidade / Nicho
-                </label>
+              <Field label="Especialidade / Nicho">
                 <input id="leadformmo-17"
                   type="text"
                   value={nicho}
                   onChange={(e) => setNicho(e.target.value)}
                   placeholder="Ex: Acupuntura Estética"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="leadformmo-18" style={{ fontSize: '0.72rem', color: 'var(--text-dim)', display: 'block', marginBottom: '4px' }}>
-                  Faturamento Estimado
-                </label>
+              <Field label="Faturamento Estimado">
                 <input id="leadformmo-18"
                   type="text"
                   value={faturamento}
                   onChange={(e) => setFaturamento(e.target.value)}
                   placeholder="Ex: R$ 10k - 20k/mês"
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '8px',
-                    padding: '6px 10px',
-                    color: 'var(--white)',
-                    fontSize: '0.8rem',
-                  }}
+                  className="gfb-input"
                 />
-              </div>
+              </Field>
             </div>
           </div>
 
           {/* Action buttons */}
           <div
             style={{
-              paddingTop: '16px',
+              paddingTop: 'var(--space-4)',
               borderTop: '1px solid var(--border-subtle)',
               display: 'flex',
               justifyContent: 'flex-end',
-              gap: '10px',
+              gap: 'var(--space-3)',
             }}
           >
-            <button type="button" onClick={onClose} className="btn btn-secondary" style={{ padding: '8px 18px', fontSize: '0.85rem' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={isSaving}
-              className="btn btn-primary"
-              style={{ padding: '8px 24px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              variant="primary"
+              style={{ display: 'flex' }}
             >
               <Check size={16} />
               {isSaving ? 'Salvando...' : isEditing ? 'Atualizar Lead' : 'Cadastrar Lead'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

@@ -10,7 +10,7 @@ export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean;
   if (direcao === 'none') {
     return (
       <span className="o-var o-var--none">
-        <Minus size={12} aria-hidden="true" />
+        <Minus size={14} aria-hidden="true" />
         {texto}
         {p.motivo && <span className="o-var-cmp" style={{ whiteSpace: 'normal' }} title={p.motivo}>: {p.motivo}</span>}
       </span>
@@ -25,7 +25,7 @@ export function VarTag(p: { variacao: Variacao | null; positiveIsGood?: boolean;
   const dirWord = direcao === 'up' ? 'aumento' : direcao === 'down' ? 'queda' : 'estável';
   return (
     <span className={`o-var o-var--${tone}`}>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span className="o-sr-only">{dirWord}: </span>
       <span className="o-num">{texto}</span>
       {p.comparadoCom && <span className="o-var-cmp">vs {p.comparadoCom}</span>}

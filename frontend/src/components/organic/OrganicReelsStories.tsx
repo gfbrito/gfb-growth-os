@@ -31,8 +31,8 @@ function LinkInstagram({ url }: { url: string | null }) {
   if (!href) return <span className="o-muted">{DASH}</span>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" aria-label="Ver no Instagram (abre em nova aba)"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--o-info)' }}>
-      <ExternalLink size={13} aria-hidden="true" /> Ver
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', color: 'var(--o-info)' }}>
+      <ExternalLink size={14} aria-hidden="true" /> Ver
     </a>
   );
 }
@@ -60,7 +60,7 @@ export function ScrollTable({ label, children }: { label: string; children: Reac
   return (
     <div style={{ width: 0, minWidth: '100%' }}>
       {overflow && (
-        <p className="o-muted" style={{ margin: '0 0 6px', fontSize: 'var(--o-fs-xs)' }}>
+        <p className="o-muted" style={{ margin: '0 0 6px', fontSize: 'var(--fs-xs)' }}>
           Deslize a tabela para o lado para ver todas as colunas →
         </p>
       )}
@@ -89,14 +89,14 @@ export function ScrollTable({ label, children }: { label: string; children: Reac
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div style={{ minWidth: 0 }}>
-      <dt style={{ fontSize: 'var(--o-fs-xs)', color: 'var(--o-text-2)' }}>{label}</dt>
-      <dd style={{ margin: 0, fontSize: 'var(--o-fs-md)', color: 'var(--o-text)', fontWeight: 600 }}>{value}</dd>
+      <dt style={{ fontSize: 'var(--fs-xs)', color: 'var(--o-text-2)' }}>{label}</dt>
+      <dd style={{ margin: 0, fontSize: 'var(--fs-md)', color: 'var(--o-text)', fontWeight: 600 }}>{value}</dd>
     </div>
   );
 }
 
-const METRIC_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 120px), 1fr))', gap: '8px 12px', margin: '8px 0 0' } as const;
-const ROW_ITEM = { borderTop: '1px solid var(--o-border)', padding: '12px 0', minWidth: 0 } as const;
+const METRIC_GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 120px), 1fr))', gap: 'var(--space-2) var(--space-3)', margin: 'var(--space-2) 0 0' } as const;
+const ROW_ITEM = { borderTop: '1px solid var(--o-border)', padding: 'var(--space-3) 0', minWidth: 0 } as const;
 
 /* ================================ Reels ================================ */
 
@@ -156,7 +156,7 @@ export function OrganicReels() {
               subtitle="A Meta não informa a duração dos vídeos nem a taxa de pulo pela API."
               actions={
                 <button type="button" className="o-btn o-btn--ghost" onClick={exportar}>
-                  <Download size={13} aria-hidden="true" /> Exportar CSV
+                  <Download size={14} aria-hidden="true" /> Exportar CSV
                 </button>
               }
             >
@@ -224,7 +224,7 @@ function StoriesBody({
   );
 
   const meta = (
-    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-sm)' }}>
+    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
       {d.historicoDesde ? `Histórico desde ${fmtDateBR(d.historicoDesde)}` : 'Sem histórico de stories guardado'}
       {d.ultimaColeta ? ` · Atualizado ${fmtRelative(d.ultimaColeta)}` : ''}
       {` · ${fmtInt(d.total)} ${d.total === 1 ? 'story' : 'stories'} no período, ${fmtInt(d.comMetricas)} com métricas`}
@@ -254,12 +254,12 @@ function StoriesBody({
         {opcoes.length <= 7 ? (
           <ChipGroup<string> ariaLabel="Dia da sequência de stories" value={seq.data} onChange={setDiaSel} options={opcoes} size="sm" />
         ) : (
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
             Dia
             <select
               value={seq.data}
               onChange={(e) => setDiaSel(e.target.value)}
-              style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: '4px 8px' }}
+              style={{ minHeight: 36, background: 'var(--o-card-inset)', color: 'var(--o-text)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-btn)', padding: 'var(--space-1) var(--space-2)' }}
             >
               {opcoes.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
@@ -286,7 +286,7 @@ function StoriesBody({
       <Card title="Stories do dia" subtitle={`Saídas: ${saidaTooltip}`}>
         <StoriesList stories={seq.stories} />
         {seq.stories.some((s) => !s.metricasFinais) && (
-          <p className="o-muted" style={{ margin: '8px 0 0', fontSize: 'var(--o-fs-sm)' }}>
+          <p className="o-muted" style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-sm)' }}>
             "Parcial": story ainda no ar ou coletado antes de 24 h; os números podem mudar.
           </p>
         )}
@@ -304,13 +304,13 @@ function ReelsList({ reels }: { reels: ReelDTO[] }) {
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Reels do período">
           {reels.map((x) => (
             <li key={x.id} style={ROW_ITEM}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
+              <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start', minWidth: 0 }}>
                 <PostThumb src={x.thumbnailUrl} alt="" size={48} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={x.legenda}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--o-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={x.legenda}>
                     {x.legenda || 'Sem legenda'}
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--o-fs-xs)', color: 'var(--o-text-2)', marginTop: 2 }}>
+                  <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-xs)', color: 'var(--o-text-2)', marginTop: 2 }}>
                     <span>{fmtDateTimeBRT(x.timestamp)}</span>
                     {x.maturando && <PartialBadge tone="info">Em maturação</PartialBadge>}
                     <LinkInstagram url={x.permalink} />
@@ -348,10 +348,10 @@ function ReelsList({ reels }: { reels: ReelDTO[] }) {
               {reels.map((x) => (
                 <tr key={x.id}>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 160 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 160 }}>
                       <PostThumb src={x.thumbnailUrl} alt="" size={40} />
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }} title={x.legenda}>
+                        <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--o-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 200 }} title={x.legenda}>
                           {x.legenda || 'Sem legenda'}
                         </div>
                         {x.maturando && <PartialBadge tone="info">Em maturação</PartialBadge>}
@@ -385,15 +385,15 @@ function StoriesList({ stories }: { stories: StoryDTO[] }) {
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Stories do dia">
           {stories.map((s) => (
             <li key={s.id} style={ROW_ITEM}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+              <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
                 <strong style={{ color: 'var(--o-text)' }}>#{s.ordem}</strong>
                 <PostThumb src={s.thumbnailUrl} alt="" size={32} />
-                <span style={{ color: 'var(--o-text-2)', fontSize: 'var(--o-fs-sm)' }}>{s.horaBRT}</span>
+                <span style={{ color: 'var(--o-text-2)', fontSize: 'var(--fs-sm)' }}>{s.horaBRT}</span>
                 {!s.metricasFinais && <PartialBadge tone="warn">Parcial</PartialBadge>}
                 <LinkInstagram url={s.permalink} />
               </div>
               {s.menosDe5 ? (
-                <p className="o-muted" style={{ margin: '6px 0 0', fontSize: 'var(--o-fs-sm)' }}>Menos de 5 visualizações: a Meta não informa</p>
+                <p className="o-muted" style={{ margin: '6px 0 0', fontSize: 'var(--fs-sm)' }}>Menos de 5 visualizações: a Meta não informa</p>
               ) : (
                 <dl style={METRIC_GRID}>
                   <Metric label="Contas alcançadas" value={fmtInt(s.reach)} />
@@ -434,7 +434,7 @@ function StoriesList({ stories }: { stories: StoryDTO[] }) {
                 return (
                   <tr key={s.id}>
                     <th scope="row" style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         <span style={{ color: 'var(--o-text)' }}>#{s.ordem}</span>
                         <PostThumb src={s.thumbnailUrl} alt="" size={32} />
                         <span style={{ fontWeight: 400 }}>{s.horaBRT}</span>
@@ -456,7 +456,7 @@ function StoriesList({ stories }: { stories: StoryDTO[] }) {
                       </>
                     )}
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', whiteSpace: 'nowrap' }}>
                         {!s.metricasFinais && <PartialBadge tone="warn">Parcial</PartialBadge>}
                         <LinkInstagram url={s.permalink} />
                       </div>

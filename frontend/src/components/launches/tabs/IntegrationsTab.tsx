@@ -21,6 +21,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
 
 interface IntegrationsTabProps {
   launch: Launch;
@@ -92,139 +93,138 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* Tracking Tags Card (Meta Pixel & GTM) */}
-      <div className="glass-panel" style={{ padding: '24px' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-6)' }}>
         <div style={{ marginBottom: '18px' }}>
-          <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Globe size={18} color="var(--accent-cyan)" />
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <Globe size={20} color="var(--accent-cyan)" />
             Rastreamento de Tráfego no Link Público (/l/{launch.slug})
           </h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
             Os scripts configurados aqui são injetados automaticamente na tela intermediária antes do redirecionamento ao WhatsApp, disparando eventos nativos de PageView e Lead.
           </p>
         </div>
 
-        <form onSubmit={handleSaveTracking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', alignItems: 'flex-end' }}>
+        <form onSubmit={handleSaveTracking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 'var(--space-4)', alignItems: 'flex-end' }}>
           <div>
-            <label htmlFor="integratio-1" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-1" className="gfb-field__label">
               Meta Pixel ID
             </label>
             <input id="integratio-1"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: 123456789012345"
               value={pixelId}
               onChange={(e) => setPixelId(e.target.value)}
             />
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
               Dispara <code>fbq(&apos;track&apos;, &apos;PageView&apos;)</code> e <code>fbq(&apos;track&apos;, &apos;Lead&apos;)</code>
             </span>
           </div>
 
           <div>
-            <label htmlFor="integratio-2" style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
+            <label htmlFor="integratio-2" className="gfb-field__label">
               Google Tag Manager Container ID
             </label>
             <input id="integratio-2"
               type="text"
-              className="input-field"
+              className="gfb-input"
               placeholder="Ex: GTM-XXXXXX"
               value={gtmId}
               onChange={(e) => setGtmId(e.target.value)}
             />
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '2px', display: 'block' }}>
               Injeta contêiner global do GTM para GA4 / Ads
             </span>
           </div>
 
           <div>
-            <button
+            <Button
               type="submit"
               disabled={savingTracking}
-              className="btn btn-primary"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '38px', fontSize: '0.84rem' }}
+              variant="primary"
+              style={{ display: 'flex', height: '38px' }}
             >
               {trackingSuccess ? <CheckCircle2 size={16} /> : <Save size={16} />}
               {savingTracking ? 'Salvando...' : trackingSuccess ? 'Salvo!' : 'Salvar Rastreamento'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>
 
       {/* Outgoing Webhooks Section */}
-      <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Radio size={18} color="var(--accent-green)" />
+            <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Radio size={20} color="var(--accent-green)" />
               Webhooks de Saída (Notificações em Tempo Real)
             </h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
               Notifique ferramentas externas (n8n, Make, Zapier, Webhooks personalizados) a cada novo lead ou saída de grupo.
             </p>
           </div>
 
-          <button
+          <Button
             onClick={() => setIsModalOpen(true)}
             disabled={!canManage}
             title={canManage ? undefined : `Criar webhooks de saída: ${ATTENDANT_HINT}`}
-            className="btn btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
+            variant="primary"
+            style={{ display: 'flex' }}
           >
             <Plus size={14} /> Novo Webhook
-          </button>
+          </Button>
         </div>
 
         {/* Webhooks List */}
         {loadingWebhooks ? (
-          <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)' }}>Carregando webhooks...</div>
+          <div style={{ padding: 'var(--space-5) 0', textAlign: 'center', color: 'var(--text-dim)' }}>Carregando webhooks...</div>
         ) : webhooks.length === 0 ? (
-          <div style={{ padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+          <div style={{ padding: 'var(--space-6)', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--fs-md)' }}>
             Nenhum webhook configurado para este lançamento.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             {webhooks.map((wh) => (
               <div
                 key={wh.id}
                 style={{
                   background: 'rgba(0,0,0,0.25)',
                   border: '1px solid var(--border-subtle)',
-                  borderRadius: '10px',
+                  borderRadius: 'var(--radius-md)',
                   padding: '14px 18px',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: '12px',
+                  gap: 'var(--space-3)',
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--white)' }}>{wh.name}</span>
-                    <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: '0.68rem' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
-                    {wh.secretLast4 && <span style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                    <span style={{ fontWeight: 700, fontSize: 'var(--fs-lg)', color: 'var(--white)' }}>{wh.name}</span>
+                    <span className={wh.isActive ? 'badge badge-green' : 'badge badge-gray'} style={{ fontSize: 'var(--fs-xs)' }}>{wh.isActive ? 'Ativo' : 'Inativo'}</span>
+                    {wh.secretLast4 && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>segredo …{wh.secretLast4}</span>}
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--accent-cyan)', marginTop: '2px' }}>
+                  <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', marginTop: '2px' }}>
                     <code>{wh.url}</code>
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
                     Eventos: {(wh.events || []).join(', ')}
                   </div>
                 </div>
 
                 <div>
-                  <button
+                  <Button
                     onClick={() => handleTestWebhook(wh.id)}
                     disabled={testingId === wh.id || !canManage}
                     title={canManage ? undefined : `Testar webhooks: ${ATTENDANT_HINT}`}
-                    className="btn btn-secondary"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', padding: '6px 12px' }}
+                    style={{ display: 'flex' }}
                   >
-                    <Play size={13} />
+                    <Play size={14} />
                     {testingId === wh.id ? 'Disparando...' : 'Testar Envio'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -233,12 +233,12 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
 
         {/* Deliveries History */}
         {recentDeliveries.length > 0 && (
-          <div style={{ marginTop: '12px' }}>
-            <h4 style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--white)', marginBottom: '8px' }}>
+          <div style={{ marginTop: 'var(--space-3)' }}>
+            <h4 style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>
               Histórico de Entregas Recentes
             </h4>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', fontSize: '0.75rem', borderCollapse: 'collapse' }}>
+              <table style={{ width: '100%', fontSize: 'var(--fs-sm)', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
                     <th scope="col" style={{ padding: '6px 8px' }}>Evento</th>
@@ -250,16 +250,16 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
                 <tbody>
                   {recentDeliveries.slice(0, 5).map((del) => (
                     <tr key={del.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                      <td style={{ padding: '8px', color: 'var(--accent-cyan)', fontWeight: 600 }}>{del.event}</td>
-                      <td style={{ padding: '8px' }}>
-                        <span className={del.ok ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: '0.65rem' }}>
+                      <td style={{ padding: 'var(--space-2)', color: 'var(--accent-cyan)', fontWeight: 600 }}>{del.event}</td>
+                      <td style={{ padding: 'var(--space-2)' }}>
+                        <span className={del.ok ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: 'var(--fs-xs)' }}>
                           {del.ok ? 'entregue' : 'falhou'}
                         </span>
                       </td>
-                      <td style={{ padding: '8px', color: 'var(--text-dim)' }}>
+                      <td style={{ padding: 'var(--space-2)', color: 'var(--text-dim)' }}>
                         {new Date(del.occurredAt).toLocaleTimeString('pt-BR')}
                       </td>
-                      <td style={{ padding: '8px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                      <td style={{ padding: 'var(--space-2)', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                         {JSON.stringify(del.payload)}
                       </td>
                     </tr>

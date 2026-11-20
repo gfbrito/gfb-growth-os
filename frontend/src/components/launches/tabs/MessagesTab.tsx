@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../../ui/Toast';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 interface MessagesTabProps {
   launch: Launch;
@@ -63,17 +64,17 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
   const getTypeIcon = (type: LaunchMessage['type']) => {
     switch (type) {
-      case 'TEXT': return <FileText size={15} color="var(--accent-cyan)" />;
-      case 'IMAGE': return <ImageIcon size={15} color="var(--accent-green)" />;
-      case 'VIDEO': return <VideoIcon size={15} color="var(--accent-purple)" />;
-      case 'AUDIO': return <Mic size={15} color="var(--accent-amber)" />;
-      case 'DOCUMENT': return <FileCheck size={15} color="var(--accent-cyan)" />;
-      case 'POLL': return <BarChart2 size={15} color="var(--accent-rose)" />;
+      case 'TEXT': return <FileText size={16} color="var(--accent-cyan)" />;
+      case 'IMAGE': return <ImageIcon size={16} color="var(--accent-green)" />;
+      case 'VIDEO': return <VideoIcon size={16} color="var(--accent-purple)" />;
+      case 'AUDIO': return <Mic size={16} color="var(--accent-amber)" />;
+      case 'DOCUMENT': return <FileCheck size={16} color="var(--accent-cyan)" />;
+      case 'POLL': return <BarChart2 size={16} color="var(--accent-rose)" />;
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Header */}
       <div
         className="glass-panel"
@@ -83,28 +84,28 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '14px',
+          gap: 'var(--space-4)',
         }}
       >
         <div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--white)' }}>Mensagens para os Grupos</h3>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
+          <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Mensagens para os Grupos</h3>
+          <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>
             Envios em massa e agendamentos com intervalo anti-ban SendGate ({messages.length} mensagens no histórico).
           </p>
         </div>
 
-        <button
+        <Button
           onClick={() => setIsModalOpen(true)}
-          className="btn btn-primary"
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
+          variant="primary"
+          style={{ display: 'flex' }}
         >
-          <Plus size={15} /> Nova Mensagem para os Grupos
-        </button>
+          <Plus size={16} /> Nova Mensagem para os Grupos
+        </Button>
       </div>
 
       {/* Messages List */}
       {loading ? (
-        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
           Carregando histórico de mensagens...
         </div>
       ) : messages.length === 0 ? (
@@ -112,7 +113,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           Nenhuma mensagem disparada ou agendada para os grupos deste lançamento.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {messages.map((msg) => {
             const isSent = msg.status === 'SENT';
             const isScheduled = msg.status === 'SCHEDULED';
@@ -125,20 +126,20 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                 key={msg.id}
                 className="glass-panel"
                 style={{
-                  padding: '16px 20px',
+                  padding: 'var(--space-4) var(--space-5)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: '14px',
+                  gap: 'var(--space-4)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', flex: 1, minWidth: '260px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', flex: 1, minWidth: '260px' }}>
                   <div
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(255,255,255,0.05)',
                       display: 'flex',
                       alignItems: 'center',
@@ -150,11 +151,11 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                   </div>
 
                   <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span className={st.className} style={{ fontSize: '0.68rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)' }}>
+                      <span className={st.className} style={{ fontSize: 'var(--fs-xs)' }}>
                         {st.label}
                       </span>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                         {msg.targetType === 'SELECTED_GROUPS'
                           ? `${(msg.selectedGroupIds || []).length} grupo(s)`
                           : `Todos os grupos (${groups.length})`}
@@ -162,40 +163,40 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.4, maxHeight: '60px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: 'var(--fs-base)', color: '#e2e8f0', lineHeight: 1.4, maxHeight: '60px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {msg.content || msg.caption || `[Arquivo ${msg.type}]`}
                     </div>
 
                     {msg.statusReason && (
-                      <div style={{ fontSize: '0.72rem', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: 'var(--space-1)' }}>
                         {msg.statusReason}
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--white)', fontWeight: 600 }}>
+                    <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--white)', fontWeight: 600 }}>
                       {msg.scheduledAt
                         ? new Date(msg.scheduledAt).toLocaleDateString('pt-BR') + ' ' + new Date(msg.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
                         : new Date(msg.createdAt).toLocaleDateString('pt-BR')}
                     </div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                       {isScheduled ? 'Programado' : msg.scheduledAt ? 'Agendado para' : 'Data de criação'}
                     </div>
                   </div>
 
                   {isCancelable(msg.status) && (
-                    <button
+                    <Button
                       onClick={() => handleCancel(msg.id)}
-                      className="btn-icon"
+                      variant="ghost" iconOnly
                       title="Cancelar envio"
                       aria-label="Cancelar envio"
-                      style={{ background: 'transparent', color: 'var(--accent-rose)', padding: '6px' }}
+                      style={{ background: 'transparent', color: 'var(--accent-rose)' }}
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

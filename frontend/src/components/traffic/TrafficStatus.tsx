@@ -60,7 +60,7 @@ function Progress(p: { pct: number | null; label: string; tone?: 'ok' | 'warn' |
 function Dado(p: { label: string; tip?: string; children: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <dt className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <dt className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
         {p.label}
         {p.tip && <InfoTip text={p.tip} label={`O que é ${p.label}?`} />}
       </dt>
@@ -83,10 +83,10 @@ function ContaCard({ d }: { d: StatusResponse }) {
       <dl style={DL}>
         <Dado label="Situação" tip="Situação da conta na Meta. Se não estiver ativa, nenhum anúncio é veiculado.">
           <span className={`o-badge ${ativa ? 'o-badge--pos' : 'o-badge--neg'}`}>
-            {ativa ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
+            {ativa ? <CheckCircle2 size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
             {c.status_label}
           </span>
-          {c.motivo_bloqueio && <div className="o-small o-muted" style={{ marginTop: 4 }}>Motivo: {c.motivo_bloqueio}</div>}
+          {c.motivo_bloqueio && <div className="o-small o-muted" style={{ marginTop: 'var(--space-1)' }}>Motivo: {c.motivo_bloqueio}</div>}
         </Dado>
         <Dado label="Moeda">{c.moeda ?? DASH}</Dado>
         <Dado label="Gasto total" tip="Quanto a conta já gastou desde a criação ou desde o último reinício do limite de gasto, segundo a Meta.">
@@ -97,7 +97,7 @@ function ContaCard({ d }: { d: StatusResponse }) {
         </Dado>
       </dl>
       {c.limite_gasto !== null && (
-        <div className="o-stack" style={{ gap: 6 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
           <div className="o-row" style={{ justifyContent: 'space-between' }}>
             <span className="o-small">Uso do limite de gasto</span>
             <span className="o-small o-num">
@@ -108,7 +108,7 @@ function ContaCard({ d }: { d: StatusResponse }) {
           <Progress pct={gastoPct} label="Parte do limite de gasto já usada" tone={tone} />
           {tone !== 'ok' && (
             <p className={tone === 'bad' ? 'o-small' : 'o-small o-muted'} style={{ margin: 0, color: tone === 'bad' ? 'var(--o-neg)' : undefined }}>
-              <AlertTriangle size={12} aria-hidden="true" /> O limite de gasto está quase no fim. Aumente o limite no Gerenciador de Anúncios para os anúncios não pararem.
+              <AlertTriangle size={14} aria-hidden="true" /> O limite de gasto está quase no fim. Aumente o limite no Gerenciador de Anúncios para os anúncios não pararem.
             </p>
           )}
         </div>
@@ -126,7 +126,7 @@ function TokenCard({ d }: { d: StatusResponse }) {
       <Card title="Conexão com a Meta">
         <div className="o-row">
           <span className={`o-badge ${t.valido ? 'o-badge--pos' : 'o-badge--neg'}`}>
-            {t.valido ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
+            {t.valido ? <CheckCircle2 size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
             {t.valido ? 'Conexão ativa' : 'Em ajuste'}
           </span>
         </div>
@@ -138,15 +138,15 @@ function TokenCard({ d }: { d: StatusResponse }) {
     <Card title={<>Conexão com a Meta <InfoTip label="O que é a conexão?" text="O painel lê os dados da Meta com o token cadastrado no cliente. Se ele expirar ou perder permissão, as atualizações param até ser renovado no cadastro do cliente." /></>}>
       <div className="o-row">
         <span className={`o-badge ${t.valido ? 'o-badge--pos' : 'o-badge--neg'}`}>
-          {t.valido ? <CheckCircle2 size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
+          {t.valido ? <CheckCircle2 size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
           {t.valido ? 'Token válido' : 'Token inválido'}
         </span>
       </div>
       {t.mensagem && <p className="o-small o-muted" style={{ margin: 0 }}>{t.mensagem}</p>}
       {!t.valido && <p className="o-small" style={{ margin: 0 }}>Gere um novo token e atualize no cadastro do cliente.</p>}
       {d.uso_api && (
-        <div className="o-stack" style={{ gap: 6 }}>
-          <span className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
+          <span className="o-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             Uso da API
             <InfoTip label="O que é o uso da API?" text="Quanto da cota de chamadas da Meta já foi usada, segundo os cabeçalhos da última resposta. Acima de 85% o painel pausa e tenta de novo mais tarde." />
           </span>
@@ -214,7 +214,7 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
             <tbody>
               {s.rotinas.map((r) => (
                 <tr key={r.job}>
-                  <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)' }}>{r.label}</th>
+                  <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--fs-sm)', color: 'var(--o-text)' }}>{r.label}</th>
                   <td className="o-num" style={{ whiteSpace: 'nowrap' }}>{fmtDateTimeBRT(r.ultima_execucao)}</td>
                   <td><StatusPill s={r.status} /></td>
                   <td className="o-r o-num">{fmtDuracao(r.duracao_ms)}</td>
@@ -241,11 +241,11 @@ function CoberturaCard({ d }: { d: StatusResponse }) {
         <Dado label="Dias com dado"><span className="o-num">{fmtInt(c.dias)}</span></Dado>
       </dl>
       {c.lacunas.length === 0 ? (
-        c.primeiro_dia ? <p className="o-small o-muted" style={{ margin: 0 }}><CheckCircle2 size={12} aria-hidden="true" /> Nenhuma lacuna no intervalo.</p> : null
+        c.primeiro_dia ? <p className="o-small o-muted" style={{ margin: 0 }}><CheckCircle2 size={14} aria-hidden="true" /> Nenhuma lacuna no intervalo.</p> : null
       ) : (
         <div>
           <p className="o-small" style={{ margin: '0 0 6px', color: 'var(--o-warn)' }}>
-            <AlertTriangle size={12} aria-hidden="true" /> {c.lacunas.length === 1 ? '1 lacuna' : `${c.lacunas.length} lacunas`} sem dados:
+            <AlertTriangle size={14} aria-hidden="true" /> {c.lacunas.length === 1 ? '1 lacuna' : `${c.lacunas.length} lacunas`} sem dados:
           </p>
           <ul className="o-small" style={{ margin: 0, paddingLeft: 18 }}>
             {c.lacunas.map((l) => (
@@ -287,7 +287,7 @@ function PaginasCard({ d }: { d: StatusResponse }) {
                   const dif = p.leads_meta !== null && p.leads_baixados < p.leads_meta;
                   return (
                     <tr key={p.id}>
-                      <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>
+                      <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>
                         {p.nome ?? `Página ${p.id}`}
                       </th>
                       <td className="o-r o-num">{fmtInt(p.formularios)}</td>
@@ -296,7 +296,7 @@ function PaginasCard({ d }: { d: StatusResponse }) {
                         {fmtInt(p.leads_baixados)}
                         {dif && (
                           <span className="o-badge o-badge--warn" style={{ marginLeft: 6 }}>
-                            <AlertTriangle size={11} aria-hidden="true" />−{fmtInt((p.leads_meta ?? 0) - p.leads_baixados)}
+                            <AlertTriangle size={14} aria-hidden="true" />−{fmtInt((p.leads_meta ?? 0) - p.leads_baixados)}
                             <span className="o-sr-only"> leads a menos que a Meta</span>
                           </span>
                         )}

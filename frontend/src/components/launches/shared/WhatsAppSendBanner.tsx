@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, PauseCircle, PlayCircle } from 'lucide-react';
 import { fetchWhatsAppStatus, setClientSendsPaused, type WhatsAppSendStatus } from '../launchApi';
 import { confirmDialog } from '../../ui/ConfirmDialog';
+import { Button } from '../../ui/Button';
 
 /**
  * Aviso do estado real do envio de WhatsApp do cliente: gateway não configurado, freio global ou pausa do cliente.
@@ -49,19 +50,19 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
       role="status"
       className="glass-panel"
       style={{
-        padding: '12px 16px',
+        padding: 'var(--space-3) var(--space-4)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '12px',
+        gap: 'var(--space-3)',
         flexWrap: 'wrap',
         borderColor: problems.length ? 'rgba(244, 63, 94, 0.35)' : undefined,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.82rem' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--fs-md)' }}>
         {problems.length ? (
           problems.map((p) => (
-            <span key={p} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-rose)' }}>
+            <span key={p} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--accent-rose)' }}>
               <AlertTriangle size={14} aria-hidden="true" /> {p}
             </span>
           ))
@@ -73,10 +74,10 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
         {error && <span style={{ color: 'var(--accent-rose)' }}>{error}</span>}
       </div>
       {status.canManage && (
-        <button type="button" className="btn-secondary" onClick={togglePause} disabled={busy} aria-pressed={status.clientPaused}>
-          {status.clientPaused ? <PlayCircle size={15} aria-hidden="true" /> : <PauseCircle size={15} aria-hidden="true" />}{' '}
+        <Button type="button" onClick={togglePause} disabled={busy} aria-pressed={status.clientPaused}>
+          {status.clientPaused ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{' '}
           {status.clientPaused ? 'Soltar freio de envios' : 'Pausar envios deste cliente'}
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -19,29 +19,29 @@ export function WhatsAppHeader({ waSubTab, instances }: WhatsAppHeaderProps) {
         paddingBottom: '14px',
         borderBottom: '1px solid var(--border-subtle)',
         flexWrap: 'wrap',
-        gap: '12px',
+        gap: 'var(--space-3)',
       }}
     >
       <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
           <span className="badge badge-green">WHATSAPP</span>
-          <span style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>•</span>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>•</span>
+          <span style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', fontWeight: 600 }}>
             {SUBTAB_EYEBROW[waSubTab]}
           </span>
         </div>
-        <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--white)', marginTop: '4px', letterSpacing: '-0.02em' }}>
+        <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: 'var(--space-1)', letterSpacing: '-0.02em' }}>
           {SUBTAB_TITLE[waSubTab]}
         </h2>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <div className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Radio size={12} className="animate-pulse" />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+        <div className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <Radio size={14} className="animate-pulse" />
           {instances.filter((i) => i.status === 'CONNECTED').length} Chip(s) Conectado(s)
         </div>
-        <div className="badge badge-cyan" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <ShieldCheck size={12} />
+        <div className="badge badge-cyan" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <ShieldCheck size={14} />
           SendGate Protegido
         </div>
       </div>

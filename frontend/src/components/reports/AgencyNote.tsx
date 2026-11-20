@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useJson } from './useJson';
+import { Button } from '../ui/Button';
 
 interface NoteDTO {
   mes: string;
@@ -72,11 +73,11 @@ export function AgencyNote({ clientId, month, onRows }: {
   };
 
   return (
-    <section className="o-card" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 10 }} aria-labelledby="rep-note">
+    <section className="o-card" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-labelledby="rep-note">
       <h4 id="rep-note" className="o-label" style={{ margin: 0 }}>Comentário da agência</h4>
       {editing ? (
-        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label htmlFor="rep-note-text" className="o-muted" style={{ fontSize: 'var(--o-fs-sm, 0.8rem)' }}>
+        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+          <label htmlFor="rep-note-text" className="gfb-field__label">
             Texto do mês (aparece no topo do relatório, no PDF e no CSV). Deixe vazio para apagar.
           </label>
           <textarea
@@ -85,37 +86,38 @@ export function AgencyNote({ clientId, month, onRows }: {
             maxLength={MAX}
             rows={6}
             onChange={(e) => setDraft(e.target.value)}
-            style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', background: 'var(--o-card-inset, transparent)', color: 'inherit', border: '1px solid var(--border-default)', borderRadius: 8, padding: 8, font: 'inherit' }}
+            className="gfb-input"
+            style={{ resize: 'vertical' }}
           />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" onClick={save} disabled={busy} style={{ fontSize: '0.78rem' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Button type="button" variant="primary" onClick={save} disabled={busy}>
               {busy ? 'Salvando…' : 'Salvar comentário'}
-            </button>
-            <button type="button" className="btn btn-secondary" disabled={busy} style={{ fontSize: '0.78rem' }} onClick={() => { setDraft(texto); setEditing(false); setErr(null); }}>
+            </Button>
+            <Button type="button" disabled={busy} onClick={() => { setDraft(texto); setEditing(false); setErr(null); }}>
               Cancelar
-            </button>
-            <span className="o-muted" style={{ fontSize: 'var(--o-fs-sm, 0.8rem)' }}>{draft.length}/{MAX}</span>
+            </Button>
+            <span className="o-muted" style={{ fontSize: 'var(--fs-sm)' }}>{draft.length}/{MAX}</span>
           </div>
-          {err && <p role="alert" style={{ margin: 0, color: 'var(--o-warn, #f59e0b)', fontSize: 'var(--o-fs-md, 0.9rem)' }}>{err}</p>}
+          {err && <p role="alert" style={{ margin: 0, color: 'var(--o-warn, #f59e0b)', fontSize: 'var(--fs-md)' }}>{err}</p>}
         </div>
       ) : (
         <>
           {texto ? (
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--o-fs-md, 0.9rem)', lineHeight: 1.5 }}>{texto}</p>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--fs-md)', lineHeight: 1.5 }}>{texto}</p>
           ) : (
-            <p className="o-muted no-print" style={{ margin: 0, fontSize: 'var(--o-fs-md, 0.9rem)' }}>Nenhum comentário neste mês ainda.</p>
+            <p className="o-muted no-print" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhum comentário neste mês ainda.</p>
           )}
           {texto && saved.autor && (
-            <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-sm, 0.8rem)' }}>
+            <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
               {saved.autor}
               {saved.atualizado_em ? ` · ${new Date(saved.atualizado_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : ''}
             </p>
           )}
           {canEdit && (
             <div className="no-print">
-              <button type="button" className="btn btn-secondary" style={{ fontSize: '0.78rem' }} onClick={() => setEditing(true)}>
+              <Button type="button" onClick={() => setEditing(true)}>
                 {texto ? 'Editar comentário' : 'Escrever comentário'}
-              </button>
+              </Button>
             </div>
           )}
         </>

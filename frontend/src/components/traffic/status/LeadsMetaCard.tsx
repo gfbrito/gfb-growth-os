@@ -30,7 +30,7 @@ export function LeadsMetaCard() {
           <div className="o-stack" style={{ gap: 'var(--o-s3)' }}>
             {!d.dataset_id && (
               <p className="o-small" style={{ margin: 0, color: 'var(--o-warn)' }}>
-                <AlertTriangle size={12} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha o conjunto de dados em Configurações.
+                <AlertTriangle size={14} aria-hidden="true" /> A classificação dos leads não está indo para a Meta. Escolha o conjunto de dados em Configurações.
               </p>
             )}
             <dl style={DL}>
@@ -51,7 +51,7 @@ export function LeadsMetaCard() {
             {d.ultimos_erros.length > 0 && (
               <div>
                 <span className="o-label">Últimos erros</span>
-                <ul className="o-small" style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <ul className="o-small" style={{ margin: '6px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                   {d.ultimos_erros.map((x, i) => (
                     <li key={`${x.lead_id}-${x.em}-${i}`} style={{ overflowWrap: 'anywhere' }}>
                       <strong>{x.lead_nome ?? 'Lead sem nome'}</strong> ({META_EVENT_LABEL[x.evento]}): {x.erro}{' '}

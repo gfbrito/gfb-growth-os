@@ -4,6 +4,8 @@ import type { Launch } from '../launchTypes';
 import { linkExistingGroup, fetchLinkableGroups } from '../launchApi';
 import { Link2, Plus, MessageSquare } from 'lucide-react';
 import { toast } from '../../ui/Toast';
+import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 
 interface LinkGroupModalProps {
   launch: Launch;
@@ -75,20 +77,20 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Vincular Grupo do WhatsApp" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {/* Mode Switcher */}
-          <div style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.04)', padding: '4px', borderRadius: '8px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-2)', background: 'rgba(255,255,255,0.04)', padding: 'var(--space-1)', borderRadius: 'var(--radius-md)' }}>
             <button
               type="button"
               onClick={() => setIsManual(false)}
               style={{
                 flex: 1,
                 padding: '6px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 background: !isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: !isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: !isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 cursor: 'pointer',
               }}
             >
@@ -100,11 +102,11 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               style={{
                 flex: 1,
                 padding: '6px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 background: isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
-                fontSize: '0.8rem',
+                fontSize: 'var(--fs-md)',
                 cursor: 'pointer',
               }}
             >
@@ -112,27 +114,27 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </button>
           </div>
           {linkableReason && (
-            <p role="status" style={{ fontSize: '0.78rem', color: 'var(--accent-amber)', margin: 0 }}>
+            <p role="status" style={{ fontSize: 'var(--fs-sm)', color: 'var(--accent-amber)', margin: 0 }}>
               {linkableReason}
             </p>
           )}
 
           {!isManual ? (
             <div>
-              <label style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
+              <label style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
                 Selecione o Grupo Detectado
               </label>
               {loadingAvailable ? (
-                <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+                <div style={{ padding: 'var(--space-5) 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Buscando grupos do WhatsApp...
                 </div>
               ) : availableGroups.length === 0 ? (
-                <div style={{ padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+                <div style={{ padding: 'var(--space-4)', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Nenhum grupo não vinculado detectado na instância. Alterne para &quot;Inserir Manualmente&quot;.
                 </div>
               ) : (
                 <select
-                  className="input-field"
+                  className="gfb-input"
                   value={selectedJid}
                   onChange={(e) => {
                     setSelectedJid(e.target.value);
@@ -153,56 +155,47 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </div>
           ) : (
             <>
-              <div>
-                <label htmlFor="linkgroupm-1" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  Nome do Grupo
-                </label>
+              <Field label="Nome do Grupo">
                 <input id="linkgroupm-1"
                   type="text"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="Ex: Grupo VIP - Turma Outubro"
                   value={manualName}
                   onChange={(e) => setManualName(e.target.value)}
                   required
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="linkgroupm-2" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  JID / ID do Grupo
-                </label>
+              <Field label="JID / ID do Grupo">
                 <input id="linkgroupm-2"
                   type="text"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="1203630...@g.us"
                   value={selectedJid}
                   onChange={(e) => setSelectedJid(e.target.value)}
                   required
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label htmlFor="linkgroupm-3" style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', display: 'block' }}>
-                  Link de Convite do WhatsApp (Opcional)
-                </label>
+              <Field label="Link de Convite do WhatsApp (Opcional)">
                 <input id="linkgroupm-3"
                   type="url"
-                  className="input-field"
+                  className="gfb-input"
                   placeholder="https://chat.whatsapp.com/..."
                   value={manualInviteUrl}
                   onChange={(e) => setManualInviteUrl(e.target.value)}
                 />
-              </div>
+              </Field>
             </>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
+            <Button type="button" onClick={onClose}>
               Cancelar
-            </button>
-            <button type="submit" disabled={submitting} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            </Button>
+            <Button type="submit" disabled={submitting} variant="primary" style={{ display: 'flex' }}>
               <Link2 size={16} /> {submitting ? 'Vinculando...' : 'Vincular ao Lançamento'}
-            </button>
+            </Button>
           </div>
         </form>
     </Modal>

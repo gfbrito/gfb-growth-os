@@ -71,11 +71,11 @@ export function TrafficCreatives() {
         {(d) => (
           <div className="o-stack">
             <div className="tf-toolbar">
-              <div className="o-row" style={{ gap: 8 }}>
+              <div className="o-row" style={{ gap: 'var(--space-2)' }}>
                 <span className="o-label">Ordenar por</span>
                 <ChipGroup<Ordem> ariaLabel="Ordenar criativos" size="sm" options={opcoes} value={ordem} onChange={setOrdem} />
               </div>
-              <div className="o-row o-xs o-muted" style={{ gap: 10 }}>
+              <div className="o-row o-xs o-muted" style={{ gap: 'var(--space-3)' }}>
                 <span className="o-row" style={{ gap: 2 }}>{d.resultado.custo_label}<InfoTip label={`Como é calculado o ${d.resultado.custo_label}?`} text={TIPS.custo(d.resultado)} /></span>
                 <span className="o-row" style={{ gap: 2 }}>CTR<InfoTip label="Como é calculado o CTR?" text={TIPS.ctr} /></span>
                 <span className="o-row" style={{ gap: 2 }}>Gancho<InfoTip label="O que é gancho?" text={TIPS.gancho} /></span>
@@ -104,7 +104,7 @@ export function TrafficCreatives() {
             {pouco.length > 0 && (
               <details className="o-chart-data">
                 <summary>Pouco volume ({pouco.length} {pouco.length === 1 ? 'criativo' : 'criativos'})</summary>
-                <div className="o-stack" style={{ marginTop: 8 }}>
+                <div className="o-stack" style={{ marginTop: 'var(--space-2)' }}>
                   <p className="o-xs o-muted" style={{ margin: 0 }}>{d.criterio_volume}</p>
                   <ul className="tf-cr-grid" aria-label="Criativos com pouco volume">
                     {pouco.map((c) => (

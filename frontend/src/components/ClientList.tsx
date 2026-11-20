@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { Portfolio, PortfolioRow } from '../portfolio';
 import { activateOnKey } from './ui/clickable';
+import { Button } from './ui/Button';
 
 interface ClientSummary {
   id: string;
@@ -60,17 +61,17 @@ function StatusBadge({ status }: { status: string }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '5px',
+        gap: 'var(--space-1)',
         padding: '3px 10px',
         borderRadius: '20px',
-        fontSize: '0.72rem',
+        fontSize: 'var(--fs-xs)',
         fontWeight: 600,
         background: config.bg,
         color: config.color,
         letterSpacing: '0.02em',
       }}
     >
-      <Circle size={6} fill={config.color} color={config.color} />
+      <Circle size={14} fill={config.color} color={config.color} />
       {config.label}
     </span>
   );
@@ -100,10 +101,10 @@ function severity(r: PortfolioRow | undefined): number {
 function HealthCell({ row }: { row: PortfolioRow }) {
   const tk = TOKEN_LABEL[row.token];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.74rem', paddingRight: '8px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
-        <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-          <Shield size={12} aria-hidden="true" />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: 'var(--fs-sm)', paddingRight: 'var(--space-2)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1) var(--space-3)', alignItems: 'center' }}>
+        <span style={{ color: tk.color, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
+          <Shield size={14} aria-hidden="true" />
           {tk.text}{row.token === 'expiring' && row.tokenDaysLeft !== null ? ` (${row.tokenDaysLeft} d)` : ''}
         </span>
         {row.criticalAlerts > 0 && (
@@ -204,15 +205,15 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: '24px',
+          marginBottom: 'var(--space-6)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '44px',
               height: '44px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(14, 165, 233, 0.1)',
               border: '1px solid rgba(14, 165, 233, 0.25)',
               display: 'flex',
@@ -221,12 +222,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               color: '#0EA5E9',
             }}
           >
-            <Users size={22} />
+            <Users size={20} />
           </div>
           <div>
             <h1
               style={{
-                fontSize: '1.35rem',
+                fontSize: 'var(--fs-2xl)',
                 fontWeight: 800,
                 color: '#F8FAFC',
                 margin: 0,
@@ -235,34 +236,19 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             >
               Clientes
             </h1>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-dim)', margin: '2px 0 0' }}>
+            <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', margin: '2px 0 0' }}>
               {clients.length} {clients.length === 1 ? 'cliente cadastrado' : 'clientes cadastrados'}
             </p>
           </div>
         </div>
 
         {canManageClients && (
-        <button
+        <Button variant="primary"
           onClick={onNewClient}
-          style={{
-            padding: '10px 22px',
-            borderRadius: '8px',
-            border: 'none',
-            background: 'var(--accent-green)',
-            color: 'var(--white)',
-            fontSize: '0.85rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            boxShadow: '0 1px 4px rgba(16, 185, 129, 0.25)',
-            transition: 'all 0.15s',
-          }}
         >
           <Plus size={16} />
           Novo Cliente
-        </button>
+        </Button>
         )}
       </div>
 
@@ -271,22 +257,22 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
-          gap: '14px',
-          marginBottom: '24px',
+          gap: 'var(--space-4)',
+          marginBottom: 'var(--space-6)',
         }}
       >
         <div
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Clientes ativos
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: 'var(--space-1)' }}>
             {totalActive}
           </div>
         </div>
@@ -294,14 +280,14 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Em onboarding
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#0EA5E9', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#0EA5E9', marginTop: 'var(--space-1)' }}>
             {totalOnboarding}
           </div>
         </div>
@@ -309,14 +295,14 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           style={{
             background: '#0E131F',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '18px 20px',
           }}
         >
-          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Valor dos contratos ativos
           </div>
-          <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#F8FAFC', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: '#F8FAFC', marginTop: 'var(--space-1)' }}>
             {formatCurrency(totalRevenue)}
           </div>
         </div>
@@ -326,8 +312,8 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
       <div
         style={{
           display: 'flex',
-          gap: '10px',
-          marginBottom: '16px',
+          gap: 'var(--space-3)',
+          marginBottom: 'var(--space-4)',
         }}
       >
         <div style={{ position: 'relative', flex: 1 }}>
@@ -347,33 +333,13 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nome, documento ou e-mail..."
-            style={{
-              width: '100%',
-              padding: '10px 14px 10px 42px',
-              background: '#0B0F19',
-              border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: '8px',
-              color: '#F8FAFC',
-              fontSize: '0.85rem',
-              fontFamily: 'inherit',
-              outline: 'none',
-            }}
+            className="gfb-input" style={{ paddingLeft: '42px' }}
           />
         </div>
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          style={{
-            padding: '10px 14px',
-            background: '#0B0F19',
-            border: '1px solid rgba(255,255,255,0.12)',
-            borderRadius: '8px',
-            color: '#F8FAFC',
-            fontSize: '0.85rem',
-            fontFamily: 'inherit',
-            cursor: 'pointer',
-            outline: 'none',
-          }}
+          style={{ cursor: 'pointer' }}
         >
           <option value="ALL">Todos os status</option>
           <option value="ATIVO">Ativo</option>
@@ -381,22 +347,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
           <option value="PAUSADO">Pausado</option>
           <option value="CANCELADO">Cancelado</option>
         </select>
-        <button
+        <Button iconOnly
           onClick={() => { fetchClients(); onRefreshPortfolio?.(); }}
           title="Atualizar lista"
-          style={{
-            padding: '10px 14px',
-            borderRadius: '8px',
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'transparent',
-            color: '#94A3B8',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-          }}
         >
           <RefreshCw size={16} />
-        </button>
+        </Button>
       </div>
 
       {/* Clients Table */}
@@ -404,7 +360,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
         style={{
           background: '#0E131F',
           border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-lg)',
           overflow: 'hidden',
         }}
       >
@@ -414,12 +370,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               padding: '60px 24px',
               textAlign: 'center',
               color: 'var(--text-dim)',
-              fontSize: '0.9rem',
+              fontSize: 'var(--fs-base)',
             }}
           >
             <RefreshCw
               size={24}
-              style={{ marginBottom: '12px', animation: 'spin 1s linear infinite' }}
+              style={{ marginBottom: 'var(--space-3)', animation: 'spin 1s linear infinite' }}
             />
             <br />
             Carregando clientes...
@@ -435,7 +391,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
               style={{
                 width: '56px',
                 height: '56px',
-                borderRadius: '12px',
+                borderRadius: 'var(--radius-lg)',
                 background: 'rgba(14, 165, 233, 0.08)',
                 border: '1px solid rgba(14, 165, 233, 0.15)',
                 display: 'flex',
@@ -447,12 +403,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
             >
               <Users size={26} />
             </div>
-            <div style={{ fontWeight: 700, color: '#F1F5F9', fontSize: '1rem', marginBottom: '6px' }}>
+            <div style={{ fontWeight: 700, color: '#F1F5F9', fontSize: 'var(--fs-lg)', marginBottom: '6px' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Nenhum cliente encontrado'
                 : 'Nenhum cliente cadastrado'}
             </div>
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-dim)', marginBottom: '20px' }}>
+            <div style={{ fontSize: 'var(--fs-base)', color: 'var(--text-dim)', marginBottom: 'var(--space-5)' }}>
               {searchQuery || filterStatus !== 'ALL'
                 ? 'Tente alterar os filtros de busca'
                 : canManageClients
@@ -460,25 +416,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                   : 'Seu usuário ainda não tem acesso a nenhum cliente. Fale com a agência.'}
             </div>
             {!searchQuery && filterStatus === 'ALL' && canManageClients && (
-              <button
+              <Button variant="primary"
                 onClick={onNewClient}
-                style={{
-                  padding: '10px 22px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: 'var(--accent-green)',
-                  color: 'var(--white)',
-                  fontSize: '0.85rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
               >
                 <Plus size={16} />
                 Cadastrar primeiro cliente
-              </button>
+              </Button>
             )}
           </div>
         ) : (
@@ -489,10 +432,10 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 display: 'grid',
                 gridTemplateColumns: '1fr 100px 120px 250px 90px 140px',
                 minWidth: '900px',
-                padding: '12px 20px',
+                padding: 'var(--space-3) var(--space-5)',
                 background: 'rgba(255,255,255,0.02)',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
-                fontSize: '0.72rem',
+                fontSize: 'var(--fs-xs)',
                 fontWeight: 600,
                 color: 'var(--text-dim)',
                 textTransform: 'uppercase',
@@ -530,12 +473,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                 }
               >
                 {/* Client Info */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                   <div
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(16, 185, 129, 0.08)',
                       border: '1px solid rgba(16, 185, 129, 0.15)',
                       display: 'flex',
@@ -543,23 +486,23 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       justifyContent: 'center',
                       color: 'var(--accent-green)',
                       fontWeight: 800,
-                      fontSize: '0.85rem',
+                      fontSize: 'var(--fs-base)',
                       flexShrink: 0,
                     }}
                   >
                     {client.name.charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: '#F1F5F9', fontSize: '0.88rem' }}>
+                    <div style={{ fontWeight: 600, color: '#F1F5F9', fontSize: 'var(--fs-base)' }}>
                       {client.tradeName || client.name}
                     </div>
                     <div
                       style={{
-                        fontSize: '0.74rem',
+                        fontSize: 'var(--fs-sm)',
                         color: 'var(--text-dim)',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px',
+                        gap: 'var(--space-2)',
                         marginTop: '2px',
                       }}
                     >
@@ -581,12 +524,12 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
                 {/* Contract */}
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#F1F5F9' }}>
+                  <div style={{ fontWeight: 600, fontSize: 'var(--fs-base)', color: '#F1F5F9' }}>
                     {client.contractTotalCents > 0
                       ? formatCurrency(client.contractTotalCents)
                       : '—'}
                   </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                     {client.billingType === 'MENSAL'
                       ? '/mês'
                       : client.billingType === 'UNICO'
@@ -604,64 +547,43 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '0.75rem',
+                        gap: 'var(--space-1)',
+                        fontSize: 'var(--fs-sm)',
                         color: 'var(--accent-green)',
                         fontWeight: 600,
                       }}
                     >
-                      <Shield size={12} />
+                      <Shield size={14} />
                       Conectado
                     </span>
                   ) : (
-                    <span style={{ fontSize: '0.75rem', color: '#475569' }}>—</span>
+                    <span style={{ fontSize: 'var(--fs-sm)', color: '#475569' }}>—</span>
                   )}
                 </div>
 
                 {/* Date */}
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                   {formatDate(client.createdAt)}
                 </div>
 
                 {/* Actions: Orgânico (IG) + Editar */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                  <button
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)' }} onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm"
                     onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
                     title="Abrir o painel deste cliente"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                      background: 'rgba(225, 48, 108, 0.15)',
-                      border: '1px solid rgba(225, 48, 108, 0.3)',
-                      color: '#F472B6',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
+                    style={{ background: 'rgba(225, 48, 108, 0.15)', border: '1px solid rgba(225, 48, 108, 0.3)', color: '#F472B6' }}
                   >
-                    <InstagramIcon size={12} color="#F472B6" />
+                    <InstagramIcon size={14} color="#F472B6" />
                     Abrir
-                  </button>
+                  </Button>
 
                   {canManageClients && (
-                  <button
+                  <Button size="sm"
                     onClick={() => onSelectClient(client)}
                     title="Configurações do Cliente"
-                    style={{
-                      padding: '5px 8px',
-                      borderRadius: '6px',
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      color: '#94A3B8',
-                      fontSize: '0.72rem',
-                      cursor: 'pointer',
-                    }}
                   >
                     Editar
-                  </button>
+                  </Button>
                   )}
                 </div>
               </div>

@@ -96,7 +96,7 @@ function Arrow(p: { atual: number | null; anterior: number | null; maiorEhBom: b
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : ArrowRight;
   return (
     <span className={`o-var ${good === null ? 'o-var--neutral' : good ? 'o-var--good' : 'o-var--bad'}`}>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span className="o-sr-only">{dir === 'up' ? 'aumento' : dir === 'down' ? 'queda' : 'estável'}: </span>
       <span className="o-num">{fmtSigned(ch, 1)}%</span>
     </span>
@@ -122,9 +122,9 @@ export function DecompositionCard(p: { dec: DecomposicaoDTO | null; r: Resultado
         <EmptyState title="Decomposição indisponível" description={`É preciso ter ${p.r.label.toLocaleLowerCase('pt-BR')}, cliques e impressões neste período e no anterior.`} />
       ) : (
         <div className="o-stack">
-          <div className="o-row" style={{ alignItems: 'baseline', gap: '4px 12px' }}>
+          <div className="o-row" style={{ alignItems: 'baseline', gap: 'var(--space-1) var(--space-3)' }}>
             <span className="o-label">{p.r.custo_label}</span>
-            <span className="o-num" style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700 }}>
+            <span className="o-num" style={{ fontSize: 'var(--fs-lg)', fontWeight: 700 }}>
               {fmtMoney(d.anterior.custo, moeda)} → {fmtMoney(d.atual.custo, moeda)}
             </span>
             <Arrow atual={d.atual.custo} anterior={d.anterior.custo} maiorEhBom={false} />
@@ -182,7 +182,7 @@ function GoalMeter(p: {
   const { atual, alvo, projecao } = p;
   if (alvo === null || alvo <= 0) {
     return (
-      <div className="o-stack" style={{ gap: 4 }}>
+      <div className="o-stack" style={{ gap: 'var(--space-1)' }}>
         <div className="o-row" style={{ justifyContent: 'space-between' }}>
           <span className="o-label">{p.label}</span>
           <span className="o-num" style={{ fontWeight: 700 }}>{p.fmt(atual)}</span>
@@ -197,7 +197,7 @@ function GoalMeter(p: {
   const projPct = projecao !== null ? (projecao / alvo) * 100 : null;
   const ok = projPct === null ? null : p.maisEhBom ? projPct >= 90 : projPct >= 85 && projPct <= 105;
   return (
-    <div className="o-stack" style={{ gap: 6 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <div className="o-row" style={{ justifyContent: 'space-between' }}>
         <span className="o-label">{p.label}</span>
         <span className="o-small"><b className="o-num">{p.fmt(atual)}</b> <span className="o-muted">de {p.fmt(alvo)}</span></span>
@@ -237,7 +237,7 @@ export function MonthGoalsCard(p: { mes: MesAtualDTO; metas: MetasDTO; r: Result
       title={<><Target size={16} aria-hidden="true" /> Mês atual <InfoTip text={info.mesAtual} label="Como a projeção é calculada?" /></>}
       subtitle={`Hoje é dia ${Math.min(mes.dias_passados + 1, mes.dias_no_mes)} de ${mes.dias_no_mes} · ritmo calculado até ontem${metas.origem === 'cadastro_cliente' ? ' · metas do cadastro do cliente' : metas.origem === 'painel' ? ' · metas definidas no painel' : ''}`}
     >
-      <div className="o-stack" style={{ gap: 16 }}>
+      <div className="o-stack" style={{ gap: 'var(--space-4)' }}>
         <GoalMeter
           label="Investimento" atual={mes.investido} alvo={mes.verba_mes} projecao={mes.projecao_gasto}
           fmt={(v) => fmtMoney(v, moeda)} ritmoIdeal={ritmoIdeal} maisEhBom={false}

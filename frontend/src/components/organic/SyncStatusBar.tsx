@@ -174,7 +174,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
 
   if (!st) {
     return (
-      <div className="o-card" role="status" aria-live="polite" style={{ padding: '10px 14px', fontSize: 'var(--o-fs-sm)' }}>
+      <div className="o-card" role="status" aria-live="polite" style={{ padding: '10px 14px', fontSize: 'var(--fs-sm)' }}>
         <span className="o-muted">Verificando a atualização dos dados…</span>
       </div>
     );
@@ -223,9 +223,9 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
       }}
     >
       <span className="o-sr-only" role="status" aria-live="polite">{anuncio}</span>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', minWidth: 0, flex: '1 1 260px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', minWidth: 0, flex: '1 1 260px' }}>
         <Icon size={16} color={tone.color} className={running ? 'animate-spin' : undefined} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-        <div style={{ fontSize: 'var(--o-fs-md)', lineHeight: 1.4, minWidth: 0 }}>
+        <div style={{ fontSize: 'var(--fs-md)', lineHeight: 1.4, minWidth: 0 }}>
           {running ? (
             <>
               <strong style={{ color: 'var(--o-text)' }}>Baixando dados do Instagram…</strong>{' '}
@@ -263,7 +263,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
             </span>
           )}
           {actionError && (
-            <div role="alert" style={{ color: 'var(--o-warn)', marginTop: 4 }}>
+            <div role="alert" style={{ color: 'var(--o-warn)', marginTop: 'var(--space-1)' }}>
               {actionError}
             </div>
           )}
@@ -272,8 +272,8 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
       {canTriggerSync && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--o-s2)', flexWrap: 'wrap' }}>
           {cooldownMin != null && !running && (
-            <span className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Clock size={12} aria-hidden="true" />
+            <span className="o-muted" style={{ fontSize: 'var(--fs-sm)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
+              <Clock size={14} aria-hidden="true" />
               Aguarde {cooldownMin} min
               {st.proximaSyncPermitidaEm ? ` (liberado às ${fmtTimeBRT(st.proximaSyncPermitidaEm)})` : ''}
             </span>
@@ -284,7 +284,7 @@ export function SyncStatusBar({ onFinished }: { onFinished: () => void }) {
             onClick={() => start()}
             disabled={running || starting || cooldownMin != null}
           >
-            <RefreshCw size={13} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
+            <RefreshCw size={14} aria-hidden="true" className={running || starting ? 'animate-spin' : undefined} />
             {running ? 'Sincronizando' : starting ? 'Iniciando…' : 'Sincronizar agora'}
           </button>
         </div>

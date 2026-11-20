@@ -168,7 +168,7 @@ export function PanelsChart(p: {
     `${fmtDateBR(p.dias[i])}${parcial[i] ? ' (parcial)' : ''}: ${p.panels.map((pn) => `${pn.label} ${pn.fmt(pn.values[i])}`).join('; ')}.`;
   const extra = p.extraColumns ?? [];
   return (
-    <div className="o-stack" style={{ gap: 8 }}>
+    <div className="o-stack" style={{ gap: 'var(--space-2)' }}>
       <ChartFrame
         title={p.title}
         summary={p.summary}

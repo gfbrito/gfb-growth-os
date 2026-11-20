@@ -62,11 +62,39 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Spacing Rhythm */
+  /* Escala tipográfica única (UI-6): piso de 11px. Usada em todo o app; o .organic aponta para ela. */
+  --fs-xs: 11px;   /* legendas, badges, metadados */
+  --fs-sm: 12px;   /* botões, labels, texto secundário */
+  --fs-md: 13px;   /* texto de interface e campos */
+  --fs-base: 14px; /* texto corrido */
+  --fs-lg: 16px;   /* subtítulos de seção */
+  --fs-xl: 18px;   /* títulos de página e de modal */
+  --fs-2xl: 22px;  /* números de KPI */
+  --fs-3xl: 28px;  /* números de destaque */
+
+  /* Escala de espaçamento (UI-7): passos de 4px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* Raios */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-xl: 18px;
+
+  /* Tamanhos de ícone (UI-8): Lucide só em 14, 16 e 20 */
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+
+  /* Campo de formulário */
+  --input-bg: #0B101A;
 
   /* Shadows (Tactile software depth) */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
@@ -127,71 +155,63 @@ body {
 }
 
 /* ==========================================================================
-   Buttons (Tactile, Crisp, Direct Feedback)
+   Botões: um sistema só (UI-2). Base = .o-btn do orgânico/tráfego.
+   Componente: components/ui/Button.tsx (variant primary | secondary | ghost | danger, size sm | md, loading).
+   .btn / .btn-primary / .btn-secondary / .btn-danger ficam como apelidos legados com os mesmos valores.
    ========================================================================== */
 
+.o-btn,
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: all 0.12s cubic-bezier(0.4, 0, 0.2, 1);
-  font-family: inherit;
-  user-select: none;
-}
-
-.btn:active {
-  transform: translateY(1px);
-}
-
-.btn:focus-visible {
-  outline: 2px solid var(--accent-green);
-  outline-offset: 2px;
-}
-
-/* Primary Action Button: Solid High-Contrast Emerald */
-.btn-primary {
-  background: #10B981;
-  color: #02180C;
-  font-weight: 700;
-  border: 1px solid #059669;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
-
-.btn-primary:hover {
-  background: #34D399;
-  border-color: #10B981;
-}
-
-/* Secondary Action Button: Discrete Dark Slate */
-.btn-secondary {
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
   background: var(--bg-surface-elevated);
   color: var(--text-main);
-  border: 1px solid var(--border-default);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
 }
+.o-btn:hover:not(:disabled),
+.btn:hover:not(:disabled) { background: var(--bg-surface-hover); border-color: var(--border-highlight); }
+.o-btn:disabled,
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.o-btn:focus-visible,
+.btn:focus-visible { outline: 2px solid var(--accent-green); outline-offset: 2px; }
 
-.btn-secondary:hover {
-  background: var(--bg-surface-hover);
-  border-color: var(--border-highlight);
-  color: #FFFFFF;
-}
+.o-btn--primary,
+.btn-primary { background: #10B981; border-color: #059669; color: #02180C; }
+.o-btn--primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) { background: #34D399; border-color: #10B981; }
 
-.btn-danger {
-  background: var(--accent-rose-bg);
-  color: #FDA4AF;
-  border: 1px solid var(--accent-rose-border);
-}
+.btn-secondary { background: var(--bg-surface-elevated); color: var(--text-main); border-color: var(--border-default); }
 
-.btn-danger:hover {
-  background: rgba(244, 63, 94, 0.2);
-  border-color: #FB7185;
+.o-btn--ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.o-btn--ghost:hover:not(:disabled) { background: var(--bg-subtle); color: var(--text-main); border-color: var(--border-subtle); }
+
+.o-btn--danger,
+.btn-danger { background: var(--accent-rose-bg); border-color: var(--accent-rose-border); color: #FDA4AF; }
+.o-btn--danger:hover:not(:disabled),
+.btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.2); border-color: #FB7185; }
+
+.o-btn--sm { min-height: 28px; padding: 4px 10px; font-size: var(--fs-xs); gap: 4px; }
+.o-btn--icon { min-width: 34px; padding: 6px; }
+.o-btn--sm.o-btn--icon { min-width: 28px; padding: 4px; }
+.o-btn--block { width: 100%; }
+
+@media (pointer: coarse) {
+  .o-btn, .btn { min-height: 44px; }
+  .o-btn--icon { min-width: 44px; }
 }
 
 /* ==========================================================================
@@ -204,7 +224,7 @@ body {
   gap: 6px;
   padding: 3px 9px;
   border-radius: 6px;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
   font-family: var(--font-mono);
@@ -270,23 +290,45 @@ body {
    Inputs & Form Controls (Crisp, High-Focus Affordance)
    ========================================================================== */
 
+input:not([type]),
 input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="number"],
+input[type="search"],
+input[type="tel"],
+input[type="url"],
 input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
 textarea,
-select {
-  background: #0B101A;
+select,
+.gfb-input {
+  background: var(--input-bg);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  padding: 8px 12px;
+  padding: 7px var(--space-3); /* 34px de altura, igual ao botão md */
   color: var(--text-main);
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   font-family: inherit;
+  line-height: 1.4;
   outline: none;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
+/* Campo em bloco (Field e formulários): ocupa a largura do contêiner */
+.gfb-input { width: 100%; box-sizing: border-box; }
+select option { background: var(--bg-surface); color: var(--text-main); }
+input:disabled, textarea:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Field (components/ui/Field.tsx): label associado + dica */
+.gfb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.gfb-field__label { display: block; margin-bottom: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.gfb-field > .gfb-field__label { margin-bottom: 0; }
+/* <label class="gfb-field"> que envolve o campo: o texto do label usa a mesma tipografia */
+label.gfb-field { font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.gfb-field__hint { font-size: var(--fs-xs); color: var(--text-dim); line-height: 1.4; }
+.gfb-field__error { font-size: var(--fs-xs); color: #FB7185; line-height: 1.4; }
 
 input:focus,
 textarea:focus,
@@ -407,24 +449,24 @@ textarea::placeholder {
   --o-info: #38BDF8;
   --o-info-bg: var(--accent-cyan-bg);
   /* type scale (min 11px) */
-  --o-fs-xs: 11px;
-  --o-fs-sm: 12px;
-  --o-fs-md: 13px;
-  --o-fs-lg: 16px;
-  --o-fs-h: 18px;
-  --o-fs-kpi: 22px;
+  --o-fs-xs: var(--fs-xs);
+  --o-fs-sm: var(--fs-sm);
+  --o-fs-md: var(--fs-md);
+  --o-fs-lg: var(--fs-lg);
+  --o-fs-h: var(--fs-xl);
+  --o-fs-kpi: var(--fs-2xl);
   /* radii */
   --o-r-chip: 9999px;
   --o-r-btn: var(--radius-sm);
   --o-r-card: var(--radius-md);
   --o-r-modal: var(--radius-lg);
   /* spacing */
-  --o-s1: 4px;
-  --o-s2: 8px;
-  --o-s3: 12px;
-  --o-s4: 16px;
-  --o-s5: 20px;
-  --o-s6: 24px;
+  --o-s1: var(--space-1);
+  --o-s2: var(--space-2);
+  --o-s3: var(--space-3);
+  --o-s4: var(--space-4);
+  --o-s5: var(--space-5);
+  --o-s6: var(--space-6);
   /* interaction */
   --o-hit: 44px;
 
@@ -525,32 +567,6 @@ textarea::placeholder {
 .organic .o-chip:disabled { opacity: .5; cursor: not-allowed; }
 .organic .o-chip-group { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.organic .o-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 6px 12px;
-  border-radius: var(--o-r-btn);
-  border: 1px solid var(--o-border-strong);
-  background: var(--bg-surface-elevated);
-  color: var(--o-text);
-  font: inherit;
-  font-size: var(--o-fs-sm);
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color .12s ease, border-color .12s ease;
-}
-.organic .o-btn:hover:not(:disabled) { background: var(--bg-surface-hover); border-color: var(--border-highlight); }
-.organic .o-btn:disabled { opacity: .55; cursor: not-allowed; }
-.organic .o-btn--primary { background: #10B981; border-color: #059669; color: #02180C; }
-.organic .o-btn--primary:hover:not(:disabled) { background: #34D399; border-color: #10B981; }
-.organic .o-btn--ghost { background: transparent; border-color: transparent; color: var(--o-text-2); }
-.organic .o-btn--ghost:hover:not(:disabled) { background: var(--o-card-inset); color: var(--o-text); border-color: var(--o-border); }
-.organic .o-btn--icon { min-width: 34px; padding: 6px; }
 .organic .o-link { color: var(--o-info); text-decoration: underline; text-underline-offset: 2px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
 .organic textarea.o-input,
@@ -742,6 +758,17 @@ textarea::placeholder {
 .organic .o-modal-body { padding: var(--o-s4); overflow: auto; flex: 1 1 auto; }
 .organic .o-modal-foot { padding: var(--o-s3) var(--o-s4); border-top: 1px solid var(--o-border); display: flex; flex-wrap: wrap; gap: var(--o-s2); justify-content: flex-end; }
 
+/* Gaveta lateral (painel com layout próprio + DialogBehavior): mesmo fundo do Modal compartilhado.
+   z-index abaixo do .o-modal-root para confirmações e modais abrirem por cima. */
+.gfb-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, 0.8);
+}
+
 /* ---- charts ---- */
 .organic .o-chart { position: relative; width: 100%; }
 .organic .o-chart svg { display: block; overflow: visible; }
@@ -810,9 +837,7 @@ textarea::placeholder {
 /* ---- touch targets ---- */
 @media (pointer: coarse) {
   .organic .o-chip,
-  .organic .o-btn,
   .organic .o-tab { min-height: var(--o-hit); }
-  .organic .o-btn--icon { min-width: var(--o-hit); }
   .organic .o-infotip-btn { width: 32px; height: 32px; }
 }
 
@@ -971,7 +996,7 @@ textarea::placeholder {
   color: #F1F5F9;
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: 0.8rem;
+  font-size: var(--fs-md);
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -984,7 +1009,7 @@ textarea::placeholder {
 }
 @media (max-width: 900px) {
   .app-crumbs { flex: 1 1 auto; }
-  .app-crumbs__switch { flex: 1 1 0; width: 0; max-width: 100%; min-height: 36px; font-size: 0.82rem; }
+  .app-crumbs__switch { flex: 1 1 0; width: 0; max-width: 100%; min-height: 36px; font-size: var(--fs-md); }
 }
 @media (max-width: 480px) {
   /* Sem espaço para o seletor e a aba lado a lado: a aba já aparece no menu */
@@ -1005,7 +1030,7 @@ textarea::placeholder {
   color: var(--text-main);
   border: 2px solid var(--accent-green);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   text-decoration: none;
   transition: top 0.12s ease-out;
 }
@@ -1033,7 +1058,7 @@ textarea::placeholder {
   border: 1px solid var(--border-default);
   background: var(--bg-surface-elevated);
   color: var(--text-main);
-  font-size: 0.84rem;
+  font-size: var(--fs-base);
   line-height: 1.4;
   box-shadow: var(--shadow-lg);
 }
@@ -1052,17 +1077,6 @@ textarea::placeholder {
 }
 .gfb-toast__close:hover { background: var(--bg-surface-hover); color: var(--text-main); }
 
-.gfb-input {
-  width: 100%;
-  background: var(--bg-canvas);
-  color: var(--text-main);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  padding: 9px 12px;
-  font-size: 0.88rem;
-  font-family: inherit;
-}
-.gfb-input:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
 
 /* Linha ou cartão clicável por teclado (A11Y-7): mesmo foco visível dos botões */
 .gfb-clickable { cursor: pointer; }
