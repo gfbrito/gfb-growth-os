@@ -20,6 +20,8 @@ import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.type
 import { canAccessClient, isScopedUser } from "../../middlewares/access.js";
 import { identityService } from "../../services/identityService.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
+import { centsToBigInt } from "../../utils/money.js";
+import { recordSaleTx } from "../crm/sales.service.js";
 
 /**
  * Cliente da operação. Usuário restrito (cliente ou GESTOR) fica sempre preso ao
@@ -523,11 +525,16 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
 // 6. BOTÃO "MARCAR VENDA" NO ATENDIMENTO
 // ==========================================
 
+/**
+ * "Marcar venda" no atendimento: o Order é a fonte única de venda (SA-5). Cria o pedido (soma no LTV
+ * pelo mesmo helper das outras vendas) e dispara a regra Purchase do cliente.
+ */
 export async function markManualSale(req: Request, res: Response): Promise<void> {
-  const { leadId, amountCents } = req.body;
+  const { leadId } = req.body;
   const clientId = effectiveClientId(req, req.body.clientId);
+  const amountCents = centsToBigInt(req.body.amountCents);
 
-  if (!leadId || !amountCents || BigInt(amountCents) <= BigInt(0)) {
+  if (!leadId || amountCents === null || amountCents <= 0n) {
     res.status(400).json({ error: "leadId e amountCents maior que zero são obrigatórios" });
     return;
   }
@@ -544,41 +551,39 @@ export async function markManualSale(req: Request, res: Response): Promise<void>
   }
 
   const [purchaseRule] = await listClientRules(client, { metaEvent: "Purchase", isActive: true });
-
   if (!purchaseRule) {
     res.status(400).json({ error: "Nenhuma regra mapeada para Purchase ativa neste cliente." });
     return;
   }
 
   const cycle = lead.currentCycle || 1;
-  const valBigInt = BigInt(amountCents);
+  const { order } = await prisma.$transaction((tx) =>
+    recordSaleTx(tx, {
+      clientId: client.id,
+      leadId: lead.id,
+      productName: purchaseRule.name,
+      amountCents,
+      status: "CONFIRMED",
+      platform: "WHATSAPP",
+      capiStatus: "NOT_SENT",
+    })
+  );
 
-  // Marcar venda manual confirma a venda imediatamente
-  const dispatchResult = await conversionRouterService.routeAndDispatch({
-    client,
-    lead,
-    rule: purchaseRule,
-    cycle,
-    amountCents: valBigInt,
-  });
+  // Trava da regra antes do envio (mesma do motor); o envio vai pela fila da Meta
+  const claimed = await registerDispatchedRule(lead.id, purchaseRule.id, cycle);
+  const dispatchResult = claimed
+    ? await conversionRouterService.routeAndDispatch({ client, lead, rule: purchaseRule, cycle, amountCents })
+    : { reason: "ALREADY_DISPATCHED_IN_CYCLE" };
 
-  await registerDispatchedRule(lead.id, purchaseRule.id, cycle);
-
-  // Incremento atômico de compras/valor + etapa e ciclo numa única escrita
   const updatedLead = await prisma.lead.update({
     where: { id: lead.id },
-    data: {
-      stage: "BUYER",
-      purchaseCount: { increment: 1 },
-      totalSpentCents: { increment: valBigInt },
-      ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}),
-      updatedAt: nowIso(),
-    },
+    data: { ...(purchaseRule.closesCycle ? { currentCycle: cycle + 1 } : {}), updatedAt: nowIso() },
   });
 
   res.json({
     success: true,
     message: "Venda marcada com sucesso!",
+    orderId: order.id,
     dispatchResult,
     lead: {
       id: updatedLead.id,
