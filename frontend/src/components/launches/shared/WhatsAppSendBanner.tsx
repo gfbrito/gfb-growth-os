@@ -50,19 +50,19 @@ export default function WhatsAppSendBanner({ clientId }: { clientId: string }) {
       role="status"
       className="glass-panel"
       style={{
-        padding: '12px 16px',
+        padding: 'var(--space-3) var(--space-4)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '12px',
+        gap: 'var(--space-3)',
         flexWrap: 'wrap',
         borderColor: problems.length ? 'rgba(244, 63, 94, 0.35)' : undefined,
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: 'var(--fs-md)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', fontSize: 'var(--fs-md)' }}>
         {problems.length ? (
           problems.map((p) => (
-            <span key={p} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-rose)' }}>
+            <span key={p} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--accent-rose)' }}>
               <AlertTriangle size={14} aria-hidden="true" /> {p}
             </span>
           ))

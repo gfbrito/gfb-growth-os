@@ -77,16 +77,16 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Vincular Grupo do WhatsApp" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {/* Mode Switcher */}
-          <div style={{ display: 'flex', gap: '8px', background: 'rgba(255,255,255,0.04)', padding: '4px', borderRadius: '8px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-2)', background: 'rgba(255,255,255,0.04)', padding: 'var(--space-1)', borderRadius: 'var(--radius-md)' }}>
             <button
               type="button"
               onClick={() => setIsManual(false)}
               style={{
                 flex: 1,
                 padding: '6px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 background: !isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: !isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: !isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
@@ -102,7 +102,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
               style={{
                 flex: 1,
                 padding: '6px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 background: isManual ? 'rgba(6, 182, 212, 0.2)' : 'transparent',
                 border: isManual ? '1px solid var(--accent-cyan)' : 'none',
                 color: isManual ? 'var(--accent-cyan)' : 'var(--text-dim)',
@@ -125,11 +125,11 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
                 Selecione o Grupo Detectado
               </label>
               {loadingAvailable ? (
-                <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
+                <div style={{ padding: 'var(--space-5) 0', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Buscando grupos do WhatsApp...
                 </div>
               ) : availableGroups.length === 0 ? (
-                <div style={{ padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
+                <div style={{ padding: 'var(--space-4)', background: 'rgba(255,255,255,0.02)', borderRadius: 'var(--radius-md)', textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--fs-md)' }}>
                   Nenhum grupo não vinculado detectado na instância. Alterne para &quot;Inserir Manualmente&quot;.
                 </div>
               ) : (
@@ -189,7 +189,7 @@ export function LinkGroupModal({ launch, isOpen, onClose, onSuccess }: LinkGroup
             </>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>

@@ -133,7 +133,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
   const receivingCount = groups.filter((g) => g.status === 'RECEIVING').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Action Header */}
       <div
         className="glass-panel"
@@ -143,10 +143,10 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Grupos Vinculados</div>
             <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)' }}>
@@ -162,7 +162,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
           <Button
             onClick={handleSync}
             disabled={syncing}
@@ -189,7 +189,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
 
       {/* Fila de criação: grupos pedidos que ainda não existem no WhatsApp (com o motivo) */}
       {queue.some((q) => q.status !== 'DONE') && (
-        <div className="glass-panel" role="status" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div className="glass-panel" role="status" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <strong style={{ fontSize: 'var(--fs-base)' }}>Grupos na fila de criação</strong>
           {queue
             .filter((q) => q.status !== 'DONE')
@@ -204,7 +204,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
 
       {/* Groups List / Table */}
       {loading ? (
-        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
           Carregando grupos do lançamento...
         </div>
       ) : groups.length === 0 ? (
@@ -216,7 +216,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: '12px',
+            gap: 'var(--space-3)',
           }}
         >
           <Users size={36} color="var(--text-dim)" />
@@ -224,7 +224,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
           <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', maxWidth: '400px' }}>
             Crie grupos novos em lote ou vincule grupos já existentes do WhatsApp conectados na sua instância.
           </p>
-          <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+          <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
             <Button onClick={() => setIsCreateOpen(true)} variant="primary">
               <Plus size={14} /> Criar Grupos
             </Button>
@@ -234,7 +234,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {groups.map((group, index) => {
             const isExpanded = expandedGroupId === group.id;
             const pct = Math.round((group.memberCount / group.maxMembers) * 100);
@@ -245,21 +245,21 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                 key={group.id}
                 className="glass-panel"
                 style={{
-                  padding: '16px 20px',
+                  padding: 'var(--space-4) var(--space-5)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '14px',
+                  gap: 'var(--space-4)',
                   border: isReceiving ? '1px solid rgba(16, 185, 129, 0.2)' : '1px solid var(--border-subtle)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
                   {/* Left: Position, Name, Status */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <div
                       style={{
                         width: '28px',
                         height: '28px',
-                        borderRadius: '6px',
+                        borderRadius: 'var(--radius-sm)',
                         background: 'rgba(255,255,255,0.06)',
                         display: 'flex',
                         alignItems: 'center',
@@ -273,7 +273,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                     </div>
 
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                         <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>{group.name}</span>
                         <span
                           className={
@@ -304,7 +304,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
 
                   {/* Center: Capacity Bar */}
                   <div style={{ minWidth: '200px', flex: 1, maxWidth: '320px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: 'var(--space-1)' }}>
                       <span style={{ color: 'var(--text-dim)' }}>
                         {(group.memberCount ?? 0).toLocaleString('pt-BR')} / {(group.maxMembers ?? 0).toLocaleString('pt-BR')} membros
                       </span>
@@ -325,7 +325,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                   </div>
 
                   {/* Right: Actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                     {group.inviteUrl && (
                       <>
                         <Button
@@ -391,12 +391,12 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                   <div
                     style={{
                       background: 'rgba(0,0,0,0.3)',
-                      borderRadius: '8px',
-                      padding: '16px',
+                      borderRadius: 'var(--radius-md)',
+                      padding: 'var(--space-4)',
                       border: '1px solid var(--border-subtle)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '12px',
+                      gap: 'var(--space-3)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -406,7 +406,7 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                     </div>
 
                     {loadingParticipants ? (
-                      <div style={{ padding: '16px 0', textAlign: 'center', fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
+                      <div style={{ padding: 'var(--space-4) 0', textAlign: 'center', fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
                         Carregando participantes...
                       </div>
                     ) : participants.length === 0 ? (
@@ -429,15 +429,15 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                           <tbody>
                             {participants.map((p) => (
                               <tr key={p.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                                <td style={{ padding: '8px', fontWeight: 600, color: 'var(--white)' }}>{p.phone}</td>
-                                <td style={{ padding: '8px', color: 'var(--text-muted)' }}>{p.name || '—'}</td>
-                                <td style={{ padding: '8px' }}>
+                                <td style={{ padding: 'var(--space-2)', fontWeight: 600, color: 'var(--white)' }}>{p.phone}</td>
+                                <td style={{ padding: 'var(--space-2)', color: 'var(--text-muted)' }}>{p.name || '—'}</td>
+                                <td style={{ padding: 'var(--space-2)' }}>
                                   <span className={p.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: 'var(--fs-xs)' }}>
                                     {p.status === 'ACTIVE' ? 'Ativo' : 'Saiu'}
                                   </span>
                                 </td>
-                                <td style={{ padding: '8px', color: 'var(--accent-cyan)' }}>{p.engagementScore} pts</td>
-                                <td style={{ padding: '8px', color: 'var(--text-dim)' }}>
+                                <td style={{ padding: 'var(--space-2)', color: 'var(--accent-cyan)' }}>{p.engagementScore} pts</td>
+                                <td style={{ padding: 'var(--space-2)', color: 'var(--text-dim)' }}>
                                   {new Date(p.joinedAt).toLocaleDateString('pt-BR')}
                                 </td>
                               </tr>

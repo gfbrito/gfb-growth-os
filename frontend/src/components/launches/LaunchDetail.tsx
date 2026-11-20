@@ -104,7 +104,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
   if (!launch) {
     return (
       <div style={{ padding: '60px 0', textAlign: 'center' }}>
-        <p style={{ color: 'var(--accent-rose)', marginBottom: '16px' }}>Lançamento não encontrado ou indisponível.</p>
+        <p style={{ color: 'var(--accent-rose)', marginBottom: 'var(--space-4)' }}>Lançamento não encontrado ou indisponível.</p>
         <Button
           onClick={() => {
             sessionStorage.removeItem('growth_selected_launch_id');
@@ -131,7 +131,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Top Header Bar */}
       <div
         className="glass-panel"
@@ -139,12 +139,12 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           padding: '18px 24px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: 'var(--space-4)',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
           {/* Back button and title */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Button
               onClick={onBack}
               style={{ display: 'flex' }}
@@ -153,7 +153,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
             </Button>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                 <h2 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', margin: 0 }}>
                   {launch.name}
                 </h2>
@@ -164,7 +164,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
                   {launch.status === 'ACTIVE' ? 'Recebendo Leads' : 'Pausado'}
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-1)' }}>
                 <code style={{ fontSize: 'var(--fs-md)', color: 'var(--accent-cyan)' }}>/l/{launch.slug}</code>
                 <button
                   onClick={handleCopyLink}
@@ -187,7 +187,7 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
           </div>
 
           {/* Quick status switch */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, color: 'var(--white)' }}>Recebendo Leads</div>
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
@@ -216,10 +216,10 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
         <div
           style={{
             display: 'flex',
-            gap: '6px',
+            gap: 'var(--space-2)',
             overflowX: 'auto',
             borderTop: '1px solid var(--border-subtle)',
-            paddingTop: '12px',
+            paddingTop: 'var(--space-3)',
           }}
         >
           {tabItems.map((item) => {
@@ -233,9 +233,9 @@ export function LaunchDetail({ launchId, onBack, onOpenChatWithPhone }: LaunchDe
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: 'var(--space-2)',
                   padding: '8px 14px',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-md)',
                   fontSize: 'var(--fs-md)',
                   fontWeight: isSelected ? 750 : 500,
                   background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'transparent',

@@ -98,27 +98,27 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* Top Banner / Public Link Quick Access */}
       <div
         className="glass-panel"
         style={{
-          padding: '20px 24px',
+          padding: 'var(--space-5) var(--space-6)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
           background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.08), rgba(16, 185, 129, 0.04))',
           border: '1px solid rgba(6, 182, 212, 0.25)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '44px',
               height: '44px',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               background: launch.status === 'ACTIVE' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
               display: 'flex',
               alignItems: 'center',
@@ -129,7 +129,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             <Sparkles size={22} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 800, color: 'var(--white)' }}>Link Inteligente do Lançamento</span>
               <span
                 className={launch.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-amber'}
@@ -144,7 +144,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           <Button
             onClick={handleToggleActive}
             disabled={togglingStatus}
@@ -181,9 +181,9 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
       </div>
 
       {/* 4 Cards de KPI */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-4)' }}>
         {/* KPI 1: Leads */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Leads
@@ -199,7 +199,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         {/* KPI 2: Cliques */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Total de Cliques
@@ -215,14 +215,14 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         {/* KPI 3: Fluxo Hoje */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Movimentação Hoje
             </span>
             <TrendingUp size={18} color="var(--accent-green)" />
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)' }}>
             <span style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)' }}>
               +{m.todayEntries}
             </span>
@@ -239,7 +239,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         {/* KPI 4: Conversão */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 600 }}>
               Taxa de Conversão
@@ -259,15 +259,15 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
       <div
         className="glass-panel"
         style={{
-          padding: '24px',
+          padding: 'var(--space-6)',
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: '24px',
+          gap: 'var(--space-6)',
           alignItems: 'center',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <Layers size={18} color="var(--accent-cyan)" />
             <h4 style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Ocupação dos Grupos VIP</h4>
           </div>
@@ -275,7 +275,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             Capacidade total configurada com distribuição inteligente ({launch.fillOrder === 'PROPORTIONAL' ? 'Proporcional' : 'Sequencial'}).
           </p>
 
-          <div style={{ marginTop: '8px' }}>
+          <div style={{ marginTop: 'var(--space-2)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-md)', marginBottom: '6px' }}>
               <span style={{ color: 'var(--text-dim)' }}>
                 {(m.totalOccupied ?? 0).toLocaleString('pt-BR')} ocupadas de {(m.totalCapacity ?? 0).toLocaleString('pt-BR')} vagas
@@ -297,10 +297,10 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-          <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+          <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Fila Auto-Criação</div>
-            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
+            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: 'var(--space-1)' }}>
               {m.creationQueueCount ?? 0} grupos
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -308,9 +308,9 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
             </div>
           </div>
 
-          <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ background: 'rgba(0,0,0,0.2)', padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Atividade 7 Dias</div>
-            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+            <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: 'var(--space-1)' }}>
               {m.recentActivity?.entries7d ?? 0} entradas
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -321,9 +321,9 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
       </div>
 
       {/* 3 Gráficos: Entradas por dia, Taxa de Entrada, Taxa de Saída */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
         {/* Gráfico 1: Entradas por dia */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Entradas por Dia (14d)</span>
             <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)' }}>Volume</span>
@@ -336,7 +336,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         {/* Gráfico 2: Taxa de Entrada */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Taxa de Entrada Diária (%)</span>
             <span className="badge badge-cyan" style={{ fontSize: 'var(--fs-xs)' }}>Ritmo</span>
@@ -352,7 +352,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
         </div>
 
         {/* Gráfico 3: Taxa de Saída */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Taxa de Saída Diária (%)</span>
             <span className="badge badge-rose" style={{ fontSize: 'var(--fs-xs)' }}>Churn</span>

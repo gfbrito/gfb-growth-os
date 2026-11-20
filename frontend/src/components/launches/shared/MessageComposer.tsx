@@ -116,13 +116,13 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
       {/* Type Selector */}
       <div>
-        <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+        <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-2)', display: 'block', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
           Tipo de Mensagem
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '6px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 'var(--space-2)' }}>
           {[
             { id: 'TEXT', label: 'Texto', icon: FileText },
             { id: 'IMAGE', label: 'Imagem', icon: ImageIcon },
@@ -142,11 +142,11 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: 'var(--space-2)',
                   padding: '10px 4px',
                   background: isSelected ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.03)',
                   border: isSelected ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
-                  borderRadius: '8px',
+                  borderRadius: 'var(--radius-md)',
                   color: isSelected ? 'var(--accent-green)' : 'var(--text-muted)',
                   cursor: 'pointer',
                   fontSize: 'var(--fs-sm)',
@@ -164,7 +164,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
       {/* Media URL for Image, Video, Audio, Document */}
       {type !== 'TEXT' && type !== 'POLL' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <label htmlFor="messagecom-1" className="gfb-field__label">
             URL da Mídia ({type === 'IMAGE' ? 'JPEG/PNG' : type === 'VIDEO' ? 'MP4' : type === 'AUDIO' ? 'MP3/OGG' : 'PDF/DOCX'})
           </label>
@@ -183,13 +183,13 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
       {/* Main Text Content / Caption */}
       {type !== 'POLL' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
               {type === 'TEXT' ? 'Mensagem' : 'Legenda (Opcional)'}
             </label>
             {/* Formatting Toolbar */}
-            <div style={{ display: 'flex', gap: '4px' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
               <Button
                 type="button"
                 onClick={() => insertFormatting('*', '*')}
@@ -250,7 +250,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
           />
 
           {/* Spintax Helper & Test */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'var(--space-1)' }}>
             <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
               Spintax inteligente: use <code>{'{opção 1|opção 2}'}</code> para variar disparos.
             </span>
@@ -260,7 +260,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: 'var(--space-1)',
                 background: 'transparent',
                 border: 'none',
                 color: 'var(--accent-cyan)',
@@ -275,8 +275,8 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
           {spintaxSample && (
             <div
               style={{
-                padding: '8px 12px',
-                borderRadius: '6px',
+                padding: 'var(--space-2) var(--space-3)',
+                borderRadius: 'var(--radius-sm)',
                 background: 'rgba(6, 182, 212, 0.08)',
                 border: '1px solid rgba(6, 182, 212, 0.25)',
                 fontSize: 'var(--fs-sm)',
@@ -292,7 +292,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
 
       {/* Poll Options */}
       {type === 'POLL' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <Field label="Pergunta da Enquete">
             <input id="messagecom-2"
               type="text"
@@ -303,7 +303,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
             />
           </Field>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>Opções de Resposta</label>
               {pollOptions.length < 5 && (
@@ -313,7 +313,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '4px',
+                    gap: 'var(--space-1)',
                     fontSize: 'var(--fs-xs)',
                     color: 'var(--accent-green)',
                     background: 'none',
@@ -327,7 +327,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
             </div>
 
             {pollOptions.map((opt, idx) => (
-              <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div key={idx} style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
                 <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', minWidth: '18px' }}>{idx + 1}.</span>
                 <input
                   type="text"
@@ -340,7 +340,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
                   <button
                     type="button"
                     onClick={() => removePollOption(idx)}
-                    style={{ background: 'none', border: 'none', color: 'var(--accent-rose)', cursor: 'pointer', padding: '4px' }}
+                    style={{ background: 'none', border: 'none', color: 'var(--accent-rose)', cursor: 'pointer', padding: 'var(--space-1)' }}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -357,15 +357,15 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
           style={{
             background: 'rgba(255, 255, 255, 0.02)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: '10px',
+            borderRadius: 'var(--radius-md)',
             padding: '14px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px',
+            gap: 'var(--space-3)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <Clock size={14} color="var(--accent-cyan)" />
               <span style={{ fontSize: 'var(--fs-md)', fontWeight: 700, color: 'var(--white)' }}>Intervalo Anti-Ban (Humano)</span>
             </div>
@@ -374,9 +374,9 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
             </span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
                 <span>Mínimo</span>
                 <span>{delayMin}s</span>
               </div>
@@ -395,7 +395,7 @@ export function MessageComposer({ initialData, onChange, showDelays = true }: Me
               />
             </div>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginBottom: 'var(--space-1)' }}>
                 <span>Máximo</span>
                 <span>{delayMax}s</span>
               </div>

@@ -69,13 +69,13 @@ export function ScheduleActionModal({
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Agendar Ação nos Grupos" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           {/* Action Type Selector */}
           <div>
-            <div id="sa-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '8px', display: 'block', textTransform: 'uppercase' }}>
+            <div id="sa-grp-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-2)', display: 'block', textTransform: 'uppercase' }}>
               Tipo de Ação
             </div>
-            <div role="group" aria-labelledby="sa-grp-1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+            <div role="group" aria-labelledby="sa-grp-1" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-2)' }}>
               {actionTypes.map((item) => {
                 const Icon = item.icon;
                 const isSelected = type === item.id;
@@ -87,9 +87,9 @@ export function ScheduleActionModal({
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '10px',
+                      gap: 'var(--space-3)',
                       padding: '10px 12px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
                       border: isSelected ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                       color: isSelected ? 'var(--accent-cyan)' : 'var(--white)',
@@ -149,13 +149,13 @@ export function ScheduleActionModal({
           )}
 
           {/* Group Scope */}
-          <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
+          <div style={{ background: 'rgba(255,255,255,0.02)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
               Aplicar a todos os grupos atuais do lançamento ({groups.length})
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', cursor: 'pointer', color: 'var(--white)' }}>
               <input type="checkbox" checked={applyToFuture} onChange={(e) => setApplyToFuture(e.target.checked)} />
               Replicar automaticamente em novos grupos gerados pela fila
             </label>
@@ -166,14 +166,14 @@ export function ScheduleActionModal({
             <div id="sa-grp-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Momento da Execução
             </div>
-            <div role="group" aria-labelledby="sa-grp-2" style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            <div role="group" aria-labelledby="sa-grp-2" style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
               <button
                 type="button"
                 onClick={() => setRunImmediate(true)}
                 style={{
                   flex: 1,
-                  padding: '8px',
-                  borderRadius: '6px',
+                  padding: 'var(--space-2)',
+                  borderRadius: 'var(--radius-sm)',
                   background: runImmediate ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                   border: runImmediate ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                   color: runImmediate ? 'var(--accent-green)' : 'var(--text-dim)',
@@ -189,8 +189,8 @@ export function ScheduleActionModal({
                 onClick={() => setRunImmediate(false)}
                 style={{
                   flex: 1,
-                  padding: '8px',
-                  borderRadius: '6px',
+                  padding: 'var(--space-2)',
+                  borderRadius: 'var(--radius-sm)',
                   background: !runImmediate ? 'rgba(6, 182, 212, 0.2)' : 'rgba(255, 255, 255, 0.04)',
                   border: !runImmediate ? '1px solid var(--accent-cyan)' : '1px solid var(--border-subtle)',
                   color: !runImmediate ? 'var(--accent-cyan)' : 'var(--text-dim)',
@@ -214,7 +214,7 @@ export function ScheduleActionModal({
             )}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: '6px' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>

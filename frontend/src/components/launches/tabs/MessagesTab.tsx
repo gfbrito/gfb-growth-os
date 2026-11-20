@@ -74,7 +74,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Header */}
       <div
         className="glass-panel"
@@ -84,7 +84,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '14px',
+          gap: 'var(--space-4)',
         }}
       >
         <div>
@@ -105,7 +105,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
 
       {/* Messages List */}
       {loading ? (
-        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
           Carregando histórico de mensagens...
         </div>
       ) : messages.length === 0 ? (
@@ -113,7 +113,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
           Nenhuma mensagem disparada ou agendada para os grupos deste lançamento.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {messages.map((msg) => {
             const isSent = msg.status === 'SENT';
             const isScheduled = msg.status === 'SCHEDULED';
@@ -126,20 +126,20 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                 key={msg.id}
                 className="glass-panel"
                 style={{
-                  padding: '16px 20px',
+                  padding: 'var(--space-4) var(--space-5)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: '14px',
+                  gap: 'var(--space-4)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', flex: 1, minWidth: '260px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', flex: 1, minWidth: '260px' }}>
                   <div
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(255,255,255,0.05)',
                       display: 'flex',
                       alignItems: 'center',
@@ -151,7 +151,7 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                   </div>
 
                   <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)' }}>
                       <span className={st.className} style={{ fontSize: 'var(--fs-xs)' }}>
                         {st.label}
                       </span>
@@ -168,14 +168,14 @@ export function MessagesTab({ launch }: MessagesTabProps) {
                     </div>
 
                     {msg.statusReason && (
-                      <div style={{ fontSize: 'var(--fs-xs)', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: isSent ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: 'var(--space-1)' }}>
                         {msg.statusReason}
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--white)', fontWeight: 600 }}>
                       {msg.scheduledAt

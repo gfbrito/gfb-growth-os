@@ -50,12 +50,12 @@ export function CreateGroupsModal({
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Criar Grupos em Lote" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <div>
             <div id="cg-grp-1" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: '6px', display: 'block' }}>
               Quantidade de Grupos a Criar
             </div>
-            <div role="group" aria-labelledby="cg-grp-1" style={{ display: 'flex', gap: '8px' }}>
+            <div role="group" aria-labelledby="cg-grp-1" style={{ display: 'flex', gap: 'var(--space-2)' }}>
               {[1, 3, 5, 10].map((num) => (
                 <button
                   key={num}
@@ -63,8 +63,8 @@ export function CreateGroupsModal({
                   onClick={() => setCount(num)}
                   style={{
                     flex: 1,
-                    padding: '8px',
-                    borderRadius: '8px',
+                    padding: 'var(--space-2)',
+                    borderRadius: 'var(--radius-md)',
                     background: count === num ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255,255,255,0.05)',
                     border: count === num ? '1px solid var(--accent-green)' : '1px solid var(--border-subtle)',
                     color: count === num ? 'var(--accent-green)' : 'var(--white)',
@@ -83,12 +83,12 @@ export function CreateGroupsModal({
               className="gfb-input"
               value={count}
               onChange={(e) => setCount(Math.max(1, Number(e.target.value)))}
-              style={{ marginTop: '8px' }}
+              style={{ marginTop: 'var(--space-2)' }}
             />
           </div>
 
-          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', marginBottom: '8px' }}>
+          <div style={{ background: 'rgba(0,0,0,0.25)', padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-sm)', color: 'var(--accent-cyan)', marginBottom: 'var(--space-2)' }}>
               <Sparkles size={14} /> Prévia dos nomes que serão gerados:
             </div>
             <ul style={{ margin: 0, paddingLeft: '18px', fontSize: 'var(--fs-md)', color: 'var(--text-muted)', lineHeight: 1.6 }}>
@@ -99,7 +99,7 @@ export function CreateGroupsModal({
             </ul>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>

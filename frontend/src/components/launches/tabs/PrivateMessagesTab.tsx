@@ -41,27 +41,27 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
   }, [launch.id]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Safety Policy Card */}
       <div
         className="glass-panel"
         style={{
-          padding: '20px',
+          padding: 'var(--space-5)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
           border: '1px solid rgba(245, 158, 11, 0.3)',
           background: 'rgba(245, 158, 11, 0.04)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '42px',
               height: '42px',
-              borderRadius: '10px',
+              borderRadius: 'var(--radius-md)',
               background: 'rgba(245, 158, 11, 0.15)',
               display: 'flex',
               alignItems: 'center',
@@ -90,7 +90,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
 
       {/* Dispatches List */}
       {loading ? (
-        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
           Carregando mensagens privadas...
         </div>
       ) : messages.length === 0 ? (
@@ -98,26 +98,26 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
           Nenhum disparo no privado realizado para os leads deste lançamento.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {messages.map((msg) => (
             <div
               key={msg.id}
               className="glass-panel"
               style={{
-                padding: '16px 20px',
+                padding: 'var(--space-4) var(--space-5)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: '14px',
+                gap: 'var(--space-4)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)', flex: 1 }}>
                 <div
                   style={{
                     width: '36px',
                     height: '36px',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-md)',
                     background: 'rgba(255,255,255,0.05)',
                     display: 'flex',
                     alignItems: 'center',
@@ -128,7 +128,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
                   <MessageSquare size={16} />
                 </div>
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)' }}>
                     <span className={sendStatusLabel(msg.status).className} style={{ fontSize: 'var(--fs-xs)' }}>
                       {sendStatusLabel(msg.status).label}
                     </span>
@@ -142,7 +142,7 @@ export function PrivateMessagesTab({ launch }: PrivateMessagesTabProps) {
                     {msg.content}
                   </div>
                   {msg.statusReason && (
-                    <div style={{ fontSize: 'var(--fs-xs)', color: msg.status === 'SENT' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: '4px' }}>
+                    <div style={{ fontSize: 'var(--fs-xs)', color: msg.status === 'SENT' ? 'var(--text-dim)' : 'var(--accent-rose)', marginTop: 'var(--space-1)' }}>
                       {msg.statusReason}
                     </div>
                   )}

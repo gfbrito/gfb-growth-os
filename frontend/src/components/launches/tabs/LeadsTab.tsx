@@ -99,40 +99,40 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* 5 KPI Mini Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px' }}>
-        <div className="glass-panel" style={{ padding: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-4)' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total de Leads</div>
-          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--white)', marginTop: 'var(--space-1)' }}>
             {(stats?.total ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
-        <div className="glass-panel" style={{ padding: '16px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Ativos</div>
-          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: 'var(--space-1)' }}>
             {(stats?.active ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
-        <div className="glass-panel" style={{ padding: '16px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads que Saíram</div>
-          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-rose)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-rose)', marginTop: 'var(--space-1)' }}>
             {(stats?.left ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
-        <div className="glass-panel" style={{ padding: '16px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Quentes</div>
-          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-amber)', marginTop: 'var(--space-1)' }}>
             {(stats?.hot ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
 
-        <div className="glass-panel" style={{ padding: '16px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-4)' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Enriquecidos CRM</div>
-          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: 'var(--space-1)' }}>
             {(stats?.enriched ?? 0).toLocaleString('pt-BR')}
           </div>
         </div>
@@ -142,15 +142,15 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       <div
         className="glass-panel"
         style={{
-          padding: '16px 20px',
+          padding: 'var(--space-4) var(--space-5)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '14px',
+          gap: 'var(--space-4)',
         }}
       >
-        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '260px', maxWidth: '420px' }}>
+        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flex: 1, minWidth: '260px', maxWidth: '420px' }}>
           <div style={{ position: 'relative', width: '100%' }}>
             <Search size={16} color="var(--text-dim)" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
             <input
@@ -167,7 +167,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
           </Button>
         </form>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
           <select
             className="gfb-input"
             value={statusFilter}
@@ -216,7 +216,7 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
       {/* Leads Table */}
       <div className="glass-panel" style={{ padding: '0', overflow: 'hidden' }}>
         {loading ? (
-          <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+          <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
             Carregando lista de leads...
           </div>
         ) : leads.length === 0 ? (
@@ -229,12 +229,12 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 <caption className="sr-only">Participantes do lançamento</caption>
               <thead>
                 <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-dim)' }}>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Lead</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Temperatura</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>CRM Graph</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Status</th>
-                  <th scope="col" style={{ padding: '12px 16px' }}>Entrada</th>
-                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Lead</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Temperatura</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>CRM Graph</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Status</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)' }}>Entrada</th>
+                  <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', textAlign: 'right' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -246,15 +246,15 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
 
                   return (
                     <tr key={lead.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                      <td style={{ padding: '12px 16px' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                         <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name || lead.phone}</div>
                         {lead.name && (
                           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{lead.phone}</div>
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                           <span className={classBadge} style={{ fontSize: 'var(--fs-xs)' }}>
                             {lead.classification}
                           </span>
@@ -264,10 +264,10 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                         </div>
                       </td>
 
-                      <td style={{ padding: '12px 16px' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                         {lead.crmLead ? (
                           <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                               <span className="badge badge-green" style={{ fontSize: 'var(--fs-xs)' }}>
                                 {lead.crmLead.funnelStage || 'Cliente'}
                               </span>
@@ -288,17 +288,17 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 16px' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
                         <span className={lead.status === 'ACTIVE' ? 'badge badge-green' : 'badge badge-rose'} style={{ fontSize: 'var(--fs-xs)' }}>
                           {lead.status === 'ACTIVE' ? 'Ativo' : 'Saiu'}
                         </span>
                       </td>
 
-                      <td style={{ padding: '12px 16px', color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontSize: 'var(--fs-sm)' }}>
                         {new Date(lead.joinedAt).toLocaleDateString('pt-BR')}
                       </td>
 
-                      <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                      <td style={{ padding: 'var(--space-3) var(--space-4)', textAlign: 'right' }}>
                         {onOpenChatWithPhone && (
                           <Button
                             onClick={() => onOpenChatWithPhone(lead.phone, lead.name || undefined)}

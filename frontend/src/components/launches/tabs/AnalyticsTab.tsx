@@ -49,9 +49,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* Header with Period Buttons */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
         <div>
           <h3 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)' }}>Inteligência de Tráfego & Grupos</h3>
           <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)' }}>
@@ -59,7 +59,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
           </p>
         </div>
 
-        <div style={{ display: 'flex', background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '4px', gap: '4px' }}>
+        <div style={{ display: 'flex', background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-md)', padding: 'var(--space-1)', gap: 'var(--space-1)' }}>
           {[
             { id: '7d', label: 'Últimos 7 dias' },
             { id: '14d', label: '14 dias' },
@@ -70,7 +70,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
               onClick={() => setPeriod(p.id)}
               style={{
                 padding: '6px 14px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 'var(--fs-sm)',
                 border: 'none',
                 background: period === p.id ? 'var(--accent-cyan)' : 'transparent',
@@ -86,10 +86,10 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       </div>
 
       {/* 4 Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-4)' }}>
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Leads Captados</div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--white)', marginTop: 'var(--space-1)' }}>
             {a.leads7d}
           </div>
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '2px' }}>no período selecionado</div>
@@ -97,7 +97,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
 
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Entradas Hoje</div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-green)', marginTop: 'var(--space-1)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             <ArrowUpRight size={20} /> +{a.entriesToday}
           </div>
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '2px' }}>novos participantes</div>
@@ -105,7 +105,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
 
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Saídas Hoje</div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-rose)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-rose)', marginTop: 'var(--space-1)', display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
             <ArrowDownRight size={20} /> -{a.exitsToday}
           </div>
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '2px' }}>abandono no WhatsApp</div>
@@ -113,7 +113,7 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
 
         <div className="glass-panel" style={{ padding: '18px' }}>
           <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Conversão Média</div>
-          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-amber)', marginTop: '4px' }}>
+          <div style={{ fontSize: 'var(--fs-3xl)', fontWeight: 800, color: 'var(--accent-amber)', marginTop: 'var(--space-1)' }}>
             {fmtPct(a.conversionRatePct)}
           </div>
           <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', marginTop: '2px' }}>entradas ÷ visitantes únicos</div>
@@ -121,9 +121,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       </div>
 
       {/* Hourly Flow Chart */}
-      <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div className="glass-panel" style={{ padding: 'var(--space-6)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <BarChart3 size={18} color="var(--accent-cyan)" />
             <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>Distribuição de Entradas por Horário</span>
           </div>
@@ -138,10 +138,10 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
       </div>
 
       {/* Two Columns: Group Performance & UTM Sources */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 'var(--space-5)' }}>
         {/* Table 1: Group Performance */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <Users size={16} color="var(--accent-green)" />
             <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Desempenho por Grupo</span>
           </div>
@@ -150,9 +150,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
             <table style={{ width: '100%', fontSize: 'var(--fs-sm)', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                  <th scope="col" style={{ padding: '8px' }}>Grupo</th>
-                  <th scope="col" style={{ padding: '8px' }}>Membros</th>
-                  <th scope="col" style={{ padding: '8px' }}>Ocupação</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)' }}>Grupo</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)' }}>Membros</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)' }}>Ocupação</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,8 +173,8 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
         </div>
 
         {/* Table 2: UTM Sources */}
-        <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="glass-panel" style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
             <Compass size={16} color="var(--accent-purple)" />
             <span style={{ fontSize: 'var(--fs-base)', fontWeight: 700, color: 'var(--white)' }}>Origem UTM (Fontes de Tráfego)</span>
           </div>
@@ -183,9 +183,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
             <table style={{ width: '100%', fontSize: 'var(--fs-sm)', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                  <th scope="col" style={{ padding: '8px' }}>UTM Source</th>
-                  <th scope="col" style={{ padding: '8px' }}>Visitantes únicos</th>
-                  <th scope="col" style={{ padding: '8px', textAlign: 'right' }}>Participação (%)</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)' }}>UTM Source</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)' }}>Visitantes únicos</th>
+                  <th scope="col" style={{ padding: 'var(--space-2)', textAlign: 'right' }}>Participação (%)</th>
                 </tr>
               </thead>
               <tbody>

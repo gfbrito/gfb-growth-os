@@ -31,14 +31,14 @@ export function SimpleBarChart({
   const maxValue = Math.max(...data.map((d) => d.value), 1);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', width: '100%' }}>
       <div
         style={{
           height: `${height}px`,
           display: 'flex',
           alignItems: 'flex-end',
-          gap: '6px',
-          paddingBottom: '4px',
+          gap: 'var(--space-2)',
+          paddingBottom: 'var(--space-1)',
           borderBottom: '1px solid var(--border-subtle)',
           position: 'relative',
         }}

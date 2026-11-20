@@ -82,7 +82,7 @@ export function LaunchCreateModal({
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Criar Novo Lançamento" size="md">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <Field label="Nome do Lançamento">
             <input id="launchcrea-1"
               type="text"
@@ -125,7 +125,7 @@ export function LaunchCreateModal({
             </select>
           </Field>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
             <Field label="Limite por Grupo">
               <input id="launchcrea-4"
                 type="number"
@@ -159,7 +159,7 @@ export function LaunchCreateModal({
             />
           </Field>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: '6px' }}>
             <Button type="button" onClick={onClose}>
               Cancelar
             </Button>

@@ -92,7 +92,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Header */}
       <div
         className="glass-panel"
@@ -102,7 +102,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '14px',
+          gap: 'var(--space-4)',
         }}
       >
         <div>
@@ -123,7 +123,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
 
       {/* Actions List */}
       {loading ? (
-        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: 'var(--space-8) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
           Carregando histórico de ações...
         </div>
       ) : actions.length === 0 ? (
@@ -131,7 +131,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
           Nenhuma ação agendada para os grupos deste lançamento.
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {actions.map((act) => {
             const isScheduled = act.status === 'SCHEDULED';
             const st = sendStatusLabel(act.status);
@@ -141,20 +141,20 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                 key={act.id}
                 className="glass-panel"
                 style={{
-                  padding: '16px 20px',
+                  padding: 'var(--space-4) var(--space-5)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: '14px',
+                  gap: 'var(--space-4)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <div
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-md)',
                       background: 'rgba(255,255,255,0.05)',
                       display: 'flex',
                       alignItems: 'center',
@@ -165,7 +165,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                       <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--white)' }}>
                         {getActionLabel(act.type)}
                       </span>
@@ -194,7 +194,7 @@ export function ActionsTab({ launch }: ActionsTabProps) {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--white)', fontWeight: 600 }}>
                       {new Date(act.scheduledAt).toLocaleDateString('pt-BR')}{' '}

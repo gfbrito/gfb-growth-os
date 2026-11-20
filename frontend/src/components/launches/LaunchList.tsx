@@ -67,7 +67,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Top Banner and Action */}
       <div
         className="glass-panel"
@@ -77,16 +77,16 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
+          gap: 'var(--space-4)',
           background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.05), rgba(6, 182, 212, 0.05))',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <div
             style={{
               width: '46px',
               height: '46px',
-              borderRadius: '12px',
+              borderRadius: 'var(--radius-lg)',
               background: 'rgba(16, 185, 129, 0.15)',
               display: 'flex',
               alignItems: 'center',
@@ -126,7 +126,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: 'var(--space-3)',
         }}
       >
         <div style={{ position: 'relative', flex: 1, minWidth: '240px', maxWidth: '380px' }}>
@@ -141,7 +141,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
           {[
             { id: 'ALL', label: 'Todos' },
             { id: 'ACTIVE', label: 'Recebendo Leads' },
@@ -152,7 +152,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
               onClick={() => setStatusFilter(tab.id)}
               style={{
                 padding: '6px 14px',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: 'var(--fs-sm)',
                 border: 'none',
                 background: statusFilter === tab.id ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
@@ -177,7 +177,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
           Nenhum lançamento encontrado.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 'var(--space-5)' }}>
           {filtered.map((l) => {
             const isReceiving = l.status === 'ACTIVE';
             const currentMembers = l.currentMembers ?? 0;
@@ -193,7 +193,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                   padding: '22px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '16px',
+                  gap: 'var(--space-4)',
                   cursor: 'pointer',
                   transition: 'transform 0.15s ease, border-color 0.15s ease',
                   border: isReceiving ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid var(--border-subtle)',
@@ -209,7 +209,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
               >
                 {/* Top: Name & Status */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-3)' }}>
                     <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800, color: 'var(--white)', margin: 0, lineHeight: 1.3 }}>
                       {l.name}
                     </h4>
@@ -232,8 +232,8 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                 <div
                   style={{
                     background: 'rgba(0,0,0,0.3)',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
+                    padding: 'var(--space-2) var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     alignItems: 'center',
@@ -254,7 +254,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
 
                 {/* Capacity Progress Bar */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-sm)', marginBottom: 'var(--space-1)' }}>
                     <span style={{ color: 'var(--text-dim)' }}>
                       {currentMembers.toLocaleString('pt-BR')} / {maxMembers.toLocaleString('pt-BR')} membros
                     </span>
@@ -279,8 +279,8 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '1fr 1fr 1fr',
-                    gap: '8px',
-                    paddingTop: '12px',
+                    gap: 'var(--space-2)',
+                    paddingTop: 'var(--space-3)',
                     borderTop: '1px solid var(--border-subtle)',
                     fontSize: 'var(--fs-sm)',
                   }}
