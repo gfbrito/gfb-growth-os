@@ -4,6 +4,9 @@ import type { CrmNotificationsData } from './useCrmNotifications';
 /** Sub-aba Notificações & Pendências. */
 export function CrmNotificationsTab({ notifications }: { notifications: CrmNotificationsData }) {
   const { notificationsList, notifFilter, setNotifFilter, handleMarkNotificationRead } = notifications;
+  const visible = notificationsList.filter((n) =>
+    notifFilter === 'UNREAD' ? !n.isRead : notifFilter === 'CRITICAL' ? n.severity === 'CRITICAL' : true
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -11,6 +14,7 @@ export function CrmNotificationsTab({ notifications }: { notifications: CrmNotif
           {[
             { id: 'ALL', label: 'Todas as Notificações' },
             { id: 'UNREAD', label: 'Não Lidas' },
+            { id: 'CRITICAL', label: 'Críticas' },
           ].map((f) => (
             <button
               key={f.id}
@@ -25,8 +29,7 @@ export function CrmNotificationsTab({ notifications }: { notifications: CrmNotif
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {notificationsList
-          .filter((n) => (notifFilter === 'UNREAD' ? !n.isRead : true))
+        {visible
           .map((n) => (
             <div
               key={n.id}
@@ -67,9 +70,9 @@ export function CrmNotificationsTab({ notifications }: { notifications: CrmNotif
               </div>
             </div>
           ))}
-        {notificationsList.length === 0 && (
+        {visible.length === 0 && (
           <div className="glass-panel" style={{ padding: '36px', textAlign: 'center', color: 'var(--text-dim)' }}>
-            Nenhuma notificação operacional pendente.
+            {notifFilter === 'ALL' ? 'Nenhuma notificação operacional pendente.' : 'Nenhuma notificação neste filtro.'}
           </div>
         )}
       </div>
