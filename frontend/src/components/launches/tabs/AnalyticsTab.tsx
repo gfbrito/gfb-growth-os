@@ -150,9 +150,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
             <table style={{ width: '100%', fontSize: '0.78rem', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Grupo</th>
-                  <th style={{ padding: '8px' }}>Membros</th>
-                  <th style={{ padding: '8px' }}>Ocupação</th>
+                  <th scope="col" style={{ padding: '8px' }}>Grupo</th>
+                  <th scope="col" style={{ padding: '8px' }}>Membros</th>
+                  <th scope="col" style={{ padding: '8px' }}>Ocupação</th>
                 </tr>
               </thead>
               <tbody>
@@ -183,9 +183,9 @@ export function AnalyticsTab({ launch }: AnalyticsTabProps) {
             <table style={{ width: '100%', fontSize: '0.78rem', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>UTM Source</th>
-                  <th style={{ padding: '8px' }}>Visitantes únicos</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Participação (%)</th>
+                  <th scope="col" style={{ padding: '8px' }}>UTM Source</th>
+                  <th scope="col" style={{ padding: '8px' }}>Visitantes únicos</th>
+                  <th scope="col" style={{ padding: '8px', textAlign: 'right' }}>Participação (%)</th>
                 </tr>
               </thead>
               <tbody>

@@ -30,6 +30,7 @@ import {
   writeActiveClientCookie,
   logout,
 } from './auth';
+import { activateOnKey } from './components/ui/clickable';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -447,6 +448,18 @@ export function App({ user }: { user: AuthUser }) {
 
   return (
     <div className="app-root" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+      {agencyView === 'client-portal' && activeClient && (
+        <a
+          className="skip-link"
+          href="#client-main"
+          onClick={(e) => {
+            e.preventDefault();
+            document.getElementById('client-main')?.focus();
+          }}
+        >
+          Pular para o conteúdo
+        </a>
+      )}
       {/* Global Top Navbar (Dark GFB Theme) */}
       <header
         className={`app-header${agencyView === 'client-portal' && activeClient ? ' app-header--portal' : ''}`}
@@ -479,7 +492,7 @@ export function App({ user }: { user: AuthUser }) {
             </button>
           )}
           {/* Logo Mark */}
-          <div
+          <div tabIndex={0} onKeyDown={activateOnKey} role="button"
             className="app-header__brand"
             onClick={goToAgency}
             style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}

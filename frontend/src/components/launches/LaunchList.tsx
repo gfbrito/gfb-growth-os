@@ -18,6 +18,7 @@ import {
   Percent,
   Sparkles,
 } from 'lucide-react';
+import { activateOnKey } from '../ui/clickable';
 
 interface LaunchListProps {
   clientId: string;
@@ -184,7 +185,7 @@ export function LaunchList({ clientId, onSelectLaunch }: LaunchListProps) {
             const pct = maxMembers > 0 ? Math.round((currentMembers / maxMembers) * 100) : 0;
 
             return (
-              <div
+              <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                 key={l.id}
                 onClick={() => onSelectLaunch(l.id)}
                 className="glass-panel"

@@ -51,6 +51,7 @@ import {
   type TaskHistoryEvent,
 } from './taskApi';
 import { confirmDialog } from '../ui/ConfirmDialog';
+import { activateOnKey } from '../ui/clickable';
 
 interface TaskDetailDrawerProps {
   task: Task | null;
@@ -1079,7 +1080,7 @@ export function TaskDetailDrawer({
                         : 'Sem data';
 
                       return (
-                        <div
+                        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                           key={occ.id}
                           onClick={() => {
                             if (!isCurrent) handleOpenOccurrence(occ.id);
@@ -1160,7 +1161,7 @@ export function TaskDetailDrawer({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
-                      <span
+                      <span tabIndex={0} onKeyDown={activateOnKey} role="button"
                         onClick={() => {
                           if (isAgencyRole && !isBusy) handleToggleChecklistItem(chk.id);
                         }}
@@ -1199,7 +1200,7 @@ export function TaskDetailDrawer({
                           }}
                         />
                       ) : (
-                        <span
+                        <span tabIndex={0} onKeyDown={activateOnKey} role="button"
                           onClick={() => {
                             if (isAgencyRole) {
                               renameHandledRef.current = false;

@@ -345,6 +345,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
           <SimpleLineChart
             data={(m.entryRatePerDay || []).map((e) => ({ label: e.date, value: e.rate }))}
+            title="Taxa de entrada diária"
             strokeColor="#06B6D4"
             fillColor="rgba(6, 182, 212, 0.12)"
             height={130}
@@ -360,6 +361,7 @@ export function DashboardTab({ launch, onLaunchUpdated }: DashboardTabProps) {
           </div>
           <SimpleLineChart
             data={(m.exitRatePerDay || []).map((e) => ({ label: e.date, value: e.rate }))}
+            title="Taxa de saída diária"
             strokeColor="#F43F5E"
             fillColor="rgba(244, 63, 94, 0.12)"
             height={130}

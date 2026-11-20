@@ -1065,3 +1065,17 @@ textarea::placeholder {
 /* Linha ou cartão clicável por teclado (A11Y-7): mesmo foco visível dos botões */
 .gfb-clickable { cursor: pointer; }
 .gfb-clickable:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+[role="button"][tabindex="0"]:focus-visible,
+tr[tabindex="0"]:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

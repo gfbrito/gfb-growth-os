@@ -48,6 +48,7 @@ import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { TaskForm } from './TaskForm';
 import { TaskRoutinesModal } from './TaskRoutinesModal';
 import { confirmDialog, promptDialog } from '../ui/ConfirmDialog';
+import { activateOnKey } from '../ui/clickable';
 
 interface TaskBoardProps {
   scope: TaskScope;
@@ -529,7 +530,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 
       {/* KPI Counters Bar (spec 8.4: Clicar num contador aplica o filtro correspondente) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-        <div
+        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterStatus('ALL');
             setFilterOverdue(false);
@@ -549,7 +550,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>{counts.open}</div>
         </div>
 
-        <div
+        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterOverdue((prev) => !prev);
             setFilterDueToday(false);
@@ -573,7 +574,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           </div>
         </div>
 
-        <div
+        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterStatus((prev) => (prev === 'AWAITING_APPROVAL' ? 'ALL' : 'AWAITING_APPROVAL'));
             setFilterOverdue(false);
@@ -595,7 +596,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff' }}>{counts.awaitingApproval}</div>
         </div>
 
-        <div
+        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterDueToday((prev) => !prev);
             setFilterOverdue(false);
@@ -1033,7 +1034,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
               return (
                 <div key={groupName} className="glass-panel" style={{ borderRadius: '12px', overflow: 'hidden' }}>
                   {/* Collapsible Accordion Header */}
-                  <div
+                  <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                     onClick={() => toggleGroup(groupName)}
                     style={{
                       padding: '14px 18px',
@@ -1076,23 +1077,24 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                   {!isCollapsed && (
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+<caption className="sr-only">Tarefas</caption>
                         <thead>
                           <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
                             {isAgencyScope && groupBy !== 'CLIENT' && (
-                              <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
+                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
                             )}
                             {groupBy !== 'ASSIGNEE' && (
-                              <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
+                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
                             )}
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
                             {timeTrackingEnabled && (
-                              <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
+                              <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
                             )}
-                            <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
+                            <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1102,7 +1104,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                             const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
 
                             return (
-                              <tr
+                              <tr tabIndex={0} onKeyDown={activateOnKey}
                                 key={task.id}
                                 onClick={() => setSelectedTask(task)}
                                 style={{
@@ -1207,21 +1209,22 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
             /* Non-grouped flat table */
             <div className="glass-panel" style={{ overflowX: 'auto', borderRadius: '12px' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', textAlign: 'left' }}>
+<caption className="sr-only">Tarefas</caption>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>ÁREA</th>
                     {isAgencyScope && (
-                      <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
+                      <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>CLIENTE</th>
                     )}
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>RESPONSÁVEL</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>PRAZO</th>
                     {timeTrackingEnabled && (
-                      <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
+                      <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>TEMPO GASTO</th>
                     )}
-                    <th style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
+                    <th scope="col" style={{ padding: '12px 16px', color: 'var(--text-dim)', fontWeight: 700 }}>AÇÕES</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1231,7 +1234,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                     const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
 
                     return (
-                      <tr
+                      <tr tabIndex={0} onKeyDown={activateOnKey}
                         key={task.id}
                         onClick={() => setSelectedTask(task)}
                         style={{

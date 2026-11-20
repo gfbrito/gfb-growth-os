@@ -37,6 +37,7 @@ import { Modal } from './organic/ui/Modal';
 import { LaunchList } from './launches/LaunchList';
 import { LaunchDetail } from './launches/LaunchDetail';
 import { useCapabilities, ATTENDANT_HINT } from '../auth';
+import { activateOnKey } from './ui/clickable';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -541,7 +542,7 @@ export function ClientWhatsApp({
               {conversations.map((conv) => {
                 const isSelected = conv.id === activeChatId;
                 return (
-                  <div
+                  <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                     key={conv.id}
                     onClick={() => setActiveChatId(conv.id)}
                     style={{

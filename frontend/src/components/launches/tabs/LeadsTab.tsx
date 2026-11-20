@@ -226,14 +226,15 @@ export function LeadsTab({ launch, onOpenChatWithPhone }: LeadsTabProps) {
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+<caption className="sr-only">Participantes do lançamento</caption>
               <thead>
                 <tr style={{ background: 'rgba(255,255,255,0.02)', borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-dim)' }}>
-                  <th style={{ padding: '12px 16px' }}>Lead</th>
-                  <th style={{ padding: '12px 16px' }}>Temperatura</th>
-                  <th style={{ padding: '12px 16px' }}>CRM Graph</th>
-                  <th style={{ padding: '12px 16px' }}>Status</th>
-                  <th style={{ padding: '12px 16px' }}>Entrada</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Lead</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Temperatura</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CRM Graph</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Status</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Entrada</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>

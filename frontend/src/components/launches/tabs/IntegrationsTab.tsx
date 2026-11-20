@@ -241,10 +241,10 @@ export function IntegrationsTab({ launch, onLaunchUpdated }: IntegrationsTabProp
               <table style={{ width: '100%', fontSize: '0.75rem', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                    <th style={{ padding: '6px 8px' }}>Evento</th>
-                    <th style={{ padding: '6px 8px' }}>Status HTTP</th>
-                    <th style={{ padding: '6px 8px' }}>Data / Hora</th>
-                    <th style={{ padding: '6px 8px' }}>Payload</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Evento</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Status HTTP</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Data / Hora</th>
+                    <th scope="col" style={{ padding: '6px 8px' }}>Payload</th>
                   </tr>
                 </thead>
                 <tbody>

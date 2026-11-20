@@ -83,6 +83,7 @@ function Chart(p: { dias: string[]; parcial: boolean[]; panels: Panel[]; width: 
       <svg
         width={width}
         height={height}
+        role="img"
         tabIndex={0}
         aria-label="Gráfico interativo: use as setas para navegar pelos dias"
         style={{ touchAction: 'pan-y', display: 'block' }}

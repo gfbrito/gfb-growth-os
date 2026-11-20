@@ -56,6 +56,7 @@ import { ClientWhatsApp } from './ClientWhatsApp';
 import { ConversionRulesView } from './ConversionRulesView';
 import { toast } from './ui/Toast';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { activateOnKey } from './ui/clickable';
 
 interface ClientCrmProps {
   subTab?: CrmSubTab;
@@ -1195,21 +1196,22 @@ function ClientCrmInner({
           {/* Leads Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Base de leads</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>WHATSAPP</th>
-                  <th style={{ padding: '12px 16px' }}>TEMPERATURA</th>
-                  <th style={{ padding: '12px 16px' }}>ESTÁGIO</th>
-                  <th style={{ padding: '12px 16px' }}>ORIGEM</th>
-                  <th style={{ padding: '12px 16px' }} title="Soma de pontos por evento (compra, cadastro). Não é um score RFM calculado.">PONTOS DE ENGAJAMENTO</th>
-                  <th style={{ padding: '12px 16px' }}>TOTAL GASTO</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÕES</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>WHATSAPP</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TEMPERATURA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ESTÁGIO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ORIGEM</th>
+                  <th scope="col" style={{ padding: '12px 16px' }} title="Soma de pontos por evento (compra, cadastro). Não é um score RFM calculado.">PONTOS DE ENGAJAMENTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TOTAL GASTO</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÕES</th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedLeads.map((lead) => (
-                  <tr
+                  <tr tabIndex={0} onKeyDown={activateOnKey}
                     key={lead.id}
                     onClick={() => handleOpenLeadProfile(lead)}
                     style={{
@@ -1528,15 +1530,16 @@ function ClientCrmInner({
           {/* Sales Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Vendas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>DATA</th>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>PLATAFORMA</th>
-                  <th style={{ padding: '12px 16px' }}>ATRIBUIÇÃO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>DATA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PLATAFORMA</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>ATRIBUIÇÃO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
                 </tr>
               </thead>
               <tbody>
@@ -1619,14 +1622,15 @@ function ClientCrmInner({
 
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Recuperação de vendas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>TIPO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>ABORDAGEM</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TIPO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>ABORDAGEM</th>
                 </tr>
               </thead>
               <tbody>
@@ -1872,16 +1876,17 @@ function ClientCrmInner({
 
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+<caption className="sr-only">Automações</caption>
                 <thead>
                   <tr style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    <th style={{ padding: '12px 18px', fontWeight: 700 }}>Automação</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Gatilho</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Criação</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Delay</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Disparos / Conv.</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Taxa Conv.</th>
-                    <th style={{ padding: '12px 14px', fontWeight: 700 }}>Status</th>
-                    <th style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Ação</th>
+                    <th scope="col" style={{ padding: '12px 18px', fontWeight: 700 }}>Automação</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Gatilho</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Criação</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Delay</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Disparos / Conv.</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Taxa Conv.</th>
+                    <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Status</th>
+                    <th scope="col" style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Ação</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1891,7 +1896,7 @@ function ClientCrmInner({
                     const convRate = auto.sentCount > 0 ? ((auto.convertedCount / auto.sentCount) * 100).toFixed(1) : '0.0';
 
                     return (
-                      <tr
+                      <tr tabIndex={0} onKeyDown={activateOnKey}
                         key={auto.id}
                         onClick={() => handleOpenAutomationDetail(auto)}
                         style={{
@@ -2913,14 +2918,15 @@ function ClientCrmInner({
           {/* Subscriptions Table */}
           <div className="glass-panel" style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Assinaturas</caption>
               <thead>
                 <tr style={{ background: 'rgba(255, 255, 255, 0.03)', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', fontSize: '0.75rem' }}>
-                  <th style={{ padding: '12px 16px' }}>CLIENTE</th>
-                  <th style={{ padding: '12px 16px' }}>PLANO / PRODUTO</th>
-                  <th style={{ padding: '12px 16px' }}>VALOR</th>
-                  <th style={{ padding: '12px 16px' }}>TÉRMINO DO PERÍODO</th>
-                  <th style={{ padding: '12px 16px' }}>STATUS</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÃO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>CLIENTE</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>PLANO / PRODUTO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>VALOR</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>TÉRMINO DO PERÍODO</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>STATUS</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>AÇÃO</th>
                 </tr>
               </thead>
               <tbody>

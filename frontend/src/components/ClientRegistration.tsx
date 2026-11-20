@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClientPixelsPanel } from './ClientPixelsPanel';
+import { activateOnKey } from './ui/clickable';
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -1434,7 +1435,7 @@ function TabIntegracoes({
                     {adAccounts.map((acc: any) => {
                       const isSelected = form.selectedAdAccountIds.includes(acc.id);
                       return (
-                        <div
+                        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                           key={acc.id}
                           onClick={() => toggleAdAccount(acc)}
                           style={{
@@ -1612,7 +1613,7 @@ function TabIntegracoes({
                     {instagramAccounts.map((ig: any) => {
                       const isSelected = form.selectedInstagramIds.includes(ig.id);
                       return (
-                        <div
+                        <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                           key={ig.id}
                           onClick={() => toggleInstagram(ig)}
                           style={{

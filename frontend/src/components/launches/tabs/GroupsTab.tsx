@@ -419,13 +419,14 @@ export function GroupsTab({ launch, onRefreshStats }: GroupsTabProps) {
                     ) : (
                       <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', fontSize: '0.78rem', borderCollapse: 'collapse' }}>
+<caption className="sr-only">Participantes do grupo</caption>
                           <thead>
                             <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-dim)', textAlign: 'left' }}>
-                              <th style={{ padding: '6px 8px' }}>Telefone</th>
-                              <th style={{ padding: '6px 8px' }}>Nome</th>
-                              <th style={{ padding: '6px 8px' }}>Status</th>
-                              <th style={{ padding: '6px 8px' }}>Score</th>
-                              <th style={{ padding: '6px 8px' }}>Entrada</th>
+                              <th scope="col" style={{ padding: '6px 8px' }}>Telefone</th>
+                              <th scope="col" style={{ padding: '6px 8px' }}>Nome</th>
+                              <th scope="col" style={{ padding: '6px 8px' }}>Status</th>
+                              <th scope="col" style={{ padding: '6px 8px' }}>Score</th>
+                              <th scope="col" style={{ padding: '6px 8px' }}>Entrada</th>
                             </tr>
                           </thead>
                           <tbody>

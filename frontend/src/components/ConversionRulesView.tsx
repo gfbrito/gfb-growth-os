@@ -637,16 +637,17 @@ export function ConversionRulesView({
             }}
           >
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+<caption className="sr-only">Regras de conversão</caption>
               <thead>
                 <tr style={{ background: 'rgba(30, 41, 59, 0.8)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', color: '#94a3b8' }}>
-                  <th style={{ padding: '12px 16px' }}>Nome da Regra</th>
-                  <th style={{ padding: '12px 16px' }}>Etapa Vinculada</th>
-                  <th style={{ padding: '12px 16px' }}>Evento Meta</th>
-                  <th style={{ padding: '12px 16px' }}>Palavras-Chave (Pré-Filtro)</th>
-                  <th style={{ padding: '12px 16px' }}>Emissor</th>
-                  <th style={{ padding: '12px 16px' }}>Valor</th>
-                  <th style={{ padding: '12px 16px' }}>Confirmação</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Nome da Regra</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Etapa Vinculada</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Evento Meta</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Palavras-Chave (Pré-Filtro)</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Emissor</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Valor</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Confirmação</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -883,15 +884,16 @@ export function ConversionRulesView({
             }}
           >
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+<caption className="sr-only">Eventos enviados à Meta</caption>
               <thead>
                 <tr style={{ background: 'rgba(30, 41, 59, 0.8)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', color: '#94a3b8' }}>
-                  <th style={{ padding: '12px 14px' }}>Data / Hora</th>
-                  <th style={{ padding: '12px 14px' }}>Lead</th>
-                  <th style={{ padding: '12px 14px' }}>Evento</th>
-                  <th style={{ padding: '12px 14px' }}>Valor</th>
-                  <th style={{ padding: '12px 14px' }}>Trilho</th>
-                  <th style={{ padding: '12px 14px' }}>Status</th>
-                  <th style={{ padding: '12px 14px' }}>Motivo / Detalhes</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Data / Hora</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Lead</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Evento</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Valor</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Trilho</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Status</th>
+                  <th scope="col" style={{ padding: '12px 14px' }}>Motivo / Detalhes</th>
                 </tr>
               </thead>
               <tbody>

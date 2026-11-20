@@ -725,13 +725,14 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
           </div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', minWidth: '720px' }}>
+<caption className="sr-only">Usuários e acessos</caption>
             <thead>
               <tr style={{ textAlign: 'left', color: 'var(--text-dim)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Nome</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Acesso</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
+                <th scope="col" style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
               </tr>
             </thead>
             <tbody>

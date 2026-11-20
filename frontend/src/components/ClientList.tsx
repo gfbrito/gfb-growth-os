@@ -15,6 +15,7 @@ import {
   Circle,
 } from 'lucide-react';
 import type { Portfolio, PortfolioRow } from '../portfolio';
+import { activateOnKey } from './ui/clickable';
 
 interface ClientSummary {
   id: string;
@@ -508,7 +509,7 @@ export function ClientList({ onNewClient, onSelectClient, onOpenOrganic, canMana
 
             {/* Table Rows */}
             {filtered.map((client) => (
-              <div
+              <div tabIndex={0} onKeyDown={activateOnKey} role="button"
                 key={client.id}
                 onClick={() => onOpenOrganic ? onOpenOrganic(client) : onSelectClient(client)}
                 style={{
