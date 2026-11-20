@@ -59,8 +59,9 @@ import { confirmDialog } from './ui/ConfirmDialog';
 import { activateOnKey } from './ui/clickable';
 import { DialogBehavior } from './ui/DialogBehavior';
 import { CrmBroadcasts } from './crm/CrmBroadcasts';
-import { SalesWebhooksPanel } from './crm/SalesWebhooksPanel';
-import type { ClientCrmProps } from './crm/types';
+import { CrmSettingsTab } from './crm/CrmSettingsTab';
+import { useCrmSettings } from './crm/useCrmSettings';
+import type { ClientCrmProps, CrmDataScope } from './crm/types';
 import { subTabTitles } from './crm/subTabTitles';
 import { getJson } from './crm/api';
 
@@ -86,6 +87,20 @@ function ClientCrmInner({
   const isAttendant = userRole === 'CLIENT_ATTENDANT';
   const { isFullAccess } = useCapabilities();
 
+  // Erro de carregamento visível (em vez de lista vazia) e gatilho de recarga
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  // Cada subaba carrega só os próprios dados (FE-3); troca rápida de filtro cancela a busca anterior.
+  const reloadCrmData = () => setReloadKey((k) => k + 1);
+  const enc = encodeURIComponent(clientId);
+  const onLoadError = (err: any) => {
+    if (err?.name === 'AbortError') return;
+    setLoadError(err?.message || 'Não foi possível carregar os dados.');
+  };
+  const scope: CrmDataScope = { clientId, currentTab, reloadKey, setLoadError, onLoadError };
+
+  const settingsData = useCrmSettings(scope, isAttendant);
+
   // -------------------------------------------------------------
   // STATE: LEADS
   // -------------------------------------------------------------
@@ -98,9 +113,6 @@ function ClientCrmInner({
   const leadsPerPage = 25;
   const [leadsTotal, setLeadsTotal] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  // Erro de carregamento visível (em vez de lista vazia) e gatilho de recarga
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
 
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadProfileData, setLeadProfileData] = useState<any>(null);
@@ -163,12 +175,6 @@ function ClientCrmInner({
   const [notifFilter, setNotifFilter] = useState<'ALL' | 'UNREAD' | 'CRITICAL'>('ALL');
 
   // -------------------------------------------------------------
-  // STATE: SETTINGS
-  // -------------------------------------------------------------
-  const [crmSettings, setCrmSettings] = useState<any>(null);
-  const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null);
-
-  // -------------------------------------------------------------
   // STATE: CSV IMPORT WIZARD (4 Steps)
   // -------------------------------------------------------------
   const [importStep, setImportStep] = useState<1 | 2 | 3 | 4>(1);
@@ -189,14 +195,6 @@ function ClientCrmInner({
   // -------------------------------------------------------------
   // LOAD DATA
   // -------------------------------------------------------------
-  // Cada subaba carrega só os próprios dados (FE-3); troca rápida de filtro cancela a busca anterior.
-  const reloadCrmData = () => setReloadKey((k) => k + 1);
-  const enc = encodeURIComponent(clientId);
-  const onLoadError = (err: any) => {
-    if (err?.name === 'AbortError') return;
-    setLoadError(err?.message || 'Não foi possível carregar os dados.');
-  };
-
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchLead.trim()), 300);
     return () => clearTimeout(t);
@@ -259,7 +257,6 @@ function ClientCrmInner({
         })
         .catch(onLoadError);
     if (currentTab === 'notifications') getJson(`/api/crm/notifications?clientId=${enc}`, sig).then((d) => setNotificationsList(d.notifications || [])).catch(onLoadError);
-    if (currentTab === 'settings' && !isAttendant) getJson(`/api/crm/settings?clientId=${enc}`, sig).then((d) => setCrmSettings(d.settings || null)).catch(onLoadError);
     return () => ctrl.abort();
   }, [clientId, currentTab, reloadKey]);
 
@@ -645,27 +642,6 @@ function ClientCrmInner({
       setNotificationsList(
         notificationsList.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  // -------------------------------------------------------------
-  // HANDLERS: CONFIGURAÇÕES
-  // -------------------------------------------------------------
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!crmSettings) return;
-    try {
-      const res = await fetch('/api/crm/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(crmSettings),
-      });
-      if (res.ok) {
-        setSettingsFeedback('Configurações do CRM salvas com sucesso!');
-        setTimeout(() => setSettingsFeedback(null), 3000);
-      }
     } catch (err) {
       console.error(err);
     }
@@ -2867,30 +2843,7 @@ function ClientCrmInner({
       {/* ======================================================== */}
       {/* SUB-TAB 11: CONFIGURAÇÕES DO CRM */}
       {/* ======================================================== */}
-      {currentTab === 'settings' && isAttendant && (
-        <div className="glass-panel" style={{ padding: '22px', fontSize: '0.85rem', color: 'var(--text-dim)' }}>As configurações do CRM são feitas pela agência ou pelo dono da conta.</div>
-      )}
-      {currentTab === 'settings' && crmSettings && !isAttendant && (
-        <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {settingsFeedback && (
-            <div style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', color: 'var(--accent-green)', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem' }}>
-              {settingsFeedback}
-            </div>
-          )}
-
-          {/* Pesos de RFM e dias de temperatura saíram da tela: nenhum cálculo do sistema os usava (KPI-7, DRIFT-9). */}
-          <div className="glass-panel" style={{ padding: '16px 22px', fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-            A coluna "Pontos de engajamento" soma pontos por evento (ex.: +50 por compra, −50 no reembolso). A temperatura muda por evento (compra = quente). Não há cálculo automático de RFM nem esfriamento por tempo.
-          </div>
-
-          {/* Section 3: Webhook Endpoints (URL com segredo do cliente + token oficial de cada plataforma) */}
-          {clientId && (isFullAccess
-            ? <SalesWebhooksPanel clientId={clientId} />
-            : <div className="glass-panel" style={{ padding: '18px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                Os webhooks de venda (URL com segredo e tokens das plataformas) são configurados pelo dono ou por um administrador da agência.
-              </div>)}
-        </form>
-      )}
+      {currentTab === 'settings' && <CrmSettingsTab clientId={clientId} isAttendant={isAttendant} settings={settingsData} />}
 
       {/* Drawer: Ficha 360° do Lead (Identity Graph) */}
       {selectedLead && (
