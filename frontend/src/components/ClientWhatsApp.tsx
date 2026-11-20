@@ -10,7 +10,6 @@ import { ChatTab } from './whatsapp/ChatTab';
 import { ChipsTab } from './whatsapp/ChipsTab';
 import { ChipModals } from './whatsapp/ChipModals';
 import { LeadRadarTab } from './whatsapp/LeadRadarTab';
-import { useLaunchGroups } from './whatsapp/useLaunchGroups';
 import { useChats, useChatTarget, useChatMessages } from './whatsapp/useChats';
 import { useLeads } from './whatsapp/useLeads';
 import { useInstances } from './whatsapp/useInstances';
@@ -53,14 +52,12 @@ export function ClientWhatsApp({
   };
 
   // Dados e estado de cada sub-aba
-  const { reloadGroups } = useLaunchGroups(clientId);
   const chat = useChats(clientId);
   const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances(clientId);
   const spintax = useSpintaxPreview(instances);
   const radar = useLeadRadar(clientId);
 
   const loadData = () => {
-    reloadGroups();
     chat.reloadChats();
     reloadInstances();
   };

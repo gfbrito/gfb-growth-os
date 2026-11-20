@@ -3,7 +3,7 @@ import type React from 'react';
 import { toast } from '../ui/Toast';
 
 interface ChipActionsDeps {
-  /** Recarrega grupos, conversas e chips (o loadData do contêiner). */
+  /** Recarrega conversas e chips (o loadData do contêiner). */
   reloadAll: () => void;
   setActiveInstanceKey: (key: string) => void;
 }
