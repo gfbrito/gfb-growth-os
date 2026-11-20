@@ -37,7 +37,7 @@ function NavBar(p: { s: StoryDTO }) {
               key={x.key}
               style={{
                 width: `${pct}%`, background: x.color, color: contrastText(x.color),
-                fontSize: 10, fontWeight: 700, lineHeight: '14px', textAlign: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
+                fontSize: 'var(--fs-xs)', fontWeight: 700, lineHeight: '14px', textAlign: 'center', overflow: 'hidden', whiteSpace: 'nowrap',
                 borderRight: '1px solid #0F1524',
               }}
             >
@@ -46,7 +46,7 @@ function NavBar(p: { s: StoryDTO }) {
           );
         })}
       </div>
-      <ul className="o-legend" style={{ listStyle: 'none', gap: '2px 12px', fontSize: 'var(--o-fs-xs)' }}>
+      <ul className="o-legend" style={{ listStyle: 'none', gap: '2px 12px', fontSize: 'var(--fs-xs)' }}>
         {vals.map((x) => (
           <li key={x.key}>
             <span className="o-legend-swatch" style={{ background: x.color, width: 9, height: 9 }} aria-hidden="true" />

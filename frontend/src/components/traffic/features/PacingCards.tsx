@@ -124,7 +124,7 @@ export function DecompositionCard(p: { dec: DecomposicaoDTO | null; r: Resultado
         <div className="o-stack">
           <div className="o-row" style={{ alignItems: 'baseline', gap: '4px 12px' }}>
             <span className="o-label">{p.r.custo_label}</span>
-            <span className="o-num" style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700 }}>
+            <span className="o-num" style={{ fontSize: 'var(--fs-lg)', fontWeight: 700 }}>
               {fmtMoney(d.anterior.custo, moeda)} → {fmtMoney(d.atual.custo, moeda)}
             </span>
             <Arrow atual={d.atual.custo} anterior={d.anterior.custo} maiorEhBom={false} />

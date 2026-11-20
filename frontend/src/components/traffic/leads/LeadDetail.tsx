@@ -176,7 +176,7 @@ export function LeadDetail(p: { leadId: string | null; onClose: () => void; onCh
                       <tbody>
                         {l.campos.map((c, i) => (
                           <tr key={`${c.nome}-${i}`}>
-                            <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--o-fs-sm)', whiteSpace: 'normal' }}>{c.nome}</th>
+                            <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--fs-sm)', whiteSpace: 'normal' }}>{c.nome}</th>
                             <td style={{ overflowWrap: 'anywhere' }}>{val(c.valor)}</td>
                           </tr>
                         ))}

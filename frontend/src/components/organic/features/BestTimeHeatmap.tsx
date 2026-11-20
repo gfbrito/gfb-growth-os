@@ -187,7 +187,7 @@ export function BestTimeHeatmap(p: { defaultFormato?: Formato }) {
             {(melhorTxt || x.aviso) && (
               <div className="o-row">
                 {melhorTxt ? (
-                  <div className="o-badge o-badge--info" style={{ whiteSpace: 'normal', fontSize: 'var(--o-fs-sm)', padding: '4px 10px' }}>{melhorTxt}</div>
+                  <div className="o-badge o-badge--info" style={{ whiteSpace: 'normal', fontSize: 'var(--fs-sm)', padding: '4px 10px' }}>{melhorTxt}</div>
                 ) : null}
                 {x.aviso && <PartialBadge>{x.aviso}</PartialBadge>}
               </div>

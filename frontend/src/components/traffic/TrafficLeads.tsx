@@ -27,7 +27,7 @@ function useDebounced<T>(value: T, ms: number): T {
 const fieldStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 200px', minWidth: 0 };
 const controlStyle: React.CSSProperties = {
   width: '100%', minHeight: 36, background: 'var(--o-card-inset)', border: '1px solid var(--o-border-strong)',
-  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--o-fs-md)', padding: '7px 10px',
+  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--fs-md)', padding: '7px 10px',
 };
 
 const VISAO_KEY = 'traffic.leads.visao';

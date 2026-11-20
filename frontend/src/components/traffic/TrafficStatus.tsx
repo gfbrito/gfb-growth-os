@@ -214,7 +214,7 @@ function SyncCard(p: { d: StatusResponse; onSync: () => void; enviando: boolean;
             <tbody>
               {s.rotinas.map((r) => (
                 <tr key={r.job}>
-                  <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)' }}>{r.label}</th>
+                  <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--fs-sm)', color: 'var(--o-text)' }}>{r.label}</th>
                   <td className="o-num" style={{ whiteSpace: 'nowrap' }}>{fmtDateTimeBRT(r.ultima_execucao)}</td>
                   <td><StatusPill s={r.status} /></td>
                   <td className="o-r o-num">{fmtDuracao(r.duracao_ms)}</td>
@@ -287,7 +287,7 @@ function PaginasCard({ d }: { d: StatusResponse }) {
                   const dif = p.leads_meta !== null && p.leads_baixados < p.leads_meta;
                   return (
                     <tr key={p.id}>
-                      <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>
+                      <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontSize: 'var(--fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>
                         {p.nome ?? `Página ${p.id}`}
                       </th>
                       <td className="o-r o-num">{fmtInt(p.formularios)}</td>

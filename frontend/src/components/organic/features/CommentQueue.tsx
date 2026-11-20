@@ -51,7 +51,7 @@ function QueueItem(p: { c: ComentarioDTO; podeResponder: boolean; onChanged: (c:
               </span>
             )}
           </div>
-          <p style={{ fontSize: 'var(--o-fs-md)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{c.texto}</p>
+          <p style={{ fontSize: 'var(--fs-md)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{c.texto}</p>
           {c.sinais.termosLead.length > 0 && (
             <div className="o-xs o-muted">Termos de interesse: {c.sinais.termosLead.join(', ')}</div>
           )}

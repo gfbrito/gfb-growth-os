@@ -73,7 +73,7 @@ export function PostCard(p: {
   const alt = legendaCurta(post.legenda, 80);
   const salvosMil = porMil(post.saved, post.reach);
   const compMil = porMil(post.shares, post.reach);
-  const hl = (k: 'intencao' | 'engajamento' | 'alcance') => (p.destaque === k ? { color: 'var(--o-text)', fontSize: 15 } : undefined);
+  const hl = (k: 'intencao' | 'engajamento' | 'alcance') => (p.destaque === k ? { color: 'var(--o-text)', fontSize: 'var(--fs-lg)' } : undefined);
 
   const header = (
     <>

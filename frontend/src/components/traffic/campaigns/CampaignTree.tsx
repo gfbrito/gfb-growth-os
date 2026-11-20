@@ -179,7 +179,7 @@ export function TotalsRow(p: { totais: MetricasLinha; n: number; common: TreeCom
   return (
     <tfoot>
       <tr>
-        <th scope="row" className="tf-name-cell" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 12, color: 'var(--o-text)' }}>
+        <th scope="row" className="tf-name-cell" style={{ textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', color: 'var(--o-text)' }}>
           Total ({p.n} {p.n === 1 ? 'campanha' : 'campanhas'})
         </th>
         {p.common.cols.map((c) => {

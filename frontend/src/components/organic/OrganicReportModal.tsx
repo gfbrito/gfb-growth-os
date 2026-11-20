@@ -59,12 +59,12 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--o-s3)', flexWrap: 'wrap', borderBottom: '1px solid var(--o-border)', paddingBottom: 'var(--o-s3)' }}>
         <div style={{ minWidth: 0 }}>
           <div className="o-label">Boletim mensal do Instagram</div>
-          <h3 style={{ margin: '4px 0 0', fontSize: 'var(--o-fs-h)', color: 'var(--o-text)' }}>{capitalizarPrimeira(b.rotuloMes)}</h3>
-          <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+          <h3 style={{ margin: '4px 0 0', fontSize: 'var(--fs-xl)', color: 'var(--o-text)' }}>{capitalizarPrimeira(b.rotuloMes)}</h3>
+          <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
             {clientName ? `${clientName} · ` : ''}@{b.perfil}
           </div>
         </div>
-        <div style={{ fontSize: 'var(--o-fs-sm)', color: 'var(--o-text-2)', textAlign: 'right' }}>
+        <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--o-text-2)', textAlign: 'right' }}>
           <div>Período: {b.periodo.label}</div>
           <div>Comparado com: {comp ?? `sem comparação${k.motivoSemComparacao ? ` (${k.motivoSemComparacao.texto})` : ''}`}</div>
           <div>Emitido em {fmtDateTimeBRT(b.emitidoEm)} (horário de Brasília)</div>
@@ -123,11 +123,11 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
 
       <section aria-labelledby="bol-top3">
         <h4 id="bol-top3" className="o-label" style={{ margin: '0 0 8px' }}>Melhores publicações do mês</h4>
-        <p className="o-muted" style={{ margin: '0 0 8px', fontSize: 'var(--o-fs-sm)' }}>
+        <p className="o-muted" style={{ margin: '0 0 8px', fontSize: 'var(--fs-sm)' }}>
           Por salvos + compartilhamentos por mil contas alcançadas, entre posts fora da maturação.
         </p>
         {b.top3.length === 0 ? (
-          <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-md)' }}>Nenhuma publicação elegível no mês.</p>
+          <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhuma publicação elegível no mês.</p>
         ) : (
           <div className="o-grid">
             {b.top3.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="intencao" compact />)}
@@ -141,7 +141,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
           <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
             <div className="o-label">Reels</div>
             {b.extras.reels ? (
-              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
                 {fmtInt(b.extras.reels.n)} {plural(b.extras.reels.n, 'Reel', 'Reels')} · {fmtInt(b.extras.reels.viewsTotal)} views
                 {b.extras.reels.tempoMedioAssistidoS != null ? ` · tempo médio assistido ${fmtDec(b.extras.reels.tempoMedioAssistidoS, 1)} s` : ''}
                 {b.extras.reels.maisViews ? ` · mais visto: ${fmtInt(b.extras.reels.maisViews.views)} views` : ''}
@@ -151,7 +151,7 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
           <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
             <div className="o-label">Stories</div>
             {b.extras.stories ? (
-              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
                 {fmtInt(b.extras.stories.n)} {plural(b.extras.stories.n, 'Story', 'Stories')} · alcance médio {fmtInt(b.extras.stories.alcanceMedio)}
                 {b.extras.stories.saidaPct != null ? ` · taxa de saída ${fmtPct(b.extras.stories.saidaPct, 1)}` : ''}
                 {b.extras.stories.retencaoPct != null ? ` · retenção ${fmtPct(b.extras.stories.retencaoPct, 0)} (último ÷ primeiro story do dia, média de ${fmtInt(b.extras.stories.sequenciasRetencao)} ${plural(b.extras.stories.sequenciasRetencao, 'dia', 'dias')})` : ''}
@@ -161,13 +161,13 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
           <div className="o-card" style={{ padding: 'var(--o-s4)' }}>
             <div className="o-label">Melhor horário (últimos 90 dias)</div>
             {b.extras.melhorHorario ? (
-              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>{b.extras.melhorHorario.descricao} (correlação, não causa)</div>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>{b.extras.melhorHorario.descricao} (correlação, não causa)</div>
             ) : <div className="o-muted">Amostra pequena demais para indicar um horário.</div>}
           </div>
         </div>
         {b.extras.topAlcance.length > 0 && (
           <>
-            <p className="o-muted" style={{ margin: '12px 0 8px', fontSize: 'var(--o-fs-sm)' }}>Publicações com maior alcance no mês.</p>
+            <p className="o-muted" style={{ margin: '12px 0 8px', fontSize: 'var(--fs-sm)' }}>Publicações com maior alcance no mês.</p>
             <div className="o-grid">
               {b.extras.topAlcance.map((p, i) => <PostCard key={p.id} post={p} rank={i + 1} destaque="alcance" compact />)}
             </div>
@@ -180,28 +180,28 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
           <h4 id="bol-tema" className="o-label" style={{ margin: '0 0 8px' }}>Tema com melhor alcance mediano</h4>
           {b.temaCampeao ? (
             <>
-              <div style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>{b.temaCampeao.tema}</div>
-              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>{b.temaCampeao.tema}</div>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
                 Alcance mediano de {fmtInt(b.temaCampeao.medianaAlcance)} contas em {fmtInt(b.temaCampeao.n)} {plural(b.temaCampeao.n, 'post', 'posts')}. Entre temas com 3 ou mais posts no mês.
               </div>
             </>
           ) : (
-            <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>{b.motivoSemTema ?? DASH}</div>
+            <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>{b.motivoSemTema ?? DASH}</div>
           )}
         </section>
         <section aria-labelledby="bol-semanas" className="o-card" style={{ padding: 'var(--o-s4)' }}>
           <h4 id="bol-semanas" className="o-label" style={{ margin: '0 0 8px' }}>Metas semanais de publicação</h4>
           {s.completas > 0 ? (
             <>
-              <div style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>
+              <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 700, color: 'var(--o-text)' }}>
                 {s.cumpridas} de {s.completas} {plural(s.completas, 'semana', 'semanas')}
               </div>
-              <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>
+              <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>
                 Semanas completas (segunda a domingo) dentro do mês que atingiram todas as metas.
               </div>
             </>
           ) : (
-            <div style={{ fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)' }}>Nenhuma semana completa (segunda a domingo) dentro deste mês.</div>
+            <div style={{ fontSize: 'var(--fs-md)', color: 'var(--o-text-2)' }}>Nenhuma semana completa (segunda a domingo) dentro deste mês.</div>
           )}
         </section>
       </div>
@@ -238,7 +238,7 @@ export function OrganicReportModal({ open, onClose }: { open: boolean; onClose: 
       footer={footer}
     >
       <div className="no-print" style={{ marginBottom: 'var(--o-s4)' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--o-fs-md)', color: 'var(--o-text-2)', flexWrap: 'wrap' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-md)', color: 'var(--o-text-2)', flexWrap: 'wrap' }}>
           Mês
           <select
             value={mesSel ?? ''}

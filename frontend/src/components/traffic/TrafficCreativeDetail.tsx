@@ -197,7 +197,7 @@ function Body(p: { d: CriativoDetalheResponse }) {
               <tbody>
                 {[...d.anuncios].sort((a, b) => b.metricas.investimento - a.metricas.investimento).map((a) => (
                   <tr key={a.id}>
-                    <th scope="row" style={{ minWidth: 160, textTransform: 'none', letterSpacing: 'normal', fontSize: 12, fontWeight: 600, color: 'var(--o-text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a.nome}</th>
+                    <th scope="row" style={{ minWidth: 160, textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--o-text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a.nome}</th>
                     <td style={{ overflowWrap: 'anywhere' }}><div>{a.campanha}</div><div className="o-xs o-muted">{a.conjunto}</div></td>
                     <td><StatusPill status={a.status} /></td>
                     <td className="o-r o-num">{money(a.metricas.investimento)}</td>

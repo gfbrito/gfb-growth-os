@@ -191,14 +191,14 @@ function IdadeGenero({ d, moeda, max }: { d: PublicosResponse; moeda: string; ma
               const s = subtotal(g.itens);
               return [
                 <tr key={`${g.idade}-t`} style={{ background: 'var(--o-card-inset)' }}>
-                  <th scope="rowgroup" style={{ textTransform: 'none', fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)' }}>{g.idade}</th>
+                  <th scope="rowgroup" style={{ textTransform: 'none', fontSize: 'var(--fs-sm)', color: 'var(--o-text)' }}>{g.idade}</th>
                   <MetricCells l={{ investimento: s.investimento, resultados: s.resultados, custo: s.custo, impressoes: s.impressoes, ctr: s.ctr }} moeda={moeda} />
                   <td className="o-r o-num">{fmtPct(s.pctInv)}</td>
                   <td className="o-r o-num">{fmtPct(s.pctRes)}</td>
                 </tr>,
                 ...g.itens.map((i) => (
                   <tr key={i.l.chave}>
-                    <th scope="row" style={{ textTransform: 'none', fontWeight: 400, fontSize: 'var(--o-fs-sm)', paddingLeft: 22 }}>{i.genero}</th>
+                    <th scope="row" style={{ textTransform: 'none', fontWeight: 400, fontSize: 'var(--fs-sm)', paddingLeft: 22 }}>{i.genero}</th>
                     <MetricCells l={i.l} moeda={moeda} />
                     <td className="o-r o-num">{fmtPct(i.l.pct_investimento)}</td>
                     <td className="o-r o-num">{fmtPct(i.l.pct_resultados)}</td>
@@ -224,7 +224,7 @@ function Flat({ d, moeda, max, first }: { d: PublicosResponse; moeda: string; ma
           <tbody>
             {d.linhas.map((l) => (
               <tr key={l.chave}>
-                <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 600, fontSize: 'var(--o-fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>{l.label}</th>
+                <th scope="row" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 600, fontSize: 'var(--fs-sm)', color: 'var(--o-text)', whiteSpace: 'normal' }}>{l.label}</th>
                 <MetricCells l={l} moeda={moeda} />
                 <td className="o-r o-num">{fmtPct(l.pct_investimento)}</td>
                 <td className="o-r o-num">{fmtPct(l.pct_resultados)}</td>

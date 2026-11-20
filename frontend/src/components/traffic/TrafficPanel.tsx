@@ -402,7 +402,7 @@ function SyncBar(p: {
       return <ErrorState title="Não foi possível carregar a conta de anúncios." error={p.loadError} onRetry={p.onRetry} />;
     }
     return (
-      <div className="o-card" role="status" aria-live="polite" style={{ padding: '10px 14px', fontSize: 'var(--o-fs-sm)' }}>
+      <div className="o-card" role="status" aria-live="polite" style={{ padding: '10px 14px', fontSize: 'var(--fs-sm)' }}>
         <span className="o-muted">Verificando a atualização dos dados…</span>
       </div>
     );
@@ -479,7 +479,7 @@ function FirstSyncState(p: { running: boolean; podeEditar: boolean; starting: bo
     <div className="o-card">
       <div className="o-card-body" style={{ alignItems: 'center', textAlign: 'center', padding: 'var(--o-s6) var(--o-s4)' }}>
         {p.running ? <Loader2 size={24} className="animate-spin" aria-hidden="true" color="var(--o-info)" /> : <CloudDownload size={24} aria-hidden="true" color="var(--o-text-2)" />}
-        <div className="o-state-title" style={{ fontSize: 'var(--o-fs-lg)', fontWeight: 700 }}>
+        <div className="o-state-title" style={{ fontSize: 'var(--fs-lg)', fontWeight: 700 }}>
           {p.running ? 'Primeira sincronização em andamento' : 'Esta conta ainda não foi sincronizada'}
         </div>
         <p className="o-muted" style={{ maxWidth: 520, margin: 0 }}>

@@ -26,7 +26,7 @@ const RES_LABEL: Record<Tipo, string> = { auto: 'resultados', leads: 'leads', me
 
 export const controlStyle: React.CSSProperties = {
   width: '100%', minHeight: 36, background: 'var(--o-card-inset)', border: '1px solid var(--o-border-strong)',
-  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--o-fs-md)', padding: '7px 10px',
+  borderRadius: 'var(--o-r-btn)', color: 'var(--o-text)', fontSize: 'var(--fs-md)', padding: '7px 10px',
 };
 
 interface Draft { tipo: Tipo; custo: string; verba: string; meta: string; }

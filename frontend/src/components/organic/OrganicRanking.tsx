@@ -56,7 +56,7 @@ function NotaSemValor({ n, criterioLabel }: { n: number; criterioLabel: string }
 
 function IndiceAlcance({ v }: { v: number | null }) {
   return (
-    <p className="o-muted" style={{ margin: '4px 0 0', fontSize: 'var(--o-fs-sm, 12px)' }}>
+    <p className="o-muted" style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)' }}>
       {GLOSSARY.indiceAlcance.label}: {v === null ? '—' : `${fmtDec(v, 2)}×`}
     </p>
   );

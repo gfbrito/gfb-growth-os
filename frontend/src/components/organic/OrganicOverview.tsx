@@ -93,9 +93,9 @@ function ActionsSection({ state, onNavigateTab, onOpenDiagnostic }: {
                   }}
                 >
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 'var(--o-fs-md)', fontWeight: 600 }}>{a.titulo}</span>
+                    <span style={{ display: 'block', fontSize: 'var(--fs-md)', fontWeight: 600 }}>{a.titulo}</span>
                     {a.descricao && (
-                      <span style={{ display: 'block', fontSize: 'var(--o-fs-sm)', color: 'var(--o-text-2)', marginTop: 2, overflowWrap: 'anywhere' }}>
+                      <span style={{ display: 'block', fontSize: 'var(--fs-sm)', color: 'var(--o-text-2)', marginTop: 2, overflowWrap: 'anywhere' }}>
                         {a.descricao}
                       </span>
                     )}
@@ -138,7 +138,7 @@ function KpiGrid({ kpis, periodo }: { kpis: OrganicKpisDTO; periodo: PeriodoInfo
   const conc = a.concentracao;
   const concUrl = conc ? safeUrl(conc.permalink) : null;
 
-  const subStyle: React.CSSProperties = { fontSize: 'var(--o-fs-sm)', color: 'var(--o-text-2)', lineHeight: 1.45 };
+  const subStyle: React.CSSProperties = { fontSize: 'var(--fs-sm)', color: 'var(--o-text-2)', lineHeight: 1.45 };
 
   return (
     <div className="o-grid">
@@ -282,7 +282,7 @@ function KpiSection({ state }: { state: ApiState }) {
               </button>
             </div>
             {d.periodo.incluiProvisorios && (
-              <p className="o-muted" style={{ margin: 'var(--o-s3) 0 0', fontSize: 'var(--o-fs-sm)' }}>
+              <p className="o-muted" style={{ margin: 'var(--o-s3) 0 0', fontSize: 'var(--fs-sm)' }}>
                 Os 2 dias mais recentes podem mudar (até 48 h).
               </p>
             )}
@@ -395,7 +395,7 @@ function DailyPanels({ width, pts }: { width: number; pts: DayPoint[] }) {
   };
 
   const ap = act != null ? pts[act] : null;
-  const axisText = { fontSize: 11, fill: CHART_COLORS.axis } as const;
+  const axisText = { fontSize: 'var(--fs-xs)', fill: CHART_COLORS.axis } as const;
 
   return (
     <div
@@ -473,7 +473,7 @@ function DailyPanels({ width, pts }: { width: number; pts: DayPoint[] }) {
       />
       <ChartTooltip x={act != null ? x(act) : 0} y={top1} width={w} visible={ap != null}>
         {ap && (
-          <div style={{ fontSize: 'var(--o-fs-sm)', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.5 }}>
             <div style={{ fontWeight: 600 }}>{fmtDateBR(ap.data)}</div>
             <div>Alcance: {fmtInt(ap.alcance)}</div>
             <div>Interações: {fmtInt(ap.interacoes)}</div>
@@ -483,7 +483,7 @@ function DailyPanels({ width, pts }: { width: number; pts: DayPoint[] }) {
         )}
       </ChartTooltip>
 
-      <div style={{ display: 'flex', gap: 'var(--o-s4)', flexWrap: 'wrap', marginTop: 'var(--o-s2)', fontSize: 'var(--o-fs-xs)', color: 'var(--o-text-2)' }}>
+      <div style={{ display: 'flex', gap: 'var(--o-s4)', flexWrap: 'wrap', marginTop: 'var(--o-s2)', fontSize: 'var(--fs-xs)', color: 'var(--o-text-2)' }}>
         <span><svg width={18} height={8} aria-hidden="true"><line x1={0} y1={4} x2={18} y2={4} stroke={C_ALC} strokeWidth={2} /></svg> Alcance</span>
         <span><svg width={18} height={8} aria-hidden="true"><line x1={0} y1={4} x2={18} y2={4} stroke={C_TAXA} strokeWidth={2} /></svg> Taxa de engajamento</span>
         {pts.some((p) => p.provisorio) && (
@@ -506,10 +506,10 @@ function DailyChart({ serie, periodo }: { serie: SerieDiariaItem[]; periodo: Per
       <div className="o-state">
         <div className="o-label">{fmtDateBR(p.data)}{p.provisorio ? ' · provisório' : ''}</div>
         <div className="o-kpi-value">{fmtInt(p.alcance)}</div>
-        <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)' }}>
+        <div className="o-muted" style={{ fontSize: 'var(--fs-sm)' }}>
           contas alcançadas · taxa de engajamento {fmtPct(p.taxa, 2)}
         </div>
-        <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', marginTop: 'var(--o-s2)' }}>Mais dias são necessários para desenhar a curva.</div>
+        <div className="o-muted" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--o-s2)' }}>Mais dias são necessários para desenhar a curva.</div>
       </div>
     );
   }
@@ -583,7 +583,7 @@ function FormatTotals({ formatos }: { formatos: FormatoTotais[] }) {
             <tbody>
               {FORMAT_COLS.map((c) => (
                 <tr key={c.header}>
-                  <th scope="row" style={{ textAlign: 'left', whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--o-fs-sm)', fontWeight: 600, color: 'var(--o-text)' }}>
+                  <th scope="row" style={{ textAlign: 'left', whiteSpace: 'normal', textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--o-text)' }}>
                     {c.header}
                   </th>
                   {formatos.map((f) => (
@@ -598,10 +598,10 @@ function FormatTotals({ formatos }: { formatos: FormatoTotais[] }) {
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--o-s3)' }}>
           {formatos.map((f) => (
             <li key={f.tipo} style={{ background: 'var(--o-card-inset)', border: '1px solid var(--o-border)', borderRadius: 'var(--o-r-card)', padding: 'var(--o-s3)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', fontWeight: 600, fontSize: 'var(--o-fs-md)', color: 'var(--o-text)', marginBottom: 'var(--o-s2)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', fontWeight: 600, fontSize: 'var(--fs-md)', color: 'var(--o-text)', marginBottom: 'var(--o-s2)' }}>
                 <Swatch f={f} />{f.rotulo}
               </div>
-              <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px var(--o-s3)', fontSize: 'var(--o-fs-sm)' }}>
+              <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px var(--o-s3)', fontSize: 'var(--fs-sm)' }}>
                 {FORMAT_COLS.map((c) => (
                   <div key={c.header} style={{ display: 'contents' }}>
                     <dt style={{ color: 'var(--o-text-2)' }}>{c.header}</dt>
@@ -613,7 +613,7 @@ function FormatTotals({ formatos }: { formatos: FormatoTotais[] }) {
           ))}
         </ul>
       )}
-      <p className="o-muted" style={{ margin: 'var(--o-s3) 0 0', fontSize: 'var(--o-fs-xs)' }}>
+      <p className="o-muted" style={{ margin: 'var(--o-s3) 0 0', fontSize: 'var(--fs-xs)' }}>
         Alcance somado dos posts: cada publicação conta o próprio alcance (de vida inteira), então a mesma conta pode aparecer em mais de uma. Não é o total de contas alcançadas.
       </p>
     </div>

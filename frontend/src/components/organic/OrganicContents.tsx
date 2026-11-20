@@ -51,7 +51,7 @@ export const inputStyle: React.CSSProperties = {
   border: '1px solid var(--o-border, rgba(255,255,255,0.12))',
   borderRadius: 'var(--o-r-btn, 6px)',
   color: 'var(--o-text, #F8FAFC)',
-  fontSize: 'var(--o-fs-md, 13px)',
+  fontSize: 'var(--fs-md)',
   padding: '8px 10px',
   minHeight: 36,
   maxWidth: '100%',
@@ -285,7 +285,7 @@ function Metrica({ label, valor, tip }: { label: string; valor: string; tip?: st
         {label}
         {tip && <InfoTip text={tip} />}
       </div>
-      <div className="o-kpi-value" style={{ fontSize: 'var(--o-fs-lg, 16px)' }}>{valor}</div>
+      <div className="o-kpi-value" style={{ fontSize: 'var(--fs-lg)' }}>{valor}</div>
     </div>
   );
 }
@@ -361,7 +361,7 @@ function PostDetalheModal({ post, onClose }: { post: PostDTO; onClose: () => voi
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {state.data.comentarios.map((c) => (
                 <li key={c.id} style={{ borderBottom: '1px solid var(--o-border)', paddingBottom: 8, marginLeft: c.parentId ? 16 : 0 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--o-fs-sm, 12px)' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 'var(--fs-sm)' }}>
                     <strong style={{ color: 'var(--o-text)' }}>@{c.usuario}</strong>
                     <span className="o-muted">{fmtDateTimeBRT(c.timestamp)}</span>
                     {c.doPerfil ? <span className="o-badge o-badge--info">Resposta do perfil</span> : <span className="o-badge">{CATEGORY_LABELS[c.categoria]}</span>}

@@ -86,7 +86,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
           <div
             role={syncMsg.tone === 'erro' ? 'alert' : 'status'}
             className={`o-badge ${syncMsg.tone === 'erro' ? 'o-badge--warn' : 'o-badge--info'}`}
-            style={{ display: 'block', padding: '8px 12px', whiteSpace: 'normal', fontSize: 'var(--o-fs-md)' }}
+            style={{ display: 'block', padding: '8px 12px', whiteSpace: 'normal', fontSize: 'var(--fs-md)' }}
           >
             {syncMsg.text}
           </div>
@@ -104,13 +104,13 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                 >
                   <g.Icon size={20} color={g.color} aria-hidden="true" style={{ flexShrink: 0 }} />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 'var(--o-fs-lg)', color: g.color }}>{g.titulo}</div>
-                    <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', marginTop: 2 }}>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--fs-lg)', color: g.color }}>{g.titulo}</div>
+                    <div className="o-muted" style={{ fontSize: 'var(--fs-sm)', marginTop: 2 }}>
                       {d.ultimaSincronizacao
                         ? `Última sincronização: ${fmtDateTimeBRT(d.ultimaSincronizacao)} (${fmtRelative(d.ultimaSincronizacao)}), horário de Brasília`
                         : 'Os resultados aparecem aqui depois da primeira sincronização.'}
                     </div>
-                    <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)' }}>
+                    <div className="o-muted" style={{ fontSize: 'var(--fs-sm)' }}>
                       Stories: {d.ultimaSincronizacaoStories ? `${fmtDateTimeBRT(d.ultimaSincronizacaoStories)} (${fmtRelative(d.ultimaSincronizacaoStories)})` : 'ainda não coletados'}
                       {d.versaoApi ? ` · Meta Graph API ${d.versaoApi}` : ''}
                     </div>
@@ -120,7 +120,7 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                 <section aria-labelledby="diag-etapas">
                   <h3 id="diag-etapas" className="o-label" style={{ margin: '0 0 8px' }}>Etapas da última sincronização</h3>
                   {d.etapas.length === 0 ? (
-                    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--o-fs-md)' }}>Nenhuma etapa registrada ainda.</p>
+                    <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhuma etapa registrada ainda.</p>
                   ) : (
                     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {d.etapas.map((ep, idx) => {
@@ -134,14 +134,14 @@ export function OrganicDiagnosticModal({ open, onClose }: { open: boolean; onClo
                             }}
                           >
                             <div style={{ minWidth: 0, flex: '1 1 200px' }}>
-                              <div style={{ fontWeight: 600, fontSize: 'var(--o-fs-md)', color: 'var(--o-text)' }}>{ep.nome}</div>
+                              <div style={{ fontWeight: 600, fontSize: 'var(--fs-md)', color: 'var(--o-text)' }}>{ep.nome}</div>
                               {ep.detalhes && (
-                                <div className="o-muted" style={{ fontSize: 'var(--o-fs-sm)', marginTop: 2, overflowWrap: 'anywhere' }}>{ep.detalhes}</div>
+                                <div className="o-muted" style={{ fontSize: 'var(--fs-sm)', marginTop: 2, overflowWrap: 'anywhere' }}>{ep.detalhes}</div>
                               )}
                             </div>
                             <span
                               style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--o-fs-sm)', fontWeight: 700,
+                                display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--fs-sm)', fontWeight: 700,
                                 color: ui.color, background: ui.bg, padding: '2px 8px', borderRadius: 'var(--o-r-chip)', whiteSpace: 'nowrap',
                               }}
                             >
