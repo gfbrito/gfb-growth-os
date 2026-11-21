@@ -77,6 +77,7 @@ model Organization {
   members  OrganizationMember[]
   clients  Client[]
   services ServiceCatalog[]
+  reportTemplates ReportTemplate[]
 
   @@map("organizations")
 }
@@ -247,6 +248,8 @@ model Client {
   pixels       ClientPixel[]
   leads        Lead[]
   orders       Order[]
+  reportConfig ClientReportConfig?
+  reportLinks  ClientReportLink[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -1736,17 +1739,79 @@ model LeadNotifyForm {
   @@map("lead_notify_forms")
 }
 
-/// Comentário da agência no relatório do mês (um por cliente e mês). Escrevem OWNER/ADMIN/GESTOR; CLIENT só lê.
+/// Comentário da agência no relatório do mês (um por cliente, mês e seção; "geral" = o do topo).
+/// Escrevem OWNER/ADMIN/GESTOR; CLIENT só lê.
 model ClientReportNote {
   id        String   @id @default(cuid())
   clientId  String   @map("client_id")
   mes       String // AAAA-MM
+  /// SecaoKey do relatório ou "geral"
+  secao     String   @default("geral")
   texto     String
   autor     String // nome de quem salvou por último
   autorId   String?  @map("autor_id")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@unique([clientId, mes])
+  @@unique([clientId, mes, secao])
   @@map("client_report_notes")
+}
+
+/// Configuração do relatório mensal de um cliente (sem linha = padrão: todas as seções, sem envio).
+model ClientReportConfig {
+  clientId       String   @id @map("client_id")
+  /// SecaoKey[] escolhidas pela agência (as sem dado no mês somem sozinhas)
+  secoesVisiveis String[] @default([]) @map("secoes_visiveis")
+  /// ReportLayout do construtor; null = relatório padrão por seções
+  layout         Json?
+  /// { ativo, dia 1-28, hora 0-23 BRT, canais, whatsapp[], emails[] } (validado em report.config.ts)
+  envio          Json     @default("{}")
+  /// AAAA-MM do último envio automático (trava de "uma vez por mês")
+  ultimoEnvioMes String?  @map("ultimo_envio_mes")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?  @map("updated_by")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@map("client_report_configs")
+}
+
+/// Link público do relatório (/r/<token>). Só o sha256 do token fica no banco.
+model ClientReportLink {
+  id           String    @id @default(cuid())
+  clientId     String    @map("client_id")
+  tokenHash    String    @unique @map("token_hash")
+  /// AAAA-MM fixo; null = sempre o último mês fechado
+  mes          String?
+  /// "manual" (criado na tela) | "envio" (criado pelo envio do relatório)
+  origem       String    @default("manual")
+  expiresAt    DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdBy    String?   @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  viewCount    Int       @default(0) @map("view_count")
+  lastViewedAt DateTime? @map("last_viewed_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt(sort: Desc)])
+  @@map("client_report_links")
+}
+
+/// Modelo de relatório (layout do construtor) da organização, aplicável a qualquer cliente.
+model ReportTemplate {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  nome           String
+  descricao      String?
+  /// ReportLayout
+  layout         Json
+  createdBy      String?  @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, nome])
+  @@map("report_templates")
 }

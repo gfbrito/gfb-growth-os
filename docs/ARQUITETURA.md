@@ -15,6 +15,7 @@ Instância única, sem fila externa, sem Redis, sem MinIO: os agendadores rodam 
 | `users`, `auth`, `clients` | em uso | Usuários, sessão (cookie httpOnly, `session_version`), cadastro de clientes |
 | `ops` | em uso | Heartbeat dos agendadores, `/health/ready`, `alertOps`, resumo diário de tráfego, checagem de segredos no boot |
 | `dashboard`, `crm`, `launches`, `whatsapp`, `capi`, `conversions`, `tracking`, `webhooks` | prontos, sem dados | Abas visíveis por padrão; rotas públicas fechadas até a flag do grupo ser aberta (ordem abaixo) |
+| `reports` | novo | Relatório mensal v2: payload completo (builder + comentários por seção + configuração), construtor por layout e modelos, link público `/r/<token>`, envio mensal por WhatsApp/e-mail |
 | `media` | em uso | Biblioteca de arquivos por cliente (imagem, vídeo, áudio, PDF): upload em partes no volume, download autenticado, limpeza diária de órfãos. Sem processamento de vídeo; transcrição só com provedor |
 
 Regra para código novo: fica em `modules/<domínio>/`, com função pura testável ao lado (`*.test.ts`).
@@ -87,6 +88,23 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `MEDIA_MAX_UPLOAD_MB`, `MEDIA_CLIENT_QUOTA_MB` | backend | Mídia: tamanho máximo por arquivo (500) e espaço por cliente (10240) |
 | `MEDIA_TRANSCRIBE_PROVIDER` | backend | Provedor de transcrição; vazio = "não configurada" (nenhum implementado ainda) |
 | `MEDIA_CLEANUP_DISABLED` | backend | `1` desliga a limpeza diária da mídia |
+| `REPORTS_SEND_DISABLED` | backend | `1` desliga o envio automático mensal dos relatórios (o "Enviar agora" continua) |
+
+## Relatório mensal (`modules/reports`)
+
+- **Payload** (`report.service.ts`): `buildReportData` + `client_report_notes` (uma por cliente/mês/seção, `geral` = topo)
+  + `client_report_configs` (seções visíveis, `layout` do construtor, envio). Seção sem dado no mês some sozinha;
+  quem não edita (CLIENT e link público) não recebe dado nem comentário de seção escondida (com layout: o que ele usa).
+- **Link público** (`report.links.ts`, `report.public.ts`): token de 32 bytes base64url, no banco só o sha256; a URL
+  aparece uma vez (resposta do POST ou na mensagem). `mes=null` = sempre o último mês fechado. Rotas
+  `/api/public/reports/:token` (e `/thumb/:key`) montadas antes do `requireApiAuth` e depois do `authUserMiddleware`:
+  a visita da equipe logada (papel ≠ CLIENT) não conta; o resto conta 1x por IP a cada 30 min. 404 genérico, `no-store`,
+  `noindex`, 30 req/min por IP. O token sai dos logs da aplicação (`redactReportPath`).
+- **Envio** (`report.send.ts`): mensagem curta (4-6 números do resumo com variação, 1-2 destaques, link) pela EvoGo/SMTP
+  de Avisos de leads. Cada envio cria um link próprio (origem `envio`, mês fixo, 90 dias). Tarefa `monthly-reports`
+  do monitor: no dia/hora BRT configurados (ou depois, no mesmo mês) envia o mês anterior uma vez, reservando
+  `ultimo_envio_mes` com UPDATE condicional antes de enviar. Ligar o envio depois do dia do mês não dispara o mês
+  anterior na hora (use "Enviar agora"). Falha total vira `alertOps`.
 
 ## Ordem de ativação por módulo
 

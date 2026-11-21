@@ -3,10 +3,12 @@ import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { isUnrestrictedRole } from "../../middlewares/access.js";
 import { REPORT_MONTH_RE } from "./dashboard.metrics.js";
+import { SECOES, type SecaoKey } from "../reports/report.types.js";
 
 /**
  * Comentário da agência por cliente e mês (CS-3), mostrado no topo do relatório e nas exportações.
  * GET /api/reports/:clientId/notes/:mes  e  PUT (corpo { texto }).
+ * ?secao=<SecaoKey|geral> escolhe o comentário de uma seção; sem secao = "geral" (o do topo, como antes).
  * O acesso ao cliente vem de enforceAccess (CLIENT_IN_PATH) e de clientResourceGuard; aqui só o papel de escrita.
  */
 export const NOTE_MAX_CHARS = 4000;
@@ -15,6 +17,22 @@ export const NOTE_MAX_CHARS = 4000;
 export function canWriteReportNote(role: UserRole | string | undefined): boolean {
   if (!role) return false;
   return isUnrestrictedRole(role as UserRole) || role === UserRole.GESTOR;
+}
+
+export type NoteSecao = SecaoKey | "geral";
+
+/** ?secao da rota: vazio = "geral"; desconhecida = null (400). */
+export function parseNoteSecao(v: unknown): NoteSecao | null {
+  if (v === undefined || v === null || v === "") return "geral";
+  if (typeof v !== "string") return null;
+  if (v === "geral" || (SECOES as string[]).includes(v)) return v as NoteSecao;
+  return null;
+}
+
+/** Nome de quem salvou; nunca o e-mail (o autor aparece no link público). */
+export function noteAuthorName(user: { name?: string | null } | undefined): string {
+  const n = (user?.name ?? "").trim();
+  return n && !n.includes("@") ? n.slice(0, 120) : "Agência";
 }
 
 export type NoteInput = { ok: true; texto: string } | { ok: false; error: string };
@@ -29,11 +47,11 @@ export function parseNoteText(body: unknown): NoteInput {
 }
 
 export async function getReportNoteText(clientId: string, mes: string): Promise<string | null> {
-  const n = await prisma.clientReportNote.findUnique({ where: { clientId_mes: { clientId, mes } }, select: { texto: true } });
+  const n = await prisma.clientReportNote.findUnique({ where: { clientId_mes_secao: { clientId, mes, secao: "geral" } }, select: { texto: true } });
   return n?.texto ?? null;
 }
 
-function paramsOf(req: Request, res: Response): { clientId: string; mes: string } | null {
+function paramsOf(req: Request, res: Response): { clientId: string; mes: string; secao: NoteSecao } | null {
   const clientId = String(req.params.clientId || "");
   const mes = String(req.params.mes || "");
   if (!clientId) {
@@ -44,15 +62,21 @@ function paramsOf(req: Request, res: Response): { clientId: string; mes: string 
     res.status(400).json({ error: "Mês inválido (use AAAA-MM)." });
     return null;
   }
-  return { clientId, mes };
+  const secao = parseNoteSecao(req.query?.secao);
+  if (!secao) {
+    res.status(400).json({ error: "Seção inválida." });
+    return null;
+  }
+  return { clientId, mes, secao };
 }
 
 export async function getReportNote(req: Request, res: Response): Promise<void> {
   const p = paramsOf(req, res);
   if (!p) return;
-  const note = await prisma.clientReportNote.findUnique({ where: { clientId_mes: { clientId: p.clientId, mes: p.mes } } });
+  const note = await prisma.clientReportNote.findUnique({ where: { clientId_mes_secao: { clientId: p.clientId, mes: p.mes, secao: p.secao } } });
   res.json({
     mes: p.mes,
+    secao: p.secao,
     texto: note?.texto ?? "",
     autor: note?.autor ?? null,
     atualizado_em: note?.updatedAt ?? null,
@@ -77,17 +101,17 @@ export async function putReportNote(req: Request, res: Response): Promise<void> 
     res.status(400).json({ error: parsed.error });
     return;
   }
-  const where = { clientId_mes: { clientId: p.clientId, mes: p.mes } };
+  const where = { clientId_mes_secao: { clientId: p.clientId, mes: p.mes, secao: p.secao } };
   if (parsed.texto === "") {
-    await prisma.clientReportNote.deleteMany({ where: { clientId: p.clientId, mes: p.mes } });
-    res.json({ mes: p.mes, texto: "", autor: null, atualizado_em: null, pode_editar: true });
+    await prisma.clientReportNote.deleteMany({ where: { clientId: p.clientId, mes: p.mes, secao: p.secao } });
+    res.json({ mes: p.mes, secao: p.secao, texto: "", autor: null, atualizado_em: null, pode_editar: true });
     return;
   }
-  const autor = req.user?.name || req.user?.email || "Agência";
+  const autor = noteAuthorName(req.user);
   const note = await prisma.clientReportNote.upsert({
     where,
-    create: { clientId: p.clientId, mes: p.mes, texto: parsed.texto, autor, autorId: req.user?.id ?? null },
+    create: { clientId: p.clientId, mes: p.mes, secao: p.secao, texto: parsed.texto, autor, autorId: req.user?.id ?? null },
     update: { texto: parsed.texto, autor, autorId: req.user?.id ?? null },
   });
-  res.json({ mes: p.mes, texto: note.texto, autor: note.autor, atualizado_em: note.updatedAt, pode_editar: true });
+  res.json({ mes: p.mes, secao: p.secao, texto: note.texto, autor: note.autor, atualizado_em: note.updatedAt, pode_editar: true });
 }

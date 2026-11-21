@@ -1,0 +1,80 @@
+/**
+ * Envio do relatório: mensagem e regra de agendamento.
+ *   cd backend && node --import tsx --test src/modules/reports/report.send.test.ts
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+process.env.COOKIE_SECRET ||= "z".repeat(20);
+process.env.NODE_ENV ||= "test";
+
+const S = await import("./report.send.js");
+const { DEFAULT_ENVIO } = await import("./report.config.js");
+const { fixtureData } = await import("./report.fixture.test-helper.js");
+
+test("valores e variações em pt-BR", () => {
+  assert.equal(S.formatValue({ valor: 1234.5, formato: "moeda" }), "R$ 1.234,50");
+  assert.equal(S.formatValue({ valor: 1.8, formato: "pct" }), "1,8%");
+  assert.equal(S.formatValue({ valor: 3.25, formato: "decimal" }), "3,25");
+  assert.equal(S.formatValue({ valor: 90000, formato: "numero" }), "90.000");
+  assert.equal(S.formatValue({ valor: null, formato: "numero" }), "sem dado");
+  assert.equal(S.formatDelta({ valor: 120, anterior: 100, formato: "numero" }, "setembro"), "↑ 20% vs setembro");
+  assert.equal(S.formatDelta({ valor: 95, anterior: 100, formato: "numero" }, "setembro"), "↓ 5% vs setembro");
+  assert.equal(S.formatDelta({ valor: 1.8, anterior: 1.5, formato: "pct" }, "setembro"), "↑ 0,3 p.p. vs setembro");
+  assert.equal(S.formatDelta({ valor: 3.2, anterior: 3.2, formato: "decimal" }, "setembro"), "estável vs setembro");
+  assert.equal(S.formatDelta({ valor: 10, anterior: 0, formato: "numero" }, "setembro"), null);
+  assert.equal(S.formatDelta({ valor: 10, anterior: null, formato: "numero" }, "setembro"), null);
+});
+
+test("métricas da mensagem: até 6, só com valor, comparáveis primeiro, na ordem do resumo", () => {
+  const ms = S.pickMetrics(fixtureData().resumo.metricas);
+  assert.equal(ms.length, 6);
+  assert.ok(ms.every((m) => m.valor !== null));
+  assert.deepEqual(ms.map((m) => m.chave), ["investimento", "leads", "cpl", "ctr", "alcance", "roas"]);
+});
+
+test("mensagem: cliente, mês, números com variação, 1-2 destaques (positivo primeiro) e link", () => {
+  const m = S.buildReportMessage(fixtureData(), "https://app.x/r/TOKEN");
+  assert.equal(m.assunto, "Relatório de outubro de 2026 · Loja Exemplo");
+  assert.match(m.texto, /Investimento: R\$ 1\.234,50 \(↑ 23% vs setembro\)/);
+  assert.match(m.texto, /Leads: 120 \(↑ 20% vs setembro\)/);
+  assert.doesNotMatch(m.texto, /Faturamento/);
+  assert.match(m.texto, /Destaques:\n• Os leads subiram 20%[^\n]*\n• O investimento ficou dentro da verba\./);
+  assert.doesNotMatch(m.texto, /CTR caiu/);
+  assert.match(m.texto, /Relatório completo: https:\/\/app\.x\/r\/TOKEN$/);
+  assert.ok(m.texto.length <= 3500);
+  assert.match(m.html, /href="https:\/\/app\.x\/r\/TOKEN"/);
+});
+
+test("mensagem escapa HTML e funciona sem métricas", () => {
+  const d = fixtureData({ cliente: { id: "c", nome: "<b>Loja</b>", logo_url: null }, resumo: { metricas: [], destaques: [] } });
+  const m = S.buildReportMessage(d, null);
+  assert.match(m.texto, /O relatório do mês está pronto\./);
+  assert.doesNotMatch(m.html, /<b>Loja<\/b>/);
+  assert.match(m.html, /&lt;b&gt;Loja/);
+  assert.doesNotMatch(m.texto, /Relatório completo/);
+});
+
+test("agendamento: no dia/hora BRT (ou depois no mesmo mês), mês anterior, uma vez", () => {
+  const envio = { ...DEFAULT_ENVIO, ativo: true, dia: 5, hora: 9, canais: ["email" as const], emails: ["a@x.com"] };
+  const brt = (iso: string) => new Date(new Date(iso).getTime() + 3 * 3600_000); // hora local BRT → UTC
+  assert.equal(S.scheduledMonthDue(brt("2026-11-05T08:59:00Z"), envio), null);
+  assert.equal(S.scheduledMonthDue(brt("2026-11-05T09:00:00Z"), envio), "2026-10");
+  assert.equal(S.scheduledMonthDue(brt("2026-11-04T23:00:00Z"), envio), null);
+  assert.equal(S.scheduledMonthDue(brt("2026-11-20T03:00:00Z"), envio), "2026-10"); // servidor estava fora
+  assert.equal(S.scheduledMonthDue(brt("2026-11-20T03:00:00Z"), { ...envio, ultimo_envio_mes: "2026-10" }), null);
+  assert.equal(S.scheduledMonthDue(brt("2027-01-05T10:00:00Z"), { ...envio, ultimo_envio_mes: "2026-11" }), "2026-12");
+  assert.equal(S.scheduledMonthDue(brt("2026-11-05T09:00:00Z"), { ...envio, ativo: false }), null);
+  assert.equal(S.scheduledMonthDue(brt("2026-11-05T09:00:00Z"), { ...envio, canais: [] }), null);
+  // 00h30 do dia 1 em UTC ainda é dia 30/31 em BRT
+  assert.equal(S.scheduledMonthDue(new Date("2026-12-01T00:30:00Z"), { ...envio, dia: 28, hora: 20 }), "2026-10");
+});
+
+test("tarefa agendada não roda em teste nem com REPORTS_SEND_DISABLED=1", async () => {
+  let built = 0;
+  await S.runMonthlyReports(new Date(), { build: async () => { built++; return fixtureData(); } });
+  assert.equal(built, 0);
+});
