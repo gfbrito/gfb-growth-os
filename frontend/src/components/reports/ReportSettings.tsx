@@ -119,8 +119,8 @@ function ConfigPanels({ clientId, months, currentMes, onChanged }: {
 
   const loadTemplates = useCallback(() => {
     setTplError(null);
-    apiJson<ReportTemplate[] | { templates: ReportTemplate[] }>('/api/reports/templates')
-      .then((r) => setTemplates(Array.isArray(r) ? r : r.templates ?? []))
+    apiJson<ReportTemplate[] | { modelos?: ReportTemplate[]; templates?: ReportTemplate[] }>('/api/reports/templates')
+      .then((r) => setTemplates(Array.isArray(r) ? r : (r.modelos ?? r.templates ?? [])))
       .catch((e) => setTplError(errMsg(e)));
   }, []);
   useEffect(loadTemplates, [loadTemplates]);

@@ -88,8 +88,8 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     resolve: async (clientId) => clientId,
   },
   {
-    // Comentário da agência no relatório do mês
-    pattern: /^\/api\/reports\/([^/]+)\/notes\//i,
+    // Relatório do cliente: notas, completo, config, links, enviar, aplicar-modelo (export/templates não levam cliente)
+    pattern: /^\/api\/reports\/(?!export(?:\/|$)|templates(?:\/|$))([^/]+)\//i,
     resolve: async (clientId) => clientId,
   },
 ];

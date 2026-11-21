@@ -22,7 +22,7 @@ export function ReportTemplates({ canEdit }: { canEdit: boolean }) {
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(typeof j?.error === 'string' ? j.error : j?.error?.message || `Erro ${r.status}.`);
-        setList(Array.isArray(j) ? j : j.templates ?? []);
+        setList(Array.isArray(j) ? j : (j.modelos ?? j.templates ?? []));
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Sem conexão com o servidor.'))
       .finally(() => setLoading(false));
