@@ -650,11 +650,19 @@ export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clien
     />
   );
   const extraCliente = mode === 'cliente' ? (
+    <>
+    {estreito && (
+      <div className="rb-row">
+        <Button type="button" size="sm" onClick={() => { setPainelAberto(false); setModelosAberto(true); }}><FolderOpen size={14} aria-hidden="true" /> Carregar modelo</Button>
+        <Button type="button" size="sm" onClick={salvarComoModelo} loading={salvando === 'modelo'}><BookmarkPlus size={14} aria-hidden="true" /> Salvar como modelo</Button>
+      </div>
+    )}
     <p className="rb-hint">
       {usaPadrao
         ? 'Este cliente ainda usa o relatório padrão por seções. Ao salvar, este layout passa a valer na aba Relatórios, no link público e no envio mensal.'
         : 'Este layout vale na aba Relatórios, no link público e no envio mensal do cliente.'}
     </p>
+    </>
   ) : null;
   const painelUI = sel ? (
     <BlockProps
@@ -725,8 +733,8 @@ export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clien
           <span className="rb-sep" aria-hidden="true" />
           {estreito && <Button type="button" onClick={() => setCatAberto(true)}><Plus size={14} aria-hidden="true" /> Blocos</Button>}
           {estreito && <Button type="button" onClick={() => setPainelAberto(true)}><Settings2 size={14} aria-hidden="true" /> {sel ? 'Editar bloco' : 'Layout'}</Button>}
-          <Button type="button" onClick={() => setPreviaAberta(true)}><Eye size={14} aria-hidden="true" /> Pré-visualizar como o cliente vê</Button>
-          {mode === 'cliente' && (
+          <Button type="button" onClick={() => setPreviaAberta(true)} aria-label="Pré-visualizar como o cliente vê"><Eye size={14} aria-hidden="true" /> {estreito ? 'Prévia' : 'Pré-visualizar como o cliente vê'}</Button>
+          {mode === 'cliente' && !estreito && (
             <>
               <Button type="button" onClick={() => setModelosAberto(true)}><FolderOpen size={14} aria-hidden="true" /> Carregar modelo</Button>
               <Button type="button" onClick={salvarComoModelo} loading={salvando === 'modelo'}><BookmarkPlus size={14} aria-hidden="true" /> Salvar como modelo</Button>
@@ -804,7 +812,7 @@ export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clien
                         <GripVertical size={16} />
                       </span>
                       <span className="rb-block__label">{rotulo}</span>
-                      <span className="rb-block__w" aria-hidden="true">{largura}/4</span>
+                      {!estreito && <span className="rb-block__w" aria-hidden="true">{largura}/4</span>}
                       <span className="rb-block__actions">
                         {!estreito && (
                           <>
