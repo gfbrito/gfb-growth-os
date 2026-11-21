@@ -80,10 +80,12 @@ export interface ReportPayload extends ReportData {
   secoes_visiveis: SecaoKey[];
   notas: Partial<Record<SecaoKey | "geral", ReportNote>>;
   pode_editar: boolean; // false no link público e para CLIENT
+  layout: ReportLayout | null; // layout do construtor; null = padrão por seções
 }
 
 export interface ReportConfig {
   secoes_visiveis: SecaoKey[];
+  layout: ReportLayout | null;
   envio: {
     ativo: boolean;
     dia: number; // 1..28 — dia do mês em que o relatório do mês anterior é enviado
@@ -93,4 +95,43 @@ export interface ReportConfig {
     emails: string[];
     ultimo_envio_mes: string | null; // AAAA-MM já enviado (evita duplicar)
   };
+}
+
+// ---------- Layout montado no construtor (arrastar e soltar) ----------
+// Grade de 4 colunas. Sem layout (null) = relatório padrão por seções (secoes_visiveis).
+export type BlockTipo =
+  | "secao" // seção pronta inteira; ref = SecaoKey
+  | "metrica" // card de uma métrica; ref = "<resumo|vendas|trafego>.<chave da Metric>"
+  | "grafico" // ref = "trafego.diario" | "vendas.diario" | "instagram.seguidores"
+  | "tabela" // ref = "trafego.campanhas" | "trafego.criativos" | "vendas.top_produtos"
+  | "funil"
+  | "metas"
+  | "destaques"
+  | "linha_do_tempo"
+  | "entregas"
+  | "instagram" // boletim; ref = id da conta IG (opcional; sem ref = todas)
+  | "nota" // comentário do analista; ref = SecaoKey | "geral"
+  | "titulo" // texto = título de bloco
+  | "texto"; // texto fixo do modelo (markdown simples não; texto puro com quebras)
+
+export interface ReportBlock {
+  id: string; // único dentro do layout
+  tipo: BlockTipo;
+  ref?: string;
+  texto?: string;
+  titulo?: string; // título opcional exibido acima do bloco
+  largura: 1 | 2 | 3 | 4; // colunas de 4 (no celular tudo vira 4)
+}
+
+export interface ReportLayout {
+  versao: 1;
+  blocos: ReportBlock[];
+}
+
+export interface ReportTemplate {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  layout: ReportLayout;
+  atualizado_em: string;
 }
