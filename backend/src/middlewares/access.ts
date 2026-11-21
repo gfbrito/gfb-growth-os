@@ -250,6 +250,17 @@ export function hasTabAccess(
   return need.tabs.some((t) => tabs.includes(t));
 }
 
+/**
+ * Modelos de relatório são da organização, não de um cliente: o GESTOR (que escreve relatório)
+ * lista e edita mesmo sem nenhum cliente vinculado ou sem o módulo reports em algum deles —
+ * coerente com o menu "Modelos de relatório", que aparece para OWNER/ADMIN/GESTOR.
+ * CLIENT/COLLABORATOR continuam pela regra do módulo (só leitura, no cliente deles).
+ */
+const REPORT_TEMPLATES_PATH = /^\/api\/reports\/templates(\/[^/]+)?\/?$/i;
+export function isOrgTemplatePathFor(user: { role?: unknown } | undefined | null, path: string): boolean {
+  return !!user && user.role === UserRole.GESTOR && REPORT_TEMPLATES_PATH.test(path);
+}
+
 function isSharedPath(method: string, path: string, req?: Request): boolean {
   // Lista de responsáveis de tarefa: só a equipe da agência (sem usuários de outros clientes)
   if (method === "GET" && /^\/api\/users\/?$/i.test(path) && req?.query?.assignable === "true") return true;
@@ -304,7 +315,7 @@ export function enforceAccess(req: Request, res: Response, next: NextFunction): 
   if (isPublicRoute(req.method, req.path)) return next();
 
   const method = req.method.toUpperCase();
-  const shared = isSharedPath(method, req.path, req);
+  const shared = isSharedPath(method, req.path, req) || isOrgTemplatePathFor(user, req.path);
   const modules = modulesForPath(method, req.path);
 
   if (!shared && !modules) {

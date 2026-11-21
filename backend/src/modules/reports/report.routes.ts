@@ -15,6 +15,8 @@
  *   GET    /api/reports/:clientId/:mes/completo    ReportPayload
  *   GET    /api/reports/:clientId/thumb/:key       miniatura de criativo (thumb_key do payload)
  *
+ * Modelos são da organização: o GESTOR lista/edita mesmo sem cliente vinculado (exceção em
+ * enforceAccess, isOrgTemplatePathFor); CLIENT/COLLABORATOR só leem, pela regra do módulo reports.
  * Escrita = OWNER/ADMIN/GESTOR (canWriteReportNote). Além dos portões globais, cada rota com
  * :clientId confere aqui que o cliente é da organização do usuário e, para usuário restrito, que ele
  * tem o módulo reports nesse cliente (404 caso contrário).

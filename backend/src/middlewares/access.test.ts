@@ -168,6 +168,25 @@ test("relatório público por token não exige login; o resto de /api/public nã
   assert.equal(isPublicRoute("GET", "/api/reports/c1/2026-10/completo"), false);
 });
 
+test("modelos de relatório: GESTOR lista/edita sem cliente; CLIENT segue a regra do módulo", () => {
+  const gestorSemCliente = () => ({ id: "g", role: "GESTOR", clientId: null, access: {} as AccessMap });
+  for (const [m, p] of [
+    ["GET", "/api/reports/templates"],
+    ["POST", "/api/reports/templates"],
+    ["PUT", "/api/reports/templates/t1"],
+    ["DELETE", "/api/reports/templates/t1"],
+  ]) assert.equal(run(gestorSemCliente(), m, p).status, 200, `${m} ${p}`);
+  const gestorSemReports = { id: "g", role: "GESTOR", clientId: "c1", access: { c1: ["traffic"] } as AccessMap };
+  assert.equal(run(gestorSemReports, "GET", "/api/reports/templates").status, 200);
+  // a exceção é só para os modelos: o resto de /api/reports continua exigindo cliente + módulo
+  assert.deepEqual(run(gestorSemCliente(), "GET", "/api/reports/c1/config"), { status: 403, code: "CLIENT_ACCESS_DENIED" });
+  assert.deepEqual(run(gestorSemReports, "GET", "/api/reports/c1/config"), { status: 403, code: "MODULE_DENIED" });
+  const clienteSemReports = { id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["traffic"] } as AccessMap };
+  assert.deepEqual(run(clienteSemReports, "GET", "/api/reports/templates"), { status: 403, code: "MODULE_DENIED" });
+  const clienteComReports = { id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["reports"] } as AccessMap };
+  assert.equal(run(clienteComReports, "GET", "/api/reports/templates").status, 200);
+});
+
 test("relatório: restrito só acessa o próprio cliente e precisa de reports", () => {
   const user = () => ({ id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["reports"] } });
   assert.equal(run(user(), "GET", "/api/reports/c1/2026-10/completo").status, 200);
