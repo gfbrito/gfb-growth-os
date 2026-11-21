@@ -160,3 +160,29 @@ test('catálogo estático é completo, válido e filtrável', () => {
   assert.equal(rotuloDoBloco({ tipo: 'metrica', ref: 'trafego.ctr' }), 'CTR');
   assert.equal(rotuloDoBloco({ tipo: 'instagram', ref: 'ig1' }, payload()), 'Instagram @loja');
 });
+
+// ---------- arrastar e soltar ----------
+import { calcularAlvo, larguraPorArraste } from './dnd.ts';
+
+test('alvo de soltura em grade e em uma coluna', () => {
+  const R = (l, t, r, b) => ({ left: l, top: t, right: r, bottom: b });
+  const bl = [
+    { id: 'A', rect: R(0, 0, 100, 50) }, { id: 'B', rect: R(110, 0, 210, 50) },
+    { id: 'C', rect: R(0, 60, 100, 110) },
+  ];
+  assert.deepEqual(calcularAlvo([], 5, 5, false), { index: 0, alvoId: null, lado: 'antes' });
+  assert.deepEqual(calcularAlvo(bl, 10, 10, false), { index: 0, alvoId: 'A', lado: 'antes' });
+  assert.deepEqual(calcularAlvo(bl, 90, 10, false), { index: 1, alvoId: 'A', lado: 'depois' });
+  assert.deepEqual(calcularAlvo(bl, 300, 80, false), { index: 3, alvoId: 'C', lado: 'depois' }); // à direita do último
+  assert.deepEqual(calcularAlvo(bl, 150, 500, false), { index: 3, alvoId: 'C', lado: 'depois' }); // abaixo de tudo
+  assert.deepEqual(calcularAlvo(bl, 90, 10, true), { index: 0, alvoId: 'A', lado: 'antes' }); // uma coluna: metade vertical
+  assert.deepEqual(calcularAlvo(bl, 90, 40, true), { index: 1, alvoId: 'A', lado: 'depois' });
+});
+
+test('largura por arraste arredonda e limita', () => {
+  assert.equal(larguraPorArraste(2, 0, 100), 2);
+  assert.equal(larguraPorArraste(2, 140, 100), 3);
+  assert.equal(larguraPorArraste(2, -400, 100), 1);
+  assert.equal(larguraPorArraste(3, 900, 100), 4);
+  assert.equal(larguraPorArraste(3, 900, 0), 3);
+});

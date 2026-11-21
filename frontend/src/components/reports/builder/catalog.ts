@@ -49,18 +49,24 @@ const GRUPO_SECAO: Record<SecaoKey, GrupoCatalogo> = {
 type FonteMetrica = 'resumo' | 'vendas' | 'trafego';
 
 /**
- * Métricas conhecidas para montar modelos sem payload. As chaves seguem report.metrics (backend);
+ * Métricas conhecidas para montar modelos sem payload. Chaves estáveis combinadas com o report-data (backend);
  * quando há payload, valem as chaves reais dele.
  */
 export const METRICAS_ESTATICAS: Record<FonteMetrica, { chave: string; rotulo: string }[]> = {
   resumo: [
-    { chave: 'faturamento', rotulo: 'Faturamento' },
     { chave: 'investimento', rotulo: 'Investimento em anúncios' },
-    { chave: 'roas', rotulo: 'ROAS (receita ÷ investimento)' },
-    { chave: 'custo_por_venda', rotulo: 'Custo por venda' },
     { chave: 'resultados', rotulo: 'Resultados dos anúncios' },
     { chave: 'custo_por_resultado', rotulo: 'Custo por resultado' },
+    { chave: 'leads', rotulo: 'Leads' },
+    { chave: 'qualificados', rotulo: 'Leads qualificados' },
+    { chave: 'custo_qualificado', rotulo: 'Custo por qualificado' },
+    { chave: 'faturamento', rotulo: 'Faturamento' },
+    { chave: 'vendas', rotulo: 'Vendas' },
+    { chave: 'roas', rotulo: 'ROAS (receita ÷ investimento)' },
+    { chave: 'custo_por_venda', rotulo: 'Custo por venda' },
     { chave: 'seguidores', rotulo: 'Seguidores no Instagram' },
+    { chave: 'novos_seguidores', rotulo: 'Novos seguidores' },
+    { chave: 'alcance_organico', rotulo: 'Alcance orgânico' },
   ],
   vendas: [
     { chave: 'faturamento', rotulo: 'Faturamento' },
@@ -75,11 +81,15 @@ export const METRICAS_ESTATICAS: Record<FonteMetrica, { chave: string; rotulo: s
     { chave: 'alcance', rotulo: 'Alcance' },
     { chave: 'impressoes', rotulo: 'Impressões' },
     { chave: 'frequencia', rotulo: 'Frequência' },
+    { chave: 'cliques_link', rotulo: 'Cliques no link' },
     { chave: 'ctr', rotulo: 'CTR' },
     { chave: 'cpc', rotulo: 'CPC' },
     { chave: 'cpm', rotulo: 'CPM' },
-    { chave: 'cliques_link', rotulo: 'Cliques no link' },
-    { chave: 'roas', rotulo: 'ROAS' },
+    { chave: 'leads', rotulo: 'Leads (Meta)' },
+    { chave: 'receita_meta', rotulo: 'Receita atribuída pela Meta' },
+    { chave: 'roas_meta', rotulo: 'ROAS da Meta' },
+    { chave: 'qualificados', rotulo: 'Leads qualificados' },
+    { chave: 'custo_qualificado', rotulo: 'Custo por qualificado' },
   ],
 };
 
