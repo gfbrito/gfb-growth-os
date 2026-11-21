@@ -1,4 +1,6 @@
-/** Funções puras do relatório do mês: meses, filtro de tarefas e CSV. */
+/** Funções puras do relatório do mês: meses e CSV. */
+
+import type { Formato, Metric, ReportPayload, SecaoKey } from './report.types';
 
 export const BRT = 'America/Sao_Paulo';
 
@@ -33,49 +35,6 @@ export function monthOptions(now: Date = new Date()): MonthOption[] {
   });
 }
 
-/** Dias em que a Meta ainda reprocessa os números (conversões e gasto atribuídos). */
-export const META_REPROCESS_DAYS = 28;
-
-/**
- * O mês tem dias dentro dos últimos 28 dias (BRT)? Então os números de tráfego dele ainda podem mudar.
- * Mês futuro nunca chega aqui; mês em andamento sempre é true.
- */
-export function trafficMayChange(month: string, now: Date = new Date()): boolean {
-  const [y, m] = month.split('-').map(Number);
-  const lastDay = Date.UTC(y, m, 0); // meia-noite UTC do último dia do mês
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: BRT, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
-  const today = Date.UTC(g('year'), g('month') - 1, g('day'));
-  return lastDay >= today - (META_REPROCESS_DAYS - 1) * 86_400_000;
-}
-
-export const TRAFFIC_REPROCESS_NOTE =
-  'Os números de tráfego dos últimos 28 dias ainda podem mudar: a Meta reprocessa o gasto e as conversões atribuídas por até 28 dias. Valores fechados só depois disso.';
-
-/** AAAA-MM (Brasília) de um instante ISO. */
-export function monthOfIso(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const t = new Date(iso);
-  if (Number.isNaN(t.getTime())) return null;
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: BRT, year: 'numeric', month: '2-digit' }).formatToParts(t);
-  return `${p.find((x) => x.type === 'year')?.value}-${p.find((x) => x.type === 'month')?.value}`;
-}
-
-export interface DeliveredTask {
-  id: string;
-  title: string;
-  area: string | null;
-  completedAt: string;
-}
-
-/** Tarefas concluídas (DONE) cuja conclusão caiu no mês, da mais recente para a mais antiga. */
-export function tasksDeliveredInMonth(tasks: Array<Record<string, any>>, month: string): DeliveredTask[] {
-  return tasks
-    .filter((t) => t.status === 'DONE' && monthOfIso(t.completedAt) === month)
-    .map((t) => ({ id: String(t.id), title: String(t.title ?? ''), area: t.area ?? null, completedAt: String(t.completedAt) }))
-    .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
-}
-
 /** Campo de CSV (separador ;): neutraliza fórmula e escapa aspas. */
 export function csvCell(v: unknown): string {
   let t = v === null || v === undefined ? '' : String(v);
@@ -86,4 +45,93 @@ export function csvCell(v: unknown): string {
 export function buildCsv(rows: Array<Array<unknown>>): string {
   // BOM para o Excel abrir em UTF-8
   return '﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
+}
+
+/** Valor no formato da métrica, para o CSV (pt-BR; null = "sem dado"). */
+export function fmtValor(v: number | null | undefined, formato: Formato): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return 'sem dado';
+  switch (formato) {
+    case 'moeda':
+      return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    case 'pct':
+      return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+    case 'decimal':
+      return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    default:
+      return v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+  }
+}
+
+const SECAO_CSV: Record<SecaoKey | 'geral', string> = {
+  geral: 'Comentário geral',
+  resumo: 'Resumo',
+  metas: 'Metas',
+  vendas: 'Vendas',
+  trafego: 'Tráfego pago',
+  funil: 'Funil',
+  instagram: 'Instagram',
+  linha_do_tempo: 'Linha do tempo',
+  entregas: 'Entregas',
+};
+
+/**
+ * Linhas do CSV a partir do payload: uma por métrica/item, só das seções visíveis.
+ * Colunas: Seção; Indicador; Valor; Mês anterior; Mesmo mês do ano anterior.
+ */
+export function payloadCsvRows(p: ReportPayload): Array<Array<unknown>> {
+  const vis = new Set(p.secoes_visiveis);
+  const rows: Array<Array<unknown>> = [];
+  const metric = (secao: string, m: Metric) =>
+    rows.push([secao, m.rotulo, fmtValor(m.valor, m.formato), fmtValor(m.anterior, m.formato), fmtValor(m.ano_anterior, m.formato)]);
+  const note = (s: SecaoKey | 'geral') => {
+    const t = p.notas[s]?.texto;
+    if (t) rows.push([SECAO_CSV[s], 'Comentário da agência', t, '', '']);
+  };
+
+  note('geral');
+  if (vis.has('resumo')) {
+    p.resumo.metricas.forEach((m) => metric('Resumo', m));
+    p.resumo.destaques.forEach((d) => rows.push(['Resumo', 'Destaque', d.texto, '', '']));
+    note('resumo');
+  }
+  if (vis.has('metas')) {
+    p.metas.itens.forEach((m) =>
+      rows.push(['Metas', m.rotulo, `${fmtValor(m.atual, m.formato)} de ${fmtValor(m.alvo, m.formato)} (${m.status})`, '', '']),
+    );
+    note('metas');
+  }
+  if (vis.has('vendas') && p.vendas) {
+    p.vendas.metricas.forEach((m) => metric('Vendas', m));
+    p.vendas.top_produtos.forEach((t) => rows.push(['Vendas', `Produto: ${t.nome}`, `${fmtValor(t.valor, 'moeda')} (${t.pedidos} pedidos)`, '', '']));
+    note('vendas');
+  }
+  if (vis.has('trafego') && p.trafego) {
+    p.trafego.metricas.forEach((m) => metric('Tráfego pago', m));
+    p.trafego.campanhas.forEach((c) =>
+      rows.push(['Tráfego pago', `Campanha: ${c.nome}`, `${fmtValor(c.investimento, 'moeda')} · ${c.resultados} ${p.trafego?.tipo_resultado ?? 'resultados'}`, '', '']),
+    );
+    note('trafego');
+  }
+  if (vis.has('funil') && p.funil) {
+    p.funil.etapas.forEach((e) =>
+      rows.push(['Funil', e.rotulo, fmtValor(e.valor, 'numero') + (e.taxa_da_anterior === null ? '' : ` (${fmtValor(e.taxa_da_anterior, 'pct')} da etapa anterior)`), '', '']),
+    );
+    note('funil');
+  }
+  if (vis.has('instagram') && p.instagram) {
+    p.instagram.contas.forEach((c) => {
+      const last = c.seguidores_diario[c.seguidores_diario.length - 1];
+      if (last) rows.push(['Instagram', `Seguidores @${c.username}`, fmtValor(last.seguidores, 'numero'), '', '']);
+    });
+    note('instagram');
+  }
+  if (vis.has('linha_do_tempo')) {
+    p.linha_do_tempo.forEach((e) => rows.push(['Linha do tempo', e.data, e.texto, '', '']));
+    note('linha_do_tempo');
+  }
+  if (vis.has('entregas')) {
+    p.entregas.forEach((e) => rows.push(['Entregas', e.titulo, e.concluida_em.slice(0, 10), '', '']));
+    note('entregas');
+  }
+  return rows;
 }

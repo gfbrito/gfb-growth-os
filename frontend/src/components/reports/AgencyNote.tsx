@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { useJson } from './useJson';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '../ui/Button';
+import type { ReportNote, SecaoKey } from './report.types';
 
+/** Resposta de GET/PUT /api/reports/:clientId/notes/:mes?secao=X. */
 interface NoteDTO {
   mes: string;
+  secao?: SecaoKey | 'geral';
   texto: string;
   autor: string | null;
   atualizado_em: string | null;
@@ -12,40 +14,70 @@ interface NoteDTO {
 
 const MAX = 4000;
 
+export const SECAO_LABEL: Record<SecaoKey | 'geral', string> = {
+  geral: 'Resumo do mês',
+  resumo: 'Resumo executivo',
+  metas: 'Metas',
+  vendas: 'Vendas',
+  trafego: 'Tráfego pago',
+  funil: 'Funil',
+  instagram: 'Instagram',
+  linha_do_tempo: 'Linha do tempo',
+  entregas: 'Entregas',
+};
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+}
+
+/** Texto do comentário, só leitura (link público e cliente). Sem texto, não renderiza nada. */
+export function NoteText({ secao, note }: { secao: SecaoKey | 'geral'; note: ReportNote | null | undefined }) {
+  if (!note?.texto) return null;
+  return (
+    <aside className="o-card rep-note" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }} aria-label={`Comentário da agência: ${SECAO_LABEL[secao]}`}>
+      <p className="o-label" style={{ margin: 0 }}>{secao === 'geral' ? 'Comentário da agência' : `Comentário da agência · ${SECAO_LABEL[secao]}`}</p>
+      <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--fs-md)', lineHeight: 1.5 }}>{note.texto}</p>
+      {(note.autor || note.atualizado_em) && (
+        <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
+          {[note.autor, fmtDate(note.atualizado_em)].filter(Boolean).join(' · ')}
+        </p>
+      )}
+    </aside>
+  );
+}
+
 /**
- * Comentário da agência sobre o mês, no topo do relatório (e no PDF/CSV). Agência escreve; cliente só lê.
- * Sem comentário e sem permissão de editar, a seção some.
+ * Comentário da agência numa seção do relatório (ou o geral, no topo). O texto inicial vem do payload (notas);
+ * salvar usa PUT /api/reports/:clientId/notes/:mes?secao=X. Quem não pode editar só lê, e sem texto a seção não aparece.
  */
-export function AgencyNote({ clientId, month, onRows }: {
+export function AgencyNote({ clientId, mes, secao, note, canEdit, onSaved }: {
   clientId: string;
-  month: string;
-  onRows: (rows: Array<Array<unknown>> | undefined) => void;
+  mes: string;
+  secao: SecaoKey | 'geral';
+  note: ReportNote | null | undefined;
+  canEdit: boolean;
+  onSaved?: (secao: SecaoKey | 'geral', note: ReportNote | null) => void;
 }) {
-  const url = `/api/reports/${encodeURIComponent(clientId)}/notes/${month}`;
-  const s = useJson<NoteDTO>(url);
-  const [saved, setSaved] = useState<NoteDTO | null>(null);
-  const [draft, setDraft] = useState('');
+  const ids = useId();
+  const [saved, setSaved] = useState<ReportNote | null>(note ?? null);
+  const [draft, setDraft] = useState(note?.texto ?? '');
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (s.data) {
-      setSaved(s.data);
-      setDraft(s.data.texto);
-    }
-  }, [s.data]);
+    setSaved(note ?? null);
+    setDraft(note?.texto ?? '');
+    setEditing(false);
+  }, [note, mes, secao]);
+
+  if (!canEdit) return <NoteText secao={secao} note={saved} />;
 
   const texto = saved?.texto ?? '';
-  useEffect(() => {
-    onRows(texto ? [['Comentário da agência', 'Texto', texto]] : undefined);
-    return () => onRows(undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [texto]);
-
-  const canEdit = saved?.pode_editar ?? false;
-  if (s.loading && !saved) return null;
-  if (!saved || (!texto && !canEdit)) return null;
+  const url = `/api/reports/${encodeURIComponent(clientId)}/notes/${encodeURIComponent(mes)}?secao=${encodeURIComponent(secao)}`;
+  const label = secao === 'geral' ? 'Comentário da agência' : `Comentário da agência · ${SECAO_LABEL[secao]}`;
 
   const save = async () => {
     setBusy(true);
@@ -59,12 +91,16 @@ export function AgencyNote({ clientId, month, onRows }: {
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setErr(typeof j.error === 'string' ? j.error : 'Não foi possível salvar o comentário.');
+        const raw = j?.error;
+        setErr(typeof raw === 'string' ? raw : raw?.message || 'Não foi possível salvar o comentário.');
         return;
       }
-      setSaved(j as NoteDTO);
-      setDraft((j as NoteDTO).texto);
+      const dto = j as NoteDTO;
+      const next: ReportNote | null = dto.texto ? { texto: dto.texto, autor: dto.autor ?? null, atualizado_em: dto.atualizado_em ?? new Date().toISOString() } : null;
+      setSaved(next);
+      setDraft(next?.texto ?? '');
       setEditing(false);
+      onSaved?.(secao, next);
     } catch {
       setErr('Sem conexão com o servidor.');
     } finally {
@@ -72,19 +108,30 @@ export function AgencyNote({ clientId, month, onRows }: {
     }
   };
 
+  // Sem texto e fora de edição: só um botão discreto (não imprime).
+  if (!texto && !editing) {
+    return (
+      <div className="no-print">
+        <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(true)}>
+          + Comentar {secao === 'geral' ? 'o mês' : `“${SECAO_LABEL[secao]}”`}
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <section className="o-card" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-labelledby="rep-note">
-      <h4 id="rep-note" className="o-label" style={{ margin: 0 }}>Comentário da agência</h4>
+    <section className="o-card rep-note" style={{ padding: 'var(--o-s4, 16px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} aria-labelledby={`${ids}-h`}>
+      <h4 id={`${ids}-h`} className="o-label" style={{ margin: 0 }}>{label}</h4>
       {editing ? (
         <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-          <label htmlFor="rep-note-text" className="gfb-field__label">
-            Texto do mês (aparece no topo do relatório, no PDF e no CSV). Deixe vazio para apagar.
+          <label htmlFor={`${ids}-t`} className="gfb-field__label">
+            Aparece {secao === 'geral' ? 'no topo do relatório' : 'nesta seção'}, no PDF, no CSV e no link público. Deixe vazio para apagar.
           </label>
           <textarea
-            id="rep-note-text"
+            id={`${ids}-t`}
             value={draft}
             maxLength={MAX}
-            rows={6}
+            rows={5}
             onChange={(e) => setDraft(e.target.value)}
             className="gfb-input"
             style={{ resize: 'vertical' }}
@@ -102,24 +149,15 @@ export function AgencyNote({ clientId, month, onRows }: {
         </div>
       ) : (
         <>
-          {texto ? (
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--fs-md)', lineHeight: 1.5 }}>{texto}</p>
-          ) : (
-            <p className="o-muted no-print" style={{ margin: 0, fontSize: 'var(--fs-md)' }}>Nenhum comentário neste mês ainda.</p>
-          )}
-          {texto && saved.autor && (
+          <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'var(--fs-md)', lineHeight: 1.5 }}>{texto}</p>
+          {(saved?.autor || saved?.atualizado_em) && (
             <p className="o-muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>
-              {saved.autor}
-              {saved.atualizado_em ? ` · ${new Date(saved.atualizado_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : ''}
+              {[saved?.autor, fmtDate(saved?.atualizado_em)].filter(Boolean).join(' · ')}
             </p>
           )}
-          {canEdit && (
-            <div className="no-print">
-              <Button type="button" onClick={() => setEditing(true)}>
-                {texto ? 'Editar comentário' : 'Escrever comentário'}
-              </Button>
-            </div>
-          )}
+          <div className="no-print">
+            <Button type="button" size="sm" onClick={() => setEditing(true)}>Editar comentário</Button>
+          </div>
         </>
       )}
     </section>

@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -6,12 +6,22 @@ import { AuthGate, installAuthFetch } from './auth.tsx'
 import { ToastRegion } from './components/ui/Toast.tsx'
 import { DialogHost } from './components/ui/ConfirmDialog.tsx'
 
+// Link público do relatório (/r/:token): só leitura, sem login e sem o interceptador de sessão.
+const PublicReport = lazy(() => import('./pages/PublicReport'))
+const publicToken = /^\/r\/([A-Za-z0-9_-]{8,200})\/?$/.exec(window.location.pathname)?.[1] ?? null
+
 // Renova a sessão automaticamente e volta para o login quando ela expira
-installAuthFetch()
+if (!publicToken) installAuthFetch()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthGate>{(user) => <App user={user} />}</AuthGate>
+    {publicToken ? (
+      <Suspense fallback={null}>
+        <PublicReport token={publicToken} />
+      </Suspense>
+    ) : (
+      <AuthGate>{(user) => <App user={user} />}</AuthGate>
+    )}
     <ToastRegion />
     <DialogHost />
   </StrictMode>,
