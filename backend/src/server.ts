@@ -33,6 +33,9 @@ import { stopTrackedTimers } from "./utils/shutdown.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
 import { startOpsMonitor } from "./modules/ops/monitor.js";
+import { publicReportRoutes } from "./modules/reports/report.public.js";
+import { registerMonthlyReportsTask } from "./modules/reports/report.send.js";
+import { redactReportPath } from "./modules/reports/report.links.js";
 import { startChipStatusJob } from "./modules/whatsapp/chipStatus.job.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
@@ -128,7 +131,7 @@ app.use((req, res, next) => {
     req.log.info(
       {
         method: req.method,
-        path: req.path,
+        path: redactReportPath(req.path),
         status: res.statusCode,
         durationMs: Date.now() - start,
         userId: req.user?.id,
@@ -139,6 +142,9 @@ app.use((req, res, next) => {
   next();
 });
 app.use(authUserMiddleware);
+// Link público do relatório (/api/public/reports/:token): sem login, mas depois do authUserMiddleware
+// para a visita da equipe logada não contar como visualização (report.public.ts).
+app.use(publicReportRoutes);
 app.use(requireApiAuth);
 // O guard de recurso roda antes: ele define o cliente-alvo quando o id do recurso vem na URL
 app.use(clientResourceGuard);
@@ -187,7 +193,7 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
       status: httpStatus,
       err: err.message,
       stack: env.NODE_ENV === "development" ? err.stack : undefined,
-      path: req.path,
+      path: redactReportPath(req.path),
       method: req.method,
     },
     httpStatus < 500 ? "Requisição recusada" : "Unhandled Exception"
@@ -218,6 +224,7 @@ server.listen(PORT, () => {
   startLeadsMetaSender();
   startCapiOutboxSender();
   startLeadNotifier();
+  registerMonthlyReportsTask();
   startOpsMonitor();
   startWhatsAppExecutor();
   startChipStatusJob();
