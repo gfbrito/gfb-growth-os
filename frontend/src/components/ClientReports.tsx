@@ -28,16 +28,9 @@ type Load = { status: 'loading' } | { status: 'error'; message: string; code: nu
  * sem conta na chave, usa a única conta do relatório (ou a primeira).
  */
 export function internalThumbUrl(clientId: string, payload: ReportPayload) {
-  return (key: string) => {
-    let conta = payload.trafego?.contas[0]?.id ?? '';
-    let k = key;
-    const bar = key.indexOf('|');
-    if (bar > 0) {
-      conta = key.slice(0, bar);
-      k = key.slice(bar + 1);
-    }
-    return `/api/traffic/${encodeURIComponent(clientId)}/midia/${encodeURIComponent(k)}/thumb?conta=${encodeURIComponent(conta)}`;
-  };
+  // Rota do próprio módulo Relatórios (aceita "<conta>|<chave>"): quem só tem Relatórios não acessa /api/traffic.
+  void payload;
+  return (key: string) => `/api/reports/${encodeURIComponent(clientId)}/thumb/${encodeURIComponent(key)}`;
 }
 
 /**

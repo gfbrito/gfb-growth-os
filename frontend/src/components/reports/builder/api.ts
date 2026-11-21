@@ -97,17 +97,11 @@ export async function listarClientes(signal?: AbortSignal): Promise<ClienteOpcao
 }
 
 /**
- * Miniatura de criativo (mesma rota da aba Tráfego: GET /api/traffic/:clientId/midia/:key/thumb?conta=act_...).
- * O payload entrega thumb_key como "act_X|key"; sem "|" a chave vai sem conta (a rota responde 400 e a
- * miniatura cai no fallback da imagem).
+ * Miniatura de criativo pela rota do módulo Relatórios (GET /api/reports/:clientId/thumb/:key), que aceita
+ * o thumb_key do payload ("act_X|key") e não exige o módulo Tráfego.
  */
 export function thumbUrlDe(clientId: string): (thumbKey: string) => string {
-  return (thumbKey: string) => {
-    const i = thumbKey.indexOf('|');
-    const conta = i >= 0 ? thumbKey.slice(0, i) : '';
-    const key = i >= 0 ? thumbKey.slice(i + 1) : thumbKey;
-    return `/api/traffic/${enc(clientId)}/midia/${enc(key)}/thumb${conta ? `?conta=${enc(conta)}` : ''}`;
-  };
+  return (thumbKey: string) => `/api/reports/${enc(clientId)}/thumb/${enc(thumbKey)}`;
 }
 
 /** Modelo pelo id (o backend só lista; não há GET por id). null = não encontrado. */

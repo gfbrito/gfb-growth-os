@@ -20,6 +20,7 @@ import { getReportPayload } from "./report.service.js";
 
 export const PUBLIC_REPORTS_PREFIX = "/api/public/reports";
 const CREATIVE_KEY_RE = /^(video|image|creative):[A-Za-z0-9_.\-]{1,128}$/;
+const ACCOUNT_RE = /^act_[0-9]{1,32}$/;
 
 const router = wrapAsyncRouter(Router());
 
@@ -90,23 +91,38 @@ router.get(`${PUBLIC_REPORTS_PREFIX}/:token`, headers, payloadLimiter, async (re
 
 router.get(`${PUBLIC_REPORTS_PREFIX}/:token/thumb/:key`, headers, thumbLimiter, async (req: Request, res: Response) => {
   const link = await activeLink(String(req.params.token || ""), new Date());
-  const key = String(req.params.key || "");
-  if (!link || !CREATIVE_KEY_RE.test(key)) return notFound(res);
-  const cr = await prisma.adsCreativeUnique.findFirst({ where: { clientId: link.clientId, key, thumbPath: { not: null } }, select: { thumbPath: true } });
-  if (!cr?.thumbPath) return notFound(res);
+  if (!link) return notFound(res);
+  await sendCreativeThumb(res, link.clientId, String(req.params.key || ""), () => notFound(res));
+});
+
+/**
+ * Miniatura de criativo de um cliente. O payload manda thumb_key = "<conta>|<chave do criativo>"
+ * (ver report.builder); aceita também só a chave. Usada pelo link público e pela aba interna
+ * (quem só tem o módulo Relatórios não acessa /api/traffic/**).
+ */
+export async function sendCreativeThumb(res: Response, clientId: string, rawKey: string, onMissing: () => void): Promise<void> {
+  const bar = rawKey.indexOf("|");
+  const conta = bar > 0 ? rawKey.slice(0, bar) : null;
+  const key = bar > 0 ? rawKey.slice(bar + 1) : rawKey;
+  if (!CREATIVE_KEY_RE.test(key) || (conta !== null && !ACCOUNT_RE.test(conta))) return onMissing();
+  const cr = await prisma.adsCreativeUnique.findFirst({
+    where: { clientId, key, ...(conta ? { adAccountId: conta } : {}), thumbPath: { not: null } },
+    select: { thumbPath: true },
+  });
+  if (!cr?.thumbPath) return onMissing();
   let abs: string;
   try {
     abs = thumbAbsolutePath(cr.thumbPath);
   } catch {
-    return notFound(res);
+    return onMissing();
   }
   const mime = imageMime(abs);
-  if (!mime) return notFound(res);
+  if (!mime) return onMissing();
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.type(mime);
   res.sendFile(abs, (err) => {
-    if (err && !res.headersSent) notFound(res);
+    if (err && !res.headersSent) onMissing();
   });
-});
+}
 
 export const publicReportRoutes = router;

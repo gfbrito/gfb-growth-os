@@ -13,6 +13,7 @@
  *   DELETE /api/reports/:clientId/links/:id        revoga                                  (escrita)
  *   POST   /api/reports/:clientId/enviar           { mes } → { enviados, erros }           (escrita)
  *   GET    /api/reports/:clientId/:mes/completo    ReportPayload
+ *   GET    /api/reports/:clientId/thumb/:key       miniatura de criativo (thumb_key do payload)
  *
  * Escrita = OWNER/ADMIN/GESTOR (canWriteReportNote). Além dos portões globais, cada rota com
  * :clientId confere aqui que o cliente é da organização do usuário e, para usuário restrito, que ele
@@ -31,6 +32,7 @@ import { configFromRow, defaultTemplates, envioToJson, parseLayout, validateConf
 import { createReportLink, linkDTO, MAX_LINKS_ATIVOS, parseLinkInput } from "./report.links.js";
 import { getReportPayload, loadReportConfig } from "./report.service.js";
 import { scheduledMonthDue, sendReport } from "./report.send.js";
+import { sendCreativeThumb } from "./report.public.js";
 import type { ReportConfig, ReportTemplate } from "./report.types.js";
 
 const router = wrapAsyncRouter(Router());
@@ -261,6 +263,14 @@ router.post("/api/reports/:clientId/enviar", sendLimiter, async (req: Request, r
 // ---------------------------------------------------------------------------
 // Relatório completo
 // ---------------------------------------------------------------------------
+
+// Miniatura dos criativos do relatório: quem só tem o módulo Relatórios não acessa /api/traffic/**.
+router.get("/api/reports/:clientId/thumb/:key", async (req: Request, res: Response) => {
+  const c = await clientOf(req, res);
+  if (!c) return;
+  res.setHeader("Cache-Control", "private, max-age=86400");
+  await sendCreativeThumb(res, c.id, String(req.params.key || ""), () => fail(res, 404, "MIDIA_NAO_ENCONTRADA", "Miniatura não encontrada."));
+});
 
 router.get("/api/reports/:clientId/:mes/completo", async (req: Request, res: Response) => {
   const c = await clientOf(req, res);
