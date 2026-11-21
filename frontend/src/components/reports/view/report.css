@@ -283,6 +283,8 @@
 
   .rv-root .rv-section { border: 0; padding: 0; border-radius: 0; break-inside: auto; }
   .rv-root .rv-section--break { break-before: page; }
+  /* comentário geral logo após a capa: a 1ª seção continua na mesma folha (senão o comentário fica sozinho numa página) */
+  .rv-root .rv-cover + * + .rv-section--break { break-before: auto; margin-top: 6mm; }
   .rv-root .rv-section:not(.rv-section--break) { break-inside: avoid; margin-top: 6mm; }
   .rv-root .rv-h3 { border-bottom: 2px solid #10B981; padding-bottom: 4px; break-after: avoid; }
   .rv-root .rv-h4, .rv-root .rv-block-title { break-after: avoid; }

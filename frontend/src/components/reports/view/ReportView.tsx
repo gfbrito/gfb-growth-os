@@ -15,7 +15,7 @@ import './report.css';
 import type { ReportPayload } from '../report.types';
 import { SECOES } from '../report.types';
 import { ReportBlockView } from './blocks';
-import { blocoTemDados, type NotaFn } from './model';
+import { blocoTemDados, secaoDaNota, type NotaFn } from './model';
 import { capitalizar, fmtData, fmtDataHora } from './format';
 import { NotaSlot } from './parts';
 import { Secao } from './sections';
@@ -91,7 +91,10 @@ export default function ReportView(props: {
   return (
     <div ref={ref} className="organic traffic rv-root">
       <Capa payload={payload} />
-      <NotaSlot payload={payload} secao="geral" renderNote={renderNote} />
+      {/* Com layout que já tem o bloco do comentário geral, ele aparece só onde o bloco está (sem duplicar no topo) */}
+      {!(layout && layout.blocos.some((b) => b.tipo === 'nota' && secaoDaNota(b.ref) === 'geral')) && (
+        <NotaSlot payload={payload} secao="geral" renderNote={renderNote} />
+      )}
 
       {layout ? (
         <div className="rv-grid">
