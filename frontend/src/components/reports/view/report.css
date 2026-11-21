@@ -79,11 +79,19 @@
   border: 1px solid var(--o-border);
   border-radius: var(--radius-md);
   break-inside: avoid;
+  /* o número se ajusta à largura do card (ex.: bloco 1/4 no construtor): cqi = 1% da largura do card */
+  container-type: inline-size;
+  --rv-fs-max: var(--fs-2xl);
 }
 .rv-root .rv-metric-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .rv-root .rv-metric-label { font-size: var(--fs-sm); font-weight: 600; color: var(--o-text-2); line-height: 1.35; }
-.rv-root .rv-metric-value { font-size: var(--fs-2xl); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
-.rv-root .rv-metric--big .rv-metric-value { font-size: var(--fs-3xl); }
+/* --rv-len = nº de caracteres do valor (MetricCard): a fonte cabe numa linha (≈0,62em por caractere em 800),
+   sem passar do tamanho do tema nem ficar abaixo de 13px; não quebra no meio do número */
+.rv-root .rv-metric-value {
+  font-size: min(var(--rv-fs-max), max(13px, calc(100cqi / (var(--rv-len, 8) * 0.62))));
+  font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rv-root .rv-metric--big { --rv-fs-max: var(--fs-3xl); }
 .rv-root .rv-metric-null { font-size: var(--fs-lg); font-weight: 600; color: var(--o-text-3); }
 .rv-root .rv-metric-vars { display: flex; flex-direction: column; gap: 2px; }
 .rv-root .rv-var { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: var(--fs-sm); font-weight: 700; }
@@ -245,7 +253,7 @@
   .rv-root .rv-title { font-size: var(--fs-2xl); }
   .rv-root .rv-metric-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: var(--space-2); }
   .rv-root .rv-metric { padding: var(--space-3); }
-  .rv-root .rv-metric-value, .rv-root .rv-metric--big .rv-metric-value { font-size: 20px; }
+  .rv-root .rv-metric, .rv-root .rv-metric--big { --rv-fs-max: 20px; }
   .rv-root .rv-tl-item { grid-template-columns: 24px 1fr; }
   .rv-root .rv-tl-text { grid-column: 2; }
 }

@@ -47,13 +47,16 @@ function LinhaVariacao(p: { v: Variacao; polaridade: Metric['polaridade']; rotul
 export function MetricCard(p: { m: Metric; mes: string; destaque?: boolean }) {
   const { m } = p;
   const r = rotulosComparacao(p.mes);
+  const valorTxt = m.valor === null ? 'sem dado' : fmtValor(m.valor, m.formato);
   return (
     <div className={`rv-metric${p.destaque ? ' rv-metric--big' : ''}`}>
       <div className="rv-metric-head">
         <span className="rv-metric-label">{m.rotulo}</span>
         <span className="rv-noprint"><InfoTip text={textoAjuda(m)} label={`O que é ${m.rotulo}?`} /></span>
       </div>
-      <div className="rv-metric-value o-num">{m.valor === null ? <span className="rv-metric-null">sem dado</span> : fmtValor(m.valor, m.formato)}</div>
+      <div className="rv-metric-value o-num" style={{ '--rv-len': Math.max(valorTxt.length, 4) } as React.CSSProperties} title={valorTxt}>
+        {m.valor === null ? <span className="rv-metric-null">sem dado</span> : valorTxt}
+      </div>
       <div className="rv-metric-vars">
         <LinhaVariacao v={variacao(m.valor, m.anterior, m.formato)} polaridade={m.polaridade} rotulo={r.anterior} rotuloLongo={r.anteriorLongo} />
         <LinhaVariacao v={variacao(m.valor, m.ano_anterior, m.formato)} polaridade={m.polaridade} rotulo={r.anoAnterior} rotuloLongo={r.anoAnteriorLongo} />
