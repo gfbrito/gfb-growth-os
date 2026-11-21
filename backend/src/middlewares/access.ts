@@ -261,7 +261,8 @@ const CLIENT_IN_PATH: RegExp[] = [
   /^\/api\/organic\/([^/]+)/i,
   /^\/api\/traffic\/([^/]+)/i,
   /^\/api\/dashboard\/client\/([^/]+)/i,
-  /^\/api\/reports\/([^/]+)\/notes\//i,
+  // /api/reports/:clientId/** (notas, completo, config, links, enviar); export e modelos não levam cliente no caminho
+  /^\/api\/reports\/(?!export(?:\/|$)|templates(?:\/|$))([^/]+)\//i,
   /^\/api\/clients\/([^/]+)\/?$/i,
   /^\/api\/crm\/([^/]+)\/broadcasts(\/|$)/i,
 ];

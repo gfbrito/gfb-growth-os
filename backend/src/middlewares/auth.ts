@@ -226,6 +226,9 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   { method: "POST", pattern: /^\/api\/auth\/(login|logout|refresh)$/i },
   // Lançamentos: redirect do lead (página escapada; ver launch.controller)
   { method: "GET", pattern: /^\/l\/[^/]+$/i },
+  // Relatório público por link (token revogável; rate limit na própria rota). A página /r/:token é do SPA.
+  { method: "GET", pattern: /^\/api\/public\/reports\/[^/]+$/i },
+  { method: "GET", pattern: /^\/api\/public\/reports\/[^/]+\/thumb\/[^/]+$/i },
   // Tracking / CAPI (snippet instalado no site do cliente)
   { method: "GET", pattern: /^\/s\/[^/]+\.js$/i, group: "tracking" },
   { method: "POST", pattern: /^\/api\/events$/i, group: "tracking" },

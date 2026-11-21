@@ -141,3 +141,42 @@ test("acesso antigo (módulo inteiro) continua liberando todas as abas", () => {
   for (const p of ["campanhas", "leads", "config", "publicos"]) assert.equal(run({ ...user }, "GET", `/api/traffic/c1/${p}`).status, 200);
   assert.equal(run({ ...user }, "GET", "/api/organic/c1/reels").status, 200);
 });
+
+// ---------- Relatórios v2 ----------
+test("rotas /api/reports/** exigem o módulo reports", async () => {
+  const { modulesForPath } = await import("./access.js");
+  for (const [m, p] of [
+    ["GET", "/api/reports/c1/2026-10/completo"],
+    ["GET", "/api/reports/c1/notes/2026-10"],
+    ["PUT", "/api/reports/c1/config"],
+    ["GET", "/api/reports/c1/links"],
+    ["POST", "/api/reports/c1/links"],
+    ["DELETE", "/api/reports/c1/links/abc"],
+    ["POST", "/api/reports/c1/enviar"],
+    ["GET", "/api/reports/templates"],
+  ]) assert.deepEqual(modulesForPath(m, p), ["reports"], `${m} ${p}`);
+  // público por token: fora das regras de módulo
+  assert.equal(modulesForPath("GET", "/api/public/reports/tok123"), null);
+});
+
+test("relatório público por token não exige login; o resto de /api/public não", async () => {
+  const { isPublicRoute } = await import("./auth.js");
+  assert.equal(isPublicRoute("GET", "/api/public/reports/tok123"), true);
+  assert.equal(isPublicRoute("GET", "/api/public/reports/tok123/thumb/act_123%7Cvideo%3A1"), true);
+  assert.equal(isPublicRoute("POST", "/api/public/reports/tok123"), false);
+  assert.equal(isPublicRoute("GET", "/api/public/reports/tok123/outra/coisa"), false);
+  assert.equal(isPublicRoute("GET", "/api/reports/c1/2026-10/completo"), false);
+});
+
+test("relatório: restrito só acessa o próprio cliente e precisa de reports", () => {
+  const user = () => ({ id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["reports"] } });
+  assert.equal(run(user(), "GET", "/api/reports/c1/2026-10/completo").status, 200);
+  assert.equal(run(user(), "GET", "/api/reports/c1/config").status, 200);
+  assert.equal(run(user(), "GET", "/api/reports/c1/notes/2026-10").status, 200);
+  assert.deepEqual(run(user(), "GET", "/api/reports/c2/2026-10/completo"), { status: 403, code: "CLIENT_ACCESS_DENIED" });
+  assert.deepEqual(run(user(), "GET", "/api/reports/c2/links"), { status: 403, code: "CLIENT_ACCESS_DENIED" });
+  const semReports = { id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["traffic"] } };
+  assert.deepEqual(run(semReports, "GET", "/api/reports/c1/2026-10/completo"), { status: 403, code: "MODULE_DENIED" });
+  // logado e restrito abrindo o link público: passa (rota pública)
+  assert.equal(run(semReports, "GET", "/api/public/reports/tok123").status, 200);
+});
