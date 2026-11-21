@@ -77,7 +77,10 @@ const ConteudoBloco = memo(function ConteudoBloco(p: {
   }
   return (
     <BlocoSeguro chave={`${JSON.stringify(p.bloco)}:${p.payload.mes}:${p.payload.cliente.id}`}>
-      <ReportBlockView block={p.bloco} payload={p.payload} thumbUrl={p.thumbUrl} renderNote={p.renderNote} />
+      {/* mesmo escopo de estilo do ReportView (.rv-root/.organic/.traffic): sem ele os cards saem sem formatação */}
+      <div className="organic traffic rv-root rb-rv-embed">
+        <ReportBlockView block={p.bloco} payload={p.payload} thumbUrl={p.thumbUrl} renderNote={p.renderNote} />
+      </div>
     </BlocoSeguro>
   );
 });
@@ -752,7 +755,8 @@ export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clien
       <div className="rb-body">
         {!estreito && <aside className="rb-side rb-side--cat" aria-label="Catálogo de blocos">{catalogoUI}</aside>}
 
-        <div className="rb-canvas" ref={scrollRef}>
+        {/* clique no fundo (fora dos blocos) tira a seleção e volta o painel para "Layout" (nome/descrição do modelo) */}
+        <div className="rb-canvas" ref={scrollRef} onClick={(e) => { const t = e.target as HTMLElement; if (t === e.currentTarget || t.classList.contains('rb-canvas__inner') || t.classList.contains('rb-grid')) setSelId(null); }}>
           <div className="rb-canvas__inner">
             {mode === 'cliente' && usaPadrao && (
               <div className="rb-banner"><Info size={16} aria-hidden="true" style={{ flex: '0 0 auto', marginTop: 2 }} /><span>Começamos do relatório padrão por seções deste cliente. Arraste, troque e redimensione os blocos e clique em <strong>Salvar</strong> para usar este layout.</span></div>

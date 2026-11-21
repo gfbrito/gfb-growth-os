@@ -329,3 +329,4 @@ body.rb-redimensionando, body.rb-redimensionando * { cursor: ew-resize !importan
 @media (prefers-reduced-motion: reduce) {
   .rb-block, .rb-resize::after { transition: none; }
 }
+.rb-rv-embed { max-width: none; margin: 0; }
