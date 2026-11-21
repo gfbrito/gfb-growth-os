@@ -283,6 +283,11 @@ function contarEtapas(m: Map<string, Map<string, number>> | null, ids: Iterable<
   return n;
 }
 
+/** Concordância do particípio com o rótulo do resultado ("Compras geradas", "Leads gerados"). */
+function geradosDe(label: string): string {
+  return /^(compras|conversas|mensagens)$/i.test(label.trim()) ? "geradas" : "gerados";
+}
+
 async function carregarTrafego(
   clientId: string,
   contasSel: Array<{ id: string; nome: string }>,
@@ -388,7 +393,7 @@ async function carregarTrafego(
     metrica({ chave: "investimento", rotulo: "Investimento", formato: "moeda", polaridade: "neutro", origem: "pago",
       ajuda: "Quanto foi gasto em anúncios na Meta (Facebook e Instagram) no período, somando todas as campanhas.", ...trio((x) => x.all.spend) }),
     metrica({ chave: "resultados", rotulo: info.label, formato: "numero", polaridade: "maior_melhor", origem: "pago",
-      ajuda: `${info.label} gerados pelos anúncios, contados pela Meta, só ${escopoTipo} (o tipo de resultado principal da conta).`, ...trio((x) => x.res) }),
+      ajuda: `${info.label} ${geradosDe(info.label)} pelos anúncios, contados pela Meta, só ${escopoTipo} (o tipo de resultado principal da conta).`, ...trio((x) => x.res) }),
     metrica({ chave: "custo_por_resultado", rotulo: custoRotulo(info), formato: "moeda", polaridade: "menor_melhor", origem: "pago",
       ajuda: `Investimento ${escopoTipo} ÷ ${info.label.toLowerCase()}${T === "alcance" ? " × 1.000" : ""}. Quanto menor, melhor.`, ...trio((x) => x.custo) }),
     metrica({ chave: "alcance", rotulo: "Alcance", formato: "numero", polaridade: "maior_melhor", origem: "pago",
@@ -487,10 +492,13 @@ async function carregarTrafego(
     { chave: "impressoes", rotulo: "Impressões", valor: at ? at.all.impressions : null, ajuda: "Vezes em que os anúncios apareceram." },
     { chave: "cliques_link", rotulo: "Cliques no link", valor: at ? at.all.inlineLinkClicks : null, ajuda: "Pessoas que clicaram para ir ao destino do anúncio." },
   ];
-  if (T === "leads" || (at?.all.leads ?? 0) > 0) {
+  // A etapa final segue o resultado principal da conta (o mesmo do resumo); um lead avulso numa conta de
+  // compras/mensagens não pode trocar "46 compras" por "1 lead". Leads só entram sozinhos quando o
+  // resultado principal não é de conversão (alcance, tráfego...).
+  if (T === "mensagens" || T === "cadastros" || T === "compras") {
+    etapasFunil.push({ chave: "resultados", rotulo: info.label, valor: at ? at.res : null, ajuda: `${info.label} ${geradosDe(info.label)} pelos anúncios, contados pela Meta.` });
+  } else if (T === "leads" || (at?.all.leads ?? 0) > 0) {
     etapasFunil.push({ chave: "leads", rotulo: "Leads", valor: at ? at.all.leads : null, ajuda: "Contatos deixados no formulário ou no site, contados pela Meta." });
-  } else if (T === "mensagens" || T === "cadastros" || T === "compras") {
-    etapasFunil.push({ chave: "resultados", rotulo: info.label, valor: at ? at.res : null, ajuda: `${info.label} gerados pelos anúncios, contados pela Meta.` });
   }
   if (at?.qualTodos != null) {
     etapasFunil.push({ chave: "qualificados", rotulo: "Qualificados", valor: at.qualTodos, ajuda: "Leads de formulário do mês que a equipe marcou como Qualificado ou Venda." });
