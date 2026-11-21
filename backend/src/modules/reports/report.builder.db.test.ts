@@ -1,6 +1,11 @@
 /**
  * Integração do builder com um banco de verdade (pulado sem ALLOW_DB_TESTS=1 e DATABASE_URL).
- *   cd backend && ALLOW_DB_TESTS=1 DATABASE_URL=postgres://... node --import tsx --test src/modules/reports/report.builder.db.test.ts
+ *   cd backend && ALLOW_DB_TESTS=1 DATABASE_URL=postgres://... \
+ *     JWT_ACCESS_SECRET=... JWT_REFRESH_SECRET=... COOKIE_SECRET=... \
+ *     node --import tsx --test src/modules/reports/report.builder.db.test.ts
+ * JWT_ACCESS_SECRET, JWT_REFRESH_SECRET e COOKIE_SECRET são obrigatórias: a cadeia de imports carrega a
+ * config do servidor (config/env.ts), que recusa subir sem elas: valores de teste servem, com no mínimo
+ * 32 caracteres nos dois JWT_* e 16 no COOKIE_SECRET (nada é assinado aqui).
  * Só leitura: monta o relatório do mês atual e do anterior do primeiro cliente e confere forma e tempo.
  */
 import { test } from "node:test";
