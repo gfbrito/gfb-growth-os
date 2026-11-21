@@ -9,6 +9,7 @@ import {
   KeyRound,
   Menu,
   ListChecks,
+  LayoutTemplate,
   Bell,
   MessageCircle,
 } from 'lucide-react';
@@ -64,6 +65,7 @@ const LeadNotifyAdmin = lazyWithReload(() => import('./components/LeadNotifyAdmi
 const ClientRegistration = lazyWithReload(() => import('./components/ClientRegistration').then(m => ({ default: m.ClientRegistration })));
 const ClientDashboard = lazyWithReload(() => import('./components/ClientDashboard').then(m => ({ default: m.ClientDashboard })));
 const ClientReports = lazyWithReload(() => import('./components/ClientReports').then(m => ({ default: m.ClientReports })));
+const ReportTemplates = lazyWithReload(() => import('./components/reports/ReportTemplates').then(m => ({ default: m.ReportTemplates })));
 const ClientCrm = lazyWithReload(() => import('./components/ClientCrm').then(m => ({ default: m.ClientCrm })));
 const ClientWhatsApp = lazyWithReload(() => import('./components/ClientWhatsApp').then(m => ({ default: m.ClientWhatsApp })));
 const ClientMedia = lazyWithReload(() => import('./components/ClientMedia').then(m => ({ default: m.ClientMedia })));
@@ -79,7 +81,7 @@ function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
   );
 }
 
-type AgencyView = 'clients' | 'users' | 'tasks' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'tasks' | 'report-templates' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal';
 
 const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
 
@@ -165,6 +167,8 @@ export function App({ user }: { user: AuthUser }) {
   const canManageUsers = ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(user.role);
   // Avisos de leads: canais (EvoGo/SMTP) e destinos — só o proprietário
   const isOwner = ['SUPER_ADMIN', 'OWNER'].includes(user.role);
+  // Modelos de relatório: escrita no backend para OWNER/ADMIN/GESTOR
+  const canEditReportTemplates = ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'GESTOR'].includes(user.role);
   // Usuário restrito (equipe com acesso escolhido ou usuário de cliente): só os clientes/áreas liberados
   const restricted = isRestrictedUser(user);
   const accessClients = user.clients ?? [];
@@ -598,6 +602,7 @@ export function App({ user }: { user: AuthUser }) {
               {[
                 { id: 'clients' as AgencyView, label: 'Clientes', icon: LayoutDashboard, show: true },
                 { id: 'tasks' as AgencyView, label: 'Tarefas', icon: ListChecks, show: !restricted },
+                { id: 'report-templates' as AgencyView, label: 'Modelos de relatório', icon: LayoutTemplate, show: canEditReportTemplates },
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
                 { id: 'lead-notify' as AgencyView, label: 'Avisos de leads', icon: Bell, show: isOwner && !clientUser },
                 { id: 'whatsapp-gateway' as AgencyView, label: 'WhatsApp (gateway)', icon: MessageCircle, show: isOwner && !clientUser },
@@ -833,6 +838,7 @@ export function App({ user }: { user: AuthUser }) {
               />
             )}
             {agencyView === 'users' && canManageUsers && <UsersAdmin currentUserId={user.id} />}
+            {agencyView === 'report-templates' && !clientUser && canEditReportTemplates && <ReportTemplates canEdit={canEditReportTemplates} />}
             {agencyView === 'lead-notify' && isOwner && !clientUser && <LeadNotifyAdmin />}
             {agencyView === 'whatsapp-gateway' && isOwner && !clientUser && <WhatsAppGatewayAdmin />}
             {agencyView === 'tasks' && !clientUser && !restricted && (
