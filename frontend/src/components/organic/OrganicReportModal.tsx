@@ -44,6 +44,8 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
   const k = b.kpis;
   const comp = b.periodo.comparacao?.label ?? null;
   const seg = kpiLabel('seguidores');
+  // saldo do período de comparação (a variação dos seguidores é absoluta sobre o saldo)
+  const saldoAnt = k.seguidores.saldo != null && k.seguidores.variacao?.tipo === 'abs' ? k.seguidores.saldo - k.seguidores.variacao.valor : null;
   const alc = kpiLabel('alcance', k.alcance.metodo);
   const ce = kpiLabel('contasEngajadas', k.contasEngajadas.metodo);
   const inter = kpiLabel('interacoes');
@@ -93,9 +95,11 @@ export function BoletimBody({ b, clientName }: { b: BoletimResponse; clientName:
             label={seg.label}
             tooltip={seg.tooltip}
             value={fmtInt(k.seguidores.total)}
+            // A variação dos seguidores compara o SALDO do mês com o saldo do período anterior (não o total):
+            // "+169" com saldo +970 = ganhou 169 a mais que em out. O rótulo deixa isso explícito.
             variacao={k.seguidores.variacao}
-            comparadoCom={comp}
-            sub={`Saldo ${fmtSigned(k.seguidores.saldo)} · novos ${fmtInt(k.seguidores.ganhos)} · deixaram de seguir ${fmtInt(k.seguidores.perdidos)}`}
+            comparadoCom={comp ? `${comp} no saldo` : null}
+            sub={`Saldo ${fmtSigned(k.seguidores.saldo)}${saldoAnt != null ? ` (${fmtSigned(saldoAnt)} no período anterior)` : ''} · novos ${fmtInt(k.seguidores.ganhos)} · deixaram de seguir ${fmtInt(k.seguidores.perdidos)}`}
           />
           <KpiCard
             label={alc.label}
