@@ -219,7 +219,22 @@ function ConfigPanels({ clientId, months, currentMes, onChanged }: {
     setSendResult(null);
     setSendError(null);
     try {
-      setSendResult(await apiJson<SendResult>(`/api/reports/${encodeURIComponent(clientId)}/enviar`, { method: 'POST', body: JSON.stringify({ mes: sendMes }) }));
+      // 422 = nada saiu; o corpo traz { enviados: [], erros: [...] } com o motivo de cada canal
+      const r = await fetch(`/api/reports/${encodeURIComponent(clientId)}/enviar`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mes: sendMes }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (Array.isArray(j?.enviados) && Array.isArray(j?.erros)) {
+        setSendResult({ ...(j as SendResult), erros: j.erros.length || j.enviados.length ? j.erros : ['Nenhum destino recebeu o relatório.'] });
+      } else if (!r.ok) {
+        const raw = j?.error;
+        setSendError(typeof raw === 'string' ? raw : raw?.message || 'Não foi possível enviar o relatório.');
+      } else {
+        setSendError('Resposta inesperada do servidor.');
+      }
     } catch (e) {
       setSendError(errMsg(e));
     } finally {
