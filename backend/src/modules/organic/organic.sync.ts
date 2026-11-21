@@ -220,7 +220,7 @@ export function isSyncRunning(clientId: string, igUserId: string): boolean {
 async function stageProfile(ctx: Ctx): Promise<void> {
   let perfil: any;
   try {
-    perfil = await graphGet(ctx.igUserId, ctx.token, { fields: "id,username,followers_count,follows_count,media_count" });
+    perfil = await graphGet(ctx.igUserId, ctx.token, { fields: "id,username,followers_count,follows_count,media_count,profile_picture_url" });
   } catch (err) {
     await rethrowFatal(ctx, err);
     throw new SyncAbort(`A Meta recusou o acesso ao perfil: ${errMsg(err)}`);
@@ -234,6 +234,8 @@ async function stageProfile(ctx: Ctx): Promise<void> {
     followsCount: num(perfil.follows_count),
     mediaCount: num(perfil.media_count),
     perfilColetadoEm: now.toISOString(),
+    // Foto do perfil (logo da capa do relatório). A URL do CDN expira: é renovada a cada sync do perfil.
+    profilePictureUrl: typeof perfil.profile_picture_url === "string" && perfil.profile_picture_url ? perfil.profile_picture_url : null,
   });
   if (followersCount !== null) {
     const today = todayBRT();

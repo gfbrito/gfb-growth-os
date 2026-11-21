@@ -28,6 +28,7 @@ import type { BoletimResponse, OrganicKpisDTO } from "../organic/organic.types.j
 import {
   REPORT_MONTH_RE, TRAFFIC_REPROCESS_NOTE, addDaysIso, avaliarMeta, daysInMonthOf, div, janelaVazia, janelasDoMes, lastDayOf,
   metrica, montarFunil, preencherDias, rotuloMes, round, somaOuNull, somaTodosOuNull, trafficMayChange,
+  logoDoPerfil,
 } from "./report.metrics.js";
 import type { EtapaInput, Janela, Janelas, MetaAvaliada } from "./report.metrics.js";
 import { buildDestaques } from "./report.insights.js";
@@ -551,6 +552,8 @@ interface InstagramCarregado {
   secao: NonNullable<ReportData["instagram"]>;
   kpis: Trio<Array<OrganicKpisDTO | null>>;
   boletins: BoletimResponse[];
+  /** profile_picture_url de cada conta (na ordem das contas), para o logo da capa */
+  fotos: Array<string | null>;
 }
 
 const FORMATO_ROTULO: Record<string, string> = { REELS: "Reels", CAROUSEL: "Carrossel", IMAGE: "Imagem", FEED_VIDEO: "Vídeo", STORY: "Story" };
@@ -575,6 +578,7 @@ async function carregarInstagram(clientId: string, contas: Array<{ id: string; u
           seguidores_diario: diarias.filter((r) => r.followersCount != null).map((r) => ({ data: r.date, seguidores: r.followersCount! })),
         },
         boletim,
+        foto: base.data?.profilePictureUrl ?? null,
         kpis: { atual: boletim.kpis, anterior, ano_anterior },
       };
     }),
@@ -582,6 +586,7 @@ async function carregarInstagram(clientId: string, contas: Array<{ id: string; u
   return {
     secao: { contas: porConta.map((x) => x.conta) },
     boletins: porConta.map((x) => x.boletim),
+    fotos: porConta.map((x) => x.foto),
     kpis: {
       atual: porConta.map((x) => x.kpis.atual),
       anterior: porConta.map((x) => x.kpis.anterior),
@@ -777,7 +782,8 @@ export async function buildReportData(clientId: string, mes: string, opts: Build
 
   return {
     versao: 1,
-    cliente: { id: client.id, nome: client.name, logo_url: null },
+    // Sem campo de logo no cliente: foto de perfil do Instagram (1ª conta com URL ainda válida); senão a inicial
+    cliente: { id: client.id, nome: client.name, logo_url: (instagram?.fotos ?? []).map((f) => logoDoPerfil(f, now.getTime())).find((f) => f != null) ?? null },
     mes,
     rotulo_mes: rotuloMes(mes),
     periodo: { inicio: `${mes}-01`, fim: parcial ? hoje : lastDayOf(mes) },

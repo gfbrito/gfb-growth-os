@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  avaliarMeta, esperadoAteHoje, janelaVazia, janelasDoMes, metrica, montarFunil, nomeMesRelativo, preencherDias, rotuloMes,
+  avaliarMeta, esperadoAteHoje, logoDoPerfil, LOGO_MARGEM_MS, janelaVazia, janelasDoMes, metrica, montarFunil, nomeMesRelativo, preencherDias, rotuloMes,
   sentido, somaOuNull, somaTodosOuNull, trafficMayChange, variacaoPct,
 } from "./report.metrics.js";
 import type { MetaAvaliada } from "./report.metrics.js";
@@ -220,4 +220,24 @@ test("destaques: meta no ritmo do mês corrente", () => {
   });
   assert.equal(d[0].texto, "Faturamento está abaixo do ritmo da meta: 30% do alvo até agora, quando o esperado para hoje era 50%.");
   assert.equal(d[0].tipo, "negativo");
+});
+
+test("logoDoPerfil: usa a foto do Instagram só enquanto a assinatura do CDN vale", () => {
+  const agora = Date.parse("2026-11-21T12:00:00Z");
+  const oe = (ms: number) => Math.floor(ms / 1000).toString(16).toUpperCase();
+  const url = (exp: number, host = "scontent-gru1-1.cdninstagram.com") => `https://${host}/v/t51.2885-19/1_n.jpg?stp=dst-jpg&_nc_ht=x&oh=00_abc&oe=${oe(exp)}`;
+  const dias = (n: number) => agora + n * 86_400_000;
+  assert.equal(logoDoPerfil(url(dias(3)), agora), url(dias(3)));
+  assert.equal(logoDoPerfil(url(dias(3), "scontent.xx.fbcdn.net"), agora), url(dias(3), "scontent.xx.fbcdn.net"));
+  // vencida ou vencendo dentro da folga → inicial
+  assert.equal(logoDoPerfil(url(dias(-1)), agora), null);
+  assert.equal(logoDoPerfil(url(agora + LOGO_MARGEM_MS - 60_000), agora), null);
+  // sem oe, oe inválido, host de fora, http ou lixo → inicial
+  assert.equal(logoDoPerfil("https://scontent.cdninstagram.com/x.jpg", agora), null);
+  assert.equal(logoDoPerfil("https://scontent.cdninstagram.com/x.jpg?oe=zz", agora), null);
+  assert.equal(logoDoPerfil(`https://evil.example.com/x.jpg?oe=${oe(dias(3))}`, agora), null);
+  assert.equal(logoDoPerfil(`https://cdninstagram.com.evil.io/x.jpg?oe=${oe(dias(3))}`, agora), null);
+  assert.equal(logoDoPerfil(url(dias(3)).replace("https:", "http:"), agora), null);
+  assert.equal(logoDoPerfil("não é url", agora), null);
+  assert.equal(logoDoPerfil(null, agora), null);
 });

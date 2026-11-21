@@ -21,6 +21,8 @@ export interface OrganicStoreData {
   followsCount: number | null;
   mediaCount: number | null;
   perfilColetadoEm?: string | null;
+  /** profile_picture_url da Meta (CDN assinado: expira; ver logoDoPerfil em reports/report.builder.ts). */
+  profilePictureUrl?: string | null;
   midias: IgMidia[]; // accumulated by id, never dropped
   demografia: IgDemografiaItem[];
   demografiaColetadaEm?: string | null;

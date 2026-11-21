@@ -275,3 +275,30 @@ export function cadaDia(inicio: string, fim: string): string[] {
 export function preencherDias<T>(inicio: string, fim: string, linhas: Map<string, T>, vazio: (data: string) => T): T[] {
   return cadaDia(inicio, fim).map((d) => linhas.get(d) ?? vazio(d));
 }
+
+// ---------------------------------------------------------------------------
+// Logo da capa: foto de perfil do Instagram
+// ---------------------------------------------------------------------------
+/** Folga mínima de validade da URL (o relatório pode ser aberto/impresso um pouco depois). */
+export const LOGO_MARGEM_MS = 6 * 3_600_000;
+
+/**
+ * profile_picture_url da Meta só serve de logo enquanto a assinatura do CDN vale: o parâmetro `oe`
+ * (hex, segundos Unix) marca a expiração. Sem `oe` legível, host fora do CDN da Meta, não https ou
+ * vencendo em menos de LOGO_MARGEM_MS → null (a capa usa a inicial). O sync do perfil renova a URL.
+ */
+export function logoDoPerfil(url: string | null | undefined, agoraMs: number): string | null {
+  if (!url || typeof url !== "string") return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || !(host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net"))) return null;
+  const oe = u.searchParams.get("oe");
+  if (!oe || !/^[0-9a-f]{1,12}$/i.test(oe)) return null;
+  const expiraMs = parseInt(oe, 16) * 1000;
+  return expiraMs - agoraMs >= LOGO_MARGEM_MS ? url : null;
+}

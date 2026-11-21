@@ -9,7 +9,7 @@
  * Impressão: o CSS (report.css) mostra só o .rv-root. Para o PDF sair certo, não coloque o
  * ReportView dentro de um contêiner com position/overflow próprios na hora de imprimir.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../../traffic/traffic.css';
 import './report.css';
 import type { ReportPayload } from '../report.types';
@@ -24,11 +24,14 @@ export { ReportBlockView } from './blocks';
 
 function Capa(p: { payload: ReportPayload }) {
   const d = p.payload;
+  // logo_url = foto de perfil do Instagram (URL do CDN que expira): se não carregar, volta para a inicial
+  const [logoFalhou, setLogoFalhou] = useState<string | null>(null);
+  const logo = d.cliente.logo_url && logoFalhou !== d.cliente.logo_url ? d.cliente.logo_url : null;
   return (
     <header className="rv-cover">
       <div className="rv-cover-brand">
-        {d.cliente.logo_url
-          ? <img className="rv-logo" src={d.cliente.logo_url} alt={`Logo de ${d.cliente.nome}`} />
+        {logo
+          ? <img className="rv-logo" src={logo} alt={`Logo de ${d.cliente.nome}`} referrerPolicy="no-referrer" onError={() => setLogoFalhou(logo)} />
           : <span className="rv-logo rv-logo--initial" aria-hidden="true">{d.cliente.nome.trim().charAt(0).toLocaleUpperCase('pt-BR') || '?'}</span>}
         <div className="rv-cover-text">
           <div className="rv-eyebrow">Relatório mensal</div>

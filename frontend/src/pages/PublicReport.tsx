@@ -94,7 +94,7 @@ export default function PublicReport({ token }: { token: string }) {
             <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                 {payload.cliente.logo_url && (
-                  <img src={payload.cliente.logo_url} alt="" width={48} height={48} style={{ borderRadius: 'var(--radius-md)', objectFit: 'cover' }} />
+                  <img src={payload.cliente.logo_url} alt="" width={48} height={48} referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ borderRadius: 'var(--radius-md)', objectFit: 'cover' }} />
                 )}
                 <div>
                   <h1 style={{ margin: 0, fontSize: 'var(--fs-2xl)', fontWeight: 800, letterSpacing: '-0.02em' }}>{payload.cliente.nome}</h1>
