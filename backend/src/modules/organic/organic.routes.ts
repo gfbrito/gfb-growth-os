@@ -128,7 +128,7 @@ function fail(res: Response, status: number, code: ApiErrorCode, error: string, 
 // ==========================================
 // Contexto comum: cliente, organização, conta do Instagram
 // ==========================================
-interface OrganicCtx {
+export interface OrganicCtx {
   clientId: string;
   igUserId: string;
   igUsername: string;
@@ -188,7 +188,7 @@ function periodoKey(req: Request, res: Response): PeriodKey | null {
 // ==========================================
 // Carregamento
 // ==========================================
-interface Base {
+export interface Base {
   ctx: OrganicCtx;
   data: OrganicStoreData | null;
   prefs: OrganicPreferences;
@@ -199,7 +199,11 @@ interface Base {
 }
 
 async function carregarBase(res: Response): Promise<Base> {
-  const ctx = ctxOf(res);
+  return loadOrganicBase(ctxOf(res));
+}
+
+/** Base do orgânico (dados guardados + preferências) de uma conta já validada. Usada também pelo relatório mensal. */
+export async function loadOrganicBase(ctx: OrganicCtx): Promise<Base> {
   const data = await readOrganicData(ctx.clientId, ctx.igUserId);
   const prefs = resolvePreferences(data?.preferencias);
   const now = Date.now();
@@ -849,15 +853,20 @@ router.get(`${BASE}/boletim/:mes`, asyncHandler(async (req, res) => {
   const b = await carregarBase(res);
   const mesAtual = b.today.slice(0, 7);
   if (!MES_RE.test(mes) || mes > mesAtual) return fail(res, 400, "MES_INVALIDO", "Mês inválido (use AAAA-MM, até o mês atual).");
+  res.json(await buildBoletim(b, mes));
+}));
 
+/** Recorte do boletim: o mês (até hoje, no mês corrente) contra os mesmos dias do mês anterior. */
+export function boletimRange(mes: string, today: string): PeriodRange {
+  const mesAtual = today.slice(0, 7);
   const de = `${mes}-01`;
   const fimMes = lastDayOfMonth(mes);
-  const ate = fimMes < b.today ? fimMes : b.today;
+  const ate = fimMes < today ? fimMes : today;
   const pm = prevMonth(mes);
   const nDias = Number(ate.slice(8, 10));
   const pmFim = lastDayOfMonth(pm);
   const prevAte = mes === mesAtual ? `${pm}-${String(Math.min(nDias, Number(pmFim.slice(8, 10)))).padStart(2, "0")}` : pmFim;
-  const range: PeriodRange = {
+  return {
     key: mes === mesAtual ? "este_mes" : "mes_passado",
     from: de,
     to: ate,
@@ -866,6 +875,20 @@ router.get(`${BASE}/boletim/:mes`, asyncHandler(async (req, res) => {
     label: rangeLabel(de, ate),
     prevLabel: rangeLabel(`${pm}-01`, prevAte),
   };
+}
+
+/** KPIs da conta num intervalo [from, to] sem comparação (base do comparativo do relatório mensal). */
+export async function kpisDoIntervalo(b: Base, from: string, to: string): Promise<OrganicKpisDTO> {
+  const range: PeriodRange = { key: "mes_passado", from, to, days: diffDays(from, to) + 1, prev: null, label: rangeLabel(from, to), prevLabel: null };
+  return kpisDe(await carregarRange(b, range));
+}
+
+/** Boletim mensal (mes AAAA-MM já validado, até o mês atual). Mesma resposta da rota GET /boletim/:mes. */
+export async function buildBoletim(b: Base, mes: string): Promise<BoletimResponse> {
+  const range = boletimRange(mes, b.today);
+  const de = range.from;
+  const ate = range.to;
+  const fimMes = lastDayOfMonth(mes);
   const p = await carregarRange(b, range);
 
   const top3 = p.postsPeriodo
@@ -925,8 +948,8 @@ router.get(`${BASE}/boletim/:mes`, asyncHandler(async (req, res) => {
     extras,
     emitidoEm: new Date().toISOString(),
   };
-  res.json(body);
-}));
+  return body;
+}
 
 // ==========================================
 // 9. Diagnóstico, token e sincronização

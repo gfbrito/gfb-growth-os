@@ -95,9 +95,9 @@ export function resolveMetas(settings: Record<string, unknown> | null | undefine
 // ==========================================
 // Carregadores
 // ==========================================
-interface Structure { campaigns: CampaignRow[]; adsets: AdsetRow[]; ads: AdRow[] }
+export interface Structure { campaigns: CampaignRow[]; adsets: AdsetRow[]; ads: AdRow[] }
 
-async function loadStructure(ctx: TrafficCtx): Promise<Structure> {
+export async function loadStructure(ctx: TrafficCtx): Promise<Structure> {
   const [campaigns, adsets, ads] = await Promise.all([
     repo.listCampaigns(ctx.clientId, ctx.conta),
     repo.listAdsets(ctx.clientId, ctx.conta),
@@ -152,7 +152,7 @@ async function aggregate(ctx: TrafficCtx, inicio: string, fim: string, by: "camp
 }
 
 /** Classifica cada campanha pelo tipo de resultado. Campanhas só presentes nas métricas usam objetivo desconhecido. */
-function classify(st: Structure, totals: Agg, prevTotals?: Agg | null): Map<string, ResultType> {
+export function classify(st: Structure, totals: Agg, prevTotals?: Agg | null): Map<string, ResultType> {
   const goals = new Map<string, Array<string | null>>();
   for (const a of st.adsets) (goals.get(a.campaignId) ?? (goals.set(a.campaignId, []), goals.get(a.campaignId)!)).push(a.optimizationGoal);
   const out = new Map<string, ResultType>();
