@@ -191,7 +191,7 @@ export function ClientReports({ clientId = '', clientName = '', canManageTasks =
   if (builderOpen && clientId) {
     return (
       <Suspense fallback={<div role="status" style={{ color: 'var(--text-muted)' }}>Carregando o construtor…</div>}>
-        <ReportBuilder mode="cliente" clientId={clientId} onClose={() => { setBuilderOpen(false); reload(); }} />
+        <ReportBuilder mode="cliente" clientId={clientId} mes={monthKey} onClose={() => { setBuilderOpen(false); reload(); }} />
       </Suspense>
     );
   }

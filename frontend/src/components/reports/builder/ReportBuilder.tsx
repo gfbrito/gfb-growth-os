@@ -97,9 +97,9 @@ type Carga = { estado: 'carregando' } | { estado: 'erro'; mensagem: string } | {
  * - mode="cliente": edita o layout do relatório do cliente (GET/PUT /api/reports/:clientId/config), com
  *   "Salvar como modelo" e "Carregar modelo".
  * - mode="modelo": edita um modelo da organização (templateId; null = novo), com prévia em qualquer cliente.
- * Prévia com dados reais: GET /api/reports/:clientId/:mes/completo.
+ * Prévia com dados reais: GET /api/reports/:clientId/:mes/completo. `mes` (opcional) = mês inicial da prévia (o da aba).
  */
-export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clientId?: string; templateId?: string | null; onClose: () => void }): React.JSX.Element {
+export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clientId?: string; templateId?: string | null; mes?: string; onClose: () => void }): React.JSX.Element {
   const { mode, clientId, onClose } = props;
   const estreito = useMedia('(max-width: 900px)');
   const months = useMemo(() => monthOptions(), []);
@@ -121,7 +121,10 @@ export default function ReportBuilder(props: { mode: 'cliente' | 'modelo'; clien
   const nomeRef = useRef<HTMLInputElement>(null);
 
   // --- prévia ---
-  const [mes, setMes] = useState(months[1]?.value ?? months[0].value); // último mês fechado
+  // Abre no mês que a aba está mostrando (props.mes); sem ele (modelos), no último mês fechado
+  const [mes, setMes] = useState(() =>
+    props.mes && months.some((m) => m.value === props.mes) ? props.mes : (months[1]?.value ?? months[0].value),
+  );
   const [clientes, setClientes] = useState<ClienteOpcao[] | null>(null);
   const [previaCliente, setPreviaCliente] = useState<string>(clientId ?? '');
   const [payload, setPayload] = useState<ReportPayload | null>(null);
