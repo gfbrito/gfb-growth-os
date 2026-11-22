@@ -17,7 +17,7 @@ export function InstallGuide({ platform, compact = false }: { platform: 'ios' | 
           {
             icon: <SquarePlus size={20} aria-hidden="true" />,
             title: 'Escolha “Adicionar à Tela de Início”',
-            text: 'Se não aparecer, role a lista para baixo. Depois toque em “Adicionar”.',
+            text: 'Se não aparecer, role a lista para baixo. Se aparecer a opção “Abrir como App Web”, deixe ligada. Depois toque em “Adicionar”.',
           },
           {
             icon: <img src="/icons/icon-192.png" alt="" width={22} height={22} style={{ borderRadius: 6 }} />,
@@ -48,6 +48,7 @@ export function InstallGuide({ platform, compact = false }: { platform: 'ios' | 
           },
         ];
   return (
+    <>
     <ol className={`pwa-steps${compact ? ' pwa-steps--compact' : ''}`}>
       {steps.map((s, i) => (
         <li key={s.title} className="pwa-step">
@@ -61,5 +62,13 @@ export function InstallGuide({ platform, compact = false }: { platform: 'ios' | 
         </li>
       ))}
     </ol>
+    {platform === 'ios' && !compact && (
+      <p className="pwa-step__text" style={{ marginTop: 12 }}>
+        <strong>Já abriu pelo ícone e ainda aparece esta tela?</strong> O ícone foi salvo como atalho do Safari (dá para
+        ver a barra de endereço em cima). Apague o ícone da tela de início, abra o site no Safari e adicione de novo
+        seguindo os passos acima.
+      </p>
+    )}
+    </>
   );
 }
