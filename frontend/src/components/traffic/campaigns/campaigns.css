@@ -92,3 +92,28 @@
 @media (max-width: 719px) {
   .organic .tf-det-top { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Liga/desliga (StatusToggle) — like the Meta Ads Manager switch; state also in aria-checked + title */
+.organic .tf-toggle-wrap { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.organic .tf-name > .tf-toggle-slot { flex: 0 0 auto; display: inline-flex; align-items: center; height: 24px; }
+.organic .tf-toggle {
+  all: unset; box-sizing: border-box; cursor: pointer; flex: 0 0 auto;
+  /* all: unset deixa inline (sem largura): o botão precisa de caixa própria */
+  display: inline-block; position: relative; width: 36px; min-width: 36px; height: 20px; border-radius: 999px;
+  background: var(--o-border-strong); border: 1px solid var(--o-border-strong);
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.organic .tf-toggle .tf-toggle-knob {
+  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+  transition: transform .15s ease;
+}
+.organic .tf-toggle.is-on { background: var(--accent-green, #22a06b); border-color: var(--accent-green, #22a06b); }
+.organic .tf-toggle.is-on .tf-toggle-knob { transform: translateX(16px); }
+.organic .tf-toggle:focus-visible { outline: 2px solid var(--o-text); outline-offset: 2px; }
+.organic .tf-toggle:disabled { cursor: not-allowed; opacity: .45; }
+.organic .tf-toggle.is-pending { cursor: progress; opacity: .7; }
+.organic .tf-toggle-hint { font-size: var(--o-fs-xs); color: var(--o-text-2); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .organic .tf-toggle, .organic .tf-toggle .tf-toggle-knob { transition: none; }
+}

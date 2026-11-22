@@ -28,7 +28,10 @@ export const SCOPED_CLIENT_FIELDS = [
   // Metas exibidas no painel
   "mainObjective",
   "monthlyLeadsGoal",
+  "monthlyFollowersGoal",
   "targetCplCents",
+  "mainResultType",
+  "goalProducts",
   "targetRoas",
   "monthlyRevenueGoalCents",
 ] as const;

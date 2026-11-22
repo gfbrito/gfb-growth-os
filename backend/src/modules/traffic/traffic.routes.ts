@@ -91,7 +91,7 @@ router.use(
       where: { id: clientId },
       select: {
         id: true, organizationId: true, selectedAdAccountIds: true, selectedAdAccounts: true, metaToken: true, metaTokenValid: true,
-        targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true,
+        targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true, mainResultType: true,
       },
     });
     if (!client) return fail(res, 404, "CLIENTE_NAO_ENCONTRADO", "Cliente não encontrado.");
@@ -113,6 +113,7 @@ router.use(
         targetCplCents: client.targetCplCents,
         adBudgetCents: client.adBudgetCents,
         monthlyLeadsGoal: client.monthlyLeadsGoal,
+        mainResultType: client.mainResultType,
         metaTokenOk: Boolean(client.metaToken) && client.metaTokenValid,
       },
     };

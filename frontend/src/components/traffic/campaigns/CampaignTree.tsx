@@ -5,6 +5,7 @@ import { DASH } from '../../organic/ui/format';
 import type { CampanhasResponse, EntidadeLinha, MetricasLinha } from '../traffic.types';
 import { BUDGET_TIP, CreativeThumb, LearningBadge, ProblemsBadge, StatusPill, budgetText } from './common';
 import { CHILD_NIVEL, NIVEL_LABEL, sortLinhas } from './columns';
+import { StatusToggle, avisoPai } from './StatusToggle';
 import type { ColumnCtx, MetricColumn, SortKey, SortState } from './columns';
 
 export interface TreeCommon {
@@ -60,8 +61,12 @@ function EntityName(p: { linha: EntidadeLinha; common: TreeCommon; showTipo: boo
   const childLabel = childNivel ? NIVEL_LABEL[childNivel] : null;
   const money = p.common.ctx.money;
   const canOpen = linha.nivel === 'anuncio' && !!linha.criativo_key;
+  const pai = avisoPai(linha.status_meta);
   return (
     <div className="tf-name">
+      <span className="tf-toggle-slot">
+        <StatusToggle nivel={linha.nivel} id={linha.id} nome={linha.nome} statusConfig={linha.status_config} statusMeta={linha.status_meta} compact />
+      </span>
       {expandable ? (
         <button
           type="button"
@@ -95,6 +100,7 @@ function EntityName(p: { linha: EntidadeLinha; common: TreeCommon; showTipo: boo
         <span className="tf-name-meta">
           <span className="o-sr-only">{NIVEL_LABEL[linha.nivel].um}: </span>
           <StatusPill status={linha.status} statusMeta={linha.status_meta} entregando={linha.entregando} />
+          {pai && (linha.status_config ?? '').toUpperCase() === 'ACTIVE' && <span className="o-badge" title="Este item está ligado, mas não roda enquanto o nível de cima estiver pausado.">{pai}</span>}
           {linha.orcamento && (
             <span className="o-row" style={{ gap: 2, display: 'inline-flex' }}>
               <span>Orçamento: <span className="o-num" style={{ color: 'var(--o-text)' }}>{budgetText(linha.orcamento, money)}</span></span>

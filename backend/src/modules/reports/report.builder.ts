@@ -646,7 +646,7 @@ export async function buildReportData(clientId: string, mes: string, opts: Build
     select: {
       id: true, name: true, revenueGoalCents: true, currentRevenueCents: true,
       selectedAdAccountIds: true, selectedAdAccounts: true, selectedInstagramAccounts: true,
-      targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true, metaToken: true, metaTokenValid: true,
+      targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true, mainResultType: true, metaToken: true, metaTokenValid: true,
     },
   });
   if (!client) throw new ReportInputError("Cliente não encontrado.", 404);
@@ -672,6 +672,7 @@ export async function buildReportData(clientId: string, mes: string, opts: Build
     targetCplCents: client.targetCplCents,
     adBudgetCents: client.adBudgetCents,
     monthlyLeadsGoal: client.monthlyLeadsGoal,
+    mainResultType: client.mainResultType,
     metaTokenOk: Boolean(client.metaToken) && client.metaTokenValid,
   };
 

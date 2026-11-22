@@ -178,6 +178,8 @@ const TAB_PATHS: { [M in TabModule]: TabRule[] } = {
     { pattern: /^\/sync\/?$/i, tabs: ANY, methods: ["POST"] },
     { pattern: /^\/(visao-geral|alertas)\/?$/i, tabs: ["visao_geral"], methods: ["GET"] },
     { pattern: /^\/campanhas\/?$/i, tabs: ["campanhas"], methods: ["GET"] },
+    // Ligar/desligar (perfil de edição checado no router); também no detalhe do criativo aberto pela aba Criativos
+    { pattern: /^\/campanhas\/status\/?$/i, tabs: ["campanhas", "criativos"], methods: ["POST"] },
     // Detalhe do criativo abre a partir de Criativos, Campanhas (árvore) e Visão geral (alertas)
     { pattern: /^\/criativos\/?$/i, tabs: ["criativos"], methods: ["GET"] },
     { pattern: /^\/criativos\/[^/]+\/?$/i, tabs: ["criativos", "campanhas", "visao_geral"], methods: ["GET"] },

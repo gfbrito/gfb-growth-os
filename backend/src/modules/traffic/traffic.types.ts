@@ -59,6 +59,8 @@ export interface MetricasLinha { investimento: number; resultados: number; custo
 export interface EntidadeLinha {
   id: string; nivel: 'campanha' | 'conjunto' | 'anuncio'; nome: string;
   status: EntityStatus; status_meta: string | null; entregando: boolean;
+  /** status configurado na Meta (ACTIVE | PAUSED | ARCHIVED | DELETED): o que o botão liga/desliga mostra */
+  status_config: string | null;
   orcamento: { tipo: 'diario' | 'total' | 'no_conjunto' | 'na_campanha'; valor: number | null } | null;
   aprendizado: Aprendizado; objetivo: string | null; objetivo_label: string | null; resultado: ResultadoInfo;
   filhos: number; metricas: MetricasLinha; problemas: string[];
@@ -78,8 +80,11 @@ export interface CriativoDetalheResponse {
   retencao: { p25: number | null; p50: number | null; p75: number | null; p100: number | null; base: 'reproducoes' } | null; // % of video plays
   diario: DiaDTO[];
   vida: { dias: Array<{ data: string; ctr: number | null; custo: number | null; frequencia: number | null; investimento: number }>; fadiga: { status: FadigaStatus; motivo: string; ctr_inicio: number | null; ctr_recente: number | null } };
-  anuncios: Array<{ id: string; nome: string; campanha: string; conjunto: string; status: EntityStatus; metricas: MetricasLinha }>;
+  anuncios: Array<{ id: string; nome: string; campanha: string; conjunto: string; status: EntityStatus; status_meta: string | null; status_config: string | null; metricas: MetricasLinha }>;
 }
+/** POST /api/traffic/:clientId/campanhas/status?conta= — liga/desliga campanha, conjunto ou anúncio na Meta (só quem edita). */
+export interface AlterarStatusBody { nivel: 'campanha' | 'conjunto' | 'anuncio'; id: string; status: 'ACTIVE' | 'PAUSED'; }
+export interface AlterarStatusResponse { ok: true; nivel: 'campanha' | 'conjunto' | 'anuncio'; id: string; status_config: 'ACTIVE' | 'PAUSED'; status_meta: string | null; status: EntityStatus; mudou: boolean; }
 // midia: GET /api/traffic/:clientId/midia/:key/thumb  → image bytes (Cache-Control private, max-age=86400) | 404
 //        GET /api/traffic/:clientId/midia/:key/video  → 302 to a fresh Meta source URL | 404
 // `thumb` and `video` fields in DTOs are these relative API paths (URL-encode the key), or null.

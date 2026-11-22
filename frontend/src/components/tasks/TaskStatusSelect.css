@@ -1,0 +1,74 @@
+/* Selo de status da lista de tarefas (mesmas cores do STATUS_CONFIG via variáveis) */
+.tss-badge {
+  display: inline-block;
+  background: var(--tss-bg);
+  color: var(--tss-color);
+  border: 1px solid var(--tss-border);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tss-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tss-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--tss-bg);
+  color: var(--tss-color);
+  border: 1px solid var(--tss-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 3px 22px 3px 8px;
+  min-height: 24px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.tss-select:hover:not(:disabled) {
+  border-color: var(--tss-color);
+}
+
+.tss-select:focus-visible {
+  outline: 2px solid var(--tss-color);
+  outline-offset: 2px;
+}
+
+.tss-select:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Lista aberta: fundo escuro legível (as opções herdam a cor do selo em alguns navegadores) */
+.tss-select option {
+  background: #0B1120;
+  color: #E2E8F0;
+}
+
+.tss-chevron {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+  color: var(--tss-color);
+}
+
+@media (pointer: coarse) {
+  .tss-select {
+    min-height: 44px;
+    padding: 6px 26px 6px 10px;
+    font-size: var(--fs-sm);
+  }
+  .tss-chevron {
+    right: 8px;
+  }
+}

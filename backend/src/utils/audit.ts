@@ -18,7 +18,8 @@ export type AuditEvent =
   | "user.updated"
   | "webhook.secret.read"
   | "webhook.secret.regenerated"
-  | "webhook.tokens.updated";
+  | "webhook.tokens.updated"
+  | "traffic.status.changed";
 
 export function emailRef(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 12);

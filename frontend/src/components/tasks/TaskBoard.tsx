@@ -11,7 +11,6 @@ import {
   Building2,
   User,
   ArrowUpDown,
-  Eye,
   ToggleLeft,
   ToggleRight,
   ChevronDown,
@@ -19,7 +18,6 @@ import {
   Layers,
   Check,
   Lock,
-  AlertTriangle,
 } from 'lucide-react';
 import {
   type Task,
@@ -52,6 +50,7 @@ import { TaskForm } from './TaskForm';
 import { TaskRoutinesModal } from './TaskRoutinesModal';
 import { confirmDialog, promptDialog } from '../ui/ConfirmDialog';
 import { activateOnKey } from '../ui/clickable';
+import { TaskListRow } from './TaskListRow';
 import { Button } from '../ui/Button';
 
 interface TaskBoardProps {
@@ -105,6 +104,12 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
     const t = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
     return () => window.clearTimeout(t);
   }, [searchQuery]);
+
+  // Checklists expandidos na visão em lista (por id; sobrevive a recarga/reordenação)
+  const [expandedChecklists, setExpandedChecklists] = useState<Record<string, boolean>>({});
+  const toggleChecklistExpanded = useCallback((taskId: string) => {
+    setExpandedChecklists((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  }, []);
 
   // Grouping state for List View (spec 8.4)
   const [groupBy, setGroupBy] = useState<'CLIENT' | 'ASSIGNEE' | 'NONE'>('CLIENT');
@@ -349,11 +354,24 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
     }
   };
 
+  /** Marca/desmarca item do checklist (drawer e lista): otimista, desfaz em erro. */
   const handleToggleChecklist = async (taskId: string, checklistId: string) => {
+    // Inverte só o item (na lista e no drawer); aplicar de novo desfaz
+    const flipItem = () => {
+      const patch = (t: Task): Task =>
+        t.id === taskId && t.checklists
+          ? { ...t, checklists: t.checklists.map((c) => (c.id === checklistId ? { ...c, done: !c.done } : c)) }
+          : t;
+      setTasks((prev) => prev.map(patch));
+      setSelectedTask((prev) => (prev ? patch(prev) : prev));
+    };
+    flipItem();
     try {
       const res = await toggleChecklistItem(taskId, checklistId, viewerRole);
       if (res?.task) applyTask(res.task);
     } catch (err) {
+      // No 409 a versão do servidor é recarregada; nos demais erros volta ao estado anterior
+      if (!isTaskConflict(err)) flipItem();
       await handleMutationError(taskId, err);
     }
     loadData();
@@ -1010,6 +1028,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 <caption className="sr-only">Tarefas</caption>
                         <thead>
                           <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
+                            <th scope="col" style={{ width: '1%', padding: 'var(--space-3) 0 var(--space-3) var(--space-3)' }}><span className="sr-only">Checklist</span></th>
                             <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
                             <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
                             <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
@@ -1028,106 +1047,22 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                           </tr>
                         </thead>
                         <tbody>
-                          {groupList.map((task) => {
-                            const colConfig = STATUS_CONFIG[task.status] || STATUS_CONFIG.TODO;
-                            const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.NORMAL;
-                            const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
-
-                            return (
-                              <tr tabIndex={0} onKeyDown={activateOnKey}
-                                key={task.id}
-                                onClick={() => setSelectedTask(task)}
-                                style={{
-                                  borderBottom: '1px solid rgba(255, 255, 255, 0.03)',
-                                  cursor: 'pointer',
-                                  transition: 'background 0.15s',
-                                }}
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.style.background = 'transparent';
-                                }}
-                              >
-                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                                  <span
-                                    style={{
-                                      background: colConfig.bg,
-                                      color: colConfig.color,
-                                      border: `1px solid ${colConfig.border}`,
-                                      padding: '3px 8px',
-                                      borderRadius: 'var(--radius-sm)',
-                                      fontSize: 'var(--fs-xs)',
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    {colConfig.label}
-                                  </span>
-                                </td>
-                                <td style={{ padding: 'var(--space-3) var(--space-4)', fontWeight: 600, color: 'var(--white)' }}>
-                                  {task.title}
-                                </td>
-                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                                  <span
-                                    style={{
-                                      color: priorityInfo.color,
-                                      background: `${priorityInfo.color}15`,
-                                      padding: '2px 8px',
-                                      borderRadius: 'var(--radius-md)',
-                                      fontSize: 'var(--fs-xs)',
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    {priorityInfo.label}
-                                  </span>
-                                </td>
-                                <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-muted)' }}>
-                                  {areaInfo ? `${areaInfo.iconEmoji} ${areaInfo.label}` : '—'}
-                                </td>
-                                {isAgencyScope && groupBy !== 'CLIENT' && (
-                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
-                                    {task.clientName || 'Interna'}
-                                  </td>
-                                )}
-                                {groupBy !== 'ASSIGNEE' && (
-                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: '#CBD5E1' }}>
-                                    {task.assigneeName || 'Sem responsável'}
-                                  </td>
-                                )}
-                                <td
-                                  style={{
-                                    padding: 'var(--space-3) var(--space-4)',
-                                    color: task.isOverdue ? '#EF4444' : 'var(--text-dim)',
-                                    fontWeight: task.isOverdue ? 700 : 400,
-                                  }}
-                                >
-                                  {task.dueDate ? (
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                                      {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}><AlertTriangle size={14} aria-hidden="true" /> Atrasada:</span>}
-                                      <span>{task.dueDate.split('-').reverse().join('/')}</span>
-                                    </span>
-                                  ) : '—'}
-                                </td>
-                                {timeTrackingEnabled && (
-                                  <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
-                                    {task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m
-                                  </td>
-                                )}
-                                <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                                  <Button
-                                    size="sm"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSelectedTask(task);
-                                    }}
-                                    style={{ display: 'flex' }}
-                                  >
-                                    <Eye size={14} /> Detalhes
-                                  </Button>
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          {groupList.map((task) => (
+                            <TaskListRow
+                              key={task.id}
+                              task={task}
+                              showClient={isAgencyScope && groupBy !== 'CLIENT'}
+                              showAssignee={groupBy !== 'ASSIGNEE'}
+                              timeTrackingEnabled={timeTrackingEnabled}
+                              canEdit={isAgencyRole}
+                              expanded={Boolean(expandedChecklists[task.id])}
+                              onToggleExpanded={toggleChecklistExpanded}
+                              onOpen={setSelectedTask}
+                              onRequestStatusChange={requestStatusChange}
+                              onToggleChecklist={handleToggleChecklist}
+                              onError={(msg) => showToast(msg)}
+                            />
+                          ))}
                         </tbody>
                       </table>
                     </div>
@@ -1142,6 +1077,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
 <caption className="sr-only">Tarefas</caption>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)', background: 'rgba(255, 255, 255, 0.02)' }}>
+                    <th scope="col" style={{ width: '1%', padding: 'var(--space-3) 0 var(--space-3) var(--space-3)' }}><span className="sr-only">Checklist</span></th>
                     <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>STATUS</th>
                     <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>TÍTULO</th>
                     <th scope="col" style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-dim)', fontWeight: 700 }}>PRIORIDADE</th>
@@ -1158,104 +1094,22 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedListTasks.map((task) => {
-                    const colConfig = STATUS_CONFIG[task.status] || STATUS_CONFIG.TODO;
-                    const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.NORMAL;
-                    const areaInfo = task.area ? AREA_CONFIG[task.area] : null;
-
-                    return (
-                      <tr tabIndex={0} onKeyDown={activateOnKey}
-                        key={task.id}
-                        onClick={() => setSelectedTask(task)}
-                        style={{
-                          borderBottom: '1px solid rgba(255, 255, 255, 0.03)',
-                          cursor: 'pointer',
-                          transition: 'background 0.15s',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.background = 'transparent';
-                        }}
-                      >
-                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                          <span
-                            style={{
-                              background: colConfig.bg,
-                              color: colConfig.color,
-                              border: `1px solid ${colConfig.border}`,
-                              padding: '3px 8px',
-                              borderRadius: 'var(--radius-sm)',
-                              fontSize: 'var(--fs-xs)',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {colConfig.label}
-                          </span>
-                        </td>
-                        <td style={{ padding: 'var(--space-3) var(--space-4)', fontWeight: 600, color: 'var(--white)' }}>
-                          {task.title}
-                        </td>
-                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                          <span
-                            style={{
-                              color: priorityInfo.color,
-                              background: `${priorityInfo.color}15`,
-                              padding: '2px 8px',
-                              borderRadius: 'var(--radius-md)',
-                              fontSize: 'var(--fs-xs)',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {priorityInfo.label}
-                          </span>
-                        </td>
-                        <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--text-muted)' }}>
-                          {areaInfo ? `${areaInfo.iconEmoji} ${areaInfo.label}` : '—'}
-                        </td>
-                        {isAgencyScope && (
-                          <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
-                            {task.clientName || 'Interna'}
-                          </td>
-                        )}
-                        <td style={{ padding: 'var(--space-3) var(--space-4)', color: '#CBD5E1' }}>
-                          {task.assigneeName || 'Sem responsável'}
-                        </td>
-                        <td
-                          style={{
-                            padding: 'var(--space-3) var(--space-4)',
-                            color: task.isOverdue ? '#EF4444' : 'var(--text-dim)',
-                            fontWeight: task.isOverdue ? 700 : 400,
-                          }}
-                        >
-                          {task.dueDate ? (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                              {task.isOverdue && <span style={{ color: '#EF4444', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}><AlertTriangle size={14} aria-hidden="true" /> Atrasada:</span>}
-                              <span>{task.dueDate.split('-').reverse().join('/')}</span>
-                            </span>
-                          ) : '—'}
-                        </td>
-                        {timeTrackingEnabled && (
-                          <td style={{ padding: 'var(--space-3) var(--space-4)', color: 'var(--accent-cyan)' }}>
-                            {task.timeSpentMinutes || 0}m / {task.timeEstimateMinutes || 0}m
-                          </td>
-                        )}
-                        <td style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedTask(task);
-                            }}
-                            style={{ display: 'flex' }}
-                          >
-                            <Eye size={14} /> Detalhes
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {sortedListTasks.map((task) => (
+                    <TaskListRow
+                      key={task.id}
+                      task={task}
+                      showClient={isAgencyScope}
+                      showAssignee={true}
+                      timeTrackingEnabled={timeTrackingEnabled}
+                      canEdit={isAgencyRole}
+                      expanded={Boolean(expandedChecklists[task.id])}
+                      onToggleExpanded={toggleChecklistExpanded}
+                      onOpen={setSelectedTask}
+                      onRequestStatusChange={requestStatusChange}
+                      onToggleChecklist={handleToggleChecklist}
+                      onError={(msg) => showToast(msg)}
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>

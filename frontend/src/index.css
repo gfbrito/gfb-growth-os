@@ -976,6 +976,28 @@ textarea::placeholder {
   }
 }
 
+/* Navegação da agência em tela estreita: faixa com rolagem horizontal (sem barra visível),
+   sem invadir os botões de senha/sair. */
+@media (max-width: 900px) {
+  .app-agency-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    padding-right: 16px;
+  }
+  .app-agency-nav::-webkit-scrollbar { display: none; }
+  .app-agency-nav button { flex: 0 0 auto; white-space: nowrap; }
+}
+/* No celular só a aba atual mostra o nome; as demais ficam só com o ícone (nome no aria-label). */
+@media (max-width: 600px) {
+  .app-agency-nav button:not(.is-active) .app-agency-nav__label { display: none; }
+}
+
 @media (max-width: 480px) {
   .app-header__wordmark { display: none; }
   .app-agency-nav { gap: 4px !important; }

@@ -8,6 +8,7 @@ import { rateLimit } from "../../middlewares/rateLimit.js";
 import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
 import { resolveMetaTarget } from "../capi/metaTarget.js";
 import { SCOPED_CLIENT_FIELDS, SCOPED_CLIENT_LIST_FIELDS, pickFields } from "./clientFields.js";
+import { parseMainResultType, parseGoalProducts } from "./clientGoals.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -120,6 +121,26 @@ function invalidInstagramIds(body: Record<string, any>): string | null {
   return null;
 }
 
+/**
+ * Valida os campos da métrica principal (mainResultType, goalProducts) presentes no body.
+ * Devolve o erro (400) ou os valores normalizados para gravar (só as chaves enviadas).
+ */
+function parseGoalFields(body: Record<string, any>): { error: string } | { data: { mainResultType?: string | null; goalProducts?: Prisma.InputJsonValue } } {
+  const data: { mainResultType?: string | null; goalProducts?: Prisma.InputJsonValue } = {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
+  if (has("mainResultType")) {
+    const r = parseMainResultType(body.mainResultType);
+    if (!r.ok) return { error: r.error };
+    data.mainResultType = r.value;
+  }
+  if (has("goalProducts")) {
+    const r = parseGoalProducts(body.goalProducts);
+    if (!r.ok) return { error: r.error };
+    data.goalProducts = toJson(r.value);
+  }
+  return { data };
+}
+
 function generateSlug(name: string): string {
   return name
     .toLowerCase()
@@ -182,7 +203,7 @@ const BIG_REQ = [
 ] as const;
 const BIG_OPT = ["targetCplCents", "ltvCents"] as const;
 const INT_REQ = ["billingDueDay"] as const;
-const INT_OPT = ["contractDurationMonths", "monthlyLeadsGoal"] as const;
+const INT_OPT = ["contractDurationMonths", "monthlyLeadsGoal", "monthlyFollowersGoal"] as const;
 const FLOAT_OPT = ["targetRoas"] as const;
 const BOOL = ["autoRenew", "metaTokenValid", "isActive", "conversionTrackingEnabled", "simulationMode"] as const;
 const STR_ARR = ["selectedAdAccountIds", "selectedInstagramIds", "stages"] as const;
@@ -283,6 +304,8 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
   }
   const igError = invalidInstagramIds(body);
   if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
+  const goals = parseGoalFields(body);
+  if ("error" in goals) return res.status(400).json({ error: goals.error, code: "METRICA_PRINCIPAL_INVALIDA" });
   const metaToken = newMetaToken(body.metaToken);
 
   const now = new Date();
@@ -345,7 +368,10 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
     ),
     mainObjective: body.mainObjective || undefined,
     monthlyLeadsGoal: toIntOpt(body.monthlyLeadsGoal) || undefined,
+    monthlyFollowersGoal: toIntOpt(body.monthlyFollowersGoal) || undefined,
     targetCplCents: toBigOpt(body.targetCplCents) || undefined,
+    mainResultType: goals.data.mainResultType ?? undefined,
+    goalProducts: goals.data.goalProducts ?? toJson([]),
     targetRoas: toNum(body.targetRoas) || undefined,
     monthlyRevenueGoalCents: toBig(body.monthlyRevenueGoalCents || 0),
     ltvCents: toBigOpt(body.ltvCents) || undefined,
@@ -396,6 +422,8 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
   const body: Record<string, any> = req.body || {};
   const igError = invalidInstagramIds(body);
   if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
+  const goals = parseGoalFields(body);
+  if ("error" in goals) return res.status(400).json({ error: goals.error, code: "METRICA_PRINCIPAL_INVALIDA" });
 
   const existing = await findScopedClient(scope, String(req.params.id));
   if (!existing) {
@@ -404,7 +432,7 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
 
   // Modo simulação das conversões (AUTO-7): só OWNER/ADMIN, modo real só com alvo da Meta
   // resolvido (mesma regra de PATCH /api/conversions/config) e quem mudou fica em conversion_config_audits.
-  const updateData = buildUpdateData(body);
+  const updateData: Prisma.ClientUncheckedUpdateInput = { ...buildUpdateData(body), ...goals.data };
   const simChange = typeof updateData.simulationMode === "boolean" && updateData.simulationMode !== existing.simulationMode;
   if (typeof updateData.simulationMode === "boolean" && !simChange) delete updateData.simulationMode;
   if (simChange) {

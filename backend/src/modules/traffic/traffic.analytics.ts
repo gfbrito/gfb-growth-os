@@ -35,6 +35,8 @@ export interface ClientFallback {
   adBudgetCents: bigint | number | null;
   monthlyLeadsGoal: number | null;
   metaTokenOk: boolean;
+  /** Resultado principal do cadastro do cliente (vale quando a conta não define tipoResultado) */
+  mainResultType?: string | null;
 }
 export interface TrafficCtx {
   clientId: string;
@@ -70,7 +72,12 @@ const toNum = (v: unknown): number | null => (typeof v === "number" && Number.is
 export function resolveMetas(settings: Record<string, unknown> | null | undefined, client: ClientFallback): MetasDTO {
   const s = settings ?? {};
   const has = (k: string) => Object.prototype.hasOwnProperty.call(s, k);
-  const tipo = isResultType(s.tipoResultado) ? s.tipoResultado : "auto";
+  // Tipo: configuração da conta (painel) > cadastro do cliente > automático
+  const tipoPainel = isResultType(s.tipoResultado) ? s.tipoResultado : null;
+  // faturamento (ROAS) conta compras; seguidores é orgânico e não força tipo
+  const cadRaw = client.mainResultType === "faturamento" ? "compras" : client.mainResultType;
+  const tipoCad = !tipoPainel && isResultType(cadRaw) ? cadRaw : null;
+  const tipo = tipoPainel ?? tipoCad ?? "auto";
   const cpl = client.targetCplCents != null ? Number(client.targetCplCents) / 100 : null;
   const bud = client.adBudgetCents != null && Number(client.adBudgetCents) > 0 ? Number(client.adBudgetCents) / 100 : null;
   const goal = client.monthlyLeadsGoal != null && client.monthlyLeadsGoal > 0 ? client.monthlyLeadsGoal : null;
@@ -88,7 +95,8 @@ export function resolveMetas(settings: Record<string, unknown> | null | undefine
   const custo_meta = pick("custoMeta", cpl);
   const verba_mes = pick("verbaMes", bud);
   const meta_resultados_mes = pick("metaResultadosMes", goal);
-  if (tipo !== "auto") fromPainel = true;
+  if (tipoPainel) fromPainel = true;
+  else if (tipoCad) fromCad = true;
   return { tipo_resultado: tipo, custo_meta, verba_mes, meta_resultados_mes, origem: fromPainel ? "painel" : fromCad ? "cadastro_cliente" : "nenhuma" };
 }
 
@@ -875,7 +883,7 @@ export async function buildCriativoDetalhe(ctx: TrafficCtx, key: TrafficPeriodKe
     },
     anuncios: ads.map((a) => {
       const as = b.adAgg.get(a.id) ?? emptySums();
-      return { id: a.id, nome: a.name, campanha: camp.get(a.campaignId) ?? a.campaignId, conjunto: adset.get(a.adsetId) ?? a.adsetId, status: mapStatus(a.effectiveStatus), metricas: metricasLinha(as, b.types.get(a.campaignId) ?? T, null) };
+      return { id: a.id, nome: a.name, campanha: camp.get(a.campaignId) ?? a.campaignId, conjunto: adset.get(a.adsetId) ?? a.adsetId, status: mapStatus(a.effectiveStatus), status_meta: a.effectiveStatus, status_config: a.status, metricas: metricasLinha(as, b.types.get(a.campaignId) ?? T, null) };
     }).sort((x, z) => z.metricas.investimento - x.metricas.investimento),
   };
 }
@@ -961,7 +969,7 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
           : { tipo: "no_conjunto" as const, valor: null };
       const sets = st.adsets.filter((x) => x.campaignId === c.id);
       linhas.push(mk({
-        id: c.id, campaignId: c.id, nivel: "campanha", nome: c.name, status, status_meta: c.effectiveStatus, entregando: status === "ativo" && activeAdsets.has(c.id),
+        id: c.id, campaignId: c.id, nivel: "campanha", nome: c.name, status, status_meta: c.effectiveStatus, status_config: c.status, entregando: status === "ativo" && activeAdsets.has(c.id),
         orcamento: orc, aprendizado: sets.some((x) => x.learningStage === "FAIL") ? "limitado" : sets.some((x) => x.learningStage === "LEARNING") ? "aprendendo" : null,
         objetivo: c.objective, objetivo_label: objectiveLabel(c.objective), filhos: sets.length, problemas: problemsOf(c.issuesInfo),
         thumb: null, criativo_key: null,
@@ -980,7 +988,7 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
       const probs = problemsOf(a.issuesInfo);
       if (a.learningStage === "FAIL") probs.unshift("Aprendizado limitado: o conjunto não está gerando eventos suficientes para otimizar.");
       linhas.push(mk({
-        id: a.id, campaignId: c.id, nivel: "conjunto", nome: a.name, status, status_meta: a.effectiveStatus, entregando: status === "ativo" && activeAds.has(a.id),
+        id: a.id, campaignId: c.id, nivel: "conjunto", nome: a.name, status, status_meta: a.effectiveStatus, status_config: a.status, entregando: status === "ativo" && activeAds.has(a.id),
         orcamento: orc, aprendizado: mapLearning(a.learningStage), objetivo: c.objective, objetivo_label: objectiveLabel(c.objective),
         filhos: st.ads.filter((x) => x.adsetId === a.id).length, problemas: probs, thumb: null, criativo_key: null,
       }, s));
@@ -994,7 +1002,7 @@ export async function buildCampanhas(ctx: TrafficCtx, key: TrafficPeriodKey, niv
       const status = mapStatus(ad.effectiveStatus);
       const cr = ad.creativeKey ? creativeByKey.get(ad.creativeKey) : undefined;
       linhas.push(mk({
-        id: ad.id, campaignId: a.campaignId, nivel: "anuncio", nome: ad.name, status, status_meta: ad.effectiveStatus, entregando: status === "ativo",
+        id: ad.id, campaignId: a.campaignId, nivel: "anuncio", nome: ad.name, status, status_meta: ad.effectiveStatus, status_config: ad.status, entregando: status === "ativo",
         orcamento: null, aprendizado: null, objetivo: c?.objective ?? null, objetivo_label: objectiveLabel(c?.objective ?? null), filhos: 0,
         problemas: problemsOf(ad.issuesInfo, ad.reviewFeedback),
         thumb: cr?.thumbPath ? thumbPath(ctx.clientId, ctx.conta, cr.key) : null, criativo_key: ad.creativeKey,

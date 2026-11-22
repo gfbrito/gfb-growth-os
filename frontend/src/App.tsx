@@ -617,6 +617,9 @@ export function App({ user }: { user: AuthUser }) {
                       type="button"
                       onClick={() => setAgencyView(t.id)}
                       aria-current={active ? 'page' : undefined}
+                      aria-label={t.label}
+                      title={t.label}
+                      className={active ? 'is-active' : undefined}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',

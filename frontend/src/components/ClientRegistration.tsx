@@ -29,7 +29,7 @@ import { Button } from './ui/Button';
 import { Field as SharedField } from './ui/Field';
 
 /** id e aria-describedby que o Field compartilhado passa ao controle (label associado). */
-type FieldControlProps = { id?: string; 'aria-describedby'?: string };
+type FieldControlProps = { id?: string; 'aria-describedby'?: string; 'aria-label'?: string };
 
 function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -53,6 +53,67 @@ function InstagramIcon({ size = 15, color = 'currentColor' }: { size?: number; c
 // ===========================
 // Types
 // ===========================
+type MainResultType = 'compras' | 'leads' | 'mensagens' | 'cadastros' | 'cliques' | 'alcance' | 'faturamento' | 'seguidores';
+
+interface GoalProduct {
+  id: string;
+  name: string;
+  /** Trecho procurado no nome da campanha. */
+  match: string;
+  targetCostCents: number | null;
+}
+
+const MAX_GOAL_PRODUCTS = 10;
+
+const MAIN_RESULT_OPTIONS: { value: MainResultType | ''; label: string }[] = [
+  { value: '', label: 'Automático (pela campanha com mais investimento)' },
+  { value: 'compras', label: 'Compras' },
+  { value: 'leads', label: 'Leads' },
+  { value: 'mensagens', label: 'Conversas no WhatsApp/Direct' },
+  { value: 'cadastros', label: 'Cadastros' },
+  { value: 'cliques', label: 'Cliques no link' },
+  { value: 'alcance', label: 'Alcance' },
+  { value: 'faturamento', label: 'Faturamento (ROAS)' },
+  { value: 'seguidores', label: 'Seguidores no Instagram' },
+];
+
+const TARGET_COST_LABEL: Record<MainResultType | '', string> = {
+  '': 'Custo-meta por resultado',
+  compras: 'Custo-meta por compra',
+  leads: 'Custo-meta por lead',
+  mensagens: 'Custo-meta por conversa',
+  cadastros: 'Custo-meta por cadastro',
+  cliques: 'Custo-meta por clique',
+  alcance: 'Custo-meta por mil alcançadas',
+  faturamento: 'Custo-meta por compra',
+  seguidores: 'Custo-meta por resultado',
+};
+
+function isMainResultType(v: unknown): v is MainResultType {
+  return typeof v === 'string' && MAIN_RESULT_OPTIONS.some((o) => o.value !== '' && o.value === v);
+}
+
+function newProductId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  } catch { /* contexto sem crypto seguro */ }
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Normaliza o que veio do servidor (aceita lixo sem quebrar o formulário). */
+function parseGoalProducts(raw: unknown): GoalProduct[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+    .slice(0, MAX_GOAL_PRODUCTS)
+    .map((p) => ({
+      id: typeof p.id === 'string' && p.id ? p.id : newProductId(),
+      name: typeof p.name === 'string' ? p.name : '',
+      match: typeof p.match === 'string' ? p.match : '',
+      targetCostCents: typeof p.targetCostCents === 'number' && p.targetCostCents > 0 ? Math.round(p.targetCostCents) : null,
+    }));
+}
+
 interface ClientFormData {
   // Tab 1: Dados cadastrais
   name: string;
@@ -128,7 +189,13 @@ interface ClientFormData {
   // Tab 4: Metas
   mainObjective: string;
   monthlyLeadsGoal: number | '';
+  /** '' = automático (a campanha com mais investimento decide). */
+  mainResultType: MainResultType | '';
+  /** Custo-meta do resultado principal (o antigo "CPL alvo"). */
   targetCplCents: number | '';
+  /** Produtos do infoprodutor: campanhas com o trecho no nome contam para o produto. */
+  goalProducts: GoalProduct[];
+  monthlyFollowersGoal: number | '';
   targetRoas: number | '';
   monthlyRevenueGoalCents: number;
   ltvCents: number | '';
@@ -190,7 +257,10 @@ const DEFAULT_FORM: ClientFormData = {
   selectedInstagramAccounts: [],
   mainObjective: '',
   monthlyLeadsGoal: '',
+  mainResultType: '',
   targetCplCents: '',
+  goalProducts: [],
+  monthlyFollowersGoal: '',
   targetRoas: '',
   monthlyRevenueGoalCents: 0,
   ltvCents: '',
@@ -1732,6 +1802,111 @@ function TabIntegracoes({
   );
 }
 
+function GoalProductsSection({
+  form,
+  setForm,
+}: {
+  form: ClientFormData;
+  setForm: React.Dispatch<React.SetStateAction<ClientFormData>>;
+}) {
+  const products = form.goalProducts;
+  const full = products.length >= MAX_GOAL_PRODUCTS;
+  const costWord = TARGET_COST_LABEL[form.mainResultType].replace('Custo-meta ', '');
+
+  const updateProduct = (id: string, patch: Partial<GoalProduct>) =>
+    setForm((prev) => ({
+      ...prev,
+      goalProducts: prev.goalProducts.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  const removeProduct = (id: string) =>
+    setForm((prev) => ({ ...prev, goalProducts: prev.goalProducts.filter((p) => p.id !== id) }));
+  const addProduct = () =>
+    setForm((prev) =>
+      prev.goalProducts.length >= MAX_GOAL_PRODUCTS
+        ? prev
+        : { ...prev, goalProducts: [...prev.goalProducts, { id: newProductId(), name: '', match: '', targetCostCents: null }] },
+    );
+
+  const colLabel: React.CSSProperties = {
+    fontSize: 'var(--fs-xs)',
+    fontWeight: 600,
+    color: 'var(--text-dim)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+  };
+  const rowGrid: React.CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(140px, 1.2fr) minmax(140px, 1fr) minmax(120px, 0.8fr) 36px',
+    gap: 'var(--space-3)',
+    alignItems: 'center',
+  };
+
+  return (
+    <Section
+      title="Produtos (infoprodutor)"
+      icon={<Target size={14} />}
+      description="Para clientes com mais de um produto. Cada campanha que tiver o trecho no nome conta para o produto (maiúsculas e acentos não importam)."
+    >
+      <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', overflowX: 'auto' }}>
+        {products.length > 0 && (
+          <div style={{ ...rowGrid, minWidth: '520px' }} aria-hidden="true">
+            <div style={colLabel}>Nome do produto</div>
+            <div style={colLabel}>Trecho no nome da campanha</div>
+            <div style={colLabel}>Custo-meta {costWord}</div>
+            <div />
+          </div>
+        )}
+        {products.map((p, i) => (
+          <div key={p.id} style={{ ...rowGrid, minWidth: '520px' }}>
+            <TextInput
+              value={p.name}
+              onChange={(v) => updateProduct(p.id, { name: v })}
+              placeholder="Ex: Imersão"
+              maxLength={60}
+              aria-label={`Nome do produto ${i + 1}`}
+            />
+            <TextInput
+              value={p.match}
+              onChange={(v) => updateProduct(p.id, { match: v })}
+              placeholder="[DEP]"
+              maxLength={60}
+              aria-label={`Trecho no nome da campanha do produto ${i + 1}`}
+            />
+            <CurrencyInput
+              value={p.targetCostCents ?? 0}
+              onChange={(v) => updateProduct(p.id, { targetCostCents: v > 0 ? v : null })}
+              aria-label={`Custo-meta do produto ${i + 1}`}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              iconOnly
+              onClick={() => removeProduct(p.id)}
+              aria-label={`Remover produto ${p.name || i + 1}`}
+              title="Remover produto"
+            >
+              <X size={16} />
+            </Button>
+          </div>
+        ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+          <Button type="button" onClick={addProduct} disabled={full}>
+            <Plus size={16} />
+            Adicionar produto
+          </Button>
+          <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-dim)' }}>
+            {full
+              ? `Limite de ${MAX_GOAL_PRODUCTS} produtos.`
+              : products.length === 0
+                ? 'Sem produtos, a lista mostra o total da conta.'
+                : `Até ${MAX_GOAL_PRODUCTS} produtos.`}
+          </span>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function TabMetas({
   form,
   setForm,
@@ -1744,6 +1919,25 @@ function TabMetas({
       setForm((prev) => ({ ...prev, [key]: value }));
     },
     [setForm]
+  );
+
+  const isFollowers = form.mainResultType === 'seguidores';
+  const isRevenue = form.mainResultType === 'faturamento';
+  const roasField = (label: string, hint?: string) => (
+    <Field label={label} hint={hint}>
+      <TextInput
+        value={form.targetRoas === '' ? '' : String(form.targetRoas)}
+        onChange={(v) => {
+          if (v === '') updateField('targetRoas', '');
+          else {
+            const n = parseFloat(v);
+            if (!isNaN(n)) updateField('targetRoas', n);
+          }
+        }}
+        type="number"
+        placeholder="4.5"
+      />
+    </Field>
   );
 
   return (
@@ -1760,6 +1954,39 @@ function TabMetas({
       </Section>
 
       <Section title="Metas mensais" icon={<TrendingUp size={14} />} description="Indicadores que a equipe vai acompanhar mês a mês">
+        <Field label="Métrica principal" hint="O resultado que aparece na lista de clientes.">
+          <SelectInput
+            value={form.mainResultType}
+            onChange={(v) => updateField('mainResultType', isMainResultType(v) ? v : '')}
+            options={MAIN_RESULT_OPTIONS}
+          />
+        </Field>
+        {isFollowers ? (
+          <Field label="Meta de novos seguidores/mês" hint="A lista compara os novos seguidores do período com esta meta.">
+            <TextInput
+              value={form.monthlyFollowersGoal === '' ? '' : String(form.monthlyFollowersGoal)}
+              onChange={(v) => {
+                if (v === '') updateField('monthlyFollowersGoal', '');
+                else {
+                  const n = parseInt(v, 10);
+                  if (!isNaN(n) && n >= 0) updateField('monthlyFollowersGoal', n);
+                }
+              }}
+              type="number"
+              placeholder="1000"
+            />
+          </Field>
+        ) : isRevenue ? (
+          roasField('ROAS alvo (meta)', 'Faturamento ÷ investimento. É com este número que o cliente é avaliado.')
+        ) : (
+          <Field label={TARGET_COST_LABEL[form.mainResultType]} hint="Até a meta = bom; até 20% acima = atenção; acima disso = ruim.">
+            <CurrencyInput
+              value={typeof form.targetCplCents === 'number' ? form.targetCplCents : 0}
+              onChange={(v) => updateField('targetCplCents', v)}
+              placeholder="0,00"
+            />
+          </Field>
+        )}
         <Field label="Meta de leads/mês">
           <TextInput
             value={form.monthlyLeadsGoal === '' ? '' : String(form.monthlyLeadsGoal)}
@@ -1774,27 +2001,7 @@ function TabMetas({
             placeholder="200"
           />
         </Field>
-        <Field label="CPL alvo">
-          <CurrencyInput
-            value={typeof form.targetCplCents === 'number' ? form.targetCplCents : 0}
-            onChange={(v) => updateField('targetCplCents', v)}
-            placeholder="0,00"
-          />
-        </Field>
-        <Field label="ROAS alvo">
-          <TextInput
-            value={form.targetRoas === '' ? '' : String(form.targetRoas)}
-            onChange={(v) => {
-              if (v === '') updateField('targetRoas', '');
-              else {
-                const n = parseFloat(v);
-                if (!isNaN(n)) updateField('targetRoas', n);
-              }
-            }}
-            type="number"
-            placeholder="4.5"
-          />
-        </Field>
+        {!isRevenue && roasField('ROAS alvo')}
         <Field label="Meta de receita/mês">
           <CurrencyInput
             value={form.monthlyRevenueGoalCents}
@@ -1810,6 +2017,8 @@ function TabMetas({
           />
         </Field>
       </Section>
+
+      {!isFollowers && <GoalProductsSection form={form} setForm={setForm} />}
 
       <Section title="Reportes" icon={<FileText size={14} />} description="Frequência e canal de envio dos relatórios">
         <Field label="Frequência de relatório">
@@ -1920,6 +2129,10 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
             selectedAdAccounts: data.client.selectedAdAccounts || [],
             selectedInstagramIds: data.client.selectedInstagramIds || [],
             selectedInstagramAccounts: data.client.selectedInstagramAccounts || [],
+            mainResultType: isMainResultType(data.client.mainResultType) ? data.client.mainResultType : '',
+            goalProducts: parseGoalProducts(data.client.goalProducts),
+            monthlyFollowersGoal:
+              typeof data.client.monthlyFollowersGoal === 'number' ? data.client.monthlyFollowersGoal : '',
           }));
         }
       })
@@ -1965,6 +2178,14 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
       setActiveTab('dados');
       return;
     }
+    // Produtos: linha totalmente vazia é descartada; meio preenchida pede correção
+    const products = form.goalProducts.map((p) => ({ ...p, name: p.name.trim(), match: p.match.trim() }));
+    const halfFilled = products.find((p) => (p.name === '') !== (p.match === ''));
+    if (halfFilled) {
+      setSaveResult({ success: false, message: 'Em "Produtos", preencha o nome e o trecho da campanha (ou remova a linha).' });
+      setActiveTab('metas');
+      return;
+    }
 
     setSaving(true);
     setSaveResult(null);
@@ -1975,7 +2196,21 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
 
       // Campos só de leitura não vão no body; token vazio = manter o salvo (não enviado)
       const { metaToken, hasMetaToken: _hasMetaToken, metaTokenLast4: _metaTokenLast4, ...rest } = form;
-      const payload: Record<string, unknown> = { ...rest };
+      const payload: Record<string, unknown> = {
+        ...rest,
+        mainResultType: rest.mainResultType === '' ? null : rest.mainResultType,
+        monthlyFollowersGoal:
+          typeof rest.monthlyFollowersGoal === 'number' && rest.monthlyFollowersGoal > 0 ? rest.monthlyFollowersGoal : null,
+        goalProducts: products
+          .filter((p) => p.name && p.match)
+          .slice(0, MAX_GOAL_PRODUCTS)
+          .map((p) => ({
+            id: p.id,
+            name: p.name.slice(0, 60),
+            match: p.match.slice(0, 60),
+            targetCostCents: p.targetCostCents && p.targetCostCents > 0 ? p.targetCostCents : null,
+          })),
+      };
       if (metaToken.trim()) payload.metaToken = metaToken.trim();
 
       const res = await fetch(url, {

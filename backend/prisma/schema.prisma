@@ -201,7 +201,13 @@ model Client {
 
   mainObjective           String? @map("main_objective")
   monthlyLeadsGoal        Int?    @map("monthly_leads_goal")
+  /// Meta mensal de novos seguidores (objetivo "seguidores" na carteira)
+  monthlyFollowersGoal    Int?    @map("monthly_followers_goal")
   targetCplCents          BigInt? @map("target_cpl_cents")
+  /// Objetivo principal do cliente: ResultType de traffic.types.ts, "faturamento" ou "seguidores"; null = automático
+  mainResultType          String? @map("main_result_type")
+  /// Produtos (infoprodutor): Array<{ id, name, match, targetCostCents }> — campanhas cujo nome contém `match`
+  goalProducts            Json    @default("[]") @map("goal_products")
   targetRoas              Float?  @map("target_roas")
   monthlyRevenueGoalCents BigInt  @default(0) @map("monthly_revenue_goal_cents")
   ltvCents                BigInt? @map("ltv_cents")

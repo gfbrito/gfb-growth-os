@@ -13,6 +13,7 @@ import {
 } from './campaigns/common';
 import { DynamicBadge, TIPO_LABEL, TipoIcon, UsageText, creativeTitle } from './creatives/CreativeCard';
 import { PanelsChart } from './creatives/PanelsChart';
+import { StatusToggle, avisoPai } from './campaigns/StatusToggle';
 import './campaigns/campaigns.css';
 
 const CTA_LABELS: Record<string, string> = {
@@ -199,7 +200,13 @@ function Body(p: { d: CriativoDetalheResponse }) {
                   <tr key={a.id}>
                     <th scope="row" style={{ minWidth: 160, textTransform: 'none', letterSpacing: 'normal', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--o-text)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{a.nome}</th>
                     <td style={{ overflowWrap: 'anywhere' }}><div>{a.campanha}</div><div className="o-xs o-muted">{a.conjunto}</div></td>
-                    <td><StatusPill status={a.status} /></td>
+                    <td>
+                      <span className="o-row" style={{ gap: 'var(--space-2)', display: 'inline-flex', flexWrap: 'wrap' }}>
+                        <StatusToggle nivel="anuncio" id={a.id} nome={a.nome} statusConfig={a.status_config} statusMeta={a.status_meta} compact />
+                        <StatusPill status={a.status} statusMeta={a.status_meta} />
+                        {avisoPai(a.status_meta) && (a.status_config ?? '').toUpperCase() === 'ACTIVE' && <span className="o-badge">{avisoPai(a.status_meta)}</span>}
+                      </span>
+                    </td>
                     <td className="o-r o-num">{money(a.metricas.investimento)}</td>
                     <td className="o-r o-num">{fmtCount(a.metricas.resultados)}</td>
                     <td className="o-r o-num">{money(a.metricas.custo)}</td>

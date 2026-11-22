@@ -8,7 +8,8 @@
  *   pauses the account (or the whole app) when usage > 85 % or Meta asks to wait,
  *   exponential backoff on rate-limit codes (max 5 tries);
  * - one request at a time per ad account, max 2 concurrent overall;
- * - the only POST allowed is the async insights report (`POST /act_<id>/insights`).
+ * - only two POSTs are allowed: the async insights report (`POST /act_<id>/insights`) and the
+ *   pause/activate switch (`POST /<numeric id>` with exactly `status=ACTIVE|PAUSED`, see traffic.write.ts).
  */
 import { createHash } from "node:crypto";
 import { prisma } from "../../services/db.js";
@@ -334,10 +335,17 @@ function buildUrl(path: string): URL {
 }
 
 const ALLOWED_POST = /^\/v\d+\.\d+\/act_\d+\/insights$/;
+const STATUS_POST = /^\/v\d+\.\d+\/\d{1,30}$/;
+
+/** POST /<id> só para ligar/desligar: o único parâmetro é status=ACTIVE|PAUSED. */
+function isStatusWrite(pathname: string, params: Params): boolean {
+  const keys = Object.keys(params);
+  return STATUS_POST.test(pathname) && keys.length === 1 && keys[0] === "status" && (params.status === "ACTIVE" || params.status === "PAUSED");
+}
 
 async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: string, token: string, params: Params, queueKey: string, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
   const url = buildUrl(path);
-  if (method === "POST" && !ALLOWED_POST.test(url.pathname)) throw new AdsGraphError("POST não permitido para a Meta (só relatório assíncrono de insights)");
+  if (method === "POST" && !ALLOWED_POST.test(url.pathname) && !isStatusWrite(url.pathname, params)) throw new AdsGraphError("POST não permitido para a Meta (só relatório assíncrono de insights e ligar/desligar)");
   let body: URLSearchParams | undefined;
   // the token goes in the Authorization header, never in the URL (paging.next URLs carry one: drop it)
   url.searchParams.delete("access_token");
@@ -428,6 +436,15 @@ async function request<T>(clientId: string, method: "GET" | "POST", path: string
 
 export async function adsGet<T = any>(clientId: string, path: string, params: Params = {}, opts: CallOpts = {}): Promise<T> {
   return request<T>(clientId, "GET", path, params, undefined, opts);
+}
+
+/**
+ * Ligar/desligar campanha, conjunto ou anúncio: POST /<id> status=ACTIVE|PAUSED (requestOnce recusa qualquer
+ * outro POST). Interativo: uma tentativa só, sem esperar pausa longa da Meta. Uso: traffic.write.ts.
+ */
+export async function adsPostStatus(clientId: string, objectId: string, status: "ACTIVE" | "PAUSED"): Promise<{ success?: boolean }> {
+  if (!/^\d{1,30}$/.test(objectId)) throw new AdsGraphError("Id inválido para a Meta");
+  return request<{ success?: boolean }>(clientId, "POST", objectId, { status }, undefined, { interactive: true });
 }
 
 /** Follows paging.next (host-checked) for at most `maxPages` pages (default 100). */

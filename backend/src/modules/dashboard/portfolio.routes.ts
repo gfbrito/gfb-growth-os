@@ -5,6 +5,8 @@
 import { Request, Response } from "express";
 import { prisma } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
+import { logger } from "../../utils/logger.js";
+import { loadMainMetric, mapLimit, type MainMetric } from "./portfolio.metric.js";
 
 export type PortfolioTokenState = "ok" | "expiring" | "invalid" | "missing";
 
@@ -30,6 +32,7 @@ export interface PortfolioInput {
 const DAY = 86_400_000;
 const EXPIRING_DAYS = 7;
 const STALE_HOURS = 48;
+const METRIC_CONCURRENCY = 4;
 
 /** Estado do token e alertas críticos de um cliente (função pura). */
 export function evaluateClientHealth(i: PortfolioInput): { token: PortfolioTokenState; tokenDaysLeft: number | null; alerts: PortfolioAlert[] } {
@@ -89,7 +92,11 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
 
   const clients = await prisma.client.findMany({
     where: { organizationId },
-    select: { id: true, status: true, metaToken: true, metaTokenValid: true },
+    select: {
+      id: true, status: true, metaToken: true, metaTokenValid: true,
+      mainResultType: true, targetCplCents: true, targetRoas: true, monthlyFollowersGoal: true, goalProducts: true,
+      selectedAdAccountIds: true, selectedInstagramAccounts: true,
+    },
   });
   const ids = clients.map((c) => c.id);
   if (ids.length === 0) {
@@ -97,7 +104,15 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const [stores, accounts, leads7, leads24, overdue, adsErrors] = await Promise.all([
+  // Métrica principal (Meta Ads/orgânico) por cliente: no máximo 4 em paralelo; falha de um cliente vira null
+  const metricsP = mapLimit(clients, METRIC_CONCURRENCY, (c) =>
+    loadMainMetric(c, now.getTime()).catch((err): MainMetric | null => {
+      logger.warn({ clientId: c.id, err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "[portfolio] métrica principal indisponível");
+      return null;
+    }),
+  );
+
+  const [stores, accounts, leads7, leads24, overdue, adsErrors, metrics] = await Promise.all([
     prisma.organicStore.findMany({
       where: { clientId: { in: ids } },
       select: {
@@ -123,7 +138,9 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
       select: { clientId: true, adAccountId: true, job: true, status: true },
       take: 2000,
     }),
+    metricsP,
   ]);
+  const metricBy = new Map(clients.map((c, i) => [c.id, metrics[i]]));
 
   // Último status por (cliente, conta, job): erro só conta se for o mais recente
   const seen = new Set<string>();
@@ -180,6 +197,7 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
       criticalAlerts: h.alerts.length,
       alerts: h.alerts,
       overdueTasks,
+      mainMetric: metricBy.get(c.id) ?? null,
     };
   });
 

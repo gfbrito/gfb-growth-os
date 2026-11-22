@@ -17,6 +17,7 @@ import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
 import { trafficRoutes } from "./modules/traffic/traffic.routes.js";
+import { trafficWriteRoutes } from "./modules/traffic/traffic.write.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
 import { userRoutes } from "./modules/users/users.routes.js";
 import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
@@ -163,6 +164,8 @@ app.use(pixelRoutes);
 app.use(clientRoutes);
 app.use(organicRoutes);
 app.use(trafficRoutes);
+// Depois de trafficRoutes: depende do middleware de cliente dele (res.locals.traffic)
+app.use(trafficWriteRoutes);
 app.use(userRoutes);
 app.use(leadNotifyAdminRoutes);
 app.use(apiRoutes);

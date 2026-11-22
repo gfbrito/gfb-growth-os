@@ -123,7 +123,7 @@ export async function runTrafficDigest(now: Date = new Date()): Promise<void> {
     const { date } = brtClock(now);
     const clients = await prisma.client.findMany({
       where: { organizationId: orgId, isActive: true, metaTokenValid: true, AND: [{ metaToken: { not: null } }, { NOT: { metaToken: "" } }], NOT: { selectedAdAccountIds: { isEmpty: true } } },
-      select: { id: true, name: true, tradeName: true, selectedAdAccountIds: true, selectedAdAccounts: true, targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true },
+      select: { id: true, name: true, tradeName: true, selectedAdAccountIds: true, selectedAdAccounts: true, targetCplCents: true, adBudgetCents: true, monthlyLeadsGoal: true, mainResultType: true },
       orderBy: { name: "asc" },
     });
     const seen: Record<string, string[]> = {};
@@ -140,7 +140,7 @@ export async function runTrafficDigest(now: Date = new Date()): Promise<void> {
           const r = await buildAlertas({
             clientId: c.id,
             conta,
-            client: { targetCplCents: c.targetCplCents, adBudgetCents: c.adBudgetCents, monthlyLeadsGoal: c.monthlyLeadsGoal, metaTokenOk: true },
+            client: { targetCplCents: c.targetCplCents, adBudgetCents: c.adBudgetCents, monthlyLeadsGoal: c.monthlyLeadsGoal, mainResultType: c.mainResultType, metaTokenOk: true },
           });
           seen[k] = severeAlerts(r.alertas).map((a) => a.id);
           const novos = newSevereAlerts(r.alertas, state.seen[k]);

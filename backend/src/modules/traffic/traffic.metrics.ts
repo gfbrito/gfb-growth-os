@@ -329,7 +329,7 @@ export function primaryResultType(
   forced: ResultType | "auto" | null | undefined,
 ): ResultadoInfo {
   if (forced && forced !== "auto" && isResultType(forced)) {
-    return resultadoInfo(forced, false, `Definido nas configurações do painel: ${RESULT_LABELS[forced].label.toLowerCase()}.`);
+    return resultadoInfo(forced, false, `Definido nas metas (painel de Tráfego ou cadastro do cliente): ${RESULT_LABELS[forced].label.toLowerCase()}.`);
   }
   const spendBy = new Map<ResultType, number>();
   for (const c of byCampaign) spendBy.set(c.tipo, (spendBy.get(c.tipo) ?? 0) + (c.spend > 0 ? c.spend : 0));
