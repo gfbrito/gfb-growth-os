@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0F19" />
+  <title>Sem conexão — GFB Growth OS</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+      background: #0B0F19;
+      color: #F8FAFC;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      width: 100%;
+      max-width: 400px;
+      padding: 32px 24px;
+      text-align: center;
+      background: #0E131F;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+    }
+    .logo { width: 64px; height: 64px; border-radius: 16px; display: block; margin: 0 auto 20px; }
+    h1 { margin: 0 0 8px; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+    p { margin: 0 0 24px; font-size: 15px; line-height: 1.5; color: #94A3B8; }
+    button {
+      appearance: none;
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      border: 1px solid #059669;
+      background: #10B981;
+      color: #02180C;
+      font: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: #34D399; }
+    button:focus-visible { outline: 2px solid #0EA5E9; outline-offset: 3px; }
+    .hint { margin: 16px 0 0; font-size: 13px; color: #8494AB; }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="logo" src="/icons/icon-192.png" alt="" width="64" height="64" />
+    <h1>Sem conexão</h1>
+    <p>Não conseguimos falar com o servidor agora. Confira o Wi-Fi ou os dados móveis e tente de novo.</p>
+    <button type="button" id="retry">Tentar de novo</button>
+    <p class="hint">Assim que a internet voltar, o GFB Growth OS abre sozinho.</p>
+  </main>
+  <script src="/offline.js"></script>
+</body>
+</html>

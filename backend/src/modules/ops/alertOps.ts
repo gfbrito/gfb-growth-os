@@ -10,6 +10,7 @@
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { pushTokenInvalid } from "../push/push.events.js";
 import { getMailer, loadOrgChannels, mailFrom, normalizePhone, sendEvoGoText, smtpReady, splitList, waPace, whatsappReady } from "../notifications/leadNotify.js";
 
 export const ALERT_DEDUP_MS = 6 * 3600_000;
@@ -114,9 +115,11 @@ export async function alertOps(key: string, message: string): Promise<void> {
   }
 }
 
-/** Token da Meta marcado inválido (tráfego ou orgânico): uma chave por cliente, nos dois módulos. */
+/** Token da Meta marcado inválido (tráfego ou orgânico): uma chave por cliente, nos dois módulos. Também vira push (alerta_conta). */
 export async function alertMetaTokenInvalid(clientId: string, origem: "tráfego" | "orgânico"): Promise<void> {
   try {
+    // Push para a equipe que acessa o cliente (preferência alerta_conta; 1x a cada 24 h por cliente)
+    pushTokenInvalid(clientId, origem);
     if (process.env.NODE_ENV === "test") return;
     const c = await prisma.client.findUnique({ where: { id: clientId }, select: { name: true, tradeName: true } }).catch(() => null);
     const nome = c?.tradeName || c?.name || clientId;

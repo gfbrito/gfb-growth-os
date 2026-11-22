@@ -10,6 +10,7 @@ export function AutomationDetailModal({ automations, clientName, isAttendant }: 
   if (!selectedAutomation) return null;
   return (
     <div
+      className="gfb-safe-overlay gfb-safe-overlay--20"
       style={{
         position: 'fixed',
         inset: 0,

@@ -31,6 +31,9 @@ export interface RoutineTemplate {
   priority: TaskPriority;
   visibility: TaskVisibility;
   frequency: RecurrenceFrequency;
+  /** Semanal/quinzenal: dias da semana (0=Dom … 6=Sáb); cada dia vira uma série. */
+  weekdays?: number[];
+  /** Legado (= weekdays[0]). */
   weekday?: number;
   dayOfMonth?: number;
   defaultChecklists?: string[];
@@ -54,6 +57,23 @@ export interface ClientRoutineSubscription {
   enabled: boolean;
   assignedUserId?: string | null;
   seriesIds?: string[];
+  /** Ajuste de dias deste cliente por modelo (ausente = padrão do modelo). */
+  scheduleOverrides?: RoutineScheduleOverrides | null;
+}
+
+export interface RoutineScheduleOverride {
+  weekdays?: number[];
+  dayOfMonth?: number;
+}
+export type RoutineScheduleOverrides = Record<string, RoutineScheduleOverride>;
+
+/** Prévia de reconciliação devolvida com ?dryRun=1 (nada é gravado). */
+export interface RoutineReconcilePreview {
+  createdCount: number;
+  endedCount: number;
+  removedTaskCount: number;
+  keptStartedCount: number;
+  subscriptionCount: number;
 }
 
 export interface TaskChecklistItem {

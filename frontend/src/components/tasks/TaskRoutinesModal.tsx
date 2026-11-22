@@ -22,6 +22,8 @@ import {
   type TaskPriority,
   type TaskRecurrenceFrequency,
   type AssignableUser,
+  type RoutineScheduleOverride,
+  type RoutineScheduleOverrides,
   AREA_CONFIG,
   PRIORITY_CONFIG,
 } from './taskTypes';
@@ -35,7 +37,15 @@ import {
   fetchAgencyRoutines,
   setAgencyRoutine,
   fetchAssignableUsers,
+  previewTaskRoutineUpdate,
+  previewRoutineSubscription,
 } from './taskApi';
+import {
+  WeekdayChips,
+  templateWeekdays,
+  describeRoutineSchedule,
+  describeReconcilePreview,
+} from './WeekdayChips';
 import { toast } from '../ui/Toast';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../organic/ui/Modal';
@@ -57,8 +67,33 @@ function sanitizeTemplates(templates: TaskRoutineTemplate[], checklistDrafts: Re
             .map((line) => line.trim())
             .filter(Boolean)
         : tpl.defaultChecklists || [];
-    return { ...rest, descriptionMarkdown: tpl.descriptionMarkdown || '', defaultChecklists };
+    // Semanal/quinzenal: vários dias (weekday legado = primeiro dia); mensal: só dia do mês
+    const schedule =
+      rest.frequency === 'MONTHLY'
+        ? { weekdays: undefined, weekday: undefined }
+        : (() => {
+            const weekdays = templateWeekdays(rest);
+            return { weekdays, weekday: weekdays[0] };
+          })();
+    return { ...rest, ...schedule, descriptionMarkdown: tpl.descriptionMarkdown || '', defaultChecklists };
   });
+}
+
+/** Ajuste de um cliente só com o que difere do padrão do modelo (vazio = padrão). */
+function cleanOverrides(draft: RoutineScheduleOverrides, templates: TaskRoutineTemplate[]): RoutineScheduleOverrides | null {
+  const out: RoutineScheduleOverrides = {};
+  for (const tpl of templates) {
+    const ov = draft[tpl.id];
+    if (!ov) continue;
+    if (tpl.frequency === 'MONTHLY') {
+      if (ov.dayOfMonth && ov.dayOfMonth !== (tpl.dayOfMonth || 1)) out[tpl.id] = { dayOfMonth: ov.dayOfMonth };
+    } else if (ov.weekdays && ov.weekdays.length > 0) {
+      const def = templateWeekdays(tpl).join(',');
+      const mine = templateWeekdays({ weekdays: ov.weekdays }).join(',');
+      if (mine !== def) out[tpl.id] = { weekdays: templateWeekdays({ weekdays: ov.weekdays }) };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 interface TaskRoutinesModalProps {
@@ -108,6 +143,12 @@ export function TaskRoutinesModal({
 
   // Feedback banner
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [savingRoutine, setSavingRoutine] = useState(false);
+
+  // "Ajustar dias para este cliente": rotina aberta e rascunho dos dias por modelo
+  const [adjustingRoutineId, setAdjustingRoutineId] = useState<string | null>(null);
+  const [overrideDraft, setOverrideDraft] = useState<RoutineScheduleOverrides>({});
+  const [savingOverrides, setSavingOverrides] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -129,6 +170,11 @@ export function TaskRoutinesModal({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, currentClientId, allowAgencyTarget, clients.length]);
+
+  // Trocar de cliente fecha o ajuste de dias aberto (o rascunho era do cliente anterior)
+  useEffect(() => {
+    setAdjustingRoutineId(null);
+  }, [selectedClientId]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'client_activation' && selectedClientId) {
@@ -183,7 +229,8 @@ export function TaskRoutinesModal({
         priority: 'NORMAL',
         visibility: 'INTERNAL',
         frequency: 'WEEKLY',
-        weekday: 1, // Segunda
+        weekdays: [1], // Segunda
+        weekday: 1,
         defaultChecklists: ['Verificar métricas do dia anterior'],
       },
     ]);
@@ -196,7 +243,13 @@ export function TaskRoutinesModal({
     setRoutineFormName(rtn.name);
     setRoutineFormDesc(rtn.description || '');
     // Garante id em cada modelo (o rascunho do checklist é indexado por id)
-    setRoutineTemplates((rtn.templates || []).map((t, i) => (t.id ? t : { ...t, id: `tpl_${Date.now()}_${i}` })));
+    // (modelos antigos só têm weekday: vira weekdays de um dia)
+    setRoutineTemplates(
+      (rtn.templates || []).map((t, i) => {
+        const withId = t.id ? t : { ...t, id: `tpl_${Date.now()}_${i}` };
+        return withId.frequency === 'MONTHLY' ? withId : { ...withId, weekdays: templateWeekdays(withId) };
+      })
+    );
     setChecklistDrafts({});
     setIsEditingRoutine(true);
   };
@@ -230,17 +283,26 @@ export function TaskRoutinesModal({
     }
 
     const templates = sanitizeTemplates(routineTemplates, checklistDrafts);
+    setSavingRoutine(true);
     try {
       if (routineFormId) {
-        await updateTaskRoutine(
-          routineFormId,
-          {
-            name: routineFormName.trim(),
-            description: routineFormDesc.trim(),
-            templates,
-          },
-          viewerRole
-        );
+        const body = { name: routineFormName.trim(), description: routineFormDesc.trim(), templates };
+        // Mudou dia/frequência de um modelo? Mostra antes quantas tarefas cria/encerra nos clientes ativos
+        const preview = await previewTaskRoutineUpdate(routineFormId, body, viewerRole);
+        if (preview.createdCount > 0 || preview.endedCount > 0) {
+          const ok = await confirmDialog({
+            title: 'Aplicar os novos dias nos clientes ativos?',
+            message: describeReconcilePreview(preview),
+            confirmLabel: 'Salvar e aplicar',
+            tone: preview.endedCount > 0 ? 'danger' : 'default',
+          });
+          if (!ok) return;
+        }
+        await updateTaskRoutine(routineFormId, body, viewerRole);
+        if (preview.createdCount > 0 || preview.endedCount > 0) {
+          setBannerMessage(`Rotina salva: ${preview.createdCount} tarefa(s) criada(s), ${preview.endedCount} encerrada(s).`);
+          setTimeout(() => setBannerMessage(null), 5000);
+        }
       } else {
         await createTaskRoutine(
           {
@@ -256,6 +318,65 @@ export function TaskRoutinesModal({
       if (onRoutinesChanged) onRoutinesChanged();
     } catch (err: any) {
       toast.error(err.message || 'Erro ao salvar rotina');
+    } finally {
+      setSavingRoutine(false);
+    }
+  };
+
+  // Abre/fecha o ajuste de dias de um cliente para uma rotina ativa
+  const handleOpenAdjust = (routineId: string, current?: RoutineScheduleOverrides | null) => {
+    if (adjustingRoutineId === routineId) {
+      setAdjustingRoutineId(null);
+      return;
+    }
+    setOverrideDraft({ ...(current || {}) });
+    setAdjustingRoutineId(routineId);
+  };
+
+  const updateOverrideDraft = (templateId: string, ov: RoutineScheduleOverride | null) => {
+    setOverrideDraft((prev) => {
+      const next = { ...prev };
+      if (ov) next[templateId] = ov;
+      else delete next[templateId];
+      return next;
+    });
+  };
+
+  const handleSaveOverrides = async (rtn: TaskRoutine) => {
+    if (!selectedClientId) return;
+    const scheduleOverrides = cleanOverrides(overrideDraft, rtn.templates || []);
+    const payload = { enabled: true, scheduleOverrides };
+    setSavingOverrides(true);
+    try {
+      const preview = await previewRoutineSubscription(selectedClientId, rtn.id, payload, viewerRole);
+      if (preview.createdCount > 0 || preview.endedCount > 0) {
+        const ok = await confirmDialog({
+          title: 'Aplicar os novos dias?',
+          message: describeReconcilePreview(preview),
+          confirmLabel: 'Aplicar',
+          tone: preview.endedCount > 0 ? 'danger' : 'default',
+        });
+        if (!ok) return;
+      }
+      const res =
+        selectedClientId === AGENCY_TARGET
+          ? await setAgencyRoutine(rtn.id, payload, viewerRole)
+          : await setClientRoutine(selectedClientId, rtn.id, payload, viewerRole);
+      const created = res.createdCount ?? 0;
+      const ended = res.endedCount ?? 0;
+      setBannerMessage(
+        created > 0 || ended > 0
+          ? `Dias atualizados: ${created} tarefa(s) criada(s), ${ended} encerrada(s).`
+          : 'Dias salvos — nenhuma tarefa precisou mudar.'
+      );
+      setTimeout(() => setBannerMessage(null), 5000);
+      setAdjustingRoutineId(null);
+      await loadClientSubscriptions(selectedClientId);
+      if (onRoutinesChanged) onRoutinesChanged();
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao ajustar os dias');
+    } finally {
+      setSavingOverrides(false);
     }
   };
 
@@ -271,7 +392,8 @@ export function TaskRoutinesModal({
         priority: 'NORMAL',
         visibility: 'INTERNAL',
         frequency: 'WEEKLY',
-        weekday: 5, // Sexta
+        weekdays: [5], // Sexta
+        weekday: 5,
         defaultChecklists: [],
       },
     ]);
@@ -329,16 +451,6 @@ export function TaskRoutinesModal({
       setTogglingRoutineId(null);
     }
   };
-
-  const weekdays = [
-    { val: 0, label: 'Domingo' },
-    { val: 1, label: 'Segunda-feira' },
-    { val: 2, label: 'Terça-feira' },
-    { val: 3, label: 'Quarta-feira' },
-    { val: 4, label: 'Quinta-feira' },
-    { val: 5, label: 'Sexta-feira' },
-    { val: 6, label: 'Sábado' },
-  ];
 
   return (
     <Modal open={isOpen} onClose={onClose} title="Rotinas por Serviço" description="Pacotes de tarefas recorrentes padronizadas para clientes" size="xl">
@@ -490,12 +602,7 @@ export function TaskRoutinesModal({
                               {rtn.templates?.map((tpl) => {
                                 const areaInfo = AREA_CONFIG[tpl.area];
                                 const prioInfo = PRIORITY_CONFIG[tpl.priority];
-                                const scheduleText =
-                                  tpl.frequency === 'WEEKLY'
-                                    ? `Semanal (${weekdays.find((w) => w.val === tpl.weekday)?.label || 'Segunda'})`
-                                    : tpl.frequency === 'BIWEEKLY'
-                                    ? `A cada 15 dias (${weekdays.find((w) => w.val === tpl.weekday)?.label || 'Sexta'})`
-                                    : `Mensal (Dia ${tpl.dayOfMonth || 1})`;
+                                const scheduleText = describeRoutineSchedule(tpl.frequency, templateWeekdays(tpl), tpl.dayOfMonth);
 
                                 return (
                                   <div
@@ -580,7 +687,7 @@ export function TaskRoutinesModal({
                     </Button>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
+                  <div className="rtn-grid-2">
                     <Field label="Nome da Rotina *">
                       <input id="taskroutin-1"
                         type="text"
@@ -649,7 +756,7 @@ export function TaskRoutinesModal({
                             )}
                           </div>
 
-                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 'var(--space-2)' }}>
+                          <div className="rtn-grid-3">
                             <Field label="Título da Tarefa">
                               <input id="taskroutin-3"
                                 type="text"
@@ -691,15 +798,17 @@ export function TaskRoutinesModal({
                           </div>
 
                           {/* Recurrence frequency & day */}
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-2)' }}>
+                          <div className="rtn-grid-sched">
                             <Field label="Frequência">
                               <select id="taskroutin-6"
                                 value={tpl.frequency}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const frequency = e.target.value as TaskRecurrenceFrequency;
                                   handleUpdateTemplate(idx, {
-                                    frequency: e.target.value as TaskRecurrenceFrequency,
-                                  })
-                                }
+                                    frequency,
+                                    ...(frequency !== 'MONTHLY' ? { weekdays: templateWeekdays(tpl) } : {}),
+                                  });
+                                }}
                                 className="gfb-input"
                               >
                                 <option value="WEEKLY">Toda semana</option>
@@ -709,19 +818,19 @@ export function TaskRoutinesModal({
                             </Field>
 
                             {tpl.frequency !== 'MONTHLY' ? (
-                              <Field label="Dia da Semana">
-                                <select id="taskroutin-7"
-                                  value={tpl.weekday !== undefined ? tpl.weekday : 1}
-                                  onChange={(e) => handleUpdateTemplate(idx, { weekday: Number(e.target.value) })}
-                                  className="gfb-input"
-                                >
-                                  {weekdays.map((w) => (
-                                    <option key={w.val} value={w.val}>
-                                      {w.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </Field>
+                              <div className="gfb-field">
+                                <span className="gfb-field__label">
+                                  Dias da Semana
+                                </span>
+                                <WeekdayChips
+                                  label={`Dias da semana do modelo ${idx + 1}`}
+                                  value={templateWeekdays(tpl)}
+                                  onChange={(days) => handleUpdateTemplate(idx, { weekdays: days, weekday: days[0] })}
+                                />
+                                <div className="wd-summary" aria-live="polite">
+                                  {describeRoutineSchedule(tpl.frequency, templateWeekdays(tpl))}
+                                </div>
+                              </div>
                             ) : (
                               <Field label="Dia do Mês (1-31)">
                                 <input id="taskroutin-8"
@@ -790,7 +899,7 @@ export function TaskRoutinesModal({
                     >
                       Cancelar
                     </Button>
-                    <Button type="submit" variant="primary">
+                    <Button type="submit" variant="primary" loading={savingRoutine} disabled={savingRoutine}>
                       Salvar Rotina
                     </Button>
                   </div>
@@ -913,16 +1022,28 @@ export function TaskRoutinesModal({
                         )}
                         <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: '6px' }}>
                           {rtn.templates?.length || 0} tarefas-modelo incluídas
+                          {isEnabled && sub?.scheduleOverrides && Object.keys(sub.scheduleOverrides).length > 0 && (
+                            <span style={{ color: '#FBBF24', fontWeight: 600 }}> · dias ajustados para este cliente</span>
+                          )}
                         </div>
                       </div>
 
                       {/* Controls */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                         {isEnabled ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
                               Responsável: <strong>{assignableUsers.find((u) => u.id === sub?.assignedUserId)?.name || 'Sem responsável'}</strong>
                             </span>
+                            <Button
+                              onClick={() => handleOpenAdjust(rtn.id, sub?.scheduleOverrides)}
+                              aria-expanded={adjustingRoutineId === rtn.id}
+                              disabled={subscriptionsLoading || Boolean(subscriptionsError) || !(rtn.templates?.length)}
+                              style={{ display: 'flex' }}
+                            >
+                              <Calendar size={14} />
+                              <span>Ajustar dias para este cliente</span>
+                            </Button>
                             <Button variant="danger"
                               onClick={() => handleToggleClientRoutine(rtn.id, true)}
                               disabled={togglingRoutineId === rtn.id || subscriptionsLoading || Boolean(subscriptionsError)}
@@ -963,6 +1084,86 @@ export function TaskRoutinesModal({
                           </div>
                         )}
                       </div>
+
+                      {isEnabled && adjustingRoutineId === rtn.id && (
+                        <div className="rtn-adjust">
+                          <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                            Dias só para {selectedClientId === AGENCY_TARGET ? 'a agência' : 'este cliente'}. Os outros clientes continuam no padrão do modelo.
+                          </div>
+                          {(rtn.templates || []).map((tpl) => {
+                            const ov = overrideDraft[tpl.id];
+                            const isMonthly = tpl.frequency === 'MONTHLY';
+                            const defaultDays = templateWeekdays(tpl);
+                            const days = !isMonthly && ov?.weekdays?.length ? templateWeekdays({ weekdays: ov.weekdays }) : defaultDays;
+                            const dom = isMonthly ? ov?.dayOfMonth || tpl.dayOfMonth || 1 : undefined;
+                            const custom = isMonthly
+                              ? dom !== (tpl.dayOfMonth || 1)
+                              : days.join(',') !== defaultDays.join(',');
+                            return (
+                              <div key={tpl.id} className="rtn-adjust__row">
+                                <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                                  <div className="rtn-adjust__title">{tpl.title}</div>
+                                  <div className={`rtn-adjust__meta${custom ? ' is-custom' : ''}`}>
+                                    {describeRoutineSchedule(tpl.frequency, days, dom)}
+                                    {custom
+                                      ? ` · padrão: ${describeRoutineSchedule(tpl.frequency, defaultDays, tpl.dayOfMonth || 1)}`
+                                      : ' · padrão do modelo'}
+                                  </div>
+                                </div>
+                                <div className="rtn-adjust__controls">
+                                  {isMonthly ? (
+                                    <label style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                      <span>Dia do mês</span>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={31}
+                                        value={dom}
+                                        onChange={(e) =>
+                                          updateOverrideDraft(tpl.id, {
+                                            dayOfMonth: Math.max(1, Math.min(31, Number(e.target.value) || 1)),
+                                          })
+                                        }
+                                        className="gfb-input"
+                                        style={{ width: '80px' }}
+                                      />
+                                    </label>
+                                  ) : (
+                                    <WeekdayChips
+                                      size="sm"
+                                      label={`Dias de ${tpl.title} para este cliente`}
+                                      value={days}
+                                      onChange={(next) => updateOverrideDraft(tpl.id, { weekdays: next })}
+                                    />
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="rtn-linkbtn"
+                                    disabled={!custom}
+                                    onClick={() => updateOverrideDraft(tpl.id, null)}
+                                  >
+                                    Usar padrão
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <div className="rtn-adjust__actions">
+                            <Button type="button" onClick={() => setAdjustingRoutineId(null)} disabled={savingOverrides}>
+                              Cancelar
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="primary"
+                              loading={savingOverrides}
+                              disabled={savingOverrides}
+                              onClick={() => handleSaveOverrides(rtn)}
+                            >
+                              Salvar dias
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

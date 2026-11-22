@@ -69,16 +69,20 @@ function normalizeAccounts(client: any): AdAccount[] {
   return out;
 }
 
-export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTabs = null }: {
+export function TrafficPanel({ client, userRole = 'CLIENT_ATTENDANT', allowedTabs = null, initialTab }: {
   client: any;
   userRole?: UserRole;
   /** Abas liberadas para o usuário neste cliente (null = todas). */
   allowedTabs?: readonly TrafficTabKey[] | null;
+  /** Aba ao abrir (link de notificação, ex.: "leads"). Aba inválida ou não liberada cai na primeira liberada. */
+  initialTab?: string | null;
 }) {
   const accounts = useMemo(() => normalizeAccounts(client), [client?.selectedAdAccounts, client?.selectedAdAccountIds]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<TrafficPeriodKey>(() => readStoredChoice('gfb:periodo:traffic', PERIOD_KEYS, '30d'));
-  const [activeTab, setActiveTab] = useState<TrafficTabKey>('visao_geral');
+  const [activeTab, setActiveTab] = useState<TrafficTabKey>(() =>
+    ALL_TABS.some((t) => t.key === initialTab) ? (initialTab as TrafficTabKey) : 'visao_geral',
+  );
 
   // Always derived from the current client's accounts: a stale choice from another client falls back to the first one.
   const conta = useMemo(() => {

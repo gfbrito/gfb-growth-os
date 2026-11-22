@@ -438,7 +438,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
           role={toast.tone === 'error' ? 'alert' : 'status'}
           style={{
             position: 'fixed',
-            top: '16px',
+            top: 'calc(16px + env(safe-area-inset-top))',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 10050,
@@ -550,7 +550,7 @@ export function TaskBoard({ scope, viewerRole = 'MASTER_AGENCY', canManageRoutin
       </div>
 
       {/* KPI Counters Bar (spec 8.4: Clicar num contador aplica o filtro correspondente) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
+      <div className="task-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
         <div tabIndex={0} onKeyDown={activateOnKey} role="button"
           onClick={() => {
             setFilterStatus('ALL');

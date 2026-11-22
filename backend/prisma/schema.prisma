@@ -59,6 +59,8 @@ model User {
   memberships    OrganizationMember[]
   clientAccesses ClientMember[]
   assignedTasks  Task[]               @relation("TaskAssignee")
+  pushSubscriptions PushSubscription[]
+  pushPreference    PushPreference?
 
   @@map("users")
 }
@@ -252,6 +254,7 @@ model Client {
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members      ClientMember[]
   pixels       ClientPixel[]
+  pushRules    PushRule[]
   leads        Lead[]
   orders       Order[]
   reportConfig ClientReportConfig?
@@ -361,6 +364,8 @@ model ClientRoutineSubscription {
   enabled        Boolean  @default(true)
   assignedUserId String?  @map("assigned_user_id")
   seriesIds      String[] @default([]) @map("series_ids")
+  /// { [templateId]: { weekdays?: number[], dayOfMonth?: number } } — null = dias padrão dos modelos
+  scheduleOverrides Json? @map("schedule_overrides")
 
   @@id([clientId, routineId])
   @@map("client_routine_subscriptions")
@@ -1820,4 +1825,113 @@ model ReportTemplate {
 
   @@index([organizationId, nome])
   @@map("report_templates")
+}
+
+/// Aparelho inscrito no Web Push (PWA no iPhone/Android/desktop). Um por endpoint do serviço de push.
+model PushSubscription {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  organizationId String?   @map("organization_id")
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  userAgent      String?   @map("user_agent")
+  deviceLabel    String?   @map("device_label")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSuccessAt  DateTime? @map("last_success_at") @db.Timestamptz(3)
+  /// até 300 caracteres
+  lastError      String?   @map("last_error")
+  /// falhas seguidas (não 404/410); na 5ª a inscrição é apagada
+  failures       Int       @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([organizationId])
+  @@map("push_subscriptions")
+}
+
+/// Preferências de notificação push do usuário. Sem linha = tudo ligado, todos os clientes.
+model PushPreference {
+  userId    String   @id @map("user_id")
+  /// { lead_novo, alerta_conta, metrica_ruim, tarefa_atribuida }: boolean (ausente = ligado)
+  events    Json     @default("{}")
+  /// Array<string> de ids de cliente, ou null = todos os clientes que o usuário acessa
+  clientIds Json?    @map("client_ids")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("push_preferences")
+}
+
+/// Trava de deduplicação dos pushes de evento (ex.: alerta de conta 1x/24 h por cliente, métrica ruim 1x/dia).
+model PushDedupe {
+  key    String   @id
+  sentAt DateTime @map("sent_at") @db.Timestamptz(3)
+
+  @@index([sentAt])
+  @@map("push_dedupe")
+}
+
+/// Mensagem push manual ou agendada da agência. status: agendada | enviando | enviada | cancelada | falhou.
+model PushCampaign {
+  id              String    @id @default(cuid())
+  organizationId  String    @map("organization_id")
+  createdBy       String?   @map("created_by")
+  /// até 60 caracteres
+  title           String
+  /// até 200 caracteres
+  body            String
+  /// caminho do app ("/...") ou https://
+  url             String    @default("/")
+  /// { tipo: equipe | clientes | todos | usuarios, clientIds?: string[] | null, userIds?: string[] }
+  audience        Json
+  /// null = enviar agora
+  sendAt          DateTime? @map("send_at") @db.Timestamptz(3)
+  status          String    @default("agendada")
+  sentCount       Int       @default(0) @map("sent_count")
+  failedCount     Int       @default(0) @map("failed_count")
+  recipientsCount Int       @default(0) @map("recipients_count")
+  error           String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(3)
+  sentAt          DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@index([status, sendAt])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("push_campaigns")
+}
+
+/// Regra de alerta personalizada: métrica do cliente comparada a um limite, avaliada a cada 30 min.
+model PushRule {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  createdBy      String?   @map("created_by")
+  clientId       String    @map("client_id")
+  name           String
+  /// custo_resultado | gasto_dia | sem_leads_horas | roas | resultados_dia | seguidores_semana
+  metric         String
+  /// > | < | >= | <=
+  operator       String
+  threshold      Float
+  /// ontem | 7d (custo_resultado); null nas demais
+  window         String?
+  enabled        Boolean   @default(true)
+  /// mesmo formato do público das mensagens; null = só quem criou
+  recipients     Json?
+  cooldownHours  Int       @default(24) @map("cooldown_hours")
+  lastFiredAt    DateTime? @map("last_fired_at") @db.Timestamptz(3)
+  lastValue      Float?    @map("last_value")
+  lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([clientId])
+  @@index([enabled])
+  @@map("push_rules")
 }

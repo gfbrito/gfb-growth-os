@@ -10,7 +10,7 @@
  * Campos cifrados:
  *   Client.metaToken · Client.salesWebhookSecret · Client.kiwifyWebhookToken · Client.hotmartHottok ·
  *   Client.eduzzWebhookKey · ClientPixel.capiToken · LaunchWebhook.secret
- *   AppSetting.value → propriedades "token" (EvoGo) e "pass" (SMTP) do objeto
+ *   AppSetting.value → propriedades "token" (EvoGo), "pass" (SMTP) e "privateKey" (VAPID do Web Push) do objeto
  *
  * Limites conhecidos:
  * - Escrita aninhada vinda de OUTRO modelo (ex.: organization.create({ data: { clients: { create: ... } } }))
@@ -31,7 +31,7 @@ export const SECRET_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 
 /** Colunas Json com propriedades secretas, por modelo. */
 export const SECRET_JSON_PROPS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  AppSetting: { value: ["token", "pass"] },
+  AppSetting: { value: ["token", "pass", "privateKey"] },
 };
 
 const WRITE_OPS = new Set(["create", "update", "upsert", "createMany", "createManyAndReturn", "updateMany", "updateManyAndReturn"]);

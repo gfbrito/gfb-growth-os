@@ -1,0 +1,192 @@
+/* PWA: tela de Notificações, guia de instalação, faixa "Instale o app" e aviso de versão nova. Prefixo pwa-. */
+
+.pwa-screen {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.pwa-screen__head { display: flex; align-items: flex-start; gap: var(--space-3); }
+.pwa-screen__title { margin: 0 0 4px; font-size: var(--fs-xl); font-weight: 800; color: var(--white); letter-spacing: -0.01em; }
+
+.pwa-muted { margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--text-muted); }
+.pwa-dim { color: var(--text-dim); font-weight: 500; }
+.pwa-lead { margin: 0; font-size: var(--fs-base); line-height: 1.5; color: var(--text-main); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pwa-ok { color: var(--accent-green); }
+
+.pwa-card { padding: 18px 20px; display: flex; flex-direction: column; gap: var(--space-3); }
+.pwa-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.pwa-card__title { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-lg); font-weight: 700; color: var(--white); flex-wrap: wrap; }
+
+.pwa-pill {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.pwa-pill.is-on { color: var(--accent-green); background: var(--accent-green-bg); border-color: var(--accent-green-border); }
+.pwa-pill.is-off { color: var(--accent-amber); background: var(--accent-amber-bg); border-color: var(--accent-amber-border); }
+.pwa-pill.is-bad { color: #FDA4AF; background: var(--accent-rose-bg); border-color: var(--accent-rose-border); }
+
+.pwa-install { display: flex; flex-direction: column; gap: var(--space-3); }
+.pwa-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pwa-big { min-height: 52px; font-size: var(--fs-base); padding: 12px 20px; justify-content: center; }
+
+.pwa-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-amber-border);
+  background: var(--accent-amber-bg);
+  color: var(--text-main);
+}
+.pwa-note > svg { color: var(--accent-amber); flex: 0 0 auto; margin-top: 2px; }
+.pwa-note p { margin: 0; flex: 1 1 220px; font-size: var(--fs-md); line-height: 1.5; }
+
+.pwa-save { font-size: var(--fs-sm); color: var(--text-dim); min-height: 1em; }
+
+/* Interruptores dos avisos */
+.pwa-toggles, .pwa-devices, .pwa-client-list { list-style: none; margin: 0; padding: 0; }
+.pwa-toggles { display: flex; flex-direction: column; }
+.pwa-toggles li + li { border-top: 1px solid var(--border-subtle); }
+.pwa-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 12px 0; cursor: pointer; }
+.pwa-toggle__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pwa-toggle__title { font-size: var(--fs-base); font-weight: 600; color: var(--text-main); }
+.pwa-toggle__desc { font-size: var(--fs-md); color: var(--text-muted); line-height: 1.45; }
+
+.pwa-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 46px;
+  height: 28px;
+  margin: 0;
+  border-radius: 999px;
+  background: #334155;
+  border: 1px solid var(--border-default);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.pwa-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #F8FAFC;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+.pwa-switch:checked { background: var(--accent-green); border-color: var(--accent-green-dark); }
+.pwa-switch:checked::after { transform: translateX(18px); }
+.pwa-switch:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+
+/* Filtro de clientes */
+.pwa-radios { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pwa-radio, .pwa-check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: var(--fs-base); color: var(--text-main); cursor: pointer; }
+.pwa-radio input, .pwa-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-green); flex: 0 0 auto; }
+.pwa-clients { display: flex; flex-direction: column; gap: var(--space-2); }
+.pwa-client-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 0 var(--space-3);
+  max-height: 340px;
+  overflow: auto;
+  padding: 4px 2px;
+}
+
+/* Aparelhos */
+.pwa-devices { display: flex; flex-direction: column; gap: var(--space-2); }
+.pwa-device { display: flex; align-items: center; gap: var(--space-3); padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-subtle); border: 1px solid var(--border-subtle); }
+.pwa-device__icon { flex: 0 0 auto; width: 36px; height: 36px; border-radius: var(--radius-md); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-cyan-bg); color: var(--accent-cyan); }
+.pwa-device__body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.pwa-device__remove { flex: 0 0 auto; color: var(--text-muted); }
+.pwa-device__remove:hover:not(:disabled) { color: #FDA4AF; }
+.pwa-device__name { font-weight: 600; color: var(--text-main); font-size: var(--fs-base); }
+.pwa-device__meta { font-size: var(--fs-sm); color: var(--text-muted); }
+
+/* Guia de instalação */
+.pwa-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.pwa-step { display: flex; align-items: flex-start; gap: var(--space-3); }
+.pwa-step__icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  color: #60A5FA;
+}
+.pwa-step__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 2px; }
+.pwa-step__title { font-size: var(--fs-base); font-weight: 700; color: var(--text-main); }
+.pwa-step__num { color: var(--accent-green); }
+.pwa-step__text { font-size: var(--fs-md); line-height: 1.45; color: var(--text-muted); }
+
+/* Faixa "Instale o app" (celular) */
+.pwa-banner {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-highlight);
+  box-shadow: var(--shadow-lg);
+}
+.pwa-banner__logo { flex: 0 0 auto; border-radius: 9px; }
+.pwa-banner__text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.35; }
+.pwa-banner__text strong { color: var(--text-main); font-size: var(--fs-md); }
+.pwa-banner__cta { flex: 0 0 auto; white-space: nowrap; }
+.pwa-banner__close { width: 36px; height: 36px; }
+
+/* Aviso "Nova versão disponível" */
+.pwa-update {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(12px + env(safe-area-inset-top));
+  z-index: 3100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 8px 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--accent-green-border);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-main);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.pwa-update__icon { color: var(--accent-green); flex: 0 0 auto; }
+.pwa-update__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 480px) {
+  .pwa-card { padding: 16px 14px; }
+  .pwa-big { width: 100%; }
+  .pwa-actions > * { flex: 1 1 auto; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pwa-switch, .pwa-switch::after { transition: none; }
+}
+.pwa-banner-spacer { height: calc(96px + env(safe-area-inset-bottom)); flex: 0 0 auto; }

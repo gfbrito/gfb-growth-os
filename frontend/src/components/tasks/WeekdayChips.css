@@ -1,0 +1,152 @@
+/* Seletor de dias da semana das rotinas (D S T Q Q S S) */
+.wd-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  min-width: 0;
+}
+.wd-chip {
+  flex: 1 1 0;
+  min-width: 28px;
+  max-width: 44px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: var(--fs-md);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.wd-chip:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.5);
+  color: var(--white);
+}
+.wd-chip:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.wd-chip:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+.wd-chip.is-on {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: #0b1220;
+}
+.wd-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.wd-chips--sm .wd-chip {
+  height: 32px;
+  min-width: 28px;
+  font-size: var(--fs-sm);
+}
+@media (max-width: 480px) {
+  .wd-chips {
+    gap: 4px;
+  }
+}
+.wd-summary {
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  color: var(--accent-blue);
+  font-weight: 600;
+}
+
+/* Grades do editor de rotina: quebram no celular */
+.rtn-grid-3 {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: var(--space-2);
+}
+.rtn-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.rtn-grid-sched {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) minmax(150px, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .rtn-grid-3,
+  .rtn-grid-2,
+  .rtn-grid-sched {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Ajuste de dias por cliente */
+.rtn-adjust {
+  width: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.rtn-adjust__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+.rtn-adjust__title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--white);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rtn-adjust__meta {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.rtn-adjust__meta.is-custom {
+  color: #fbbf24;
+}
+.rtn-adjust__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.rtn-adjust__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.rtn-linkbtn {
+  background: none;
+  border: none;
+  color: var(--accent-blue);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 2px;
+}
+.rtn-linkbtn:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+@media (max-width: 480px) {
+  .rtn-adjust__controls {
+    width: 100%;
+  }
+  .rtn-adjust__controls .wd-chips {
+    flex: 1 1 100%;
+  }
+}

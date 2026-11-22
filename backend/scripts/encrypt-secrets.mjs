@@ -4,7 +4,7 @@
  *
  * Campos: clients.meta_token · clients.sales_webhook_secret · clients.kiwify_webhook_token ·
  *         clients.hotmart_hottok · clients.eduzz_webhook_key · client_pixels.capi_token · launch_webhooks.secret ·
- *         app_settings.value → "token" (EvoGo) e "pass" (SMTP)
+ *         app_settings.value → "token" (EvoGo), "pass" (SMTP) e "privateKey" (VAPID do Web Push)
  *
  * Uso (dentro do container do backend, com APP_ENCRYPTION_KEY definida):
  *   node scripts/encrypt-secrets.mjs --dry-run   # só conta
@@ -22,7 +22,7 @@ const { encryptSecret, decryptSecret, isEncrypted, encryptionKey } = crypto;
 
 const DRY = process.argv.includes("--dry-run");
 const VERIFY = process.argv.includes("--verify");
-const JSON_PROPS = ["token", "pass"];
+const JSON_PROPS = ["token", "pass", "privateKey"];
 
 const key = encryptionKey();
 if (!key) {

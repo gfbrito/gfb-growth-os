@@ -9,6 +9,7 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { adsGet, adsGetAll, adsInsightsAsync, pageGetAll, listManagedPages, lastUsage, AdsGraphError, redactToken } from "./traffic.graph.js";
 import { downloadThumb, thumbExists } from "./traffic.media.js";
+import { pushSyncError } from "../push/push.events.js";
 
 export type AdsJob = "estrutura" | "insights" | "criativos" | "conta" | "leads" | "backfill";
 
@@ -1087,12 +1088,16 @@ export function nextBackoff(failCount: number, now = Date.now()): string {
   return new Date(now + ms).toISOString();
 }
 
+/** Falhas seguidas do sync de uma conta que viram push alerta_conta (1x/24 h por cliente). */
+export const SYNC_FAILS_TO_PUSH = 3;
+
 async function recordOutcome(clientId: string, adAccountId: string, ok: boolean) {
   await patchState(clientId, adAccountId, (s) => {
     const { failCount, nextAttemptAt, ...rest } = s;
     void nextAttemptAt;
     if (ok) return rest;
     const n = (failCount ?? 0) + 1;
+    if (n === SYNC_FAILS_TO_PUSH) pushSyncError(clientId, "tráfego", `${n} tentativas seguidas falharam na conta ${adAccountId}.`);
     return { ...rest, failCount: n, nextAttemptAt: nextBackoff(n) };
   }).catch((err) => logger.warn({ err: errMsg(err) }, "Falha ao gravar backoff do sync"));
 }

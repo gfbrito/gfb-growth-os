@@ -53,6 +53,8 @@ export interface TaskRecurrence {
   weekday?: number; // 0 (Sun) - 6 (Sat)
   dayOfMonth?: number; // 1 - 31
   anchorDate: string; // "YYYY-MM-DD"
+  /** Séries de rotina: modelo de origem (reconciliação ao mudar os dias da rotina) */
+  templateId?: string;
 }
 
 export interface MockRoutineTemplate {
@@ -62,6 +64,9 @@ export interface MockRoutineTemplate {
   priority: TaskPriority;
   visibility: TaskVisibility;
   frequency: RecurrenceFrequency;
+  /** Semanal/quinzenal: dias da semana (0=Dom … 6=Sáb), cada um vira uma série. */
+  weekdays?: number[];
+  /** Legado (= weekdays[0]); modelos antigos só têm este campo. */
   weekday?: number;
   dayOfMonth?: number;
   defaultChecklists?: string[];
@@ -83,6 +88,8 @@ export interface MockClientRoutineSubscription {
   enabled: boolean;
   assignedUserId?: string;
   seriesIds: string[];
+  /** Ajuste de dias deste cliente por modelo: { [templateId]: { weekdays?, dayOfMonth? } } */
+  scheduleOverrides?: Record<string, { weekdays?: number[]; dayOfMonth?: number }> | null;
 }
 
 export interface MockTaskChecklistItem {

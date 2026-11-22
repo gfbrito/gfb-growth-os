@@ -21,6 +21,7 @@ export function LeadProfileDrawer({ profile, userRole, currentTab, onOpenChat, s
   if (!selectedLead) return null;
   return (
     <div
+      className="gfb-safe-overlay"
       style={{
         position: 'fixed',
         inset: 0,

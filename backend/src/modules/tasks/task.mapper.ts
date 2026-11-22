@@ -29,6 +29,7 @@ import {
   TASK_PRIORITIES,
   TASK_VISIBILITIES,
 } from "./task.validation.js";
+import { parseWeekdays, withWeekdays } from "./routineSchedule.js";
 
 /** Cliente Prisma "normal" ou o de uma transação interativa. */
 export type Db = PrismaClient | Prisma.TransactionClient;
@@ -146,9 +147,17 @@ export function normalizeTemplate(tpl: any, idx: number): MockRoutineTemplate {
     if (!(Number.isInteger(dm) && dm >= 1 && dm <= 31)) throw new TaskValidationError("Dia do mês do modelo inválido (1 a 31)");
     out.dayOfMonth = dm;
   } else {
-    const w = tpl?.weekday === undefined || tpl?.weekday === null || tpl?.weekday === "" ? 1 : Number(tpl.weekday);
-    if (!(Number.isInteger(w) && w >= 0 && w <= 6)) throw new TaskValidationError("Dia da semana do modelo inválido (0 a 6)");
-    out.weekday = w;
+    // Vários dias (weekdays) ou o campo legado weekday (um dia só)
+    let weekdays: number[];
+    if (tpl?.weekdays !== undefined && tpl?.weekdays !== null) {
+      weekdays = parseWeekdays(tpl.weekdays, `Dias da semana do modelo "${title}"`);
+    } else {
+      const w = tpl?.weekday === undefined || tpl?.weekday === null || tpl?.weekday === "" ? 1 : Number(tpl.weekday);
+      if (!(Number.isInteger(w) && w >= 0 && w <= 6)) throw new TaskValidationError("Dia da semana do modelo inválido (0 a 6)");
+      weekdays = [w];
+    }
+    out.weekdays = weekdays;
+    out.weekday = weekdays[0];
   }
   return out;
 }
@@ -158,7 +167,8 @@ export function toRoutine(row: TaskRoutineRow): MockTaskRoutine {
     id: row.id,
     name: row.name,
     description: row.description ?? "",
-    templates: fromJson<MockRoutineTemplate[]>(row.templates, []),
+    // Modelos antigos só têm weekday: devolve sempre com weekdays
+    templates: fromJson<MockRoutineTemplate[]>(row.templates, []).map(withWeekdays),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -171,6 +181,7 @@ export function toSubscription(row: SubscriptionRow): MockClientRoutineSubscript
     enabled: row.enabled,
     assignedUserId: row.assignedUserId ?? undefined,
     seriesIds: row.seriesIds,
+    scheduleOverrides: (row.scheduleOverrides as MockClientRoutineSubscription["scheduleOverrides"]) ?? null,
   };
 }
 

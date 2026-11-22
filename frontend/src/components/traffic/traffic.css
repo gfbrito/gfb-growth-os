@@ -144,7 +144,7 @@
 .organic .t-stage-money { display: flex; align-items: center; gap: 8px; }
 .organic .t-stage-money-cur { font-weight: 700; color: var(--o-text-2); min-width: 2.5em; }
 .organic .t-stage-err { margin: 4px 0 0; color: var(--o-neg); font-size: var(--o-fs-sm); }
-.organic .t-stage-toast { position: fixed; z-index: 1300; left: 50%; transform: translateX(-50%); bottom: 16px; width: min(calc(100% - 32px), 460px); display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--o-card); color: var(--o-text); border: 1px solid var(--accent-rose-border); border-left: 4px solid var(--o-neg); border-radius: var(--o-r-card); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: var(--o-fs-md); }
+.organic .t-stage-toast { position: fixed; z-index: 1300; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); width: min(calc(100% - 32px), 460px); display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--o-card); color: var(--o-text); border: 1px solid var(--accent-rose-border); border-left: 4px solid var(--o-neg); border-radius: var(--o-r-card); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: var(--o-fs-md); }
 
 /* lista / lote / alternância */
 .organic .t-lead-seg { display: inline-flex; border: 1px solid var(--o-border-strong); border-radius: var(--o-r-btn); overflow: hidden; }

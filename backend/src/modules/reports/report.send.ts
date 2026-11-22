@@ -21,6 +21,7 @@ import { logger } from "../../utils/logger.js";
 import { getMailer, loadOrgChannels, mailFrom, sendEvoGoText, smtpReady, waPace, whatsappReady } from "../notifications/leadNotify.js";
 import { addMonitorTask } from "../ops/monitor.js";
 import { alertOps } from "../ops/alertOps.js";
+import { pushReportReady } from "../push/push.events.js";
 import { brtDay } from "../dashboard/dashboard.metrics.js";
 import { buildReportData } from "./report.builder.js";
 import { configFromRow } from "./report.config.js";
@@ -220,6 +221,8 @@ export async function sendReport(
     }
   }
 
+  // Chegou a algum destino: avisa os usuários do cliente no app (relatorio_disponivel, 1x por mês)
+  if (enviados.length) pushReportReady(clientId, mes);
   if (!enviados.length) {
     await prisma.clientReportLink.update({ where: { id: link.row.id }, data: { revokedAt: new Date() } }).catch(() => undefined);
   }

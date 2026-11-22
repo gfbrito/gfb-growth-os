@@ -330,3 +330,7 @@ body.rb-redimensionando, body.rb-redimensionando * { cursor: ew-resize !importan
   .rb-block, .rb-resize::after { transition: none; }
 }
 .rb-rv-embed { max-width: none; margin: 0; }
+
+/* App instalado no iPhone: topo do construtor e da prévia abaixo da barra de status */
+.rb-top, .rb-preview__head { padding-top: calc(var(--space-3) + env(safe-area-inset-top)); }
+.rb { padding-bottom: env(safe-area-inset-bottom); }

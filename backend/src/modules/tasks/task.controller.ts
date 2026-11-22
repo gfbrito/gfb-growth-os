@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { pushApprovalPending, pushTaskAssigned } from "../push/push.events.js";
 import { Prisma } from "@prisma/client";
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson, isoOrNull, toDateOrNull } from "../../services/db.js";
@@ -333,6 +334,10 @@ export async function createTask(req: Request, res: Response): Promise<void> {
     })
     .catch(mapUniqueViolation);
 
+  // Push (depois de gravar): responsável (nunca quem criou) e aprovação pendente para o cliente
+  if (newTask.assignedUserId) pushTaskAssigned(newTask, user);
+  if (newTask.status === "AWAITING_APPROVAL") pushApprovalPending(newTask, user);
+
   res.status(201).json({ task: await enrichTask(newTask, today, isClientOwner) });
 }
 
@@ -571,6 +576,10 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       }
     })
     .catch(mapUniqueViolation);
+
+  // Push (depois de gravar): novo responsável e entrada em "Aguardando aprovação"
+  if (next.assignedUserId && next.assignedUserId !== (original.assignedUserId ?? null)) pushTaskAssigned(next, user);
+  if (next.status === "AWAITING_APPROVAL" && original.status !== "AWAITING_APPROVAL") pushApprovalPending(next, user);
 
   res.json({ task: await enrichTask(next, today) });
 }

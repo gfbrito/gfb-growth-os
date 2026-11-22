@@ -28,6 +28,7 @@ import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
+import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
@@ -581,8 +582,25 @@ export interface DispatchDeps {
   loadOrg: typeof loadOrgChannels;
   questionKeys: typeof formQuestionKeys;
   now: () => number;
+  /**
+   * Web Push do lead (preferência de cada usuário, independente do aviso WhatsApp/e-mail do cliente).
+   * Disparado 1x por lead: na 1ª tentativa de envio ou quando o lead é pulado só por aviso do cliente
+   * desligado. Lead antigo (regra de 6 h / 48 h) ou formulário desativado não gera push. Opcional nos testes.
+   */
+  push?: (p: LeadPushInput) => Promise<void>;
 }
-const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now });
+const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead });
+
+/** Dispara o push sem esperar nem lançar (o despachante segue para os canais externos). */
+function firePush(deps: DispatchDeps, c: ClientRow, l: PendingLead, formName: string | null): void {
+  if (!deps.push) return;
+  try {
+    void deps.push({ clientId: c.id, organizationId: c.organizationId, clientName: c.tradeName || c.name, leadId: l.id, leadName: l.name, formName }).catch((err) =>
+      logger.error({ clientId: c.id, leadId: l.id, err: (err as Error)?.message }, "Aviso de lead: falha no push"));
+  } catch (err) {
+    logger.error({ clientId: c.id, leadId: l.id, err: (err as Error)?.message }, "Aviso de lead: falha no push");
+  }
+}
 
 interface PendingLead {
   clientId: string; id: string; formId: string; name: string | null; email: string | null; phone: string | null; createdTime: Date;
@@ -650,6 +668,10 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       });
       if (r.count) {
         stats.skipped++;
+        // Só o aviso do cliente desligado: o push (preferência do usuário) sai mesmo assim, se o lead é recente
+        if (c && !c.leadNotifyEnabled && (fc?.enabled ?? true) && !notifySkip({ clientEnabled: true, formEnabled: true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now)) {
+          firePush(deps, c, l, forms.get(fk) ?? null);
+        }
         if (skip?.error) logger.warn({ clientId: l.clientId, leadId: l.id, createdTime: l.createdTime, syncedAt: l.syncedAt, motivo: skip.error }, "Aviso de lead descartado");
       }
       continue;
@@ -675,6 +697,8 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     });
     if (!claimed.count) continue;
     const attempt = l.notifyAttempts + 1;
+    // Push na 1ª tentativa só (as seguintes refazem apenas WhatsApp/e-mail)
+    if (attempt === 1) firePush(deps, c, l, forms.get(fk) ?? null);
 
     let outcome: NotifyOutcome;
     try {

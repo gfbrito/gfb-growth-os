@@ -45,6 +45,7 @@ import type {
   SyncCheck,
 } from "./organic.domain.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { pushSyncError } from "../push/push.events.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 
 export type { SyncCheck } from "./organic.domain.js";
@@ -1256,6 +1257,8 @@ async function runFullSync(clientId: string, igUserId: string, trigger: TriggerK
     const message = errMsg(err);
     logger.warn({ clientId, igUserId, trigger, err: message }, "Falha na sincronização do Instagram");
     ctx.checks.push({ nome: "Sincronização", status: "ERRO", detalhes: message });
+    // Push alerta_conta só do sync automático (no manual o erro já aparece na tela); 1x/24 h por cliente
+    if (trigger === "scheduler") pushSyncError(clientId, "orgânico", message.slice(0, 150));
     await prisma.organicStore
       .update({
         where: { clientId_igUserId: key },

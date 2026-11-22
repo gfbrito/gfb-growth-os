@@ -1,9 +1,19 @@
 import { Request, Response } from "express";
-import { MockTask } from "../../services/domainTypes.js";
+import { Prisma } from "@prisma/client";
+import { MockTask, MockTaskRoutine, MockRoutineTemplate, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
-import { getFirstScheduleDate, endTaskSeries, lockSeries } from "./recurrence.service.js";
+import { endTaskSeries, lockSeries } from "./recurrence.service.js";
 import { normalizeTemplate, toRoutine, toSubscription, taskCreateData, historyData, Db } from "./task.mapper.js";
 import { assertAssignableUser, assertClientExists } from "./task.validation.js";
+import {
+  ExistingSeries,
+  PlannedCreate,
+  ReconcilePlan,
+  ScheduleOverrides,
+  normalizeOverrides,
+  planSubscriptionReconcile,
+  readOverrides,
+} from "./routineSchedule.js";
 
 /** Chave da inscrição de rotina da própria agência (tarefas internas, sem cliente). */
 export const AGENCY_SUBSCRIPTION_KEY = "__agency__";
@@ -46,34 +56,90 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
 
 /**
  * PATCH /api/task-routines/:id
- * Edita uma rotina existente
+ * Edita uma rotina existente. Se a agenda de um modelo mudou (dias da semana, frequência,
+ * dia do mês), reconcilia as séries das inscrições ativas: dia removido → série encerrada
+ * (ocorrência A Fazer removida, como ao desligar a rotina); dia novo → série criada; dia
+ * mantido → nada. `?dryRun=1` só devolve a prévia (nada é gravado).
  */
 export async function updateTaskRoutine(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
-  const existing = await prisma.taskRoutine.findUnique({ where: { id }, select: { id: true } });
-
-  if (!existing) {
-    res.status(404).json({ error: "Rotina não encontrada" });
-    return;
-  }
+  const user = req.user as any;
+  const dryRun = isDryRun(req);
 
   const { name, description, templates } = req.body ?? {};
   if (name !== undefined && (!String(name).trim() || String(name).trim().length > 140)) {
     res.status(400).json({ error: "Nome da rotina é obrigatório (até 140 caracteres)" });
     return;
   }
+  const nextTemplates: MockRoutineTemplate[] | null = Array.isArray(templates) ? templates.map(normalizeTemplate) : null;
 
-  const row = await prisma.taskRoutine.update({
-    where: { id },
-    data: {
-      ...(name !== undefined ? { name: String(name).trim() } : {}),
-      ...(description !== undefined ? { description: String(description).trim() } : {}),
-      ...(Array.isArray(templates) ? { templates: toJson(templates.map(normalizeTemplate)) } : {}),
-      updatedAt: new Date(),
+  const result = await prisma.$transaction(
+    async (tx) => {
+      // Mesma ordem em todo lugar: rotina → inscrições → séries
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${id} FOR UPDATE`;
+      if (locked.length === 0) return null;
+      const before = toRoutine((await tx.taskRoutine.findUnique({ where: { id } }))!);
+
+      const summary = emptySummary();
+      if (nextTemplates) {
+        const subs = await lockSubscriptionsOfRoutine(tx, id);
+        const after: MockTaskRoutine = {
+          ...before,
+          name: name !== undefined ? String(name).trim() : before.name,
+          templates: nextTemplates,
+        };
+        for (const sub of subs) {
+          if (!sub.enabled) continue;
+          const overrides = readOverrides(sub.scheduleOverrides);
+          const existing = await loadExistingSeries(tx, sub.seriesIds ?? []);
+          const plan = planSubscriptionReconcile({
+            previousTemplates: before.templates,
+            templates: nextTemplates,
+            previousOverrides: overrides,
+            overrides,
+            existing,
+            today: todayDate(),
+          });
+          addToSummary(summary, sub.clientId, plan);
+          if (dryRun || (plan.create.length === 0 && plan.end.length === 0 && plan.identified.length === 0)) continue;
+          const seriesIds = await applyReconcilePlan(tx, plan, {
+            routine: after,
+            clientId: sub.clientId === AGENCY_SUBSCRIPTION_KEY ? null : sub.clientId,
+            assignedUserId: sub.assignedUserId ?? null,
+            user,
+            seriesIds: sub.seriesIds ?? [],
+          });
+          await tx.clientRoutineSubscription.update({
+            where: { clientId_routineId: { clientId: sub.clientId, routineId: id } },
+            data: { seriesIds },
+          });
+        }
+      }
+      if (dryRun) return { routine: null, summary };
+
+      const row = await tx.taskRoutine.update({
+        where: { id },
+        data: {
+          ...(name !== undefined ? { name: String(name).trim() } : {}),
+          ...(description !== undefined ? { description: String(description).trim() } : {}),
+          ...(nextTemplates ? { templates: toJson(nextTemplates) } : {}),
+          updatedAt: new Date(),
+        },
+      });
+      return { routine: toRoutine(row), summary };
     },
-  });
+    RECONCILE_TX
+  );
 
-  res.json({ routine: toRoutine(row) });
+  if (!result) {
+    res.status(404).json({ error: "Rotina não encontrada" });
+    return;
+  }
+  if (dryRun) {
+    res.json({ preview: result.summary });
+    return;
+  }
+  res.json({ routine: result.routine, reconcile: result.summary });
 }
 
 /**
@@ -87,8 +153,9 @@ export async function deleteTaskRoutine(req: Request, res: Response): Promise<vo
   const user = req.user as any;
 
   const found = await prisma.$transaction(async (tx) => {
-    const routine = await tx.taskRoutine.findUnique({ where: { id }, select: { id: true } });
-    if (!routine) return false;
+    // Mesma ordem da edição: rotina → inscrições
+    const routine = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${id} FOR UPDATE`;
+    if (routine.length === 0) return false;
     await tx.$queryRaw`SELECT 1 FROM client_routine_subscriptions WHERE routine_id = ${id} FOR UPDATE`;
     const subs = await tx.clientRoutineSubscription.findMany({ where: { routineId: id } });
     await stopSeries(tx, subs.flatMap((s) => s.seriesIds ?? []), user?.name || "Usuário");
@@ -136,8 +203,8 @@ export async function listAgencyRoutines(req: Request, res: Response): Promise<v
  * Encerra séries e remove (soft delete) as ocorrências abertas ainda não iniciadas (TODO).
  * Ocorrências em andamento ficam, só sem gerar a próxima.
  */
-async function stopSeries(db: Db, seriesIds: string[], authorName: string): Promise<void> {
-  if (seriesIds.length === 0) return;
+async function stopSeries(db: Db, seriesIds: string[], authorName: string): Promise<number> {
+  if (seriesIds.length === 0) return 0;
   // Mesmo lock da conclusão: uma ocorrência concluída agora não ressuscita a série
   for (const sid of [...new Set(seriesIds)].sort()) await lockSeries(db, sid);
   const now = new Date();
@@ -158,12 +225,16 @@ async function stopSeries(db: Db, seriesIds: string[], authorName: string): Prom
       data: untouched.map((t) => historyData({ taskId: t.id, type: "DELETED", authorName, createdAt: now })),
     });
   }
+  return untouched.length;
 }
 
 /**
- * Ativa/desativa uma rotina para um cliente ou para a agência (target.clientId = null).
- * Idempotente: ativar uma rotina já ativa não cria nada. A linha da inscrição é travada
- * (SELECT ... FOR UPDATE) para que dois cliques simultâneos não criem séries em dobro.
+ * Ativa/desativa uma rotina para um cliente ou para a agência (target.clientId = null),
+ * e ajusta os dias deste cliente (`scheduleOverrides`).
+ * Idempotente: ativar uma rotina já ativa sem `scheduleOverrides` não cria nada. A rotina
+ * (FOR SHARE) e a linha da inscrição (FOR UPDATE) são travadas para que dois cliques
+ * simultâneos — ou uma edição da rotina ao mesmo tempo — não criem séries em dobro.
+ * `?dryRun=1` devolve só a prévia (quantas tarefas cria/encerra).
  */
 async function applyRoutineSubscription(
   req: Request,
@@ -174,12 +245,30 @@ async function applyRoutineSubscription(
   const routineId = String(req.params.routineId);
   const enabled = Boolean(req.body?.enabled);
   const assignedUserId = req.body?.assignedUserId ? String(req.body.assignedUserId) : null;
+  const hasOverrides = req.body != null && Object.prototype.hasOwnProperty.call(req.body, "scheduleOverrides");
+  const dryRun = isDryRun(req);
   const subClientId = target.clientId ?? AGENCY_SUBSCRIPTION_KEY;
   const subKey = { clientId_routineId: { clientId: subClientId, routineId } };
   const today = todayDate();
   const authorName = user?.name || "Usuário";
 
   if (!enabled) {
+    if (dryRun) {
+      const sub = await prisma.clientRoutineSubscription.findUnique({ where: subKey });
+      const existing = sub?.enabled ? await loadExistingSeries(prisma, sub.seriesIds ?? []) : [];
+      const live = existing.filter((s) => !s.ended);
+      res.json({
+        preview: {
+          createdCount: 0,
+          endedCount: live.length,
+          removedTaskCount: live.reduce((n, s) => n + s.openTodo, 0),
+          keptStartedCount: live.reduce((n, s) => n + s.openStarted, 0),
+          subscriptionCount: sub?.enabled ? 1 : 0,
+          changes: [],
+        },
+      });
+      return;
+    }
     // DESATIVAR: não exige que a rotina ainda exista
     const subscriptionRow = await prisma.$transaction(async (tx) => {
       // Trava a inscrição (mesma ordem do ativar) antes de ler as séries
@@ -189,6 +278,7 @@ async function applyRoutineSubscription(
       const existing = await tx.clientRoutineSubscription.findUnique({ where: subKey });
       if (!existing) return null;
       await stopSeries(tx, existing.seriesIds ?? [], authorName);
+      // Os dias ajustados do cliente ficam guardados para quando a rotina for religada
       return tx.clientRoutineSubscription.update({ where: subKey, data: { enabled: false, seriesIds: [] } });
     });
     res.json({
@@ -199,96 +289,290 @@ async function applyRoutineSubscription(
     return;
   }
 
-  // ATIVAR
+  // ATIVAR (ou ajustar os dias de uma inscrição ativa)
   if (target.clientId) await assertClientExists(target.clientId, user?.organizationId);
   if (assignedUserId) await assertAssignableUser(assignedUserId, user?.organizationId);
 
-  const routineRow = await prisma.taskRoutine.findUnique({ where: { id: routineId } });
-  if (!routineRow) {
+  type Outcome =
+    | { kind: "not_found" }
+    | { kind: "preview"; summary: ReconcileSummary }
+    | { kind: "done"; row: Awaited<ReturnType<typeof prisma.clientRoutineSubscription.update>>; summary: ReconcileSummary };
+
+  const outcome: Outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+    const routineLock = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${routineId} FOR SHARE`;
+    if (routineLock.length === 0) return { kind: "not_found" };
+    const routine = toRoutine((await tx.taskRoutine.findUnique({ where: { id: routineId } }))!);
+    const newOverrides = hasOverrides ? normalizeOverrides(req.body.scheduleOverrides, routine.templates) : undefined;
+
+    if (!dryRun) {
+      await tx.$executeRaw`INSERT INTO client_routine_subscriptions (client_id, routine_id, enabled, series_ids)
+        VALUES (${subClientId}, ${routineId}, false, '{}') ON CONFLICT DO NOTHING`;
+    }
+    await tx.$queryRaw`SELECT 1 FROM client_routine_subscriptions
+      WHERE client_id = ${subClientId} AND routine_id = ${routineId} FOR UPDATE`;
+    const current = await tx.clientRoutineSubscription.findUnique({ where: subKey });
+    const summary = emptySummary();
+
+    if (current?.enabled) {
+      if (!hasOverrides) return { kind: "done", row: current, summary };
+      // Ajuste de dias deste cliente: reconcilia só os modelos cuja agenda mudou
+      const existing = await loadExistingSeries(tx, current.seriesIds ?? []);
+      const plan = planSubscriptionReconcile({
+        previousTemplates: routine.templates,
+        templates: routine.templates,
+        previousOverrides: readOverrides(current.scheduleOverrides),
+        overrides: newOverrides,
+        existing,
+        today,
+      });
+      addToSummary(summary, subClientId, plan);
+      if (dryRun) return { kind: "preview", summary };
+      const seriesIds = await applyReconcilePlan(tx, plan, {
+        routine,
+        clientId: target.clientId,
+        assignedUserId: current.assignedUserId ?? null,
+        user,
+        seriesIds: current.seriesIds ?? [],
+      });
+      const row = await tx.clientRoutineSubscription.update({
+        where: subKey,
+        data: { seriesIds, scheduleOverrides: overridesData(newOverrides ?? null) },
+      });
+      return { kind: "done", row, summary };
+    }
+
+    // Ativação: uma série por dia de cada modelo (dias do cliente, se houver ajuste guardado)
+    const overrides = hasOverrides ? newOverrides ?? null : (current ? readOverrides(current.scheduleOverrides) : null);
+    const plan = planSubscriptionReconcile({
+      previousTemplates: [],
+      templates: routine.templates,
+      overrides,
+      existing: [],
+      today,
+      allTemplates: true,
+    });
+    addToSummary(summary, subClientId, plan);
+    if (dryRun) return { kind: "preview", summary };
+    const seriesIds = await applyReconcilePlan(tx, plan, {
+      routine,
+      clientId: target.clientId,
+      assignedUserId,
+      user,
+      seriesIds: [],
+    });
+    const row = await tx.clientRoutineSubscription.update({
+      where: subKey,
+      data: {
+        enabled: true,
+        assignedUserId,
+        seriesIds,
+        ...(hasOverrides ? { scheduleOverrides: overridesData(newOverrides ?? null) } : {}),
+      },
+    });
+    return { kind: "done", row, summary };
+  }, RECONCILE_TX);
+
+  if (outcome.kind === "not_found") {
     res.status(404).json({ error: "Rotina não encontrada" });
     return;
   }
-  const routine = toRoutine(routineRow);
-
-  const result = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`INSERT INTO client_routine_subscriptions (client_id, routine_id, enabled, series_ids)
-      VALUES (${subClientId}, ${routineId}, false, '{}') ON CONFLICT DO NOTHING`;
-    const locked = await tx.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM client_routine_subscriptions
-      WHERE client_id = ${subClientId} AND routine_id = ${routineId} FOR UPDATE`;
-    if (locked[0]?.enabled) {
-      const current = await tx.clientRoutineSubscription.findUnique({ where: subKey });
-      return { created: 0, row: current! };
-    }
-
-    const createdSeriesIds: string[] = [];
-    const createdTasks: MockTask[] = [];
-    const now = nowIso();
-    for (const template of routine.templates) {
-      const seriesId = genId("ser");
-      createdSeriesIds.push(seriesId);
-      const firstDueDate = getFirstScheduleDate(template, today);
-      createdTasks.push({
-        id: genId("tsk"),
-        title: template.title,
-        clientId: target.clientId,
-        assignedUserId,
-        priority: template.priority,
-        kind: "RECURRING",
-        area: template.area,
-        // Rotina da agência é sempre interna
-        visibility: target.clientId ? template.visibility : "INTERNAL",
-        source: "ROUTINE",
-        sourceRef: routine.id,
-        descriptionMarkdown: template.descriptionMarkdown?.trim()
-          ? template.descriptionMarkdown
-          : `Tarefa gerada automaticamente pela rotina: **${routine.name}**.`,
-        status: "TODO",
-        dueDate: firstDueDate,
-        waitingReason: null,
-        timeEstimateMinutes: 60,
-        timeSpentMinutes: 0,
-        seriesId,
-        recurrence: {
-          frequency: template.frequency,
-          weekday: template.weekday,
-          dayOfMonth: template.dayOfMonth,
-          anchorDate: firstDueDate,
-        },
-        seriesEndedAt: null,
-        checklists: (template.defaultChecklists || []).map((chkTitle, idx) => ({
-          id: genId(`chk_${idx}`),
-          title: chkTitle,
-          done: false,
-          position: idx,
-        })),
-        attachments: [],
-        createdByUserId: user?.id ?? null,
-        createdAt: now,
-        updatedAt: now,
-        completedAt: null,
-        deletedAt: null,
-      });
-    }
-
-    if (createdTasks.length > 0) {
-      await tx.task.createMany({ data: createdTasks.map(taskCreateData) });
-      await tx.taskHistoryEvent.createMany({
-        data: createdTasks.map((t) => historyData({ taskId: t.id, type: "CREATED", authorName: `Rotina: ${routine.name}`, createdAt: now })),
-      });
-    }
-    const row = await tx.clientRoutineSubscription.update({
-      where: subKey,
-      data: { enabled: true, assignedUserId, seriesIds: createdSeriesIds },
-    });
-    return { created: createdTasks.length, row };
-  });
-
+  if (outcome.kind === "preview") {
+    res.json({ preview: outcome.summary });
+    return;
+  }
   res.json({
     success: true,
     enabled: true,
-    subscription: toSubscription(result.row),
-    createdCount: result.created,
+    subscription: toSubscription(outcome.row),
+    createdCount: outcome.summary.createdCount,
+    endedCount: outcome.summary.endedCount,
+    removedTaskCount: outcome.summary.removedTaskCount,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Reconciliação de séries (dias da semana por modelo / por cliente)
+// ---------------------------------------------------------------------------
+
+/** Transações que reconciliam várias inscrições podem passar dos 5s padrão. */
+const RECONCILE_TX = { timeout: 30_000, maxWait: 10_000 } as const;
+
+function isDryRun(req: Request): boolean {
+  const q = req.query?.dryRun;
+  return q === "1" || q === "true" || req.body?.dryRun === true;
+}
+
+function overridesData(ov: ScheduleOverrides | null): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return ov ? toJson(ov) : Prisma.DbNull;
+}
+
+export interface ReconcileSummary {
+  createdCount: number;
+  endedCount: number;
+  /** ocorrências A Fazer das séries encerradas (removidas) */
+  removedTaskCount: number;
+  /** ocorrências já iniciadas das séries encerradas (ficam, sem gerar a próxima) */
+  keptStartedCount: number;
+  subscriptionCount: number;
+  changes: Array<{
+    clientId: string;
+    created: Array<{ templateId: string; title: string; weekday?: number; dayOfMonth?: number; dueDate: string }>;
+    ended: Array<{ seriesId: string; title: string; weekday?: number | null; dayOfMonth?: number | null }>;
+  }>;
+}
+
+function emptySummary(): ReconcileSummary {
+  return { createdCount: 0, endedCount: 0, removedTaskCount: 0, keptStartedCount: 0, subscriptionCount: 0, changes: [] };
+}
+
+function addToSummary(summary: ReconcileSummary, clientId: string, plan: ReconcilePlan): void {
+  if (plan.create.length === 0 && plan.end.length === 0) return;
+  summary.subscriptionCount++;
+  summary.createdCount += plan.create.length;
+  summary.endedCount += plan.end.length;
+  summary.removedTaskCount += plan.end.reduce((n, s) => n + s.openTodo, 0);
+  summary.keptStartedCount += plan.end.reduce((n, s) => n + s.openStarted, 0);
+  if (summary.changes.length < 200) {
+    summary.changes.push({
+      clientId,
+      created: plan.create.map((c) => ({
+        templateId: c.template.id,
+        title: c.template.title,
+        weekday: c.slot.weekday,
+        dayOfMonth: c.slot.dayOfMonth,
+        dueDate: c.dueDate,
+      })),
+      ended: plan.end.map((s) => ({ seriesId: s.seriesId, title: s.title, weekday: s.weekday, dayOfMonth: s.dayOfMonth })),
+    });
+  }
+}
+
+/** Inscrições da rotina travadas (FOR UPDATE), na ordem estável da PK. */
+async function lockSubscriptionsOfRoutine(tx: Db, routineId: string) {
+  await (tx as any).$queryRaw`SELECT 1 FROM client_routine_subscriptions WHERE routine_id = ${routineId}
+    ORDER BY client_id FOR UPDATE`;
+  return tx.clientRoutineSubscription.findMany({ where: { routineId }, orderBy: { clientId: "asc" } });
+}
+
+/** Resumo de cada série da inscrição a partir das suas ocorrências (incluindo excluídas). */
+export async function loadExistingSeries(db: Db, seriesIds: string[]): Promise<ExistingSeries[]> {
+  if (seriesIds.length === 0) return [];
+  const rows = await db.task.findMany({
+    where: { seriesId: { in: seriesIds } },
+    select: { seriesId: true, title: true, recurrence: true, seriesEndedAt: true, status: true, deletedAt: true, createdAt: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const out: ExistingSeries[] = [];
+  seriesIds.forEach((seriesId, position) => {
+    const mine = rows.filter((r) => r.seriesId === seriesId);
+    if (mine.length === 0) return; // sem ocorrências: não identificável, fica como está
+    const live = mine.filter((r) => !r.deletedAt);
+    const latest = live[0] ?? mine[0];
+    const rec = (latest.recurrence ?? null) as Partial<TaskRecurrence> | null;
+    const tagged = mine
+      .map((r) => (r.recurrence as Partial<TaskRecurrence> | null)?.templateId)
+      .find((t): t is string => typeof t === "string" && t.length > 0);
+    out.push({
+      seriesId,
+      templateId: tagged ?? null,
+      title: latest.title,
+      frequency: rec?.frequency ?? null,
+      weekday: rec?.weekday ?? null,
+      dayOfMonth: rec?.dayOfMonth ?? null,
+      anchorDate: rec?.anchorDate ?? null,
+      // Todas as ocorrências excluídas = série morta (não gera mais nada): conta como encerrada
+      ended: live.length === 0 || live.some((r) => r.seriesEndedAt),
+      openTodo: live.filter((r) => r.status === "TODO").length,
+      openStarted: live.filter((r) => r.status !== "TODO" && r.status !== "DONE").length,
+      position,
+    });
+  });
+  return out;
+}
+
+/** Monta a 1ª ocorrência de uma série nova da rotina. */
+function buildSeriesTask(
+  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any },
+  c: PlannedCreate,
+  now: string
+): MockTask {
+  const template = c.template;
+  const recurrence: TaskRecurrence = {
+    frequency: c.slot.frequency,
+    ...(c.slot.frequency === "MONTHLY" ? { dayOfMonth: c.slot.dayOfMonth } : { weekday: c.slot.weekday }),
+    anchorDate: c.dueDate,
+    templateId: template.id,
+  };
+  return {
+    id: genId("tsk"),
+    title: template.title,
+    clientId: ctx.clientId,
+    assignedUserId: ctx.assignedUserId,
+    priority: template.priority,
+    kind: "RECURRING",
+    area: template.area,
+    // Rotina da agência é sempre interna
+    visibility: ctx.clientId ? template.visibility : "INTERNAL",
+    source: "ROUTINE",
+    sourceRef: ctx.routine.id,
+    descriptionMarkdown: template.descriptionMarkdown?.trim()
+      ? template.descriptionMarkdown
+      : `Tarefa gerada automaticamente pela rotina: **${ctx.routine.name}**.`,
+    status: "TODO",
+    dueDate: c.dueDate,
+    waitingReason: null,
+    timeEstimateMinutes: 60,
+    timeSpentMinutes: 0,
+    seriesId: genId("ser"),
+    recurrence,
+    seriesEndedAt: null,
+    checklists: (template.defaultChecklists || []).map((chkTitle, idx) => ({
+      id: genId(`chk_${idx}`),
+      title: chkTitle,
+      done: false,
+      position: idx,
+    })),
+    attachments: [],
+    createdByUserId: ctx.user?.id ?? null,
+    createdAt: now,
+    updatedAt: now,
+    completedAt: null,
+    deletedAt: null,
+  } as MockTask;
+}
+
+/**
+ * Aplica o plano dentro da transação: encerra séries (mesma semântica de desligar a
+ * rotina — lock por série, ocorrência A Fazer removida, histórico preservado), cria as
+ * séries novas e marca o templateId nas séries antigas identificadas.
+ * Devolve o novo seriesIds da inscrição.
+ */
+async function applyReconcilePlan(
+  tx: Db,
+  plan: ReconcilePlan,
+  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any; seriesIds: string[] }
+): Promise<string[]> {
+  const authorName = ctx.user?.name || "Usuário";
+  const endedIds = plan.end.map((s) => s.seriesId);
+  await stopSeries(tx, endedIds, authorName);
+
+  const now = nowIso();
+  const tasks = plan.create.map((c) => buildSeriesTask(ctx, c, now));
+  if (tasks.length > 0) {
+    await tx.task.createMany({ data: tasks.map(taskCreateData) });
+    await tx.taskHistoryEvent.createMany({
+      data: tasks.map((t) => historyData({ taskId: t.id, type: "CREATED", authorName: `Rotina: ${ctx.routine.name}`, createdAt: now })),
+    });
+  }
+
+  const ended = new Set(endedIds);
+  for (const { seriesId, templateId } of plan.identified) {
+    if (ended.has(seriesId)) continue;
+    await (tx as any).$executeRaw`UPDATE tasks SET recurrence = recurrence || jsonb_build_object('templateId', ${templateId}::text)
+      WHERE series_id = ${seriesId} AND jsonb_typeof(recurrence) = 'object' AND NOT (recurrence ? 'templateId')`;
+  }
+
+  return [...ctx.seriesIds.filter((id) => !ended.has(id)), ...tasks.map((t) => t.seriesId!)];
 }
 
 /**

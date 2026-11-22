@@ -38,6 +38,12 @@ import { publicReportRoutes } from "./modules/reports/report.public.js";
 import { registerMonthlyReportsTask } from "./modules/reports/report.send.js";
 import { redactReportPath } from "./modules/reports/report.links.js";
 import { startChipStatusJob } from "./modules/whatsapp/chipStatus.job.js";
+import { pushRoutes } from "./modules/push/push.routes.js";
+import { pushRulesRoutes } from "./modules/push/push.rules.routes.js";
+import { ensureVapidKeys } from "./modules/push/push.vapid.js";
+import { startPushCampaignsScheduler } from "./modules/push/push.campaigns.js";
+import { startPushRulesScheduler } from "./modules/push/push.rules.js";
+import { registerBadMetricPushTask } from "./modules/push/push.metricJob.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -168,6 +174,9 @@ app.use(trafficRoutes);
 app.use(trafficWriteRoutes);
 app.use(userRoutes);
 app.use(leadNotifyAdminRoutes);
+// Web Push (PWA): aparelhos, preferências, mensagens e regras de alerta
+app.use(pushRoutes);
+app.use(pushRulesRoutes);
 app.use(apiRoutes);
 
 // Static frontend serving fallback (both ports 3000 and 3001 work seamlessly)
@@ -233,6 +242,11 @@ server.listen(PORT, () => {
   startChipStatusJob();
   startTrackingRetention();
   startMediaCleanup();
+  // Web Push: chaves VAPID (geradas 1x em app_settings), mensagens agendadas, regras e métrica ruim das 09:00
+  void ensureVapidKeys();
+  startPushCampaignsScheduler();
+  startPushRulesScheduler();
+  registerBadMetricPushTask();
 });
 
 // Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):

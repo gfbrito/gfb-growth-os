@@ -11,6 +11,8 @@ import {
   ListChecks,
   LayoutTemplate,
   Bell,
+  BellRing,
+  Megaphone,
   MessageCircle,
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
@@ -34,6 +36,7 @@ import {
 } from './auth';
 import { activateOnKey } from './components/ui/clickable';
 import { Button } from './components/ui/Button';
+import { InstallBanner } from './pwa/InstallBanner';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -71,6 +74,8 @@ const ClientWhatsApp = lazyWithReload(() => import('./components/ClientWhatsApp'
 const ClientMedia = lazyWithReload(() => import('./components/ClientMedia').then(m => ({ default: m.ClientMedia })));
 const ClientMiniClickUp = lazyWithReload(() => import('./components/ClientMiniClickUp').then(m => ({ default: m.ClientMiniClickUp })));
 const TaskBoard = lazyWithReload(() => import('./components/tasks/TaskBoard').then(m => ({ default: m.TaskBoard })));
+const NotificationsSettings = lazyWithReload(() => import('./pwa/NotificationsSettings').then(m => ({ default: m.NotificationsSettings })));
+const PushCampaigns = lazyWithReload(() => import('./components/push/PushCampaigns').then(m => ({ default: m.PushCampaigns })));
 
 /** Fallback único das telas carregadas sob demanda. */
 function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
@@ -81,7 +86,35 @@ function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
   );
 }
 
-type AgencyView = 'clients' | 'users' | 'tasks' | 'report-templates' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal';
+type AgencyView = 'clients' | 'users' | 'tasks' | 'report-templates' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal' | 'notifications' | 'push-campaigns';
+
+/**
+ * Link de entrada (ex.: toque numa notificação): "/?view=notificacoes|tarefas|notificacoes-personalizadas",
+ * "/notificacoes", "/?cliente=<id>&aba=<aba>[&sub=<subaba>]". Lido uma vez ao abrir o app e limpo da barra.
+ */
+type EntryLink = { view?: 'notifications' | 'tasks' | 'push-campaigns'; clientId?: string; tab?: string; sub?: string };
+let entryLinkCache: EntryLink | null = null;
+function readEntryLink(): EntryLink {
+  if (entryLinkCache) return entryLinkCache;
+  entryLinkCache = parseEntryLink();
+  return entryLinkCache;
+}
+function parseEntryLink(): EntryLink {
+  try {
+    const url = new URL(window.location.href);
+    const q = url.searchParams;
+    const viewRaw = (q.get('view') || (url.pathname.replace(/\/+$/, '') === '/notificacoes' ? 'notificacoes' : '')).toLowerCase();
+    const view =
+      viewRaw === 'notificacoes' ? 'notifications' : viewRaw === 'tarefas' ? 'tasks' : viewRaw === 'notificacoes-personalizadas' ? 'push-campaigns' : undefined;
+    const clientId = q.get('cliente') || undefined;
+    const tab = q.get('aba') || undefined;
+    const sub = q.get('sub') || undefined;
+    if (view || clientId || tab) window.history.replaceState(null, '', '/');
+    return { view, clientId, tab, sub };
+  } catch {
+    return {};
+  }
+}
 
 const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
 
@@ -161,8 +194,21 @@ export function App({ user }: { user: AuthUser }) {
   const clientUser = isClientUser(user);
   const userRole: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT' =
     user.growthRole === 'CLIENT_OWNER' || user.growthRole === 'CLIENT_ATTENDANT' ? user.growthRole : 'MASTER_AGENCY';
+  // Link de entrada (notificação): lido uma vez
+  const [entry] = useState(readEntryLink);
   // Agência abre na carteira de clientes; usuário de cliente vai direto ao portal dele
-  const [agencyView, setAgencyView] = useState<AgencyView>(clientUser ? 'client-portal' : 'clients');
+  const [agencyView, setAgencyView] = useState<AgencyView>(() => {
+    if (entry.view === 'notifications') return 'notifications';
+    if (!clientUser && entry.view === 'tasks' && !isRestrictedUser(user)) return 'tasks';
+    if (!clientUser && entry.view === 'push-campaigns' && ['SUPER_ADMIN', 'OWNER', 'ADMIN', 'GESTOR'].includes(user.role)) return 'push-campaigns';
+    return clientUser ? 'client-portal' : 'clients';
+  });
+  // Tela de onde a pessoa veio ao abrir Notificações (o "Voltar" leva de volta)
+  const [notificationsReturn, setNotificationsReturn] = useState<AgencyView>(clientUser ? 'client-portal' : 'clients');
+  const openNotifications = () => {
+    if (agencyView !== 'notifications') setNotificationsReturn(agencyView);
+    setAgencyView('notifications');
+  };
   const [showChangePassword, setShowChangePassword] = useState(false);
   const canManageUsers = ['SUPER_ADMIN', 'OWNER', 'ADMIN'].includes(user.role);
   // Avisos de leads: canais (EvoGo/SMTP) e destinos — só o proprietário
@@ -176,9 +222,10 @@ export function App({ user }: { user: AuthUser }) {
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [activeClient, setActiveClient] = useState<any>(null);
 
-  // Usuário de cliente nunca sai do portal do próprio cliente
+  // Usuário de cliente nunca sai do portal do próprio cliente (o logo leva de volta ao painel dele)
   const goToAgency = () => {
     if (!clientUser) setAgencyView('clients');
+    else if (activeClient) setAgencyView('client-portal');
   };
 
   // Client Portal Tabs
@@ -210,6 +257,8 @@ export function App({ user }: { user: AuthUser }) {
   // Só navega para abas liberadas (ex.: atalhos do dashboard)
   const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('leads');
   const [whatsappSubTab, setWhatsappSubTab] = useState<WhatsAppSubTab>('groups');
+  // Aba do Tráfego pedida por link (notificação/atalho); o painel lê só ao montar
+  const [trafficInitialTab, setTrafficInitialTab] = useState<string | null>(null);
   // Só navega para abas liberadas; a subaba (CRM/WhatsApp) é aplicada quando válida
   const goToTab = useCallback(
     (tab: ClientNavTab, subTab?: string): boolean => {
@@ -219,11 +268,17 @@ export function App({ user }: { user: AuthUser }) {
       if (subTab && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(subTab)) {
         setWhatsappSubTab(subTab as WhatsAppSubTab);
       }
+      if (subTab && tab === 'traffic') setTrafficInitialTab(subTab);
       return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleTabsKey],
   );
+
+  // Saiu do Tráfego: o próximo link com aba volta a valer (remonta o painel na aba pedida)
+  useEffect(() => {
+    if (shownTab !== 'traffic' && trafficInitialTab) setTrafficInitialTab(null);
+  }, [shownTab, trafficInitialTab]);
 
   // "Conversar no chat" do CRM: abre (ou cria) a conversa no backend e leva para WhatsApp > Chat
   const [chatTarget, setChatTarget] = useState<{
@@ -350,7 +405,7 @@ export function App({ user }: { user: AuthUser }) {
             const c = d.client || d;
             setActiveClient(c);
             const last = c?.id ? readLastTab(c.id) : undefined;
-            if (last) setClientTab(last);
+            if (last && !entry.tab) setClientTab(last);
           }
         })
         .catch((err) => console.error('Error fetching client:', err));
@@ -389,6 +444,25 @@ export function App({ user }: { user: AuthUser }) {
   };
 
   openPortalRef.current = handleOpenClientPortal;
+
+  // Link de entrada para o painel de um cliente (ex.: notificação de lead): abre uma vez
+  const entryHandled = useRef(false);
+  useEffect(() => {
+    if (entryHandled.current) return;
+    entryHandled.current = true;
+    if (entry.view) return;
+    const tab = entry.tab && (ALL_CLIENT_TABS as string[]).includes(entry.tab) ? (entry.tab as ClientNavTab) : undefined;
+    if (entry.sub && tab === 'crm' && (CRM_SUB_TABS as string[]).includes(entry.sub)) setCrmSubTab(entry.sub as CrmSubTab);
+    if (entry.sub && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(entry.sub)) setWhatsappSubTab(entry.sub as WhatsAppSubTab);
+    if (entry.sub && tab === 'traffic') setTrafficInitialTab(entry.sub);
+    if (clientUser) {
+      // Usuário de cliente: só a aba (o cliente é sempre o dele)
+      if (tab) setClientTab(tab);
+      return;
+    }
+    if (entry.clientId) handleOpenClientPortal({ id: entry.clientId, name: '' }, tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Carteira (OWNER/ADMIN): indicadores na lista de clientes e badges de tarefas atrasadas
   const { portfolio, refresh: refreshPortfolio } = usePortfolio(!clientUser && !restricted);
@@ -606,6 +680,8 @@ export function App({ user }: { user: AuthUser }) {
                 { id: 'users' as AgencyView, label: 'Usuários', icon: Users, show: canManageUsers },
                 { id: 'lead-notify' as AgencyView, label: 'Avisos de leads', icon: Bell, show: isOwner && !clientUser },
                 { id: 'whatsapp-gateway' as AgencyView, label: 'WhatsApp (gateway)', icon: MessageCircle, show: isOwner && !clientUser },
+                { id: 'push-campaigns' as AgencyView, label: 'Notificações personalizadas', icon: Megaphone, show: canEditReportTemplates && !clientUser },
+                { id: 'notifications' as AgencyView, label: 'Notificações', icon: BellRing, show: true },
               ]
                 .filter((t) => t.show)
                 .map((t) => {
@@ -615,7 +691,7 @@ export function App({ user }: { user: AuthUser }) {
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setAgencyView(t.id)}
+                      onClick={() => (t.id === 'notifications' ? openNotifications() : setAgencyView(t.id))}
                       aria-current={active ? 'page' : undefined}
                       aria-label={t.label}
                       title={t.label}
@@ -661,6 +737,17 @@ export function App({ user }: { user: AuthUser }) {
               <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: '#E2E8F0' }}>{user.name}</div>
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>{user.email}</div>
             </div>
+            <Button
+              type="button"
+              iconOnly
+              className={`app-header__bell${agencyView === 'notifications' ? ' is-active' : ''}`}
+              onClick={openNotifications}
+              title="Notificações"
+              aria-label="Notificações"
+              aria-current={agencyView === 'notifications' ? 'page' : undefined}
+            >
+              <BellRing size={14} />
+            </Button>
             <Button
               type="button"
               iconOnly
@@ -734,7 +821,13 @@ export function App({ user }: { user: AuthUser }) {
                     </div>
                   }
                 >
-                  <TrafficPanel key={activeClient.id} client={activeClient} userRole={userRole} allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')} />
+                  <TrafficPanel
+                    key={`${activeClient.id}:${trafficInitialTab ?? ''}`}
+                    client={activeClient}
+                    userRole={userRole}
+                    allowedTabs={allowedModuleTabs(user, activeClient?.id, 'traffic')}
+                    initialTab={trafficInitialTab}
+                  />
                 </Suspense>
               )}
               <Suspense fallback={<ScreenFallback />}>
@@ -807,7 +900,7 @@ export function App({ user }: { user: AuthUser }) {
         <main className="app-main app-main--agency" style={{ flex: 1, minWidth: 0, padding: '32px 28px' }}>
           <ErrorBoundary key={agencyView}>
             <Suspense fallback={<ScreenFallback />}>
-            {clientUser && !activeClient && (
+            {clientUser && !activeClient && agencyView !== 'notifications' && (
               <div className="glass-panel" style={{ maxWidth: '520px', margin: '40px auto', padding: '28px', textAlign: 'center' }}>
                 <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: 700, color: 'var(--white)', marginBottom: 'var(--space-2)' }}>
                   {user.clientId ? 'Carregando seu painel…' : 'Seu acesso ainda não está vinculado a um cliente'}
@@ -844,6 +937,13 @@ export function App({ user }: { user: AuthUser }) {
             {agencyView === 'report-templates' && !clientUser && canEditReportTemplates && <ReportTemplates canEdit={canEditReportTemplates} />}
             {agencyView === 'lead-notify' && isOwner && !clientUser && <LeadNotifyAdmin />}
             {agencyView === 'whatsapp-gateway' && isOwner && !clientUser && <WhatsAppGatewayAdmin />}
+            {agencyView === 'notifications' && (
+              <NotificationsSettings
+                clientUser={clientUser}
+                onBack={() => setAgencyView(notificationsReturn === 'notifications' ? (clientUser ? 'client-portal' : 'clients') : notificationsReturn)}
+              />
+            )}
+            {agencyView === 'push-campaigns' && !clientUser && canEditReportTemplates && <PushCampaigns currentUserId={user.id} />}
             {agencyView === 'tasks' && !clientUser && !restricted && (
               <TaskBoard scope={AGENCY_TASK_SCOPE} viewerRole={userRole} canManageRoutines={!restricted} />
             )}
@@ -867,6 +967,7 @@ export function App({ user }: { user: AuthUser }) {
           </ErrorBoundary>
         </main>
       )}
+      <InstallBanner />
       {showChangePassword && (
         <Suspense fallback={null}>
           <ChangePasswordModal onClose={() => setShowChangePassword(false)} />

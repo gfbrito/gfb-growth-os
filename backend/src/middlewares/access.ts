@@ -156,6 +156,8 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/auth\//i, methods: ["GET", "POST"] },
   { pattern: /^\/api\/clients\/?$/i, methods: ["GET"] },
   { pattern: /^\/api\/clients\/[^/]+\/?$/i, methods: ["GET"] },
+  // Notificações push: aparelhos e preferências do próprio usuário; mensagens e regras checam papel e cliente no router
+  { pattern: /^\/api\/push(\/|$)/i, methods: ["GET", "POST", "PUT", "DELETE"] },
 ];
 
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {

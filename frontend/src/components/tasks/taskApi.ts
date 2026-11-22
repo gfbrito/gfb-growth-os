@@ -1,4 +1,12 @@
-import type { Task, TaskCounts, AssignableUser, TaskStatus, ClientRoutineSubscription } from './taskTypes';
+import type {
+  Task,
+  TaskCounts,
+  AssignableUser,
+  TaskStatus,
+  ClientRoutineSubscription,
+  RoutineReconcilePreview,
+  RoutineScheduleOverrides,
+} from './taskTypes';
 
 /**
  * O perfil vem do usuário autenticado no backend; o antigo header X-User-Role foi removido.
@@ -308,6 +316,23 @@ export async function updateTaskRoutine(
   return res.json();
 }
 
+/** Prévia da edição: quantas tarefas a mudança de dias cria/encerra nos clientes ativos. */
+export async function previewTaskRoutineUpdate(
+  id: string,
+  routineData: any,
+  viewerRole?: string
+): Promise<RoutineReconcilePreview> {
+  const res = await fetch(`/api/task-routines/${id}?dryRun=1`, {
+    method: 'PATCH',
+    headers: getHeaders(viewerRole),
+    body: JSON.stringify(routineData),
+  });
+  if (!res.ok) {
+    throw await toApiError(res, 'Erro ao calcular as mudanças da rotina');
+  }
+  return (await res.json()).preview;
+}
+
 export async function deleteTaskRoutine(
   id: string,
   viewerRole?: string
@@ -335,12 +360,53 @@ export async function fetchClientRoutines(
   return res.json();
 }
 
+export interface RoutineSubscriptionPayload {
+  enabled: boolean;
+  assignedUserId?: string;
+  /** null = voltar aos dias padrão; ausente = não mexe */
+  scheduleOverrides?: RoutineScheduleOverrides | null;
+}
+
+export interface RoutineSubscriptionResult {
+  success: boolean;
+  enabled: boolean;
+  createdCount?: number;
+  endedCount?: number;
+  removedTaskCount?: number;
+  subscription?: any;
+}
+
+/** Destino da inscrição: cliente ou a própria agência ('__agency__'). */
+function subscriptionUrl(targetId: string, routineId: string): string {
+  return targetId === '__agency__'
+    ? `/api/agency/task-routines/${encodeURIComponent(routineId)}`
+    : `/api/clients/${encodeURIComponent(targetId)}/task-routines/${encodeURIComponent(routineId)}`;
+}
+
+/** Prévia de ativar/ajustar dias de uma inscrição (nada é gravado). */
+export async function previewRoutineSubscription(
+  targetId: string,
+  routineId: string,
+  data: RoutineSubscriptionPayload,
+  viewerRole?: string
+): Promise<RoutineReconcilePreview> {
+  const res = await fetch(`${subscriptionUrl(targetId, routineId)}?dryRun=1`, {
+    method: 'PUT',
+    headers: getHeaders(viewerRole),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    throw await toApiError(res, 'Erro ao calcular as mudanças');
+  }
+  return (await res.json()).preview;
+}
+
 export async function setClientRoutine(
   clientId: string,
   routineId: string,
-  data: { enabled: boolean; assignedUserId?: string },
+  data: RoutineSubscriptionPayload,
   viewerRole?: string
-): Promise<{ success: boolean; enabled: boolean; createdCount?: number; subscription?: any }> {
+): Promise<RoutineSubscriptionResult> {
   const res = await fetch(`/api/clients/${encodeURIComponent(clientId)}/task-routines/${encodeURIComponent(routineId)}`, {
     method: 'PUT',
     headers: getHeaders(viewerRole),
@@ -366,9 +432,9 @@ export async function fetchAgencyRoutines(
 
 export async function setAgencyRoutine(
   routineId: string,
-  data: { enabled: boolean; assignedUserId?: string },
+  data: RoutineSubscriptionPayload,
   viewerRole?: string
-): Promise<{ success: boolean; enabled: boolean; createdCount?: number; subscription?: any }> {
+): Promise<RoutineSubscriptionResult> {
   const res = await fetch(`/api/agency/task-routines/${encodeURIComponent(routineId)}`, {
     method: 'PUT',
     headers: getHeaders(viewerRole),

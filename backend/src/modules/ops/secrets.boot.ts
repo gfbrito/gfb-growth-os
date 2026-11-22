@@ -64,6 +64,7 @@ export async function secretsInventory(): Promise<SecretsInventory> {
       UNION ALL SELECT secret FROM launch_webhooks WHERE secret <> ''
       UNION ALL SELECT value->>'token' FROM app_settings WHERE coalesce(value->>'token', '') <> ''
       UNION ALL SELECT value->>'pass' FROM app_settings WHERE coalesce(value->>'pass', '') <> ''
+      UNION ALL SELECT value->>'privateKey' FROM app_settings WHERE coalesce(value->>'privateKey', '') <> ''
     )
     SELECT count(*) FILTER (WHERE s LIKE ${like}) AS enc,
            count(*) FILTER (WHERE s NOT LIKE ${like}) AS plain,

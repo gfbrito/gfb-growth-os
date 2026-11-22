@@ -261,3 +261,60 @@ test("sendLeadNotification passa pelo portão antes de cada número do WhatsApp"
     globalThis.fetch = realFetch;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Web Push do lead (deps.push)
+// ---------------------------------------------------------------------------
+
+test("push: 1x por lead (só na 1ª tentativa), com cliente e formulário", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t)];
+  const { db } = fakeDb(leads);
+  const pushes: Array<Record<string, unknown>> = [];
+  const push = async (p: Record<string, unknown>) => void pushes.push(p);
+  let fail = true;
+  const send = async () => (fail ? evo500() : ok());
+  await runLeadNotifyOnce(deps(db, clock, send as never, { push: push as never }));
+  clock.t += 61_000;
+  fail = false;
+  await runLeadNotifyOnce(deps(db, clock, send as never, { push: push as never }));
+  assert.equal(leads[0].notifyStatus, "SENT");
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(pushes[0], { clientId: "c1", organizationId: "o1", clientName: "Cliente", leadId: "L1", leadName: "Lead L1", formName: "Formulário" });
+});
+
+test("push: sai mesmo com o aviso do cliente desligado; lead antigo e formulário desativado não", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const off = { ...CLIENT, leadNotifyEnabled: false };
+  const leads = [
+    lead("NOVO", clock.t),
+    lead("VELHO", clock.t, { createdTime: new Date(clock.t - 72 * 3600_000), syncedAt: new Date(clock.t - 60_000) }),
+    lead("FILA", clock.t, { syncedAt: new Date(clock.t - 7 * 3600_000) }),
+  ];
+  const { db } = fakeDb(leads, [off]);
+  const pushes: string[] = [];
+  const push = async (p: { leadId: string }) => void pushes.push(p.leadId);
+  let sends = 0;
+  const s = await runLeadNotifyOnce(deps(db, clock, (async () => (sends++, ok())) as never, { push: push as never }));
+  assert.equal(sends, 0);
+  assert.equal(s.skipped, 3);
+  assert.deepEqual(pushes, ["NOVO"]);
+  assert.ok(leads.every((l) => l.notifyStatus === "SKIPPED"));
+
+  // Formulário desativado: nem aviso nem push
+  const leads2 = [lead("F", clock.t)];
+  const f = fakeDb(leads2, [off]);
+  f.db.leadNotifyForm.findMany = async () => [{ clientId: "c1", formId: "f1", enabled: false, channels: {}, fields: [] }] as never;
+  const pushes2: string[] = [];
+  await runLeadNotifyOnce(deps(f.db, clock, ok as never, { push: (async (p: { leadId: string }) => void pushes2.push(p.leadId)) as never }));
+  assert.deepEqual(pushes2, []);
+});
+
+test("push: falha no push não atrapalha o aviso nem a marcação", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t)];
+  const { db } = fakeDb(leads);
+  const s = await runLeadNotifyOnce(deps(db, clock, ok as never, { push: (async () => { throw new Error("push fora"); }) as never }));
+  assert.equal(s.sent, 1);
+  assert.equal(leads[0].notifyStatus, "SENT");
+});
