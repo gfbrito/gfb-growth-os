@@ -281,14 +281,15 @@ export async function buildVisaoGeral(ctx: TrafficCtx, key: TrafficPeriodKey): P
     repo.getDataCoverage(ctx.clientId, ctx.conta),
     getAdsSyncStatus(ctx.clientId, ctx.conta).catch(() => null),
   ]);
-  if (key === "hoje" && !live) throw new LiveUnavailable();
+  const soHoje = P.inicio === today && P.fim === today; // 'hoje' ou personalizado só de hoje
+  if (soHoje && !live) throw new LiveUnavailable();
   const metas = resolveMetas(account?.settings, ctx.client);
 
   const comp = P.comparacao;
   // 'hoje' e 'este_mes' no dia 1: comparação ao vivo com ontem até a mesma hora
-  const liveCompare = key === "hoje" || (key === "este_mes" && P.inicio === today);
-  // 'este_mes' a partir do dia 2: a variação usa 1º..ontem (sem o dia parcial) contra a janela anterior de dias completos
-  const baseToYesterday = key === "este_mes" && !liveCompare;
+  const liveCompare = soHoje;
+  // 'este_mes' a partir do dia 2 (ou personalizado que termina hoje): a variação usa início..ontem (sem o dia parcial) contra a janela anterior de dias completos
+  const baseToYesterday = P.inclui_hoje && !liveCompare;
   const [cur, prevDb, reachCur, reachPrev, baseDb, reachBase] = await Promise.all([
     aggregate(ctx, P.inicio, P.fim, "campaignId", live, today),
     comp && !liveCompare ? aggregate(ctx, comp.inicio, comp.fim, "campaignId", live, today) : Promise.resolve(null),

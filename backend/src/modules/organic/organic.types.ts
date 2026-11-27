@@ -1,7 +1,10 @@
 export * from "./organic.domain.js";
 
 // ==== BEGIN CANONICAL ORGANIC API TYPES (keep identical in backend and frontend) ====
-export type PeriodKeyDTO = 'hoje' | 'ontem' | '7d' | '30d' | 'este_mes' | 'mes_passado' | 'todo';
+export type PeriodPresetDTO = 'hoje' | 'ontem' | '7d' | '30d' | 'este_mes' | 'mes_passado' | 'todo';
+/** Período personalizado: "AAAA-MM-DD~AAAA-MM-DD" (início~fim, BRT, inclusivo). */
+export type PeriodCustomDTO = `${string}~${string}`;
+export type PeriodKeyDTO = PeriodPresetDTO | PeriodCustomDTO;
 export type OrganicTabKey = 'visao_geral' | 'conteudos' | 'ranking' | 'reels' | 'stories' | 'publico' | 'comentarios' | 'desempenho';
 export type FormatoKey = 'REELS' | 'CAROUSEL' | 'IMAGE' | 'FEED_VIDEO' | 'STORY';
 export type MediaTypeDTO = 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM';

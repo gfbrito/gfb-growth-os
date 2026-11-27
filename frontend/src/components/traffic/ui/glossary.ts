@@ -1,11 +1,11 @@
-import type { ResultadoInfo, ResultType, TrafficPeriodKey } from '../traffic.types';
+import type { ResultadoInfo, ResultType, TrafficPeriodKey, TrafficPresetKey } from '../traffic.types';
 
-export const TRAFFIC_PERIOD_LABELS: Record<TrafficPeriodKey, string> = {
+export const TRAFFIC_PERIOD_LABELS: Record<TrafficPresetKey, string> = {
   hoje: 'Hoje', ontem: 'Ontem', '7d': '7 dias', '14d': '14 dias', '30d': '30 dias',
   este_mes: 'Este mês', mes_passado: 'Mês passado', '90d': '90 dias',
 };
 
-export const TRAFFIC_PERIOD_KEYS: TrafficPeriodKey[] = ['hoje', 'ontem', '7d', '14d', '30d', 'este_mes', 'mes_passado', '90d'];
+export const TRAFFIC_PERIOD_KEYS: TrafficPresetKey[] = ['hoje', 'ontem', '7d', '14d', '30d', 'este_mes', 'mes_passado', '90d'];
 
 /** Where each result type comes from in Meta (plain Portuguese). */
 const ORIGEM_RESULTADO: Record<ResultType, string> = {

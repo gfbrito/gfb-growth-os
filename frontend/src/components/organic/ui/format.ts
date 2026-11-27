@@ -1,4 +1,4 @@
-import type { CategoriaComentario, FormatoKey, PeriodKeyDTO, Variacao } from '../organic.types';
+import type { CategoriaComentario, FormatoKey, PeriodKeyDTO, PeriodPresetDTO, Variacao } from '../organic.types';
 
 export const TZ = 'America/Sao_Paulo';
 export const DASH = '—';
@@ -176,6 +176,6 @@ export const CATEGORY_LABELS: Record<CategoriaComentario, string> = {
   possivel_lead: 'Possível lead', pergunta: 'Pergunta', critica: 'Crítica', elogio: 'Elogio', marcou_alguem: 'Marcou alguém', outros: 'Outros',
 };
 
-export const PERIOD_LABELS: Record<PeriodKeyDTO, string> = {
+export const PERIOD_LABELS: Record<PeriodPresetDTO, string> = {
   hoje: 'Hoje', ontem: 'Ontem', '7d': '7 dias', '30d': '30 dias', este_mes: 'Este mês', mes_passado: 'Mês passado', todo: 'Todo o histórico',
 };

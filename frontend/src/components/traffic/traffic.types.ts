@@ -1,5 +1,8 @@
 // ===== traffic.types.ts (shared; keep identical in backend and frontend) =====
-export type TrafficPeriodKey = 'hoje' | 'ontem' | '7d' | '14d' | '30d' | 'este_mes' | 'mes_passado' | '90d';
+export type TrafficPresetKey = 'hoje' | 'ontem' | '7d' | '14d' | '30d' | 'este_mes' | 'mes_passado' | '90d';
+/** Período personalizado: "AAAA-MM-DD~AAAA-MM-DD" (início~fim, BRT, inclusivo). */
+export type CustomPeriodKey = `${string}~${string}`;
+export type TrafficPeriodKey = TrafficPresetKey | CustomPeriodKey;
 export type ResultType = 'leads' | 'mensagens' | 'compras' | 'cadastros' | 'cliques' | 'alcance';
 export type Nivel = 'conta' | 'campanha' | 'conjunto' | 'anuncio' | 'criativo';
 export type EntityStatus = 'ativo' | 'pausado' | 'arquivado' | 'reprovado' | 'em_revisao' | 'com_problema' | 'concluido' | 'outro';
@@ -10,7 +13,7 @@ export type FadigaStatus = 'sem_sinal' | 'atencao' | 'fadiga' | 'pouco_volume';
 export interface PeriodoDTO {
   key: TrafficPeriodKey; inicio: string; fim: string; label: string; // YYYY-MM-DD, BRT
   comparacao: { inicio: string; fim: string; label: string } | null;
-  inclui_hoje: boolean; // rolling windows end YESTERDAY; only 'hoje' and 'este_mes' include today (live data)
+  inclui_hoje: boolean; // rolling windows end YESTERDAY; 'hoje', 'este_mes' and a custom range ending today include today (live data)
   hora_corte: number | null; // for 'hoje': BRT hour used to compare with the same hour yesterday
 }
 export interface Metric { valor: number | null; anterior: number | null; variacao_pct: number | null; melhor: 'maior' | 'menor' | 'neutro'; }

@@ -21,11 +21,31 @@ const TZ_OFFSET_MS = -3 * 3600_000; // America/Sao_Paulo (sem horário de verão
 
 // ==== Períodos (exports congelados, §2.6) ====
 
-export type PeriodKey = "hoje" | "ontem" | "7d" | "30d" | "este_mes" | "mes_passado" | "todo";
-export const PERIOD_KEYS: readonly PeriodKey[] = ["hoje", "ontem", "7d", "30d", "este_mes", "mes_passado", "todo"] as const;
+export type PeriodPreset = "hoje" | "ontem" | "7d" | "30d" | "este_mes" | "mes_passado" | "todo";
+/** Período personalizado: "AAAA-MM-DD~AAAA-MM-DD" (início~fim, BRT, inclusivo). */
+export type PeriodCustom = `${string}~${string}`;
+export type PeriodKey = PeriodPreset | PeriodCustom;
+export const PERIOD_KEYS: readonly PeriodPreset[] = ["hoje", "ontem", "7d", "30d", "este_mes", "mes_passado", "todo"] as const;
 
-export function isPeriodKey(x: unknown): x is PeriodKey {
-  return typeof x === "string" && (PERIOD_KEYS as readonly string[]).includes(x);
+/** Maior intervalo aceito num período personalizado (dias). */
+export const CUSTOM_MAX_DAYS = 731;
+
+const isYmd = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d;
+
+/** "AAAA-MM-DD~AAAA-MM-DD" → {from, to} quando bem formado (não checa limites de hoje). */
+export function parseCustomPeriod(x: unknown): { from: string; to: string } | null {
+  if (typeof x !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/.exec(x);
+  if (!m || !isYmd(m[1]) || !isYmd(m[2]) || m[1] > m[2]) return null;
+  return { from: m[1], to: m[2] };
+}
+
+/** Atalho conhecido, ou personalizado que não termina depois de hoje (BRT) e tem até CUSTOM_MAX_DAYS dias. */
+export function isPeriodKey(x: unknown, today: string = todayBRT()): x is PeriodKey {
+  if (typeof x !== "string") return false;
+  if ((PERIOD_KEYS as readonly string[]).includes(x)) return true;
+  const c = parseCustomPeriod(x);
+  return !!c && c.to <= today && diffDays(c.from, c.to) + 1 <= CUSTOM_MAX_DAYS;
 }
 
 export interface PeriodRange {
@@ -104,7 +124,13 @@ function mkRange(key: PeriodKey, from: string, to: string, prev: { from: string;
 
 export function resolvePeriod(periodo: PeriodKey, earliest?: string | null, today: string = todayBRT()): PeriodRange {
   const t = today;
-  switch (periodo) {
+  const custom = parseCustomPeriod(periodo);
+  if (custom) {
+    const len = diffDays(custom.from, custom.to) + 1;
+    const prevTo = addDays(custom.from, -1);
+    return mkRange(periodo, custom.from, custom.to, { from: addDays(prevTo, -(len - 1)), to: prevTo });
+  }
+  switch (periodo as PeriodPreset) {
     case "hoje":
       return mkRange("hoje", t, t, null);
     case "ontem": {

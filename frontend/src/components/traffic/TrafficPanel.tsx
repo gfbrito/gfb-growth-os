@@ -8,7 +8,8 @@ import { fmtDateTimeBRT, fmtRelative } from '../organic/ui/format';
 import { TrafficContext, isApiFailure, trafficGet, trafficRequest, useTraffic } from './ui/api';
 import type { ApiFailure, TrafficContextValue, TrafficTabKey } from './ui/api';
 import { TRAFFIC_PERIOD_KEYS, TRAFFIC_PERIOD_LABELS } from './ui/glossary';
-import type { ContaDTO, ContasResponse, StatusResponse, SyncResponse, TrafficPeriodKey } from './traffic.types';
+import { PeriodPicker, todayBRT } from '../organic/ui/PeriodPicker';
+import type { ContaDTO, ContasResponse, StatusResponse, SyncResponse, TrafficPeriodKey, TrafficPresetKey } from './traffic.types';
 import { TrafficOverview } from './TrafficOverview';
 import { TrafficCampaigns } from './TrafficCampaigns';
 import { TrafficCreatives } from './TrafficCreatives';
@@ -336,15 +337,13 @@ function TrafficWorkspace(props: WorkspaceProps) {
             {semPeriodo ? (
               <span className="o-muted" role="note">Esta aba não depende do período.</span>
             ) : (
-              <ChipGroup<TrafficPeriodKey>
-                ariaLabel="Período"
-                size="sm"
-                options={TRAFFIC_PERIOD_KEYS.map((k) => ({ value: k, label: TRAFFIC_PERIOD_LABELS[k] }))}
+              <PeriodPicker<TrafficPresetKey>
+                presets={TRAFFIC_PERIOD_KEYS.map((k) => ({ value: k, label: TRAFFIC_PERIOD_LABELS[k] }))}
                 value={periodo}
                 onChange={onChangePeriodo}
               />
             )}
-            {tab === 'leads' && LEADS_ATE_HOJE.has(periodo) && (
+            {tab === 'leads' && (LEADS_ATE_HOJE.has(periodo) || periodo.endsWith(`~${todayBRT()}`)) && (
               <span className="o-muted o-xs" role="note" title="Na aba Leads, os períodos de dias corridos vão até agora; os números de campanhas terminam ontem, como na Meta.">
                 inclui hoje
               </span>

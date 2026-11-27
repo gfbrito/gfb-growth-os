@@ -6,6 +6,8 @@
 
 import type {
   TrafficPeriodKey,
+  TrafficPresetKey,
+  CustomPeriodKey,
   ResultType,
   PeriodoDTO,
   Metric,
@@ -92,21 +94,43 @@ export function dowOf(d: string): number {
 // ==========================================
 // Períodos
 // ==========================================
-export const PERIOD_KEYS: readonly TrafficPeriodKey[] = ["hoje", "ontem", "7d", "14d", "30d", "este_mes", "mes_passado", "90d"];
+export const PERIOD_KEYS: readonly TrafficPresetKey[] = ["hoje", "ontem", "7d", "14d", "30d", "este_mes", "mes_passado", "90d"];
 
 /** Recorte de mês qualquer: `mes:AAAA-MM` (relatório do mês). */
 export const MES_KEY_RE = /^mes:(\d{4})-(0[1-9]|1[0-2])$/;
 
-export function isPeriodKey(x: unknown): x is TrafficPeriodKey {
-  return typeof x === "string" && ((PERIOD_KEYS as readonly string[]).includes(x) || MES_KEY_RE.test(x));
+/** Maior intervalo aceito num período personalizado (dias). */
+export const CUSTOM_MAX_DAYS = 731;
+
+/** "AAAA-MM-DD~AAAA-MM-DD" → {inicio, fim} quando bem formado (não checa limites de hoje). */
+export function parseCustomPeriod(x: unknown): { inicio: string; fim: string } | null {
+  if (typeof x !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})~(\d{4}-\d{2}-\d{2})$/.exec(x);
+  if (!m || !isValidDate(m[1]) || !isValidDate(m[2]) || m[1] > m[2]) return null;
+  return { inicio: m[1], fim: m[2] };
 }
 
-const ROLLING: Partial<Record<TrafficPeriodKey, number>> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 };
-const ROLLING_LABEL: Partial<Record<TrafficPeriodKey, string>> = { "7d": "Últimos 7 dias", "14d": "Últimos 14 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias" };
+export function isCustomPeriod(x: unknown): x is CustomPeriodKey {
+  return parseCustomPeriod(x) !== null;
+}
+
+/**
+ * Chave de período válida: um dos atalhos, um `mes:AAAA-MM`, ou um personalizado que não termina
+ * depois de hoje (BRT) e tem no máximo CUSTOM_MAX_DAYS dias.
+ */
+export function isPeriodKey(x: unknown, nowMs: number = Date.now()): x is TrafficPeriodKey {
+  if (typeof x !== "string") return false;
+  if ((PERIOD_KEYS as readonly string[]).includes(x) || MES_KEY_RE.test(x)) return true;
+  const c = parseCustomPeriod(x);
+  return !!c && c.fim <= todayBRT(nowMs) && diffDays(c.inicio, c.fim) + 1 <= CUSTOM_MAX_DAYS;
+}
+
+const ROLLING: Partial<Record<TrafficPresetKey, number>> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 };
+const ROLLING_LABEL: Partial<Record<TrafficPresetKey, string>> = { "7d": "Últimos 7 dias", "14d": "Últimos 14 dias", "30d": "Últimos 30 dias", "90d": "Últimos 90 dias" };
 
 /** Janela móvel (7d/14d/30d/90d)? */
 export function isRollingPeriod(key: TrafficPeriodKey): boolean {
-  return ROLLING[key] !== undefined;
+  return ROLLING[key as TrafficPresetKey] !== undefined;
 }
 
 /**
@@ -148,6 +172,17 @@ export function resolvePeriodo(key: TrafficPeriodKey, nowMs: number = Date.now()
     // Mês futuro: janela vazia (inicio > hoje), sem dados
     return mk(ini, fim, `Mês ${mesKey.slice(5)}/${mesKey.slice(0, 4)} (${rangeLabel(ini, fim)})`, comp, false, null);
   }
+  const custom = parseCustomPeriod(key);
+  if (custom) {
+    const { inicio: ini, fim } = custom;
+    const label = `Personalizado (${rangeLabel(ini, fim)})`;
+    if (fim < t) return mk(ini, fim, label, before(ini, fim), false, null);
+    // Só hoje: igual a 'hoje' (compara com ontem até a mesma hora)
+    if (ini === t) return mk(t, t, label, { inicio: y, fim: y, label: `Ontem até ${now.hour}h` }, true, now.hour);
+    // Termina hoje: como 'este_mes', a variação compara início..ontem (dias completos) com a janela anterior
+    const b = before(ini, y);
+    return mk(ini, t, label, { ...b, label: `${b.label} (variação até ontem; hoje fica fora da comparação)` }, true, null);
+  }
   switch (key) {
     case "hoje":
       return mk(t, t, `Hoje (${fmtDate(t)})`, { inicio: y, fim: y, label: `Ontem até ${now.hour}h` }, true, now.hour);
@@ -170,9 +205,10 @@ export function resolvePeriodo(key: TrafficPeriodKey, nowMs: number = Date.now()
       return mk(ini, fim, `Mês passado (${rangeLabel(ini, fim)})`, { inicio: `${ppm}-01`, fim: lastDayOfMonth(ppm), label: rangeLabel(`${ppm}-01`, lastDayOfMonth(ppm)) }, false, null);
     }
     default: {
-      const n = ROLLING[key]!;
+      const k = key as TrafficPresetKey;
+      const n = ROLLING[k]!;
       const ini = addDays(y, -(n - 1));
-      return mk(ini, y, `${ROLLING_LABEL[key]} (${rangeLabel(ini, y)})`, before(ini, y), false, null);
+      return mk(ini, y, `${ROLLING_LABEL[k]} (${rangeLabel(ini, y)})`, before(ini, y), false, null);
     }
   }
 }

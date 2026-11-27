@@ -144,7 +144,7 @@ function periodoKey(req: Request, res: Response): TrafficPeriodKey | null {
   if (raw == null || raw === "") return "30d";
   // mes:<mês atual> é o mesmo recorte de este_mes (comparação ao vivo)
   if (isPeriodKey(raw)) return raw === `mes:${todayBRT().slice(0, 7)}` ? "este_mes" : raw;
-  fail(res, 400, "PERIODO_INVALIDO", "Período inválido.", { aceitos: [...PERIOD_KEYS] });
+  fail(res, 400, "PERIODO_INVALIDO", "Período inválido.", { aceitos: [...PERIOD_KEYS, "mes:AAAA-MM", "AAAA-MM-DD~AAAA-MM-DD (personalizado, até hoje)"] });
   return null;
 }
 

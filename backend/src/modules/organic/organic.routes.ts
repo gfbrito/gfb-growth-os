@@ -181,7 +181,7 @@ function periodoKey(req: Request, res: Response): PeriodKey | null {
   const raw = req.query.periodo;
   if (raw == null || raw === "") return "30d";
   if (isPeriodKey(raw)) return raw;
-  fail(res, 400, "PERIODO_INVALIDO", "Período inválido.", { aceitos: [...PERIOD_KEYS] });
+  fail(res, 400, "PERIODO_INVALIDO", "Período inválido.", { aceitos: [...PERIOD_KEYS, "AAAA-MM-DD~AAAA-MM-DD (personalizado, até hoje)"] });
   return null;
 }
 

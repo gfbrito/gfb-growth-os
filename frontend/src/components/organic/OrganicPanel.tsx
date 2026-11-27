@@ -17,7 +17,8 @@ import { ChipGroup } from './ui/ChipGroup';
 import { EmptyState } from './ui/StateViews';
 import { PERIOD_LABELS } from './ui/format';
 import { TokenBanner } from './features/TokenBanner';
-import type { OrganicTabKey, PeriodKeyDTO } from './organic.types';
+import type { OrganicTabKey, PeriodKeyDTO, PeriodPresetDTO } from './organic.types';
+import { PeriodPicker } from './ui/PeriodPicker';
 import { readStoredChoice, writeStored } from '../../storage';
 
 type UserRole = 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
@@ -44,7 +45,7 @@ const TABS: Array<{ key: OrganicTabKey; label: string }> = [
 /** Abas cujos dados não dependem do período selecionado. */
 const TABS_SEM_PERIODO: ReadonlySet<OrganicTabKey> = new Set<OrganicTabKey>(['publico', 'comentarios']);
 
-const PERIOD_KEYS: PeriodKeyDTO[] = ['hoje', 'ontem', '7d', '30d', 'este_mes', 'mes_passado', 'todo'];
+const PERIOD_KEYS: PeriodPresetDTO[] = ['hoje', 'ontem', '7d', '30d', 'este_mes', 'mes_passado', 'todo'];
 
 function accountLabel(acc: IgAccount): string {
   return `@${acc.username || acc.name || acc.id}`;
@@ -226,10 +227,8 @@ function OrganicWorkspace(props: WorkspaceProps) {
             {semPeriodo ? (
               <span className="o-muted" role="note">Esta aba não depende do período.</span>
             ) : (
-              <ChipGroup<PeriodKeyDTO>
-                ariaLabel="Período"
-                size="sm"
-                options={PERIOD_KEYS.map((k) => ({ value: k, label: PERIOD_LABELS[k] }))}
+              <PeriodPicker<PeriodPresetDTO>
+                presets={PERIOD_KEYS.map((k) => ({ value: k, label: PERIOD_LABELS[k] }))}
                 value={periodo}
                 onChange={onChangePeriodo}
               />
