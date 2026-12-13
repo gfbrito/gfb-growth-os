@@ -20,7 +20,7 @@
 #   2. backend: pg_dump -Fc em $BACKUP_DIR/growthos-AAAAMMDD-HHMM-pre-<sha>.dump;
 #   3. git archive <sha>:<pasta> com o sha em scripts/BUILD_SHA (backend) ou
 #      public/BUILD_SHA.txt (frontend) → $UPLOADS_DIR/<serviço>.tar.gz;
-#   4. tRPC services.app.uploadCodeArchive → services.app.deployService {forceRebuild:true};
+#   4. POST /api/upload-code/<projeto>/<serviço> (multipart; o Easypanel já dispara o deploy);
 #   5. espera contêiner novo e /health 200; confere o BUILD_SHA dentro do contêiner novo;
 #   6. tag anotada prod/AAAAMMDD-HHMM-<sha7> em UTC (volta: rollback/...; "-2", "-3"...
 #      se já houver tag no mesmo minuto), empurrada para $TAG_REMOTE;
@@ -295,16 +295,14 @@ deploy_service() {
   mkdir -p "$UPLOADS_DIR"
   log "git archive ${SHORT}:${dir} (+${shafile}) → ${archive}"
   git archive --format=tar.gz --add-virtual-file="${shafile}:${SHA}"$'\n' -o "$archive" "${SHA}:${dir}"
-  log "uploadCodeArchive ${svc}"
-  trpc "services.app.uploadCodeArchive" \
-    "{\"projectName\":\"${PROJECT}\",\"serviceName\":\"${svc}\",\"archivePath\":\"${archive}\"}" >/dev/null \
-    || die "uploadCodeArchive falhou para ${svc}"
-  log "deployService ${svc} (forceRebuild)"
-  # O build é longo: o Easypanel pode não responder a tempo, mas o deploy segue.
-  if ! trpc "services.app.deployService" \
-    "{\"projectName\":\"${PROJECT}\",\"serviceName\":\"${svc}\",\"forceRebuild\":true}" 60 >/dev/null; then
-    log "deployService sem resposta a tempo (normal em build longo); acompanhando pelo /health"
-  fi
+  # Easypanel 11/12/2026: a rota tRPC uploadCodeArchive saiu. Agora o pacote vai por
+  # POST /api/upload-code/<projeto>/<serviço> (multipart), que já dispara o deploy.
+  log "upload-code ${svc} (o Easypanel já dispara o deploy)"
+  curl -sS --fail-with-body --max-time 300 \
+    -X POST "${EASYPANEL_URL}/api/upload-code/${PROJECT}/${svc}" \
+    -H "Authorization: Bearer ${EASYPANEL_TOKEN}" \
+    -F "file=@${archive};type=application/gzip" >/dev/null \
+    || die "upload-code falhou para ${svc}"
 }
 
 # Imprime o id de um container NOVO do serviço (criado depois do início do deploy).
