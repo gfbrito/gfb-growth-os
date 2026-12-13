@@ -13,6 +13,7 @@ import { prisma } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
 import { normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
+import { getPrivacyHandlers, type PrivacyHandler } from "../registry/index.js";
 
 type Tx = Prisma.TransactionClient;
 /** Costura para teste: as funções de LGPD recebem o cliente do banco (padrão: prisma). */
@@ -31,6 +32,30 @@ async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<nu
     n += (await tx.chatMessage.deleteMany({ where: { conversationId: { in: conversationIds.slice(i, i + MSG_BATCH) } } })).count;
   }
   return n;
+}
+
+/**
+ * Handlers `privacy` dos módulos registrados, na ordem de registro, dentro da transação.
+ * eraseContact recebe contactId = Lead.id (a 0.1d acrescenta a chave de canal).
+ * Retorno: número vira `<modulo>`, objeto de contagens vira `<modulo>.<chave>`.
+ * Handler que lança desfaz a transação; o erro sobe com o nome do módulo.
+ */
+async function runModuleErase(
+  c: Record<string, number>,
+  call: (h: PrivacyHandler) => Promise<unknown> | undefined,
+): Promise<void> {
+  for (const { module, handler } of getPrivacyHandlers()) {
+    let out: unknown;
+    try {
+      out = await call(handler);
+    } catch (err) {
+      throw new Error(`LGPD: privacy do módulo "${module}" falhou: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+    if (typeof out === "number") c[module] = out;
+    else if (out && typeof out === "object") {
+      for (const [k, v] of Object.entries(out)) if (typeof v === "number") c[`${module}.${k}`] = v;
+    }
+  }
 }
 
 /** "12345678900" → "***.456.789-**". Qualquer outro formato vira só os 3 dígitos do meio visíveis. */
@@ -134,6 +159,7 @@ export async function eraseSubject(clientId: string, leadId: string, db: Db = pr
         data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
       })
     ).count;
+    await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, lead.id));
     // LeadIdentity sai em cascata
     await tx.lead.delete({ where: { id: lead.id } });
     c.leads = 1;
@@ -209,6 +235,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma): Promis
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;
     c.auditLogs = (await tx.conversionAuditLog.deleteMany({ where: { clientId } })).count;
     c.notifications = (await tx.operationalNotification.deleteMany({ where: { clientId } })).count;
+    await runModuleErase(c, (h) => h.eraseClient?.(tx, clientId));
     const leadIds = (await tx.lead.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
     c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: { in: leadIds } } })).count;
     c.leads = (await tx.lead.deleteMany({ where: { clientId } })).count;

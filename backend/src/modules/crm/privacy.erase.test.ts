@@ -15,6 +15,7 @@ process.env.COOKIE_SECRET ||= "z".repeat(20);
 
 const { eraseSubject, exportSubject, eraseClientData } = await import("./privacy.service.js");
 const { phoneVariants } = await import("../../utils/phone.js");
+const { registerModules } = await import("../registry/index.js");
 type Db = Parameters<typeof eraseClientData>[1];
 
 type Row = Record<string, unknown>;
@@ -265,4 +266,115 @@ test("caso 5: mensagens em lotes de 1.000 conversas", async () => {
   assert.deepEqual(opts, [{ timeout: 120_000, maxWait: 30_000 }]);
   assert.equal(c.chatMessages, 2505);
   assert.ok(inSizes.every((n) => n <= 1000), String(inSizes));
+});
+
+// IG.4-d: privacy de cada módulo registrado. O registro é global e não tem limpeza:
+// os dois módulos de teste entram uma vez só (nomes únicos) e o comportamento vem de `mod`.
+// O teste sem módulo roda antes do primeiro registro (node:test roda em ordem no arquivo).
+
+/** Transação falsa que desfaz: guarda as linhas e devolve se fn lançar. */
+function withRollback(db: FakeDb): FakeDb {
+  db.$transaction = async (fn) => {
+    const saved = MODELS.map((m) => [m, structuredClone(db[m].rows)] as const);
+    try {
+      return await fn(db);
+    } catch (err) {
+      for (const [m, rows] of saved) db[m].rows.splice(0, db[m].rows.length, ...rows);
+      throw err;
+    }
+  };
+  return db;
+}
+
+const mod = {
+  calls: [] as { module: string; fn: string; args: unknown[]; leadsA: number; ordersA: number }[],
+  failB: false,
+  db: null as FakeDb | null,
+};
+const MOD_A = "ig4d-teste-a";
+const MOD_B = "ig4d-teste-b";
+let registered = false;
+
+function ensureModules(): void {
+  if (registered) return;
+  registered = true;
+  const spy = (module: string, fn: string, ret: unknown) => async (...args: unknown[]) => {
+    const db = mod.db!;
+    mod.calls.push({
+      module, fn, args,
+      leadsA: db.lead.rows.filter((r) => r.clientId === "cA").length,
+      ordersA: db.order.rows.filter((r) => r.clientId === "cA").length,
+    });
+    if (module === MOD_B && mod.failB) throw new Error("falha de teste");
+    return ret;
+  };
+  registerModules([
+    { name: MOD_A, privacy: { tables: ["ig_a"], eraseClient: spy(MOD_A, "eraseClient", 7), eraseContact: spy(MOD_A, "eraseContact", 2) } },
+    { name: MOD_B, privacy: { tables: ["ig_b"], eraseClient: spy(MOD_B, "eraseClient", { contatos: 3, eventos: 4 }), eraseContact: spy(MOD_B, "eraseContact", { contatos: 1 }) } },
+  ]);
+}
+
+function freshDb(): FakeDb {
+  const db = withRollback(seed());
+  mod.db = db;
+  mod.calls = [];
+  mod.failB = false;
+  return db;
+}
+
+test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => {
+  const s = await eraseSubject("cA", "L-cA", asDb(freshDb()));
+  assert.deepEqual(s, {
+    orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chatMessages: 4, chats: 2, broadcastItems: 1, outboxItems: 3,
+    launchParticipants: 1, launchInbox: 1, checkoutIntents: 0, reviewQueue: 1, auditLogs: 1, dispatchedRules: 1, notifications: 1,
+    adsLeads: 1, leads: 1,
+  });
+  const c = await eraseClientData("cA", asDb(freshDb()));
+  assert.deepEqual(c, {
+    capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chats: 3, broadcastItems: 1, outboxItems: 4,
+    launchParticipants: 2, launchInbox: 2, adsLeads: 2, mediaAssets: 1, mediaUploads: 1, broadcasts: 1, reviewQueue: 1, auditLogs: 1,
+    notifications: 1, dispatchedRules: 1, leads: 2,
+  });
+});
+
+test("IG.4-d caso 1: eraseClientData chama eraseClient de cada módulo, em ordem, depois do CRM e antes dos leads", async () => {
+  ensureModules();
+  const db = freshDb();
+  const c = await eraseClientData("cA", asDb(db));
+  const ours = mod.calls.filter((x) => x.module === MOD_A || x.module === MOD_B);
+  assert.deepEqual(ours.map((x) => `${x.module}:${x.fn}`), [`${MOD_A}:eraseClient`, `${MOD_B}:eraseClient`]);
+  for (const x of ours) {
+    assert.equal(x.args[0], db, "tx da transação");
+    assert.equal(x.args[1], "cA");
+    assert.equal(x.ordersA, 0, "pedidos já apagados");
+    assert.equal(x.leadsA, 2, "leads ainda lá");
+  }
+  assert.equal(c[MOD_A], 7);
+  assert.equal(c[`${MOD_B}.contatos`], 3);
+  assert.equal(c[`${MOD_B}.eventos`], 4);
+  assert.equal(c.leads, 2);
+});
+
+test("IG.4-d caso 2: eraseSubject passa clientId e leadId para eraseContact de cada módulo", async () => {
+  ensureModules();
+  const db = freshDb();
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  const ours = mod.calls.filter((x) => x.module === MOD_A || x.module === MOD_B);
+  assert.deepEqual(ours.map((x) => `${x.module}:${x.fn}`), [`${MOD_A}:eraseContact`, `${MOD_B}:eraseContact`]);
+  for (const x of ours) assert.deepEqual(x.args, [db, "cA", "L-cA"]);
+  assert.equal(ours[0].leadsA, 2, "lead ainda lá");
+  assert.equal(c![MOD_A], 2);
+  assert.equal(c![`${MOD_B}.contatos`], 1);
+});
+
+test("IG.4-d caso 3: módulo que lança desfaz tudo e o erro cita o módulo", async () => {
+  ensureModules();
+  for (const run of [(db: FakeDb) => eraseClientData("cA", asDb(db)), (db: FakeDb) => eraseSubject("cA", "L-cA", asDb(db))]) {
+    const db = freshDb();
+    mod.failB = true;
+    const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
+    await assert.rejects(run(db), (err: Error) => err.message.includes(MOD_B) && err.message.includes("falha de teste"));
+    assert.ok(mod.calls.some((x) => x.module === MOD_A), "módulo A rodou antes");
+    assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
+  }
 });
