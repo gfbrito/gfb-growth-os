@@ -14,7 +14,7 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const ln = await import("./leadNotify.js");
-const { runLeadNotifyOnce, sendLeadNotification, LEASE_MS, MAX_ATTEMPTS, BATCH } = ln;
+const { runLeadNotifyOnce, sendLeadNotification, LEASE_MS, MAX_ATTEMPTS, BATCH, SKIP } = ln;
 type NotifyResult = import("./leadNotify.js").NotifyResult;
 type DispatchDeps = import("./leadNotify.js").DispatchDeps;
 
@@ -82,8 +82,8 @@ function lead(id: string, now: number, o: Row = {}): Row {
   };
 }
 
-const ok = (): NotifyResult => ({ app: true, whatsapp: { sent: 1, failed: 0, skipped: null }, email: { sent: 0, failed: 0, skipped: "cliente sem e-mail" } });
-const evo500 = (): NotifyResult => ({ app: true, whatsapp: { sent: 0, failed: 1, skipped: null, error: "EvoGo 500: erro" }, email: { sent: 0, failed: 0, skipped: "cliente sem e-mail" } });
+const ok = (): NotifyResult => ({ app: true, whatsapp: { sent: 1, failed: 0, skipped: null }, email: { sent: 0, failed: 0, skipped: SKIP.NO_EMAIL } });
+const evo500 = (): NotifyResult => ({ app: true, whatsapp: { sent: 0, failed: 1, skipped: null, error: "EvoGo 500: erro" }, email: { sent: 0, failed: 0, skipped: SKIP.NO_EMAIL } });
 
 function deps(db: DispatchDeps["db"], clock: { t: number }, send: (...a: Parameters<DispatchDeps["send"]>) => Promise<NotifyResult>, extra: Partial<DispatchDeps> = {}): DispatchDeps {
   return {

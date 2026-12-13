@@ -32,7 +32,20 @@ export const MAX_HOLD_MS = intEnv("WHATSAPP_MAX_HOLD_HOURS", 6, 1) * 3600_000;
 /** Falhas seguidas do gateway que põem o chip em quarentena. */
 export const QUARANTINE_AFTER = 5;
 
-export const NOT_CONFIGURED = "não enviado — WhatsApp não configurado";
+/** Motivos de não envio por código. Quem precisa do motivo solto lê daqui; o texto da tela sai de notSentText. */
+export const NOT_SENT_WHY = {
+  NOT_CONFIGURED: "WhatsApp não configurado",
+  NO_CHIP: "nenhum chip escolhido",
+  CHIP_NOT_FOUND: "chip não cadastrado",
+  OPT_OUT: "contato pediu para não receber (opt-out)",
+} as const;
+
+/** Texto de exibição de um motivo de não envio. */
+export function notSentText(why: string): string {
+  return `não enviado — ${why}`;
+}
+
+export const NOT_CONFIGURED = notSentText(NOT_SENT_WHY.NOT_CONFIGURED);
 
 export function sendsGloballyDisabled(): boolean {
   return process.env.WHATSAPP_SENDS_DISABLED === "1";
@@ -135,7 +148,7 @@ const RECHECK_MS = 5 * 60_000;
 
 /** Decide o que fazer com um envio antes da reserva no chip. */
 export function gateDecision(c: GateContext): GateVerdict {
-  const expired = (why: string): GateVerdict => ({ action: "NOT_SENT", reason: `não enviado — ${why} até expirar` });
+  const expired = (why: string): GateVerdict => ({ action: "NOT_SENT", reason: notSentText(`${why} até expirar`) });
   const hold = (why: string, until: Date): GateVerdict =>
     until.getTime() > c.expiresAt.getTime() ? expired(why) : { action: "HOLD", reason: why, until };
 
@@ -143,11 +156,11 @@ export function gateDecision(c: GateContext): GateVerdict {
   if (c.globalDisabled) return hold("envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)", new Date(c.now.getTime() + RECHECK_MS));
   if (c.clientPaused) return hold("envios do cliente pausados (freio de emergência)", new Date(c.now.getTime() + RECHECK_MS));
   if (!c.gatewayReady) return { action: "NOT_SENT", reason: NOT_CONFIGURED };
-  if (!c.instanceKey) return { action: "NOT_SENT", reason: "não enviado — nenhum chip escolhido" };
-  if (!c.instance) return { action: "NOT_SENT", reason: "não enviado — chip não cadastrado" };
+  if (!c.instanceKey) return { action: "NOT_SENT", reason: notSentText(NOT_SENT_WHY.NO_CHIP) };
+  if (!c.instance) return { action: "NOT_SENT", reason: notSentText(NOT_SENT_WHY.CHIP_NOT_FOUND) };
   if (c.instance.status === "QUARANTINED") return hold("chip em quarentena", new Date(c.now.getTime() + RECHECK_MS));
   if (c.instance.status !== "CONNECTED") return hold("chip desconectado", new Date(c.now.getTime() + RECHECK_MS));
-  if (c.optedOut) return { action: "SKIP", reason: "não enviado — contato pediu para não receber (opt-out)" };
+  if (c.optedOut) return { action: "SKIP", reason: notSentText(NOT_SENT_WHY.OPT_OUT) };
   if (c.automatic && !isWithinSendingHours(c.now)) return hold("fora da janela de envio (08h–21h)", nextSendingWindow(c.now));
   return { action: "SEND" };
 }

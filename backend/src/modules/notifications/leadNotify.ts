@@ -398,6 +398,15 @@ export interface NotifyResult {
   email: { sent: number; failed: number; skipped: string | null; error?: string };
 }
 
+/** Canal pulado, por código. O valor é o texto gravado em `skipped`; quem decide algo compara com estas chaves. */
+export const SKIP = {
+  CHANNEL_OFF: "canal desligado no formulário",
+  NO_PHONE: "cliente sem número",
+  NO_EMAIL: "cliente sem e-mail",
+  WHATSAPP_OFF: "EvoGo não configurada",
+  SMTP_OFF: "SMTP não configurado",
+} as const;
+
 /** Envia o aviso de UM lead pelos canais pedidos. Não lança. */
 export async function sendLeadNotification(
   client: ClientCfg,
@@ -431,9 +440,9 @@ export async function sendLeadNotification(
   }
 
   const phones = splitList(client.leadNotifyWhatsapp).map(normalizePhone).filter((p): p is string => !!p);
-  if (!channels.whatsapp) res.whatsapp.skipped = "canal desligado no formulário";
-  else if (!phones.length) res.whatsapp.skipped = "cliente sem número";
-  else if (!whatsappReady(org.whatsapp)) res.whatsapp.skipped = "EvoGo não configurada";
+  if (!channels.whatsapp) res.whatsapp.skipped = SKIP.CHANNEL_OFF;
+  else if (!phones.length) res.whatsapp.skipped = SKIP.NO_PHONE;
+  else if (!whatsappReady(org.whatsapp)) res.whatsapp.skipped = SKIP.WHATSAPP_OFF;
   else {
     const text = buildWhatsappText(clientName, lead, fields);
     for (const p of phones) {
@@ -450,9 +459,9 @@ export async function sendLeadNotification(
   }
 
   const emails = splitList(client.leadNotifyEmail).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
-  if (!channels.email) res.email.skipped = "canal desligado no formulário";
-  else if (!emails.length) res.email.skipped = "cliente sem e-mail";
-  else if (!smtpReady(org.smtp)) res.email.skipped = "SMTP não configurado";
+  if (!channels.email) res.email.skipped = SKIP.CHANNEL_OFF;
+  else if (!emails.length) res.email.skipped = SKIP.NO_EMAIL;
+  else if (!smtpReady(org.smtp)) res.email.skipped = SKIP.SMTP_OFF;
   else {
     const { subject, text, html } = buildEmail(clientName, lead, fields);
     try {
@@ -516,7 +525,7 @@ export const pendingWhere = (now: Date) => ({
 });
 
 /** Pulos que são escolha de configuração do cliente/formulário: não viram nota na tela. */
-const QUIET_SKIPS = new Set(["canal desligado no formulário", "cliente sem número", "cliente sem e-mail"]);
+const QUIET_SKIPS = new Set<string>([SKIP.CHANNEL_OFF, SKIP.NO_PHONE, SKIP.NO_EMAIL]);
 const hours = (ms: number) => Math.round(ms / 3600_000);
 
 /**

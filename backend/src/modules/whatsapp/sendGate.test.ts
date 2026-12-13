@@ -12,7 +12,7 @@ process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const {
   gateDecision, isWithinSendingHours, nextSendingWindow, nextBrtMidnight, brtDayStart, jitterSeconds, renderText, phoneVariants,
-  MIN_INTERVAL_S, NOT_CONFIGURED,
+  MIN_INTERVAL_S, NOT_CONFIGURED, NOT_SENT_WHY, notSentText,
 } = await import("./sendGate.js");
 const { createGateway, resolveGatewayConfig, parseGatewayConfig, gatewayNumber, GatewayUnsupportedError } = await import("./gateway.js");
 const { failureOutcome, MAX_ATTEMPTS } = await import("./outbox.executor.js");
@@ -38,6 +38,12 @@ test("gateDecision: sem gateway nunca envia (NOT_SENT com o motivo)", () => {
   const v = gateDecision({ ...base, gatewayReady: false });
   assert.equal(v.action, "NOT_SENT");
   assert.equal((v as { reason: string }).reason, NOT_CONFIGURED);
+});
+
+test("motivo em duas partes: código com o motivo solto e notSentText para a tela", () => {
+  assert.equal(NOT_SENT_WHY.NOT_CONFIGURED, "WhatsApp não configurado");
+  assert.equal(notSentText(NOT_SENT_WHY.NOT_CONFIGURED), NOT_CONFIGURED);
+  assert.equal(notSentText("chip sumiu"), "não enviado — chip sumiu");
 });
 
 test("gateDecision: freio global e pausa do cliente seguram sem gastar", () => {

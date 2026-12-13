@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, genId, toJson, compact } from "../../services/db.js";
 import { loadGateway, GatewayUnsupportedError, EVOGO_NO_MEDIA } from "../whatsapp/gateway.js";
-import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
+import { MAX_HOLD_MS, MAX_RECIPIENTS, MIN_INTERVAL_S, NOT_CONFIGURED, NOT_SENT_WHY, isWithinSendingHours, optedOutSet } from "../whatsapp/sendGate.js";
 import { ACTION_TYPES, isRealGroup } from "./launch.executor.js";
 import { participantsCsv } from "./launch.csv.js";
 import { parseLaunchMessageBody } from "./launch.media.js";
@@ -614,7 +614,7 @@ export async function enqueueGroups(req: Request, res: Response): Promise<void> 
     queuedCount: queued,
     message: gateway
       ? `${queued} grupo(s) na fila de criação no WhatsApp.`
-      : `${queued} grupo(s) pendente(s): ${NOT_CONFIGURED.replace("não enviado — ", "")}. Serão criados quando o gateway for configurado.`,
+      : `${queued} grupo(s) pendente(s): ${NOT_SENT_WHY.NOT_CONFIGURED}. Serão criados quando o gateway for configurado.`,
   });
 }
 

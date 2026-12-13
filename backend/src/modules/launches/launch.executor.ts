@@ -16,7 +16,7 @@ import { logger } from "../../utils/logger.js";
 import { refreshLaunchCounters } from "../../services/launchRouterService.js";
 import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange } from "../whatsapp/gateway.js";
 import { parseLaunchMessageBody } from "./launch.media.js";
-import { MAX_HOLD_MS, MAX_RECIPIENTS, NOT_CONFIGURED, optedOutSet, reserveSlot, sendsGloballyDisabled } from "../whatsapp/sendGate.js";
+import { MAX_HOLD_MS, MAX_RECIPIENTS, NOT_SENT_WHY, notSentText, optedOutSet, reserveSlot, sendsGloballyDisabled } from "../whatsapp/sendGate.js";
 import { TickContext } from "../whatsapp/tickContext.js";
 
 const MSG_BATCH = 5;
@@ -67,15 +67,19 @@ const dueTime = (scheduledAt: Date | null, createdAt: Date) => (scheduledAt ?? c
 // Pré-condições comuns
 // ---------------------------------------------------------------------------
 
-type Precheck = { kind: "go"; gatewayOrg: string } | { kind: "hold"; reason: string } | { kind: "stop"; reason: string };
+/** Ação agendada que parou: mesmo motivo, com o prefixo das ações. */
+const notAppliedText = (why: string) => `não aplicada — ${why}`;
+
+/** `why` é o motivo solto; cada parte monta o próprio texto (não enviado, pendente, não aplicada). */
+type Precheck = { kind: "go"; gatewayOrg: string } | { kind: "hold"; why: string } | { kind: "stop"; why: string };
 
 async function precheck(ctx: TickContext, clientId: string, instanceKey: string | null): Promise<Precheck> {
-  if (sendsGloballyDisabled()) return { kind: "hold", reason: "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)" };
+  if (sendsGloballyDisabled()) return { kind: "hold", why: "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)" };
   const client = await ctx.client(clientId);
-  if (!client) return { kind: "stop", reason: "não enviado — cliente não encontrado" };
-  if (client.paused) return { kind: "hold", reason: "envios do cliente pausados (freio de emergência)" };
-  if (!(await ctx.gateway(client.organizationId))) return { kind: "stop", reason: NOT_CONFIGURED };
-  if (!instanceKey) return { kind: "stop", reason: "não enviado — o lançamento não tem chip de WhatsApp escolhido" };
+  if (!client) return { kind: "stop", why: "cliente não encontrado" };
+  if (client.paused) return { kind: "hold", why: "envios do cliente pausados (freio de emergência)" };
+  if (!(await ctx.gateway(client.organizationId))) return { kind: "stop", why: NOT_SENT_WHY.NOT_CONFIGURED };
+  if (!instanceKey) return { kind: "stop", why: "o lançamento não tem chip de WhatsApp escolhido" };
   return { kind: "go", gatewayOrg: client.organizationId };
 }
 
@@ -96,18 +100,18 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
     const stop = async (reason: string) => {
       await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason, updatedAt: new Date() } });
     };
-    if (!launch) { await stop("não enviado — lançamento não encontrado"); continue; }
+    if (!launch) { await stop(notSentText("lançamento não encontrado")); continue; }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
-    if (pre.kind === "stop") { await stop(pre.reason); continue; }
+    if (pre.kind === "stop") { await stop(notSentText(pre.why)); continue; }
     if (pre.kind === "hold") {
-      if (expired) await stop(`não enviado — ${pre.reason} até expirar`);
-      else await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { statusReason: `segurada: ${pre.reason}` } });
+      if (expired) await stop(notSentText(`${pre.why} até expirar`));
+      else await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { statusReason: `segurada: ${pre.why}` } });
       continue;
     }
     // Mídia: só pela Evolution API e com URL válida (a EvoGo recusa com mensagem clara)
     const media = m.type === "TEXT" ? null : parseLaunchMessageBody(m.type, m.content, m.mediaUrl);
-    if (media && !media.ok) { await stop(`não enviado — ${media.error}`); continue; }
-    if (media && media.kind !== "TEXT" && (await ctx.gateway(pre.gatewayOrg))?.provider === "evogo") { await stop(`não enviado — ${EVOGO_NO_MEDIA}`); continue; }
+    if (media && !media.ok) { await stop(notSentText(media.error)); continue; }
+    if (media && media.kind !== "TEXT" && (await ctx.gateway(pre.gatewayOrg))?.provider === "evogo") { await stop(notSentText(EVOGO_NO_MEDIA)); continue; }
     const mediaUrl = media && media.ok && media.kind !== "TEXT" ? media.url : null;
     const mediaType = media && media.ok && media.kind !== "TEXT" ? media.kind : null;
     const msgText = media && media.ok && media.kind !== "TEXT" ? media.caption : m.content;
@@ -141,11 +145,11 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
       recipients = groups.filter(isRealGroup).map((g) => ({ recipient: g.whatsappGroupId, kind: "GROUP", name: g.name }));
     }
     if (recipients.length === 0) {
-      await stop(skippedOptOut ? "não enviado — todos os destinatários pediram opt-out" : "não enviado — nenhum destinatário (grupo real ou participante ativo)");
+      await stop(notSentText(skippedOptOut ? "todos os destinatários pediram opt-out" : "nenhum destinatário (grupo real ou participante ativo)"));
       continue;
     }
     if (recipients.length > MAX_RECIPIENTS) {
-      await stop(`não enviado — ${recipients.length} destinatários passam do teto de ${MAX_RECIPIENTS} por envio`);
+      await stop(notSentText(`${recipients.length} destinatários passam do teto de ${MAX_RECIPIENTS} por envio`));
       continue;
     }
 
@@ -229,10 +233,10 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
     take: QUEUE_BATCH,
   });
   for (const it of items) {
-    const later = (reason: string, ms = QUEUE_RECHECK_MS) =>
+    const later = (why: string, ms = QUEUE_RECHECK_MS) =>
       prisma.launchQueueItem.updateMany({
         where: { id: it.id, status: it.status, attempts: it.attempts },
-        data: { status: "PENDING", error: `pendente — ${reason.replace(/^não enviado — /, "")}`, nextAttemptAt: new Date(now.getTime() + ms) },
+        data: { status: "PENDING", error: `pendente — ${why}`, nextAttemptAt: new Date(now.getTime() + ms) },
       });
     const launch = await prisma.launch.findUnique({ where: { id: it.launchId } });
     if (!launch) {
@@ -244,7 +248,7 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
       continue;
     }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
-    if (pre.kind !== "go") { await later(pre.reason); continue; }
+    if (pre.kind !== "go") { await later(pre.why); continue; }
     const slot = await reserveSlot(launch.instanceKey!, launch.clientId, now);
     if (!slot.ok) {
       await prisma.launchQueueItem.updateMany({ where: { id: it.id, status: it.status, attempts: it.attempts }, data: { error: `aguardando: ${slot.reason}`, nextAttemptAt: slot.until } });
@@ -314,23 +318,23 @@ async function processActions(ctx: TickContext, now: Date): Promise<void> {
     const stop = (reason: string) =>
       prisma.launchScheduledGroupAction.updateMany({ where: { id: a.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason } });
     const launch = await prisma.launch.findUnique({ where: { id: a.launchId }, select: { clientId: true, instanceKey: true } });
-    if (!launch) { await stop("não aplicada — lançamento não encontrado"); continue; }
+    if (!launch) { await stop(notAppliedText("lançamento não encontrado")); continue; }
     const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
     const expired = now.getTime() > a.scheduledAt.getTime() + MAX_HOLD_MS;
-    if (pre.kind === "stop") { await stop(pre.reason.replace("não enviado", "não aplicada")); continue; }
+    if (pre.kind === "stop") { await stop(notAppliedText(pre.why)); continue; }
     if (pre.kind === "hold") {
-      if (expired) await stop(`não aplicada — ${pre.reason} até expirar`);
-      else await prisma.launchScheduledGroupAction.updateMany({ where: { id: a.id, status: "SCHEDULED" }, data: { statusReason: `segurada: ${pre.reason}` } });
+      if (expired) await stop(notAppliedText(`${pre.why} até expirar`));
+      else await prisma.launchScheduledGroupAction.updateMany({ where: { id: a.id, status: "SCHEDULED" }, data: { statusReason: `segurada: ${pre.why}` } });
       continue;
     }
     const change = actionChange(a.type, a.payload);
-    if (!change) { await stop(`não aplicada — tipo de ação desconhecido (${a.type})`); continue; }
+    if (!change) { await stop(notAppliedText(`tipo de ação desconhecido (${a.type})`)); continue; }
     const groups = (await prisma.launchGroup.findMany({
       where: { launchId: a.launchId, ...(a.applyToAllGroups ? {} : { id: { in: a.selectedGroupIds } }) },
       orderBy: { position: "asc" },
     })).filter(isRealGroup);
-    if (!groups.length) { await stop("não aplicada — nenhum grupo real no lançamento"); continue; }
-    if (groups.length > MAX_RECIPIENTS) { await stop(`não aplicada — ${groups.length} grupos passam do teto de ${MAX_RECIPIENTS}`); continue; }
+    if (!groups.length) { await stop(notAppliedText("nenhum grupo real no lançamento")); continue; }
+    if (groups.length > MAX_RECIPIENTS) { await stop(notAppliedText(`${groups.length} grupos passam do teto de ${MAX_RECIPIENTS}`)); continue; }
 
     const claimed = await prisma.launchScheduledGroupAction.updateMany({
       where: { id: a.id, status: "SCHEDULED" },

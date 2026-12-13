@@ -35,3 +35,76 @@ test("groupName e actionChange", () => {
   assert.deepEqual(actionChange("CHANGE_NAME", "Novo"), { kind: "subject", value: "Novo" });
   assert.equal(actionChange("APAGAR_TUDO", ""), null);
 });
+
+// ---------------------------------------------------------------------------
+// Caracterização do texto de motivo (0.13a-1): o que fica gravado hoje para cada parada.
+// Prisma trocado por falsos em memória; nada de banco nem rede.
+// ---------------------------------------------------------------------------
+
+const { prisma } = await import("../../services/db.js");
+const { runLaunchExecutorOnce } = await import("./launch.executor.js");
+
+type Row = Record<string, unknown>;
+const NOW = new Date("2026-11-20T15:00:00Z");
+const OLD = new Date(NOW.getTime() - 7 * 3600_000); // passou do MAX_HOLD_MS padrão (6 h)
+
+/** Um ciclo do executor com um só item vencido; devolve os `data` gravados por updateMany. */
+async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; at?: Date; instanceKey?: string | null; gateway?: boolean }) {
+  const writes: Row[] = [];
+  const at = o.at ?? NOW;
+  const rec = async (a: { data: Row }) => (writes.push(a.data), { count: 1 });
+  const none = async () => [];
+  const p = prisma as unknown as Record<string, Record<string, unknown>>;
+  const fakes: Record<string, Record<string, unknown>> = {
+    launchMessage: { findMany: o.kind === "msg" ? async () => [{ id: "m1", launchId: "l1", status: "SCHEDULED", scheduledAt: at, createdAt: at, type: "TEXT" }] : none, updateMany: rec },
+    launchQueueItem: { findMany: o.kind === "queue" ? async () => [{ id: "q1", launchId: "l1", status: "PENDING", attempts: 0, groupNumber: 1 }] : none, updateMany: rec },
+    launchScheduledGroupAction: { findMany: o.kind === "action" ? async () => [{ id: "a1", launchId: "l1", status: "SCHEDULED", scheduledAt: at, type: "LOCK_MESSAGES", payload: "" }] : none, updateMany: rec },
+    launch: { findUnique: async () => ({ id: "l1", clientId: "c1", instanceKey: o.instanceKey === undefined ? "chip1" : o.instanceKey }) },
+    client: { findUnique: async () => o.client },
+    appSetting: { findUnique: async () => (o.gateway ? { value: { provider: "evogo", url: "http://evo", token: "t" } } : null) },
+  };
+  const saved: Array<[string, string, unknown]> = [];
+  for (const [model, fns] of Object.entries(fakes)) {
+    for (const [fn, impl] of Object.entries(fns)) {
+      saved.push([model, fn, p[model][fn]]);
+      p[model][fn] = impl;
+    }
+  }
+  try {
+    await runLaunchExecutorOnce(NOW);
+  } finally {
+    for (const [model, fn, orig] of saved) p[model][fn] = orig;
+  }
+  return writes;
+}
+
+const CLIENT = { organizationId: "o1", whatsappSendsPausedAt: null };
+const PAUSED = { organizationId: "o1", whatsappSendsPausedAt: new Date() };
+
+test("caracterização: sem gateway, cada parte do executor grava o motivo de hoje", async () => {
+  assert.equal((await tick({ kind: "msg", client: CLIENT }))[0].statusReason, "não enviado — WhatsApp não configurado");
+  assert.equal((await tick({ kind: "queue", client: CLIENT }))[0].error, "pendente — WhatsApp não configurado");
+  assert.equal((await tick({ kind: "action", client: CLIENT }))[0].statusReason, "não aplicada — WhatsApp não configurado");
+});
+
+test("caracterização: cliente sumido vira o mesmo motivo com o prefixo de cada parte", async () => {
+  assert.equal((await tick({ kind: "msg", client: null }))[0].statusReason, "não enviado — cliente não encontrado");
+  assert.equal((await tick({ kind: "queue", client: null }))[0].error, "pendente — cliente não encontrado");
+  assert.equal((await tick({ kind: "action", client: null }))[0].statusReason, "não aplicada — cliente não encontrado");
+});
+
+test("caracterização: cliente pausado segura e, vencido, para com o motivo até expirar", async () => {
+  const held = "segurada: envios do cliente pausados (freio de emergência)";
+  assert.equal((await tick({ kind: "msg", client: PAUSED }))[0].statusReason, held);
+  assert.equal((await tick({ kind: "action", client: PAUSED }))[0].statusReason, held);
+  assert.equal((await tick({ kind: "queue", client: PAUSED }))[0].error, "pendente — envios do cliente pausados (freio de emergência)");
+  assert.equal((await tick({ kind: "msg", client: PAUSED, at: OLD }))[0].statusReason, "não enviado — envios do cliente pausados (freio de emergência) até expirar");
+  assert.equal((await tick({ kind: "action", client: PAUSED, at: OLD }))[0].statusReason, "não aplicada — envios do cliente pausados (freio de emergência) até expirar");
+});
+
+test("caracterização: lançamento sem chip escolhido", async () => {
+  const noChip = { client: CLIENT, instanceKey: null, gateway: true };
+  assert.equal((await tick({ kind: "msg", ...noChip }))[0].statusReason, "não enviado — o lançamento não tem chip de WhatsApp escolhido");
+  assert.equal((await tick({ kind: "queue", ...noChip }))[0].error, "pendente — o lançamento não tem chip de WhatsApp escolhido");
+  assert.equal((await tick({ kind: "action", ...noChip }))[0].statusReason, "não aplicada — o lançamento não tem chip de WhatsApp escolhido");
+});
