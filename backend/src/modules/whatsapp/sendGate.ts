@@ -13,6 +13,7 @@
  * Falhas seguidas do gateway no mesmo chip (QUARANTINE_AFTER) põem o chip em QUARANTINED.
  */
 import { prisma, todayDate } from "../../services/db.js";
+import { phoneVariants } from "../../utils/phone.js";
 
 const intEnv = (name: string, def: number, min: number) => {
   const n = Number(process.env[name]);
@@ -108,21 +109,6 @@ export function renderText(template: string, name?: string | null, rnd: () => nu
     });
   }
   return out;
-}
-
-/** Variações do telefone gravadas no CRM (E.164 com +, só dígitos, com e sem 55). */
-export function phoneVariants(raw: string): string[] {
-  const d = String(raw ?? "").replace(/\D/g, "");
-  if (d.length < 10) return [];
-  const set = new Set([d, `+${d}`]);
-  if (d.startsWith("55") && d.length >= 12) {
-    set.add(d.slice(2));
-    set.add(`+${d.slice(2)}`);
-  } else if (d.length <= 11) {
-    set.add(`55${d}`);
-    set.add(`+55${d}`);
-  }
-  return [...set];
 }
 
 export type GateVerdict =

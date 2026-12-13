@@ -32,14 +32,42 @@ export function normalizePhoneE164(raw: string | null | undefined): string {
   return d ? `+${d}` : "";
 }
 
+/** Celular BR de 12 dígitos (55 + DDD + 8, local começando em 6 a 9) ganha o 9. Fixo (2 a 5) fica. */
+export function contactKey(raw: string | null | undefined): string | null {
+  const d = normalizePhoneDigits(raw);
+  if (!d) return null;
+  if (d.length === 12 && d.startsWith("55") && /[6-9]/.test(d[4])) return `${d.slice(0, 4)}9${d.slice(4)}`;
+  return d;
+}
+
 /**
- * Variantes para achar contatos gravados antes da normalização única
- * (ex.: "+11999998888" sem DDI, gravado pelo antigo createLead do CRM).
+ * Variantes para achar contatos gravados de qualquer jeito. Aceita texto cru ou E.164 e devolve
+ * com e sem "+", com e sem 55 e, para celular BR, com e sem o nono dígito. Menos de 8 dígitos: [].
  */
-export function phoneVariants(e164: string): string[] {
-  if (!e164) return [];
-  const digits = e164.replace(/\D/g, "");
-  const out = new Set<string>([e164]);
-  if (digits.startsWith("55") && digits.length >= 12) out.add(`+${digits.slice(2)}`);
+export function phoneVariants(raw: string | null | undefined): string[] {
+  const d = String(raw ?? "").replace(/\D/g, "");
+  if (d.length < 8) return [];
+  const bases = new Set<string>([d]);
+  const full = normalizePhoneDigits(raw) ?? d;
+  bases.add(full);
+  if (full.startsWith("55") && full.length >= 12 && full.length <= 13) {
+    const local = full.slice(2);
+    bases.add(local);
+    if (local.length === 10 && /[6-9]/.test(local[2])) bases.add(`${local.slice(0, 2)}9${local.slice(2)}`);
+    if (local.length === 11 && local[2] === "9" && /[6-9]/.test(local[3])) bases.add(`${local.slice(0, 2)}${local.slice(3)}`);
+  }
+  // Com "+" ou "00" o DDI já está na entrada: número que não é do Brasil não ganha 55.
+  const trimmed = String(raw ?? "").trim();
+  const foreign = (trimmed.startsWith("+") || trimmed.replace(/\D/g, "").startsWith("00")) && !full.startsWith("55");
+  const out = new Set<string>();
+  for (const b of bases) {
+    out.add(b);
+    out.add(`+${b}`);
+    // sem DDI: com 55 também
+    if (!foreign && b.length <= 11) {
+      out.add(`55${b}`);
+      out.add(`+55${b}`);
+    }
+  }
   return [...out];
 }

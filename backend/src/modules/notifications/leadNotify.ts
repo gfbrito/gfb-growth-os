@@ -25,6 +25,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { prisma, nowIso } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { normalizePhoneDigits as normalizePhone } from "../../utils/phone.js";
 import { isShuttingDown, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
@@ -137,19 +138,8 @@ export function questionLines(fieldData: unknown, cfg: LeadFieldCfg[] = [], form
   return out;
 }
 
-/**
- * Só dígitos; número BR sem DDI ganha 55. Retorna null se não parecer telefone.
- * Decide pelo tamanho, não pelo texto: 10 ou 11 dígitos = DDD + número (inclusive DDD 55, RS) → ganha 55;
- * 12 ou mais = já tem DDI. Com "+" na frente, o número já vem com DDI e fica como está.
- */
-export function normalizePhone(raw: string | null | undefined): string | null {
-  const t = String(raw ?? "").trim();
-  const d = t.replace(/\D/g, "");
-  if (d.length < 10) return null;
-  if (t.startsWith("+")) return d;
-  if (d.length <= 11) return `55${d}`;
-  return d;
-}
+/** Normalizador único está em utils/phone.ts; o nome antigo segue exportado para os importadores. */
+export { normalizePhone };
 
 /** "+5564996246234" → "+55 (64) 99624-6234"; fora do padrão BR, devolve o original. */
 export function formatPhone(raw: string | null | undefined): string | null {

@@ -11,9 +11,13 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const {
-  gateDecision, isWithinSendingHours, nextSendingWindow, nextBrtMidnight, brtDayStart, jitterSeconds, renderText, phoneVariants,
+  gateDecision, isWithinSendingHours, nextSendingWindow, nextBrtMidnight, brtDayStart, jitterSeconds, renderText,
   MIN_INTERVAL_S, NOT_CONFIGURED, NOT_SENT_WHY, notSentText,
 } = await import("./sendGate.js");
+
+const { phoneVariants } = await import("../../utils/phone.js");
+const { isOptedOut, optedOutSet } = await import("./sendGate.js");
+const { prisma } = await import("../../services/db.js");
 const { createGateway, resolveGatewayConfig, parseGatewayConfig, gatewayNumber, GatewayUnsupportedError } = await import("./gateway.js");
 const { failureOutcome, MAX_ATTEMPTS } = await import("./outbox.executor.js");
 
@@ -145,4 +149,23 @@ test("failureOutcome: espera 1, 5, 15 min; depois FAILED; sem suporte = NOT_SENT
   assert.equal(failureOutcome(3, new Error("x")).retryInMs, 15 * 60_000);
   assert.equal(failureOutcome(MAX_ATTEMPTS, new Error("x")).status, "FAILED");
   assert.equal(failureOutcome(1, new GatewayUnsupportedError("não")).status, "NOT_SENT");
+});
+
+test("opt-out acha o lead gravado sem o 9 (e com o 9) pelo número escrito do outro jeito", async () => {
+  const gravados = ["+551199998888"];
+  const antes = Object.getOwnPropertyDescriptor(prisma, "lead");
+  const falso = {
+    findFirst: async (a: any) => (a.where.phone.in.some((p: string) => gravados.includes(p)) ? { id: "l1" } : null),
+    findMany: async (a: any) => a.where.phone.in.filter((p: string) => gravados.includes(p)).map((phone: string) => ({ phone })),
+  };
+  Object.defineProperty(prisma, "lead", { value: falso, configurable: true });
+  try {
+    assert.equal(await isOptedOut("c1", "+55 11 99999-8888"), true);
+    assert.equal(await isOptedOut("c1", "551199998888"), true);
+    assert.equal(await isOptedOut("c1", "+55 11 98888-0000"), false);
+    assert.deepEqual([...(await optedOutSet("c1", ["+55 11 99999-8888", "11 98888-0000"]))], ["5511999998888"]);
+  } finally {
+    if (antes) Object.defineProperty(prisma, "lead", antes);
+    else delete (prisma as any).lead;
+  }
 });

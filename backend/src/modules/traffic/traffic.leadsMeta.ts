@@ -15,6 +15,7 @@ import { createHash, randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { normalizePhoneDigits as normalizePhone } from "../../utils/phone.js";
 import { ADS_GRAPH_VERSION, adsGetAll, AdsGraphError, isRateLimitCode, redactToken } from "./traffic.graph.js";
 import { STAGE_META_EVENT } from "./traffic.stages.js";
 import type { LeadStage, MetaEventName, MetaEnvioStatus, LeadsDatasetTesteResponse, LeadsMetaStatusResponse } from "./traffic.types.js";
@@ -87,28 +88,8 @@ export function normalizeEmail(raw: string | null | undefined): string | null {
   return /^[^@]+@[^@]+\.[^@]+$/.test(e) ? e : null;
 }
 
-/**
- * Telefone só com dígitos e DDI. Regras:
- * - "+..." ou "00..." → já tem DDI (mantém os dígitos, sem o 00);
- * - "0" de operadora/tronco na frente (ex.: 011 9...) é removido;
- * - 10 ou 11 dígitos (DDD + número brasileiro) → ganha 55 na frente;
- * - 12 ou 13 dígitos começando com 55 → já tem DDI;
- * - menos de 8 ou mais de 15 dígitos → null.
- */
-export function normalizePhone(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  let d = trimmed.replace(/\D+/g, "");
-  if (!d) return null;
-  if (trimmed.startsWith("+")) return d.length >= 8 && d.length <= 15 ? d : null;
-  if (d.startsWith("00")) {
-    d = d.replace(/^00+/, "");
-    return d.length >= 8 && d.length <= 15 ? d : null;
-  }
-  d = d.replace(/^0+/, "");
-  if (d.length === 10 || d.length === 11) d = `55${d}`;
-  return d.length >= 8 && d.length <= 15 ? d : null;
-}
+/** Normalizador único está em utils/phone.ts (não insere o 9: casa com o hash da Meta). */
+export { normalizePhone };
 
 export function sha256Hex(s: string): string {
   return createHash("sha256").update(s, "utf8").digest("hex");
