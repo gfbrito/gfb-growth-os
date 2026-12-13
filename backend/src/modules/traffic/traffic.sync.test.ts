@@ -414,3 +414,98 @@ test("ads_leads: o conflito não reescreve synced_at e atualiza o resto", async 
 test("outras tabelas continuam atualizando synced_at no conflito", async () => {
   assert.ok((await sqlDoUpsert("ads_ads")).includes(`"synced_at" = EXCLUDED."synced_at"`));
 });
+
+// ---------------------------------------------------------------------------
+// upsertLeadRows + kick do aviso depois da busca (V2a/a)
+// ---------------------------------------------------------------------------
+const { Prisma } = await import("@prisma/client");
+
+async function captureSql(run: () => Promise<unknown>): Promise<Array<{ sql: string; values: unknown[] }>> {
+  const out: Array<{ sql: string; values: unknown[] }> = [];
+  const orig = (prisma as any).$executeRaw;
+  (prisma as any).$executeRaw = async (strings: TemplateStringsArray, ...vals: any[]) => {
+    const q = Prisma.sql(strings, ...vals);
+    out.push({ sql: q.sql, values: q.values });
+    return 1;
+  };
+  try {
+    await run();
+  } finally {
+    (prisma as any).$executeRaw = orig;
+  }
+  return out;
+}
+
+test("upsertLeadRows gera o mesmo SQL da chamada antiga de bulkUpsert", async () => {
+  const cols = [{ name: "client_id" }, { name: "id" }, { name: "created_time", cast: "timestamptz" }, { name: "field_data", cast: "jsonb" }, { name: "synced_at", cast: "timestamptz" }];
+  const now = new Date("2026-12-13T12:00:00Z");
+  const rows = [["c1", "L1", now, "[]", now], ["c1", "L2", now, "[]", now]];
+  const antes = await captureSql(() => sync.bulkUpsert("ads_leads", cols, rows, ["client_id", "id"]));
+  const depois = await captureSql(() => sync.upsertLeadRows("c1", cols, rows));
+  assert.equal(antes.length, 1);
+  assert.deepEqual(depois, antes);
+  assert.ok(!depois[0].sql.includes(`"synced_at" = EXCLUDED`), "noUpdate da V1a continua");
+});
+
+/** Banco falso só com os métodos de modelo que jobLeads usa (nada de SQL cru). */
+function leadsJobFake(formsPerPage: number, leadsPerForm: number) {
+  const kicks: Array<{ clientId?: string; rows?: number }> = [];
+  const upserts: number[] = [];
+  const db = {
+    adsAd: { findMany: async () => [] },
+    adsLeadForm: { findMany: async () => [], upsert: async () => ({}), update: async () => ({}) },
+    adsLead: { findFirst: async () => null },
+    adsAccount: { update: async () => ({}) },
+  };
+  const deps = {
+    db: db as never,
+    pageIds: async () => ["111"],
+    managedPages: async () => [{ id: "111", name: "Página" }],
+    pageGetAll: async (_c: string, _p: string, path: string) => {
+      if (path.endsWith("/leadgen_forms")) return Array.from({ length: formsPerPage }, (_, i) => ({ id: `F${i}`, name: `Form ${i}`, status: "ACTIVE", leads_count: 5 }));
+      const formId = path.split("/")[0];
+      return Array.from({ length: leadsPerForm }, (_, i) => ({ id: `${formId}-L${i}`, created_time: "2026-12-13T11:59:00+0000", form_id: formId, field_data: [] }));
+    },
+    upsertRows: async (_c: string, _cols: unknown[], rows: unknown[][]) => (upserts.push(rows.length), rows.length),
+    kick: (ctx?: { clientId?: string; rows?: number }) => void kicks.push(ctx ?? {}),
+  };
+  return { deps, kicks, upserts };
+}
+
+/** Roda fn com LEAD_NOTIFY_KICK no valor dado (undefined = sem a variável) e devolve o valor antigo. */
+async function withKickEnv<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const antes = process.env.LEAD_NOTIFY_KICK;
+  if (value === undefined) delete process.env.LEAD_NOTIFY_KICK;
+  else process.env.LEAD_NOTIFY_KICK = value;
+  try {
+    return await fn();
+  } finally {
+    if (antes === undefined) delete process.env.LEAD_NOTIFY_KICK;
+    else process.env.LEAD_NOTIFY_KICK = antes;
+  }
+}
+
+test("jobLeads com 3 formulários e LEAD_NOTIFY_KICK=1 grava por formulário e chama o kick uma vez, depois do laço", async () => {
+  const f = leadsJobFake(3, 2);
+  const r = await withKickEnv("1", () => sync.jobLeads("c1", "act_1", false, f.deps));
+  assert.equal(r.rows, 6);
+  assert.deepEqual(f.upserts, [2, 2, 2]);
+  assert.deepEqual(f.kicks, [{ clientId: "c1", rows: 6 }]);
+});
+
+test("jobLeads sem LEAD_NOTIFY_KICK=1 grava as linhas e não chama o kick", async () => {
+  for (const v of [undefined, "0", "true", ""]) {
+    const f = leadsJobFake(3, 2);
+    const r = await withKickEnv(v, () => sync.jobLeads("c1", "act_1", false, f.deps));
+    assert.equal(r.rows, 6);
+    assert.deepEqual(f.upserts, [2, 2, 2]);
+    assert.deepEqual(f.kicks, [], `LEAD_NOTIFY_KICK=${v}`);
+  }
+});
+
+test("jobLeads sem linha gravada não chama o kick, mesmo com LEAD_NOTIFY_KICK=1", async () => {
+  const f = leadsJobFake(3, 0);
+  const r = await withKickEnv("1", () => sync.jobLeads("c1", "act_1", false, f.deps));
+  assert.equal(r.rows, 0);
+  assert.deepEqual(f.kicks, []);
+});

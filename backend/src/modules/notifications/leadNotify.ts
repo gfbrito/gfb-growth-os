@@ -25,7 +25,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { prisma, nowIso } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
-import { trackTimer } from "../../utils/shutdown.js";
+import { isShuttingDown, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
 import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
@@ -741,13 +741,15 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
 
 let started = false;
 let ticking = false;
+let kickPending = false;
+let runCycle: () => Promise<DispatchStats> = () => runLeadNotifyOnce();
 
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
   beatStart("lead-notify");
   try {
-    const stats = await runLeadNotifyOnce();
+    const stats = await runCycle();
     beatOk("lead-notify");
     if (stats.failed) {
       void alertOps("lead-notify-failed", `${stats.failed} aviso(s) de novo lead falharam em todas as tentativas (status FAILED). Veja a tela Leads do Tráfego e os canais em Avisos de leads.`);
@@ -757,7 +759,36 @@ async function tick(): Promise<void> {
     logger.error({ err: (err as Error)?.message }, "Aviso de lead: falha no ciclo");
   } finally {
     ticking = false;
+    if (kickPending) {
+      kickPending = false;
+      if (!isShuttingDown()) void tick();
+    }
   }
+}
+
+/** Roda o ciclo do aviso agora (ex.: logo depois da busca de leads). Sem notificador ligado, não faz nada. */
+export function kickLeadNotify(ctx: { clientId?: string; rows?: number } = {}): void {
+  if (!started || isShuttingDown()) return;
+  logger.info({ ...ctx, emCiclo: ticking }, "Aviso de lead: kick");
+  // Com ciclo em andamento, vários kicks viram um ciclo só, logo depois dele
+  if (ticking) kickPending = true;
+  else void tick();
+}
+
+/** Só para teste: liga o kick sem timers e troca o ciclo. */
+export function _leadNotifierForTest(run: () => Promise<DispatchStats>, on = true): { idle: () => Promise<void>; reset: () => void } {
+  started = on;
+  runCycle = run;
+  return {
+    idle: async () => {
+      while (ticking || kickPending) await new Promise((r) => setImmediate(r));
+    },
+    reset: () => {
+      started = false;
+      kickPending = false;
+      runCycle = () => runLeadNotifyOnce();
+    },
+  };
 }
 
 /** Chamado no boot (server.ts). LEAD_NOTIFY_DISABLED=1 desliga. */

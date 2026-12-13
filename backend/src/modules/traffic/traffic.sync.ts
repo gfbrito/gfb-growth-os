@@ -10,6 +10,7 @@ import { logger } from "../../utils/logger.js";
 import { adsGet, adsGetAll, adsInsightsAsync, pageGetAll, listManagedPages, lastUsage, AdsGraphError, redactToken } from "./traffic.graph.js";
 import { downloadThumb, thumbExists } from "./traffic.media.js";
 import { pushSyncError } from "../push/push.events.js";
+import { kickLeadNotify } from "../notifications/leadNotify.js";
 
 export type AdsJob = "estrutura" | "insights" | "criativos" | "conta" | "leads" | "backfill";
 
@@ -954,13 +955,35 @@ export function canSkipLeadForm(
   return !!prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount;
 }
 
+/** Único caminho de gravação em ads_leads (a busca de 5 min e, depois, a rota leadgen da V2a/b). */
+export function upsertLeadRows(_clientId: string, cols: Col[], rows: unknown[][]): Promise<number> {
+  return bulkUpsert("ads_leads", cols, rows, ["client_id", "id"]);
+}
+
+export interface LeadsJobDeps {
+  db: Pick<typeof prisma, "adsAd" | "adsLeadForm" | "adsLead" | "adsAccount">;
+  pageIds: typeof accountPageIds;
+  managedPages: (clientId: string) => Promise<Array<{ id: string; name: string | null }>>;
+  pageGetAll: (clientId: string, pageId: string, path: string, params?: Record<string, string | number | boolean>, maxPages?: number) => Promise<any[]>;
+  upsertRows: (clientId: string, cols: Col[], rows: unknown[][]) => Promise<number>;
+  kick: typeof kickLeadNotify;
+}
+const leadsJobDeps = (): LeadsJobDeps => ({
+  db: prisma,
+  pageIds: accountPageIds,
+  managedPages: (clientId) => listManagedPages(clientId),
+  pageGetAll: (clientId, pageId, path, params, maxPages) => pageGetAll(clientId, pageId, path, params, maxPages),
+  upsertRows: (clientId, cols, rows) => upsertLeadRows(clientId, cols, rows),
+  kick: kickLeadNotify,
+});
+
 /** full = re-reads the last LEADS_FIRST_DAYS of every form (daily safety pass); otherwise only new leads. */
-async function jobLeads(clientId: string, adAccountId: string, full = false): Promise<{ rows: number; partial: string | null }> {
-  const pageIds = await accountPageIds(clientId, adAccountId);
+export async function jobLeads(clientId: string, adAccountId: string, full = false, deps: LeadsJobDeps = leadsJobDeps()): Promise<{ rows: number; partial: string | null }> {
+  const pageIds = await deps.pageIds(clientId, adAccountId);
   if (!pageIds.length) return { rows: 0, partial: null };
-  const managed = new Map((await listManagedPages(clientId)).map((p) => [p.id, p.name]));
+  const managed = new Map((await deps.managedPages(clientId)).map((p) => [p.id, p.name]));
   const adAcc = new Map(
-    (await prisma.adsAd.findMany({ where: { clientId }, select: { id: true, adAccountId: true } })).map((a) => [a.id, a.adAccountId])
+    (await deps.db.adsAd.findMany({ where: { clientId }, select: { id: true, adAccountId: true } })).map((a) => [a.id, a.adAccountId])
   );
   let rows = 0;
   const problems: string[] = [];
@@ -971,14 +994,14 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
     }
     let forms: any[];
     try {
-      forms = await pageGetAll(clientId, pageId, `${pageId}/leadgen_forms`, { fields: "id,name,status,leads_count", limit: 100 }, 20);
+      forms = await deps.pageGetAll(clientId, pageId, `${pageId}/leadgen_forms`, { fields: "id,name,status,leads_count", limit: 100 }, 20);
     } catch (err) {
       if (err instanceof AdsGraphError && (err.isTokenError || err.isRateLimit)) throw err;
       problems.push(`página ${pageId}: ${errMsg(err).slice(0, 80)}`);
       continue;
     }
     const known = new Map(
-      (await prisma.adsLeadForm.findMany({ where: { clientId, pageId }, select: { id: true, leadsCount: true, lastFetchedAt: true } })).map((f) => [f.id, f])
+      (await deps.db.adsLeadForm.findMany({ where: { clientId, pageId }, select: { id: true, leadsCount: true, lastFetchedAt: true } })).map((f) => [f.id, f])
     );
     for (const f of forms) {
       if (!f?.id) continue;
@@ -987,21 +1010,21 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
       const prev = known.get(formId);
       // leadsCount is only stored together with lastFetchedAt, after a successful download:
       // storing it before the fetch would make a transient failure hide the new leads (P0-2).
-      await prisma.adsLeadForm.upsert({
+      await deps.db.adsLeadForm.upsert({
         where: { clientId_id: { clientId, id: formId } },
         create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount: null },
         update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null },
       });
       if (canSkipLeadForm(prev, leadsCount, full)) continue;
       if (leadsCount === 0) {
-        await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date(), leadsCount } });
+        await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date(), leadsCount } });
         continue;
       }
-      const last = await prisma.adsLead.findFirst({ where: { clientId, formId }, orderBy: { createdTime: "desc" }, select: { createdTime: true } });
+      const last = await deps.db.adsLead.findFirst({ where: { clientId, formId }, orderBy: { createdTime: "desc" }, select: { createdTime: true } });
       const sinceTs = last && !full ? Math.floor(last.createdTime.getTime() / 1000) - 86400 : Math.floor(Date.now() / 1000) - LEADS_FIRST_DAYS * 86400;
       let leads: any[];
       try {
-        leads = await pageGetAll(clientId, pageId, `${formId}/leads`, {
+        leads = await deps.pageGetAll(clientId, pageId, `${formId}/leads`, {
           fields: LEAD_FIELDS,
           filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: sinceTs }]),
           limit: 500,
@@ -1025,11 +1048,14 @@ async function jobLeads(clientId: string, adAccountId: string, full = false): Pr
         return [clientId, String(l.id), acc, String(l.form_id ?? formId), pageId, toDate(l.created_time), adId, S(l.adset_id), S(l.campaign_id), S(l.ad_name), S(l.adset_name), S(l.campaign_name),
           l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, now];
       });
-      rows += await bulkUpsert("ads_leads", cols, data, ["client_id", "id"]);
-      await prisma.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
+      rows += await deps.upsertRows(clientId, cols, data);
+      await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
     }
   }
-  await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastLeadsSyncAt: new Date() } });
+  await deps.db.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastLeadsSyncAt: new Date() } });
+  // Com LEAD_NOTIFY_KICK=1 o aviso sai logo depois da busca, sem esperar o ciclo de 1 min.
+  // rows conta também atualização: kick a mais não avisa ninguém.
+  if (rows > 0 && process.env.LEAD_NOTIFY_KICK === "1") deps.kick({ clientId, rows });
   return { rows, partial: problems.length ? `${problems.length} problema(s): ${problems.slice(0, 4).join("; ")}` : null };
 }
 

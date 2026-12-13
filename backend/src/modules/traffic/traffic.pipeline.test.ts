@@ -187,7 +187,7 @@ test("podeMover: qualquer usuário autenticado que chegou à área de Tráfego",
 
 // ---------------------------------------------------------------------------
 // A sincronização de leads (jobLeads) nunca escreve nas colunas do funil.
-// jobLeads/bulkUpsert não são exportados (traffic.sync.ts é de outro dono): o teste lê o código-fonte.
+// O teste lê o código-fonte: a gravação de ads_leads em jobLeads passa só por upsertLeadRows -> bulkUpsert.
 // O UPDATE do upsert é montado só a partir de `cols` (bulkUpsert), então basta conferir que `cols`
 // de ads_leads não tem nenhuma coluna de etapa e que o bulkUpsert só atualiza as colunas passadas.
 // ---------------------------------------------------------------------------
@@ -198,9 +198,11 @@ test("jobLeads: upsert de ads_leads não toca etapa, motivo nem valor", () => {
   assert.ok(start > 0, "jobLeads não encontrado");
   const end = src.indexOf("\n}\n", start);
   const body = src.slice(start, end);
-  assert.match(body, /bulkUpsert\("ads_leads", cols, data, \["client_id", "id"\]\)/);
+  assert.match(body, /deps\.upsertRows\(clientId, cols, data\)/);
+  const ul = src.slice(src.indexOf("function upsertLeadRows("), src.indexOf("\n}\n", src.indexOf("function upsertLeadRows(")));
+  assert.match(ul, /bulkUpsert\("ads_leads", cols, rows, \["client_id", "id"\]\)/);
   // nenhuma escrita direta em adsLead dentro do job (só leitura)
-  assert.doesNotMatch(body, /prisma\.adsLead\.(update|upsert|updateMany|create|createMany)\b/);
+  assert.doesNotMatch(body, /\b(prisma|db)\.adsLead\.(update|upsert|updateMany|create|createMany)\b/);
   // colunas do INSERT/UPDATE
   const colsSrc = body.slice(body.indexOf("const cols: Col[] = ["), body.indexOf("];", body.indexOf("const cols: Col[] = [")));
   const names = [...colsSrc.matchAll(/name: "([a-z_]+)"/g)].map((m) => m[1]);
