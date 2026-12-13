@@ -17,6 +17,7 @@ import { startMediaCleanup } from "../modules/media/media.cleanup.js";
 import { startPushCampaignsScheduler } from "../modules/push/push.campaigns.js";
 import { startPushRulesScheduler } from "../modules/push/push.rules.js";
 import { registerBadMetricPushTask } from "../modules/push/push.metricJob.js";
+import { startDataRetention } from "../modules/ops/dataRetention.js";
 
 export type Scheduler = { name: string; flag: FlagName; start: () => void };
 
@@ -37,4 +38,5 @@ export const SCHEDULERS: readonly Scheduler[] = [
   { name: "push-rules", flag: "PUSH_RULES_DISABLED", start: startPushRulesScheduler },
   // N46: coberto; a execução sai cedo com a flag (push.metricJob.ts:56).
   { name: "push-metric-digest", flag: "PUSH_METRIC_DIGEST_DISABLED", start: registerBadMetricPushTask },
+  { name: "data-retention", flag: "DATA_RETENTION_DISABLED", start: startDataRetention },
 ];

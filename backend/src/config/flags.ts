@@ -5,6 +5,7 @@
 export const FLAGS = {
   CAPI_OUTBOX_DISABLED: "Para o envio de conversões à Meta (CAPI); os eventos ficam PENDING.",
   CHIP_STATUS_JOB_DISABLED: "Para a checagem periódica do status dos chips de WhatsApp.",
+  DATA_RETENTION_DISABLED: "Para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp).",
   LEADS_META_SENDER_DISABLED: "Para o envio dos leads de volta à Meta (Conversions API de leads).",
   LEAD_NOTIFY_DISABLED: "Para os avisos de lead novo no WhatsApp.",
   MEDIA_CLEANUP_DISABLED: "Para a limpeza diária dos arquivos de mídia.",
@@ -27,6 +28,7 @@ export type FlagName = keyof typeof FLAGS;
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
   APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",
+  DATA_RETENTION_DELETE: "\"1\" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias; sem ele, só conta.",
   DIRECT_SEND_BRAKE_ENABLED: "\"1\" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste); lido em notifications/leadNotify.ts.",
   HEALTH_TOKEN: "Opcional; lido na hora em /health/ready.",
   LEAD_NOTIFY_KICK: "\"1\" manda o aviso de lead logo depois da busca de leads, sem esperar o ciclo de 1 min.",

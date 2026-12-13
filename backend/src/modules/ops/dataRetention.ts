@@ -1,0 +1,123 @@
+/**
+ * Limpeza diária de dados velhos (1B.7), em lotes com teto.
+ * - launch_webhook_deliveries com mais de 30 dias: conta; apaga só com DATA_RETENTION_DELETE=1.
+ * - whatsapp_outbox finalizada com mais de 90 dias: só conta. A chave única da fila impede envio
+ *   duplicado e a campanha conta pelas linhas, então apagar fica para outra tarefa.
+ * Heartbeat "data-retention" no /health/ready; DATA_RETENTION_DISABLED=1 desliga.
+ */
+import { prisma } from "../../services/db.js";
+import { flag } from "../../config/flags.js";
+import { logger } from "../../utils/logger.js";
+import { trackTimer } from "../../utils/shutdown.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js";
+
+const DAY_MS = 86400_000;
+export const WEBHOOK_DELIVERY_DAYS = 30;
+export const OUTBOX_FINAL_DAYS = 90;
+export const OUTBOX_FINAL_STATUSES = ["SENT", "FAILED", "NOT_SENT", "SKIPPED", "CANCELED"] as const;
+/** Linhas por DELETE. Sem índice em occurred_at, lote pequeno segura cada varredura curta. */
+export const DELETE_BATCH = 1000;
+/** Teto de lotes por ciclo (até 50 mil linhas); o resto fica para o dia seguinte. */
+export const MAX_BATCHES = 50;
+const TICK_MS = 24 * 3600_000;
+const FIRST_TICK_MS = 25 * 60_000;
+const NAME = "data-retention";
+
+export interface RetentionPlan {
+  webhookDeliveriesBefore: Date;
+  outboxBefore: Date;
+  outboxStatuses: readonly string[];
+}
+
+/** Datas de corte. Pura. */
+export function planRetention(now: Date): RetentionPlan {
+  return {
+    webhookDeliveriesBefore: new Date(now.getTime() - WEBHOOK_DELIVERY_DAYS * DAY_MS),
+    outboxBefore: new Date(now.getTime() - OUTBOX_FINAL_DAYS * DAY_MS),
+    outboxStatuses: OUTBOX_FINAL_STATUSES,
+  };
+}
+
+/** O pedaço do Prisma que a limpeza usa (o teste passa um falso). */
+export interface RetentionDb {
+  launchWebhookDelivery: { count(args: { where: { occurredAt: { lt: Date } } }): Promise<number> };
+  whatsAppOutbox: {
+    count(args: { where: { status: { in: string[] }; createdAt: { lt: Date } } }): Promise<number>;
+  };
+  $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}
+
+export interface RetentionDeps {
+  db?: RetentionDb;
+  now?: Date;
+  /** Padrão: DATA_RETENTION_DELETE === "1". */
+  deleteEnabled?: boolean;
+}
+
+export interface RetentionStats {
+  deleteEnabled: boolean;
+  webhookDeliveriesOld: number;
+  webhookDeliveriesDeleted: number;
+  webhookBatches: number;
+  outboxFinalOld: number;
+}
+
+export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<RetentionStats> {
+  const db = deps.db ?? (prisma as unknown as RetentionDb);
+  const deleteEnabled = deps.deleteEnabled ?? process.env.DATA_RETENTION_DELETE === "1";
+  const plan = planRetention(deps.now ?? new Date());
+
+  const webhookDeliveriesOld = await db.launchWebhookDelivery.count({
+    where: { occurredAt: { lt: plan.webhookDeliveriesBefore } },
+  });
+  const outboxFinalOld = await db.whatsAppOutbox.count({
+    where: { status: { in: [...plan.outboxStatuses] }, createdAt: { lt: plan.outboxBefore } },
+  });
+
+  let webhookDeliveriesDeleted = 0;
+  let webhookBatches = 0;
+  if (deleteEnabled && webhookDeliveriesOld > 0) {
+    const before = plan.webhookDeliveriesBefore;
+    while (webhookBatches < MAX_BATCHES) {
+      const n = await db.$executeRaw`DELETE FROM "launch_webhook_deliveries" WHERE "id" IN (SELECT "id" FROM "launch_webhook_deliveries" WHERE "occurred_at" < ${before} LIMIT ${DELETE_BATCH})`;
+      webhookBatches++;
+      webhookDeliveriesDeleted += n;
+      if (n < DELETE_BATCH) break;
+    }
+  }
+  return { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld };
+}
+
+let started = false;
+let ticking = false;
+
+/** Um ciclo com heartbeat e log. Exportado para o teste. */
+export async function retentionTick(deps: RetentionDeps = {}): Promise<void> {
+  if (ticking) return;
+  ticking = true;
+  beatStart(NAME);
+  try {
+    const stats = await runRetentionOnce(deps);
+    beatOk(NAME);
+    logger.info(stats, "Limpeza de dados velhos");
+  } catch (err) {
+    beatFail(NAME, err);
+    logger.error({ err: (err as Error)?.message }, "Limpeza de dados velhos: falha");
+  } finally {
+    ticking = false;
+  }
+}
+
+/** Chamado no boot (server.ts). DATA_RETENTION_DISABLED=1 desliga. */
+export function startDataRetention(): void {
+  if (started) return;
+  if (process.env.NODE_ENV === "test" || flag("DATA_RETENTION_DISABLED")) return;
+  started = true;
+  registerScheduler(NAME, { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 2 * 3600_000 });
+  const first = trackTimer(setTimeout(() => {
+    void retentionTick();
+    const iv = trackTimer(setInterval(() => void retentionTick(), TICK_MS));
+    iv.unref?.();
+  }, FIRST_TICK_MS));
+  first.unref?.();
+}

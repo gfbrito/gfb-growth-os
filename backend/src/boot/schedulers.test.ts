@@ -55,7 +55,7 @@ test("importar a lista não sobe timer nem abre conexão", () => {
 });
 
 test("todo agendador tem flag de FLAGS", () => {
-  assert.equal(SCHEDULERS.length, 14);
+  assert.equal(SCHEDULERS.length, 15);
   assert.deepEqual(problems(SCHEDULERS), []);
 });
 
@@ -103,5 +103,6 @@ test("ordem de subida igual à de antes da lista", () => {
     "startPushCampaignsScheduler",
     "startPushRulesScheduler",
     "registerBadMetricPushTask",
+    "startDataRetention",
   ]);
 });
