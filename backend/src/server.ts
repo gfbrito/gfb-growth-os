@@ -11,8 +11,6 @@ import fs from "node:fs";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { trackingRoutes } from "./modules/tracking/tracking.routes.js";
 import { pixelRoutes } from "./modules/tracking/pixels.routes.js";
-import { startTrackingRetention } from "./modules/tracking/tracking.retention.js";
-import { startMediaCleanup } from "./modules/media/media.cleanup.js";
 import { webhookRoutes } from "./modules/tracking/webhooks/webhook.routes.js";
 import { clientRoutes } from "./modules/clients/clients.routes.js";
 import { organicRoutes } from "./modules/organic/organic.routes.js";
@@ -20,12 +18,6 @@ import { trafficRoutes } from "./modules/traffic/traffic.routes.js";
 import { trafficWriteRoutes } from "./modules/traffic/traffic.write.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
 import { userRoutes } from "./modules/users/users.routes.js";
-import { startOrganicSyncScheduler } from "./modules/organic/organic.sync.js";
-import { startTrafficSyncScheduler } from "./modules/traffic/traffic.scheduler.js";
-import { startLeadsMetaSender } from "./modules/traffic/traffic.leadsMeta.js";
-import { startCapiOutboxSender } from "./modules/capi/capi.outbox.js";
-import { startLeadNotifier } from "./modules/notifications/leadNotify.js";
-import { startWhatsAppExecutor } from "./modules/whatsapp/outbox.executor.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth, publicIngestStatus } from "./middlewares/auth.js";
@@ -33,17 +25,13 @@ import { enforceAccess } from "./middlewares/access.js";
 import { stopTrackedTimers } from "./utils/shutdown.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { healthLive, healthReady } from "./modules/ops/health.js";
-import { startOpsMonitor } from "./modules/ops/monitor.js";
 import { publicReportRoutes } from "./modules/reports/report.public.js";
-import { registerMonthlyReportsTask } from "./modules/reports/report.send.js";
 import { redactReportPath } from "./modules/reports/report.links.js";
-import { startChipStatusJob } from "./modules/whatsapp/chipStatus.job.js";
 import { pushRoutes } from "./modules/push/push.routes.js";
 import { pushRulesRoutes } from "./modules/push/push.rules.routes.js";
 import { ensureVapidKeys } from "./modules/push/push.vapid.js";
-import { startPushCampaignsScheduler } from "./modules/push/push.campaigns.js";
-import { startPushRulesScheduler } from "./modules/push/push.rules.js";
-import { registerBadMetricPushTask } from "./modules/push/push.metricJob.js";
+import { SCHEDULERS } from "./boot/schedulers.js";
+import { flag } from "./config/flags.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, META_WEBHOOK_BODY_LIMIT, META_WEBHOOK_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -228,28 +216,19 @@ const PORT = env.PORT || 3001;
 const secretsOk = await checkSecretsAtBoot();
 if (!secretsOk) process.exit(1);
 server.listen(PORT, () => {
-  logger.info(`🚀 GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
+  logger.info(`GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
   const ingest = publicIngestStatus();
   logger.info({ publicIngest: ingest.enabled }, "Rotas públicas de ingestão abertas (PUBLIC_INGEST_ENABLED)");
   if (ingest.unknown.length) logger.warn({ unknown: ingest.unknown }, "PUBLIC_INGEST_ENABLED com grupo desconhecido (ignorado)");
   if (ingest.deprecated.length) logger.warn({ deprecated: ingest.deprecated }, "PUBLIC_INGEST_ENABLED usa o nome antigo whatsapp_inbound; use whatsapp_click (libera só click-redirect, inbound-webhook segue fechada)");
-  // Sincronização periódica do Instagram (a cada 6h)
-  startOrganicSyncScheduler();
-  startTrafficSyncScheduler();
-  startLeadsMetaSender();
-  startCapiOutboxSender();
-  startLeadNotifier();
-  registerMonthlyReportsTask();
-  startOpsMonitor();
-  startWhatsAppExecutor();
-  startChipStatusJob();
-  startTrackingRetention();
-  startMediaCleanup();
-  // Web Push: chaves VAPID (geradas 1x em app_settings), mensagens agendadas, regras e métrica ruim das 09:00
+  // Chaves VAPID do Web Push (geradas 1x em app_settings); não é agendador
   void ensureVapidKeys();
-  startPushCampaignsScheduler();
-  startPushRulesScheduler();
-  registerBadMetricPushTask();
+  const skipped: string[] = [];
+  for (const s of SCHEDULERS) {
+    if (flag(s.flag)) skipped.push(s.name);
+    else s.start();
+  }
+  if (skipped.length) logger.warn({ skipped }, "Agendadores desligados por flag");
 });
 
 // Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):

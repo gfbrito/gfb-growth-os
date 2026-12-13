@@ -1,0 +1,51 @@
+/**
+ * Lista fechada das flags de desligamento. Valor "1" desliga; qualquer outro valor deixa ligado.
+ * O ensaio (P4) lê esta lista para desligar tudo. Flag nova entra aqui antes de ser lida.
+ */
+export const FLAGS = {
+  CAPI_OUTBOX_DISABLED: "Para o envio de conversões à Meta (CAPI); os eventos ficam PENDING.",
+  CHIP_STATUS_JOB_DISABLED: "Para a checagem periódica do status dos chips de WhatsApp.",
+  LEADS_META_SENDER_DISABLED: "Para o envio dos leads de volta à Meta (Conversions API de leads).",
+  LEAD_NOTIFY_DISABLED: "Para os avisos de lead novo no WhatsApp.",
+  MEDIA_CLEANUP_DISABLED: "Para a limpeza diária dos arquivos de mídia.",
+  OPS_MONITOR_DISABLED: "Para o monitor de operação e as tarefas penduradas nele (resumo, relatórios, push de métrica).",
+  ORGANIC_SYNC_DISABLED: "Para a sincronização periódica do Instagram.",
+  PUSH_CAMPAIGNS_DISABLED: "Para o disparo das mensagens de push agendadas.",
+  PUSH_DISABLED: "Para todo envio de Web Push (freio geral).",
+  PUSH_METRIC_DIGEST_DISABLED: "Para o push diário de métrica ruim (a tarefa sobe, mas sai sem enviar).",
+  PUSH_RULES_DISABLED: "Para as regras automáticas de push.",
+  REPORTS_SEND_DISABLED: "Para o envio automático mensal dos relatórios; o \"Enviar agora\" continua.",
+  TRACKING_RETENTION_DISABLED: "Para a limpeza diária dos dados antigos de rastreamento.",
+  TRAFFIC_DIGEST_DISABLED: "Para o resumo diário de tráfego enviado ao operador.",
+  TRAFFIC_SYNC_DISABLED: "Para a sincronização periódica e ao vivo do Meta Ads.",
+  WHATSAPP_EXECUTOR_DISABLED: "Para o executor que tira mensagens da fila de WhatsApp.",
+  WHATSAPP_SENDS_DISABLED: "Segura todo envio de WhatsApp no portão (freio geral); a fila espera.",
+} as const;
+
+export type FlagName = keyof typeof FLAGS;
+
+/** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
+export const OTHER_ENV: Record<string, string> = {
+  APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",
+  HEALTH_TOKEN: "Opcional; lido na hora em /health/ready.",
+  LEAD_NOTIFY_TEXT_SEM_EMOJI: "Formato do aviso de lead; \"0\" volta o texto com emoji.",
+  LIVE_CACHE_MINUTES: "Ajuste fino do cache ao vivo do Meta Ads.",
+  OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",
+  PUBLIC_BASE_URL: "Domínio público dos links e do snippet; vazio cai no API_BASE_URL.",
+  PUBLIC_INGEST_ENABLED: "Grupos de rotas públicas abertos; lido em middlewares/auth.ts.",
+  TRACKING_HASH_KEY: "Chave do HMAC do IP; vazio deriva de APP_ENCRYPTION_KEY.",
+  TRACKING_RATE_IP_PER_MIN: "Limite de coleta do site por IP.",
+  TRACKING_RATE_PIXEL_PER_MIN: "Limite de coleta do site por pixel.",
+  TRAFFIC_SOFT_TIMEOUT_MS: "Prazo curto das consultas de tráfego antes de cair no cache.",
+  TRUST_PROXY: "Saltos de proxy; lido em server.ts antes das rotas.",
+  WHATSAPP_CLIENT_DAILY_CAP: "Teto diário de envios por cliente (sendGate).",
+  WHATSAPP_MAX_HOLD_HOURS: "Quanto um envio pode ficar segurado (sendGate).",
+  WHATSAPP_MAX_INTERVAL_SECONDS: "Teto do intervalo entre envios no mesmo chip (sendGate).",
+  WHATSAPP_MAX_RECIPIENTS_PER_ACTION: "Teto de destinatários por ação (sendGate).",
+  WHATSAPP_MIN_INTERVAL_SECONDS: "Intervalo mínimo entre envios no mesmo chip (sendGate).",
+};
+
+/** Lê uma flag da lista. Nome fora de FLAGS não compila. */
+export function flag(name: FlagName): boolean {
+  return process.env[name] === "1";
+}

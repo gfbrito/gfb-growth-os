@@ -78,17 +78,14 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
 | `HEALTH_TOKEN` | backend | Libera `/health/ready` para o monitor externo |
 | `OPS_ALERT_EMAIL`, `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
-| `TRAFFIC_SYNC_DISABLED`, `LEAD_NOTIFY_DISABLED`, `LEADS_META_SENDER_DISABLED`, `OPS_MONITOR_DISABLED`, `TRAFFIC_DIGEST_DISABLED` | backend | `1` desliga o agendador correspondente |
+| Flags `*_DISABLED` (17): `CAPI_OUTBOX_DISABLED`, `CHIP_STATUS_JOB_DISABLED`, `LEADS_META_SENDER_DISABLED`, `LEAD_NOTIFY_DISABLED`, `MEDIA_CLEANUP_DISABLED`, `OPS_MONITOR_DISABLED`, `ORGANIC_SYNC_DISABLED`, `PUSH_CAMPAIGNS_DISABLED`, `PUSH_DISABLED`, `PUSH_METRIC_DIGEST_DISABLED`, `PUSH_RULES_DISABLED`, `REPORTS_SEND_DISABLED`, `TRACKING_RETENTION_DISABLED`, `TRAFFIC_DIGEST_DISABLED`, `TRAFFIC_SYNC_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED`, `WHATSAPP_SENDS_DISABLED` | backend | `1` desliga. A fonte é `backend/src/config/flags.ts` (lista fechada, uma frase por flag); os agendadores e a flag de cada um estão em `backend/src/boot/schedulers.ts` |
 | `TRUST_PROXY` | backend | Saltos de proxy (Traefik → nginx = 2). O IP do visitante enviado à Meta é `req.ip` |
 | `TRACKING_HASH_KEY` | backend | Chave do HMAC do IP do visitante; vazio = derivada de `APP_ENCRYPTION_KEY` (HKDF) |
 | `PUBLIC_BASE_URL` | backend | Domínio público do `/l/<slug>` e do snippet do site (vazio = `API_BASE_URL`) |
 | `TRACKING_RATE_IP_PER_MIN`, `TRACKING_RATE_PIXEL_PER_MIN` | backend | Rate limit da coleta do site (120 por IP, 3000 por pixel, por minuto) |
-| `CAPI_OUTBOX_DISABLED`, `TRACKING_RETENTION_DISABLED` | backend | `1` desliga o envio à Meta (fica PENDING) / a retenção diária |
-| `WHATSAPP_SENDS_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED` e `WHATSAPP_*` | backend | Freio global e executor dos envios de WhatsApp; tetos e intervalo |
+| `WHATSAPP_*` (sem `_DISABLED`) | backend | Tetos e intervalo dos envios de WhatsApp |
 | `MEDIA_MAX_UPLOAD_MB`, `MEDIA_CLIENT_QUOTA_MB` | backend | Mídia: tamanho máximo por arquivo (500) e espaço por cliente (10240) |
 | `MEDIA_TRANSCRIBE_PROVIDER` | backend | Provedor de transcrição; vazio = "não configurada" (nenhum implementado ainda) |
-| `MEDIA_CLEANUP_DISABLED` | backend | `1` desliga a limpeza diária da mídia |
-| `REPORTS_SEND_DISABLED` | backend | `1` desliga o envio automático mensal dos relatórios (o "Enviar agora" continua) |
 
 ## Relatório mensal (`modules/reports`)
 

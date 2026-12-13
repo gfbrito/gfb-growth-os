@@ -1,0 +1,40 @@
+/**
+ * Agendadores que sobem com o servidor, na ordem de subida. O server.ts só percorre esta lista.
+ * Agendador novo entra aqui com uma flag de config/flags.ts (pedido à pista B).
+ */
+import type { FlagName } from "../config/flags.js";
+import { startOrganicSyncScheduler } from "../modules/organic/organic.sync.js";
+import { startTrafficSyncScheduler } from "../modules/traffic/traffic.scheduler.js";
+import { startLeadsMetaSender } from "../modules/traffic/traffic.leadsMeta.js";
+import { startCapiOutboxSender } from "../modules/capi/capi.outbox.js";
+import { startLeadNotifier } from "../modules/notifications/leadNotify.js";
+import { registerMonthlyReportsTask } from "../modules/reports/report.send.js";
+import { startOpsMonitor } from "../modules/ops/monitor.js";
+import { startWhatsAppExecutor } from "../modules/whatsapp/outbox.executor.js";
+import { startChipStatusJob } from "../modules/whatsapp/chipStatus.job.js";
+import { startTrackingRetention } from "../modules/tracking/tracking.retention.js";
+import { startMediaCleanup } from "../modules/media/media.cleanup.js";
+import { startPushCampaignsScheduler } from "../modules/push/push.campaigns.js";
+import { startPushRulesScheduler } from "../modules/push/push.rules.js";
+import { registerBadMetricPushTask } from "../modules/push/push.metricJob.js";
+
+export type Scheduler = { name: string; flag: FlagName; start: () => void };
+
+export const SCHEDULERS: readonly Scheduler[] = [
+  { name: "organic-sync", flag: "ORGANIC_SYNC_DISABLED", start: startOrganicSyncScheduler },
+  { name: "traffic-sync", flag: "TRAFFIC_SYNC_DISABLED", start: startTrafficSyncScheduler },
+  { name: "leads-meta", flag: "LEADS_META_SENDER_DISABLED", start: startLeadsMetaSender },
+  { name: "capi-outbox", flag: "CAPI_OUTBOX_DISABLED", start: startCapiOutboxSender },
+  { name: "lead-notify", flag: "LEAD_NOTIFY_DISABLED", start: startLeadNotifier },
+  // A flag é lida na execução (runMonthlyReports), não no registro.
+  { name: "monthly-reports", flag: "REPORTS_SEND_DISABLED", start: registerMonthlyReportsTask },
+  { name: "ops-monitor", flag: "OPS_MONITOR_DISABLED", start: startOpsMonitor },
+  { name: "whatsapp-executor", flag: "WHATSAPP_EXECUTOR_DISABLED", start: startWhatsAppExecutor },
+  { name: "chip-status", flag: "CHIP_STATUS_JOB_DISABLED", start: startChipStatusJob },
+  { name: "tracking-retention", flag: "TRACKING_RETENTION_DISABLED", start: startTrackingRetention },
+  { name: "media-cleanup", flag: "MEDIA_CLEANUP_DISABLED", start: startMediaCleanup },
+  { name: "push-campaigns", flag: "PUSH_CAMPAIGNS_DISABLED", start: startPushCampaignsScheduler },
+  { name: "push-rules", flag: "PUSH_RULES_DISABLED", start: startPushRulesScheduler },
+  // N46: coberto; a execução sai cedo com a flag (push.metricJob.ts:56).
+  { name: "push-metric-digest", flag: "PUSH_METRIC_DIGEST_DISABLED", start: registerBadMetricPushTask },
+];
