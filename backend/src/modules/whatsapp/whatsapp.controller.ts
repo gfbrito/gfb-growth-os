@@ -248,7 +248,7 @@ export async function listChats(req: Request, res: Response): Promise<void> {
       ? {
           hasDisconnected: true,
           phone: disconnected.phone,
-          message: `1 chip desconectado — resolver (${disconnected.phone})`,
+          message: `1 chip desconectado: resolver (${disconnected.phone})`,
         }
       : { hasDisconnected: false },
   });

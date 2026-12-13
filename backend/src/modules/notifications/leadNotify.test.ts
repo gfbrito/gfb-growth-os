@@ -106,8 +106,8 @@ test("formatação", () => {
 
 test("e-mail: formato antigo com emoji, HTML escapado", () => {
   const e = buildEmail("MP", { ...lead, name: "Zé <b>" }, cfg);
-  assert.equal(e.subject, "Novo lead: Zé <b> — HOUSING PARANAÍBA - CONDICIONAL");
-  assert.equal(buildEmail("MP", { ...lead, name: null }, cfg).subject, "Novo lead — HOUSING PARANAÍBA - CONDICIONAL");
+  assert.equal(e.subject, "Novo lead: Zé <b> (HOUSING PARANAÍBA - CONDICIONAL)");
+  assert.equal(buildEmail("MP", { ...lead, name: null }, cfg).subject, "Novo lead (HOUSING PARANAÍBA - CONDICIONAL)");
   assert.match(e.html, /<strong>Zé &lt;b&gt;<\/strong>/);
   assert.match(e.text, /👤 Zé <b>/);
   assert.match(e.html, /<a href="https:\/\/wa\.me\/5564996246234">/);

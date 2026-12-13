@@ -33,13 +33,13 @@ test("caracterização: motivos do portão de envio", () => {
     gatewayReady: true, instance: { status: "CONNECTED" }, instanceKey: "chip1", optedOut: false, automatic: true,
   };
   const reason = (o: object) => (gateDecision({ ...base, ...o }) as { reason?: string }).reason;
-  assert.equal(NOT_CONFIGURED, "não enviado — WhatsApp não configurado");
-  assert.equal(reason({ gatewayReady: false }), "não enviado — WhatsApp não configurado");
-  assert.equal(reason({ instanceKey: null, instance: null }), "não enviado — nenhum chip escolhido");
-  assert.equal(reason({ instance: null }), "não enviado — chip não cadastrado");
-  assert.equal(reason({ optedOut: true }), "não enviado — contato pediu para não receber (opt-out)");
-  assert.equal(reason({ now: new Date("2026-11-20T22:00:00Z") }), "não enviado — ficou segurado até expirar");
-  assert.equal(reason({ clientPaused: true, expiresAt: new Date("2026-11-20T15:01:00Z") }), "não enviado — envios do cliente pausados (freio de emergência) até expirar");
+  assert.equal(NOT_CONFIGURED, "não enviado: WhatsApp não configurado");
+  assert.equal(reason({ gatewayReady: false }), "não enviado: WhatsApp não configurado");
+  assert.equal(reason({ instanceKey: null, instance: null }), "não enviado: nenhum chip escolhido");
+  assert.equal(reason({ instance: null }), "não enviado: chip não cadastrado");
+  assert.equal(reason({ optedOut: true }), "não enviado: contato pediu para não receber (opt-out)");
+  assert.equal(reason({ now: new Date("2026-11-20T22:00:00Z") }), "não enviado: ficou segurado até expirar");
+  assert.equal(reason({ clientPaused: true, expiresAt: new Date("2026-11-20T15:01:00Z") }), "não enviado: envios do cliente pausados (freio de emergência) até expirar");
 });
 
 // ---------------------------------------------------------------------------

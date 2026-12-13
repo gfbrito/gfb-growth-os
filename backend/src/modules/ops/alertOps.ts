@@ -84,7 +84,7 @@ export async function sendOpsMessage(subject: string, text: string, html?: strin
         for (const p of t.phones) {
           try {
             await waPace();
-            await sendEvoGoText("ops", ch.whatsapp, p, `⚠️ ${subject}\n\n${text}`.slice(0, 3500));
+            await sendEvoGoText("ops", ch.whatsapp, p, `${subject}\n\n${text}`.slice(0, 3500));
             sent++;
           } catch (err) {
             // Segurado pelo freio: só log, sem nova tentativa.

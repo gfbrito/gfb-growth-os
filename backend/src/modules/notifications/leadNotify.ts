@@ -206,7 +206,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 /** E-mail no formato antigo com emoji (não muda com a chave do WhatsApp); negrito vira <strong> no HTML. */
 export function buildEmail(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = []): { subject: string; text: string; html: string } {
   // Nome do lead logo no começo: é o que aparece na prévia do celular
-  const subject = l.name ? `Novo lead: ${l.name} — ${l.formName || clientName}` : `Novo lead — ${l.formName || clientName}`;
+  const subject = l.name ? `Novo lead: ${l.name} (${l.formName || clientName})` : `Novo lead (${l.formName || clientName})`;
   const wa = buildLeadText(clientName, l, cfg, false);
   const text = wa.replace(/\*([^*\n]+)\*/g, "$1");
   const html =

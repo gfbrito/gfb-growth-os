@@ -205,7 +205,7 @@ export function planBroadcast(p: PlanInput): BroadcastPlan {
 
   let notSentReason: string | null = null;
   if (!p.gatewayReady) notSentReason = NOT_CONFIGURED;
-  else if (!p.chip) notSentReason = "não enviado — nenhum chip de WhatsApp conectado para este cliente";
+  else if (!p.chip) notSentReason = "não enviado: nenhum chip de WhatsApp conectado para este cliente";
 
   if (notSentReason) {
     if (!blockers.length) warnings.push(`Nada será enviado (${notSentReason}). A campanha fica registrada com os itens como não enviados.`);

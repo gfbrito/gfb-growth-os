@@ -83,31 +83,31 @@ const CLIENT = { organizationId: "o1", whatsappSendsPausedAt: null };
 const PAUSED = { organizationId: "o1", whatsappSendsPausedAt: new Date() };
 
 test("caracterização: sem gateway, cada parte do executor grava o motivo de hoje", async () => {
-  assert.equal((await tick({ kind: "msg", client: CLIENT }))[0].statusReason, "não enviado — WhatsApp não configurado");
-  assert.equal((await tick({ kind: "queue", client: CLIENT }))[0].error, "pendente — WhatsApp não configurado");
-  assert.equal((await tick({ kind: "action", client: CLIENT }))[0].statusReason, "não aplicada — WhatsApp não configurado");
+  assert.equal((await tick({ kind: "msg", client: CLIENT }))[0].statusReason, "não enviado: WhatsApp não configurado");
+  assert.equal((await tick({ kind: "queue", client: CLIENT }))[0].error, "pendente: WhatsApp não configurado");
+  assert.equal((await tick({ kind: "action", client: CLIENT }))[0].statusReason, "não aplicada: WhatsApp não configurado");
 });
 
 test("caracterização: cliente sumido vira o mesmo motivo com o prefixo de cada parte", async () => {
-  assert.equal((await tick({ kind: "msg", client: null }))[0].statusReason, "não enviado — cliente não encontrado");
-  assert.equal((await tick({ kind: "queue", client: null }))[0].error, "pendente — cliente não encontrado");
-  assert.equal((await tick({ kind: "action", client: null }))[0].statusReason, "não aplicada — cliente não encontrado");
+  assert.equal((await tick({ kind: "msg", client: null }))[0].statusReason, "não enviado: cliente não encontrado");
+  assert.equal((await tick({ kind: "queue", client: null }))[0].error, "pendente: cliente não encontrado");
+  assert.equal((await tick({ kind: "action", client: null }))[0].statusReason, "não aplicada: cliente não encontrado");
 });
 
 test("caracterização: cliente pausado segura e, vencido, para com o motivo até expirar", async () => {
   const held = "segurada: envios do cliente pausados (freio de emergência)";
   assert.equal((await tick({ kind: "msg", client: PAUSED }))[0].statusReason, held);
   assert.equal((await tick({ kind: "action", client: PAUSED }))[0].statusReason, held);
-  assert.equal((await tick({ kind: "queue", client: PAUSED }))[0].error, "pendente — envios do cliente pausados (freio de emergência)");
-  assert.equal((await tick({ kind: "msg", client: PAUSED, at: OLD }))[0].statusReason, "não enviado — envios do cliente pausados (freio de emergência) até expirar");
-  assert.equal((await tick({ kind: "action", client: PAUSED, at: OLD }))[0].statusReason, "não aplicada — envios do cliente pausados (freio de emergência) até expirar");
+  assert.equal((await tick({ kind: "queue", client: PAUSED }))[0].error, "pendente: envios do cliente pausados (freio de emergência)");
+  assert.equal((await tick({ kind: "msg", client: PAUSED, at: OLD }))[0].statusReason, "não enviado: envios do cliente pausados (freio de emergência) até expirar");
+  assert.equal((await tick({ kind: "action", client: PAUSED, at: OLD }))[0].statusReason, "não aplicada: envios do cliente pausados (freio de emergência) até expirar");
 });
 
 test("caracterização: lançamento sem chip escolhido", async () => {
   const noChip = { client: CLIENT, instanceKey: null, gateway: true };
-  assert.equal((await tick({ kind: "msg", ...noChip }))[0].statusReason, "não enviado — o lançamento não tem chip de WhatsApp escolhido");
-  assert.equal((await tick({ kind: "queue", ...noChip }))[0].error, "pendente — o lançamento não tem chip de WhatsApp escolhido");
-  assert.equal((await tick({ kind: "action", ...noChip }))[0].statusReason, "não aplicada — o lançamento não tem chip de WhatsApp escolhido");
+  assert.equal((await tick({ kind: "msg", ...noChip }))[0].statusReason, "não enviado: o lançamento não tem chip de WhatsApp escolhido");
+  assert.equal((await tick({ kind: "queue", ...noChip }))[0].error, "pendente: o lançamento não tem chip de WhatsApp escolhido");
+  assert.equal((await tick({ kind: "action", ...noChip }))[0].statusReason, "não aplicada: o lançamento não tem chip de WhatsApp escolhido");
 });
 
 // Chaves sem deploy (V3.1): precheck consulta sendAllowed só com SEND_SWITCHES_ENABLED=1.
@@ -120,7 +120,7 @@ function counter(verdict: Awaited<ReturnType<Check>>) {
 test("SEND_SWITCHES_ENABLED desligada: precheck não chama sendAllowed", async () => {
   delete process.env.SEND_SWITCHES_ENABLED;
   const c = counter({ ok: false, motivo: "SENDS_ALL" });
-  assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado — WhatsApp não configurado");
+  assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado: WhatsApp não configurado");
   await tick({ kind: "queue", client: CLIENT, check: c.check });
   await tick({ kind: "action", client: CLIENT, check: c.check });
   assert.equal(c.calls.length, 0);
@@ -133,8 +133,8 @@ test("chave geral desligada: precheck devolve hold nas três partes", async () =
     const held = "segurada: envios desligados pela chave geral";
     assert.equal((await tick({ kind: "msg", client: CLIENT, gateway: true, check: c.check }))[0].statusReason, held);
     assert.equal((await tick({ kind: "action", client: CLIENT, gateway: true, check: c.check }))[0].statusReason, held);
-    assert.equal((await tick({ kind: "queue", client: CLIENT, gateway: true, check: c.check }))[0].error, "pendente — envios desligados pela chave geral");
-    assert.equal((await tick({ kind: "msg", client: CLIENT, gateway: true, at: OLD, check: c.check }))[0].statusReason, "não enviado — envios desligados pela chave geral até expirar");
+    assert.equal((await tick({ kind: "queue", client: CLIENT, gateway: true, check: c.check }))[0].error, "pendente: envios desligados pela chave geral");
+    assert.equal((await tick({ kind: "msg", client: CLIENT, gateway: true, at: OLD, check: c.check }))[0].statusReason, "não enviado: envios desligados pela chave geral até expirar");
     assert.equal(c.calls.length, 4);
     assert.deepEqual(c.calls[0], { channel: "whatsapp", clientId: "c1", channelAccountId: "chip1" });
   } finally {
@@ -146,7 +146,7 @@ test("chave ligada e liberada: segue o caminho de hoje", async () => {
   process.env.SEND_SWITCHES_ENABLED = "1";
   try {
     const c = counter({ ok: true });
-    assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado — WhatsApp não configurado");
+    assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado: WhatsApp não configurado");
     assert.equal(c.calls.length, 1);
   } finally {
     delete process.env.SEND_SWITCHES_ENABLED;

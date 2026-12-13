@@ -98,7 +98,7 @@ router.post(`${BASE}/settings/whatsapp/test`, testLimiter, async (req: Request, 
   const number = normalizePhone(req.body?.number);
   if (!number) return res.json({ status, sent: false });
   try {
-    await sendEvoGoText("test", w, number, "✅ Teste do aviso de novo lead — GFB Growth OS");
+    await sendEvoGoText("test", w, number, "Teste do aviso de novo lead. GFB Growth OS");
     res.json({ status, sent: true });
   } catch (err) {
     if (err instanceof HeldError) return res.status(409).json({ error: "Envios pausados pelo freio. Nada foi enviado." });

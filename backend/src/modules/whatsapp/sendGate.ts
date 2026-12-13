@@ -3,7 +3,7 @@
  *
  * Toda linha do outbox passa por aqui antes de ir ao gateway:
  *   1. WHATSAPP_SENDS_DISABLED=1 (freio global) ou cliente pausado (clients.whatsapp_sends_paused_at) → segura;
- *   2. sem gateway configurado → NOT_SENT "não enviado — WhatsApp não configurado";
+ *   2. sem gateway configurado → NOT_SENT "não enviado: WhatsApp não configurado";
  *   3. chip ausente → NOT_SENT; chip desconectado ou em quarentena → segura;
  *   4. contato com opt-out (leads.whatsapp_opt_out do mesmo cliente) → SKIPPED;
  *   5. mensagem de lançamento fora da janela 08h–21h (BRT) → segura até 08:05;
@@ -43,7 +43,7 @@ export const NOT_SENT_WHY = {
 
 /** Texto de exibição de um motivo de não envio. */
 export function notSentText(why: string): string {
-  return `não enviado — ${why}`;
+  return `não enviado: ${why}`;
 }
 
 export const NOT_CONFIGURED = notSentText(NOT_SENT_WHY.NOT_CONFIGURED);

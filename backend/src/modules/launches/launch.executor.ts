@@ -70,7 +70,7 @@ const dueTime = (scheduledAt: Date | null, createdAt: Date) => (scheduledAt ?? c
 // ---------------------------------------------------------------------------
 
 /** Ação agendada que parou: mesmo motivo, com o prefixo das ações. */
-const notAppliedText = (why: string) => `não aplicada — ${why}`;
+const notAppliedText = (why: string) => `não aplicada: ${why}`;
 
 /** `why` é o motivo solto; cada parte monta o próprio texto (não enviado, pendente, não aplicada). */
 type Precheck = { kind: "go"; gatewayOrg: string } | { kind: "hold"; why: string } | { kind: "stop"; why: string };
@@ -245,7 +245,7 @@ async function processGroupQueue(ctx: TickContext, now: Date, check: SwitchCheck
     const later = (why: string, ms = QUEUE_RECHECK_MS) =>
       prisma.launchQueueItem.updateMany({
         where: { id: it.id, status: it.status, attempts: it.attempts },
-        data: { status: "PENDING", error: `pendente — ${why}`, nextAttemptAt: new Date(now.getTime() + ms) },
+        data: { status: "PENDING", error: `pendente: ${why}`, nextAttemptAt: new Date(now.getTime() + ms) },
       });
     const launch = await prisma.launch.findUnique({ where: { id: it.launchId } });
     if (!launch) {

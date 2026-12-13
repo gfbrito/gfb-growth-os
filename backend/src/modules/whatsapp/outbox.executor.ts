@@ -41,7 +41,7 @@ export const TERMINAL_OUTBOX: OutboxStatus[] = ["SENT", "FAILED", "NOT_SENT", "S
 /** Estado depois de uma tentativa com erro do gateway. */
 export function failureOutcome(attempt: number, err: unknown): { status: OutboxStatus; reason: string; retryInMs: number | null } {
   const msg = String((err as Error)?.message ?? err).slice(0, 400);
-  if (err instanceof GatewayUnsupportedError) return { status: "NOT_SENT", reason: `não enviado — ${msg}`, retryInMs: null };
+  if (err instanceof GatewayUnsupportedError) return { status: "NOT_SENT", reason: `não enviado: ${msg}`, retryInMs: null };
   if (attempt < MAX_ATTEMPTS) {
     return { status: "RETRY", reason: `falhou (tentativa ${attempt}): ${msg}`, retryInMs: RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1] };
   }
@@ -124,7 +124,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
       const why = switchHoldText(sw.motivo);
       const until = new Date(now.getTime() + SWITCH_RECHECK_MS);
       if (until.getTime() > row.expiresAt.getTime()) {
-        await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado — ${why} até expirar` }, open);
+        await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado: ${why} até expirar` }, open);
         return "NOT_SENT";
       }
       await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: why, nextAttemptAt: until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
@@ -165,7 +165,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   const slot = await gate.reserveSlot(row.instanceKey!, row.clientId, now);
   if (!slot.ok) {
     if (slot.until.getTime() > row.expiresAt.getTime()) {
-      await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado — ${slot.reason} até expirar` }, open);
+      await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado: ${slot.reason} até expirar` }, open);
       return "NOT_SENT";
     }
     await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: slot.reason, nextAttemptAt: slot.until } });

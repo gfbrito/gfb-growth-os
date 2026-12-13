@@ -210,7 +210,7 @@ test("opt-out: SKIPPED sem reserva nem envio", async () => {
   assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SKIP");
   const r = w.outbox[0];
   assert.equal(r.status, "SKIPPED");
-  assert.equal(r.statusReason, "não enviado — contato pediu para não receber (opt-out)");
+  assert.equal(r.statusReason, "não enviado: contato pediu para não receber (opt-out)");
   assert.equal(r.attempts, 0);
   assert.equal(s.reserves.length, 0);
   assert.equal(s.sends.length, 0);
@@ -237,7 +237,7 @@ test("reserva recusada além do expiresAt: NOT_SENT", async () => {
   assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
   const r = w.outbox[0];
   assert.equal(r.status, "NOT_SENT");
-  assert.equal(r.statusReason, "não enviado — limite diário do chip atingido (50 envios) até expirar");
+  assert.equal(r.statusReason, "não enviado: limite diário do chip atingido (50 envios) até expirar");
   assert.equal(r.attempts, 0);
   assert.deepEqual(w.calls.slice(-3), ["reserveSlot", "outbox.updateMany:NOT_SENT", "chat.updateMany:NOT_SENT"]);
 });
@@ -323,7 +323,7 @@ test("GatewayUnsupportedError: NOT_SENT sem somar falha no chip", async () => {
   assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
   const r = w.outbox[0];
   assert.equal(r.status, "NOT_SENT");
-  assert.equal(r.statusReason, "não enviado — só texto");
+  assert.equal(r.statusReason, "não enviado: só texto");
   assert.equal(r.attempts, 1);
   assert.equal(s.results.length, 0);
   assert.ok(!w.calls.includes("recordInstanceResult:false"));
@@ -367,7 +367,7 @@ test("chave geral desligada perto do expiresAt: NOT_SENT com o motivo até expir
   const w = world(outboxRow({ expiresAt: new Date(NOW.getTime() + 60_000) }));
   const s = setup(w, { switchVerdict: { ok: false, motivo: "SENDS_ALL" } });
   assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
-  assert.equal(w.outbox[0].statusReason, "não enviado — envios desligados pela chave geral até expirar");
+  assert.equal(w.outbox[0].statusReason, "não enviado: envios desligados pela chave geral até expirar");
   assert.equal(s.sends.length, 0);
 });
 

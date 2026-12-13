@@ -47,7 +47,7 @@ test("gateDecision: sem gateway nunca envia (NOT_SENT com o motivo)", () => {
 test("motivo em duas partes: código com o motivo solto e notSentText para a tela", () => {
   assert.equal(NOT_SENT_WHY.NOT_CONFIGURED, "WhatsApp não configurado");
   assert.equal(notSentText(NOT_SENT_WHY.NOT_CONFIGURED), NOT_CONFIGURED);
-  assert.equal(notSentText("chip sumiu"), "não enviado — chip sumiu");
+  assert.equal(notSentText("chip sumiu"), "não enviado: chip sumiu");
 });
 
 test("gateDecision: freio global e pausa do cliente seguram sem gastar", () => {
