@@ -213,3 +213,5 @@ Volume persistente: `/app/data/uploads` (uid 1001). O `docker-compose.yml` da ra
 `cd backend && npm test` (todos os `src/**/*.test.ts` puros, sem banco e sem rede; só `conversion.test.ts` fica de fora). `npm run test:db` roda os de integração com `ALLOW_DB_TESTS=1` contra um banco de teste.
 CI (`.github/workflows/ci.yml`, Node 22): backend `npm ci`, `tsc` e `npm test`; frontend `npm ci` e `npm run build`;
 gitleaks no histórico inteiro com `.gitleaks.toml`. Pre-commit opcional: `.pre-commit-config.yaml`.
+
+<!-- [DOC.0] prova do caminho dos agentes: worktree, check-lane, teste como gfbagent, revisão, squash. -->
