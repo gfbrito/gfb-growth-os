@@ -12,7 +12,7 @@ import { Request, Response, NextFunction } from "express";
 import { UserRole } from "@prisma/client";
 import { isPublicRoute } from "./auth.js";
 
-export const MODULE_KEYS = ["dashboard", "organic", "traffic", "tasks", "reports", "crm", "whatsapp", "media"] as const;
+export const MODULE_KEYS = ["dashboard", "organic", "traffic", "tasks", "reports", "crm", "automacoes", "whatsapp", "media"] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -22,6 +22,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   tasks: "Tarefas",
   reports: "Relatórios",
   crm: "CRM e vendas",
+  automacoes: "Automações",
   whatsapp: "WhatsApp e lançamentos",
   media: "Mídia",
 };

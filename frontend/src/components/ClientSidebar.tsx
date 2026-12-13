@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { ROTAS, abasVisiveis } from '../routes';
 import {
   LayoutDashboard,
   BarChart3,
@@ -39,7 +40,7 @@ function InstagramIcon({ size = 16, color = '#E1306C' }: { size?: number; color?
   );
 }
 
-export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'whatsapp' | 'media' | 'tasks';
+export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'automacoes' | 'whatsapp' | 'media' | 'tasks';
 
 interface ClientSidebarProps {
   activeTab: ClientNavTab;
@@ -221,11 +222,12 @@ export function ClientSidebar({
   ];
 
   // Com lista de acesso (usuário restrito), ela manda; sem ela, mantém a regra antiga do atendente
-  const menuItems = allowedTabs
+  const menuItems = (allowedTabs
     ? allMenuItems.filter((i) => allowedTabs.includes(i.id))
     : userRole === 'CLIENT_ATTENDANT'
       ? allMenuItems.filter((i) => i.id === 'whatsapp')
-      : allMenuItems;
+      : allMenuItems
+  ).filter((i) => abasVisiveis([i.id], null, ROTAS).length > 0); // aba sem tela não vira item
 
   const handleMainMenuClick = (itemId: ClientNavTab) => {
     if (itemId === 'crm') {

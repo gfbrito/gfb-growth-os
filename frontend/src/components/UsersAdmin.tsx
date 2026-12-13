@@ -116,6 +116,7 @@ const MODULE_SHORT: Record<ModuleKey, string> = {
   tasks: 'Tarefas',
   reports: 'Relatórios',
   crm: 'CRM',
+  automacoes: 'Automações',
   whatsapp: 'WhatsApp',
   media: 'Mídia',
 };

@@ -21,6 +21,7 @@ import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
+import { ROTAS, abasVisiveis, abaDaUrl, urlDaAba } from './routes';
 import { readStored, writeStored } from './storage';
 import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
@@ -233,8 +234,8 @@ export function App({ user }: { user: AuthUser }) {
 
   // Abas liberadas para o cliente aberto (null = todas)
   const allowedTabs: ClientNavTab[] | null = activeClient ? allowedModules(user, activeClient.id) : null;
-  // O que o usuário pode ver é a interseção entre as abas do build e as liberadas para ele
-  const visibleTabs: ClientNavTab[] = (allowedTabs ?? ALL_CLIENT_TABS).filter((t) => ALL_CLIENT_TABS.includes(t));
+  // O que o usuário vê: abas do build, com tela em routes.ts e liberadas para ele
+  const visibleTabs: ClientNavTab[] = abasVisiveis(ALL_CLIENT_TABS, allowedTabs, ROTAS);
   const visibleTabsKey = visibleTabs.join(',');
   // Nunca renderiza (nem dispara chamadas de) uma aba não liberada, nem por um quadro
   const shownTab: ClientNavTab | null = visibleTabs.includes(clientTab) ? clientTab : null;
@@ -248,6 +249,29 @@ export function App({ user }: { user: AuthUser }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClient?.id, visibleTabsKey, clientTab]);
+
+  // Abas com histórico (?aba=): grava ao abrir e o Voltar do navegador volta à aba anterior
+  const prevTabRef = useRef<ClientNavTab | null>(null);
+  useEffect(() => {
+    if (!shownTab) return;
+    const query = urlDaAba(shownTab, ROTAS);
+    if (query) {
+      if (abaDaUrl(window.location.search, [shownTab], ROTAS) !== shownTab) window.history.pushState(null, '', query);
+    } else {
+      prevTabRef.current = shownTab;
+      if (new URLSearchParams(window.location.search).has('aba')) window.history.replaceState(null, '', '/');
+    }
+  }, [shownTab]);
+  useEffect(() => {
+    const onPop = () => {
+      const aba = abaDaUrl(window.location.search, visibleTabs, ROTAS);
+      if (aba) setClientTab(aba as ClientNavTab);
+      else if (urlDaAba(clientTab, ROTAS)) setClientTab(prevTabRef.current ?? pickTab(visibleTabs) ?? clientTab);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleTabsKey, clientTab]);
 
   // Lembra a última aba usada em cada cliente
   useEffect(() => {

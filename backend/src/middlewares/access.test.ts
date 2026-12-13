@@ -16,7 +16,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
 process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
-const { MODULE_TABS, enforceAccess, hasModule, hasTabAccess, sanitizeModules, tabsForPath, tabsGranted } = await import("./access.js");
+const { MODULE_LABELS, MODULE_TABS, enforceAccess, hasModule, hasTabAccess, sanitizeModules, tabsForPath, tabsGranted } = await import("./access.js");
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -32,6 +32,11 @@ test("sanitizeModules: módulo inteiro absorve as abas dele; dados antigos não 
   assert.deepEqual(sanitizeModules(["organic", "traffic", "dashboard"]), ["dashboard", "organic", "traffic"]);
   assert.deepEqual(sanitizeModules(["traffic:leads", "traffic:leads"]), ["traffic:leads"]);
   assert.deepEqual(sanitizeModules(null), []);
+});
+
+test("sanitizeModules aceita a chave automacoes e ela tem rótulo", () => {
+  assert.deepEqual(sanitizeModules(["whatsapp", "automacoes", "crm"]), ["crm", "automacoes", "whatsapp"]);
+  assert.equal(MODULE_LABELS.automacoes, "Automações");
 });
 
 test("tabsGranted: null = todas, lista = só aquelas", () => {
