@@ -27,6 +27,8 @@ export interface SchedulerState {
   lastErrAt: number | null;
   lastError: string | null;
   lastFinishedAt: number | null;
+  /** duração do último ciclo terminado (ok ou falha) */
+  lastDurationMs: number | null;
   consecutiveFails: number;
   ticks: number;
 }
@@ -48,6 +50,7 @@ export function registerScheduler(name: string, opts: SchedulerOpts, now = Date.
     lastErrAt: null,
     lastError: null,
     lastFinishedAt: null,
+    lastDurationMs: null,
     consecutiveFails: 0,
     ticks: 0,
   });
@@ -61,6 +64,7 @@ export function beatStart(name: string, now = Date.now()): void {
 export function beatOk(name: string, now = Date.now()): void {
   const s = states.get(name);
   if (!s) return;
+  s.lastDurationMs = s.runningSince != null ? Math.max(0, now - s.runningSince) : s.lastDurationMs;
   s.runningSince = null;
   s.lastOkAt = now;
   s.lastFinishedAt = now;
@@ -71,6 +75,7 @@ export function beatOk(name: string, now = Date.now()): void {
 export function beatFail(name: string, err: unknown, now = Date.now()): void {
   const s = states.get(name);
   if (!s) return;
+  s.lastDurationMs = s.runningSince != null ? Math.max(0, now - s.runningSince) : s.lastDurationMs;
   s.runningSince = null;
   s.lastErrAt = now;
   s.lastFinishedAt = now;

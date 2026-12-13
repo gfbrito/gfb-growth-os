@@ -156,3 +156,13 @@ test("wake: ciclo que estoura o prazo ainda roda a vez pedida", async () => {
   assert.equal(calls, 2);
   assert.equal(hb.heartbeatSnapshot()[0].lastOkAt, 1000);
 });
+
+test("lastDurationMs: beatOk e beatFail gravam a duração do ciclo", () => {
+  assert.equal(hb.heartbeatSnapshot()[0].lastDurationMs, null);
+  hb.beatStart("job", 1000);
+  hb.beatOk("job", 2500);
+  assert.equal(hb.heartbeatSnapshot()[0].lastDurationMs, 1500);
+  hb.beatStart("job", 5000);
+  hb.beatFail("job", new Error("x"), 5200);
+  assert.equal(hb.heartbeatSnapshot()[0].lastDurationMs, 200);
+});

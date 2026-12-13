@@ -4,12 +4,16 @@
  * /health/ready: banco (SELECT 1 com timeout de 3 s), heartbeats dos agendadores, última sync
  * de Meta Ads e Instagram, tokens Meta inválidos e avisos de lead FAILED nas últimas 24 h.
  * Responde 503 se o banco falhar ou algum agendador estiver parado, preso ou falhando.
+ * Também traz `fila.whatsapp` (idade da linha mais velha vencida em PENDING/RETRY, SENDING, FAILED 24 h),
+ * `schedulers[].lastDurationMs` e `buildSha`. Esses números não mudam o 200/503.
  * Token: ?key=..., cabeçalho X-Health-Token ou Authorization: Bearer. Sem HEALTH_TOKEN → 404.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Request, Response } from "express";
 import { prisma } from "../../services/db.js";
-import { heartbeatSnapshot, schedulerProblems } from "./heartbeat.js";
+import { heartbeatSnapshot, schedulerProblems, type SchedulerState } from "./heartbeat.js";
 
 const DB_TIMEOUT_MS = 3_000;
 
@@ -45,17 +49,65 @@ export function healthLive(_req: Request, res: Response): void {
   res.json({ ok: true });
 }
 
-export async function healthReady(req: Request, res: Response): Promise<void> {
-  const expected = process.env.HEALTH_TOKEN;
-  if (!expected) {
-    res.status(404).json({ error: "Não encontrado" });
-    return;
+/** Lê o sha gravado pelo deploy.sh. Arquivo ausente ou vazio = null. */
+export function readShaFile(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8").trim() || null;
+  } catch {
+    return null;
   }
-  if (!healthTokenOk(expected, tokenFrom(req))) {
-    res.status(401).json({ error: "Token inválido" });
-    return;
-  }
+}
 
+export const BUILD_SHA_PATH = resolve(process.cwd(), "scripts/BUILD_SHA");
+
+/** Cria um leitor que lê o arquivo uma vez e guarda o resultado (inclusive null). */
+export function makeShaReader(path: string = BUILD_SHA_PATH): () => string | null {
+  let cached: { v: string | null } | undefined;
+  return () => (cached ??= { v: readShaFile(path) }).v;
+}
+
+const defaultShaReader = makeShaReader();
+
+/** Parte do prisma que o /health/ready usa; o teste injeta um falso. */
+export interface HealthDb {
+  $queryRaw: (...a: any[]) => Promise<unknown>;
+  adsAccount: { aggregate: (a: any) => Promise<any> };
+  organicStore: { aggregate: (a: any) => Promise<any> };
+  client: { count: (a: any) => Promise<number> };
+  adsLead: { count: (a: any) => Promise<number> };
+  whatsAppOutbox: { aggregate: (a: any) => Promise<any>; count: (a: any) => Promise<number> };
+}
+
+export interface ReadyDeps {
+  db: HealthDb;
+  readSha: () => string | null;
+  beats: SchedulerState[];
+  now: number;
+}
+
+/**
+ * Fila do WhatsApp. A idade conta de nextAttemptAt: linha em espera de retry ainda não venceu
+ * e não é atraso. Sem linha vencida, idade null.
+ */
+async function filaWhatsapp(db: HealthDb, now: number) {
+  const agora = new Date(now);
+  const since = new Date(now - 24 * 3600_000);
+  const [vencida, sending, failed24h] = await Promise.all([
+    db.whatsAppOutbox.aggregate({ _min: { nextAttemptAt: true }, where: { status: { in: ["PENDING", "RETRY"] }, nextAttemptAt: { lte: agora } } }),
+    db.whatsAppOutbox.count({ where: { status: "SENDING" } }),
+    db.whatsAppOutbox.count({ where: { status: "FAILED", createdAt: { gte: since } } }),
+  ]);
+  const min: Date | null | undefined = vencida?._min?.nextAttemptAt;
+  return {
+    oldestQueuedAgeS: min ? Math.max(0, Math.round((now - min.getTime()) / 1000)) : null,
+    sending,
+    failed24h,
+  };
+}
+
+/** Monta a resposta do /health/ready. O status segue só banco e agendadores. */
+export async function buildReadyBody(deps: ReadyDeps): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { db: prisma, beats, now } = deps;
   const db: { ok: boolean; latencyMs: number | null; error?: string } = { ok: false, latencyMs: null };
   const t0 = Date.now();
   try {
@@ -67,9 +119,10 @@ export async function healthReady(req: Request, res: Response): Promise<void> {
   }
 
   let sync: Record<string, unknown> | null = null;
+  let fila: Record<string, unknown> | null = null;
   if (db.ok) {
     try {
-      const since = new Date(Date.now() - 24 * 3600_000);
+      const since = new Date(now - 24 * 3600_000);
       const [ads, ig, tokensInvalidos, avisosFalhos] = await withTimeout(
         Promise.all([
           prisma.adsAccount.aggregate({ _max: { lastInsightsSyncAt: true, lastLeadsSyncAt: true } }),
@@ -90,28 +143,53 @@ export async function healthReady(req: Request, res: Response): Promise<void> {
     } catch (err) {
       sync = { error: (err as Error)?.message?.slice(0, 200) };
     }
+    try {
+      fila = { whatsapp: await withTimeout(filaWhatsapp(prisma, now), DB_TIMEOUT_MS) };
+    } catch (err) {
+      fila = { error: (err as Error)?.message?.slice(0, 200) };
+    }
+  } else {
+    fila = { error: db.error ?? "banco fora" };
   }
 
-  const now = Date.now();
-  const beats = heartbeatSnapshot();
   const problems = schedulerProblems(beats, now);
   const ok = db.ok && problems.length === 0;
-  res.status(ok ? 200 : 503).json({
-    ok,
-    at: new Date(now).toISOString(),
-    uptimeS: Math.round(process.uptime()),
-    db,
-    schedulers: beats.map((s) => ({
-      name: s.name,
-      intervalS: Math.round(s.intervalMs / 1000),
-      running: s.runningSince != null,
-      lastOkAt: s.lastOkAt ? new Date(s.lastOkAt).toISOString() : null,
-      lastErrAt: s.lastErrAt ? new Date(s.lastErrAt).toISOString() : null,
-      lastError: s.lastError,
-      consecutiveFails: s.consecutiveFails,
-      ticks: s.ticks,
-    })),
-    problems,
-    sync,
-  });
+  return {
+    status: ok ? 200 : 503,
+    body: {
+      ok,
+      at: new Date(now).toISOString(),
+      uptimeS: Math.round(process.uptime()),
+      db,
+      schedulers: beats.map((s) => ({
+        name: s.name,
+        intervalS: Math.round(s.intervalMs / 1000),
+        running: s.runningSince != null,
+        lastOkAt: s.lastOkAt ? new Date(s.lastOkAt).toISOString() : null,
+        lastErrAt: s.lastErrAt ? new Date(s.lastErrAt).toISOString() : null,
+        lastError: s.lastError,
+        consecutiveFails: s.consecutiveFails,
+        ticks: s.ticks,
+        lastDurationMs: s.lastDurationMs,
+      })),
+      problems,
+      sync,
+      fila,
+      buildSha: deps.readSha(),
+    },
+  };
+}
+
+export async function healthReady(req: Request, res: Response): Promise<void> {
+  const expected = process.env.HEALTH_TOKEN;
+  if (!expected) {
+    res.status(404).json({ error: "Não encontrado" });
+    return;
+  }
+  if (!healthTokenOk(expected, tokenFrom(req))) {
+    res.status(401).json({ error: "Token inválido" });
+    return;
+  }
+  const { status, body } = await buildReadyBody({ db: prisma as unknown as HealthDb, readSha: defaultShaReader, beats: heartbeatSnapshot(), now: Date.now() });
+  res.status(status).json(body);
 }
