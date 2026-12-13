@@ -70,7 +70,7 @@ export function pushTokenInvalid(clientId: string, origem: "tráfego" | "orgâni
       organizationId: c.organizationId,
       clientId,
       payload: {
-        title: `⚠️ ${nome}: token da Meta inválido`,
+        title: `${nome}: token da Meta inválido`,
         body: `O sync de ${origem} parou. Reconecte o token no cadastro do cliente.`,
         url: origem === "orgânico" ? pushUrls.organic(clientId) : pushUrls.trafficStatus(clientId),
         tag: `alerta-token-${clientId}`,
@@ -92,7 +92,7 @@ export function pushSyncError(clientId: string, origem: "tráfego" | "orgânico"
       organizationId: c.organizationId,
       clientId,
       payload: {
-        title: `⚠️ ${nome}: sincronização com erro`,
+        title: `${nome}: sincronização com erro`,
         body: `O sync de ${origem} está falhando: ${detail}`.slice(0, 200),
         url: origem === "orgânico" ? pushUrls.organic(clientId) : pushUrls.trafficStatus(clientId),
         tag: `alerta-sync-${clientId}`,

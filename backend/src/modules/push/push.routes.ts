@@ -136,7 +136,7 @@ router.put("/api/push/preferences", async (req: Request, res: Response) => {
 router.post("/api/push/test", testLimiter, async (req: Request, res: Response) => {
   if (pushDisabled()) return res.json({ sent: 0, failed: 0, disabled: true });
   const r = await sendToUser(req.user!.id, {
-    title: "Notificações ativadas ✅",
+    title: "Notificações ativadas",
     body: "Pronto! Os avisos do Growth OS vão chegar neste aparelho.",
     url: pushUrls.notifications(),
     tag: "push-teste",
