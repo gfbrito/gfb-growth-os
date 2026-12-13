@@ -1,7 +1,7 @@
 // Confere o ci.yml e o package.json do frontend lendo o texto (rodar: node --test scripts/ci/workflow.test.mjs)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -81,4 +81,31 @@ test('falha-antes instala o backend e só instala o frontend se o PR tiver teste
   assert.match(j, /npm ci --prefix backend/, 'falta o npm ci do backend no falha-antes');
   assert.match(j, /prisma generate/, 'falta o prisma generate no falha-antes');
   assert.match(j, /if: steps\.[\w-]+\.outputs\.frontend == '1'\n\s+run: npm ci --prefix frontend/, 'o npm ci do frontend deve depender de ter teste do frontend');
+});
+
+test('job audit: npm audit nos dois lados, só como aviso', () => {
+  const a = job('audit');
+  for (const dir of ['backend', 'frontend']) {
+    const m = a.match(new RegExp(`- run: npm audit --omit=dev --audit-level=high\\n\\s+working-directory: ${dir}\\n\\s+continue-on-error: true`));
+    assert.ok(m, `falta o npm audit --omit=dev --audit-level=high com continue-on-error em ${dir}`);
+  }
+  assert.doesNotMatch(a, /npm (ci|install)/, 'o audit lê o package-lock.json, não precisa instalar');
+});
+
+test('dependabot.yml: só npm em backend e frontend, mensal, agrupado, limite 2', () => {
+  const caminho = join(raiz, '.github/dependabot.yml');
+  assert.ok(existsSync(caminho), 'falta .github/dependabot.yml');
+  const d = readFileSync(caminho, 'utf8');
+  assert.match(d, /^version: 2$/m, 'falta version: 2');
+  const blocos = d.split(/^ {2}- package-ecosystem:/m).slice(1);
+  const achou = (eco, dir) => blocos.some((b) => b.trim().startsWith(`"${eco}"`) && b.includes(`directory: "${dir}"`));
+  assert.ok(achou('npm', '/backend'), 'falta npm em /backend');
+  assert.ok(achou('npm', '/frontend'), 'falta npm em /frontend');
+  assert.ok(!/github-actions/.test(d), 'github-actions mexe em .github/workflows e o check-lane reprova');
+  assert.equal(blocos.length, 2, 'esperava só npm backend e frontend');
+  for (const b of blocos) {
+    assert.match(b, /interval: "monthly"/, 'schedule deve ser monthly');
+    assert.match(b, /^ {4}groups:$/m, 'falta groups');
+    assert.match(b, /open-pull-requests-limit: 2\b/, 'limite de PRs abertos deve ser 2');
+  }
 });

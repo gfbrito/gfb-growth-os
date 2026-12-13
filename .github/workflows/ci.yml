@@ -1,4 +1,4 @@
-# CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos.
+# CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos, npm audit (aviso).
 # Só em PR: rastreio, check-lane e falha-antes (scripts/ci; leem o evento do PR, sem token nem API).
 # Roda em push de qualquer branch e em todo PR (repositório público, minutos não pesam).
 # Sem banco e sem rede externa no job backend: npm test roda só os testes puros (ver backend/package.json).
@@ -123,6 +123,22 @@ jobs:
       - run: node --test $(find scripts -name '*.test.mjs' | sort)
       # Vira obrigatório depois de verde em main.
       - run: shellcheck scripts/*.sh
+        continue-on-error: true
+
+  # Só aviso: continue-on-error até o audit ficar verde em main. Lê o package-lock.json, sem npm ci.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: backend
+        continue-on-error: true
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend
         continue-on-error: true
 
   gitleaks:

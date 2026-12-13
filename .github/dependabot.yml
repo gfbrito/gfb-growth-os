@@ -1,0 +1,21 @@
+# PRs do Dependabot (branch dependabot/**) só mexem em package.json e package-lock.json (plano 3.04).
+# Sem bloco de actions: ele mudaria .github/workflows e o check-lane reprovaria o PR.
+# Mensal e agrupado (3.04, Minutos do Actions). Limite 2 abre também PR de versão; para só segurança, trocar por open-pull-requests-limit: 0.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/backend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      npm-backend:
+        patterns: ["*"]
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      npm-frontend:
+        patterns: ["*"]
