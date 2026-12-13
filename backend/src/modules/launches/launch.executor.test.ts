@@ -50,7 +50,7 @@ const OLD = new Date(NOW.getTime() - 7 * 3600_000); // passou do MAX_HOLD_MS pad
 
 /** Um ciclo do executor com um só item vencido; devolve os `data` gravados por updateMany. */
 type Check = NonNullable<Parameters<typeof runLaunchExecutorOnce>[1]>;
-async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; at?: Date; instanceKey?: string | null; gateway?: boolean; check?: Check }) {
+async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; at?: Date; instanceKey?: string | null; gateway?: boolean | "error"; check?: Check }) {
   const writes: Row[] = [];
   const at = o.at ?? NOW;
   const rec = async (a: { data: Row }) => (writes.push(a.data), { count: 1 });
@@ -62,7 +62,7 @@ async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; a
     launchScheduledGroupAction: { findMany: o.kind === "action" ? async () => [{ id: "a1", launchId: "l1", status: "SCHEDULED", scheduledAt: at, type: "LOCK_MESSAGES", payload: "" }] : none, updateMany: rec },
     launch: { findUnique: async () => ({ id: "l1", clientId: "c1", instanceKey: o.instanceKey === undefined ? "chip1" : o.instanceKey }) },
     client: { findUnique: async () => o.client },
-    appSetting: { findUnique: async () => (o.gateway ? { value: { provider: "evogo", url: "http://evo", token: "t" } } : null) },
+    appSetting: { findUnique: async () => { if (o.gateway === "error") throw new Error("banco fora"); return o.gateway ? { value: { provider: "evogo", url: "http://evo", token: "t" } } : null; } },
   };
   const saved: Array<[string, string, unknown]> = [];
   for (const [model, fns] of Object.entries(fakes)) {
@@ -153,3 +153,28 @@ test("chave ligada e liberada: segue o caminho de hoje", async () => {
   }
 });
 
+// precheck (0.7): erro ao carregar o gateway segura; só a falta de configuração para.
+test("precheck: erro de carga vira hold; sem configuração vira stop; ok devolve o gateway", async () => {
+  const { precheck } = await import("./launch.executor.js");
+  const mk = (g: unknown) => ({ client: async () => ({ organizationId: "o1", paused: false }), gateway: async () => g }) as never;
+  const gw = { provider: "evolution" };
+  const ok1: Check = async () => ({ ok: true });
+  const err = await precheck(mk({ ok: false }), "c1", "chip1", ok1);
+  assert.equal(err.kind, "hold");
+  if (err.kind === "hold") assert.doesNotMatch(err.why, /nova tentativa/); // o motivo vira texto final quando o prazo vence
+  const none = await precheck(mk({ ok: true, gateway: null }), "c1", "chip1", ok1);
+  assert.equal(none.kind, "stop");
+  const ok = await precheck(mk({ ok: true, gateway: gw }), "c1", "chip1", ok1);
+  assert.equal(ok.kind, "go");
+  assert.equal((ok as { gateway: unknown }).gateway, gw);
+});
+
+// 0.7 com o separador da 0.13a-2: segura enquanto dá, e o estado final não promete nova tentativa.
+test("erro ao ler o gateway: segurada/pendente no prazo, texto final até expirar", async () => {
+  const e = { client: CLIENT, gateway: "error" as const };
+  assert.equal((await tick({ kind: "msg", ...e }))[0].statusReason, "segurada: erro ao ler a configuração do WhatsApp");
+  assert.equal((await tick({ kind: "action", ...e }))[0].statusReason, "segurada: erro ao ler a configuração do WhatsApp");
+  assert.equal((await tick({ kind: "queue", ...e }))[0].error, "pendente: erro ao ler a configuração do WhatsApp");
+  assert.equal((await tick({ kind: "msg", ...e, at: OLD }))[0].statusReason, "não enviado: erro ao ler a configuração do WhatsApp até expirar");
+  assert.equal((await tick({ kind: "action", ...e, at: OLD }))[0].statusReason, "não aplicada: erro ao ler a configuração do WhatsApp até expirar");
+});

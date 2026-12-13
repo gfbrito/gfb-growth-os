@@ -15,7 +15,7 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const ex = await import("./outbox.executor.js");
-const { processOutboxRow, MAX_ATTEMPTS, LEASE_MS, RETRY_DELAYS_MS } = ex;
+const { processOutboxRow, MAX_ATTEMPTS, LEASE_MS, RETRY_DELAYS_MS, GATEWAY_LOAD_HOLD } = ex;
 const { GatewayUnsupportedError } = await import("./gateway.js");
 const { NOT_CONFIGURED } = await import("./sendGate.js");
 type OutboxDeps = import("./outbox.executor.js").OutboxDeps;
@@ -78,6 +78,7 @@ interface Opts {
   slot?: { ok: true } | { ok: false; reason: string; until: Date };
   quarantined?: boolean;
   switchVerdict?: { ok: true } | { ok: false; motivo: "SENDS_ALL" | "CANAL" | "CLIENTE_PAUSADO" | "CONTA_PAUSADA" };
+  loadError?: boolean;
 }
 
 function setup(w: World, o: Opts = {}) {
@@ -96,7 +97,7 @@ function setup(w: World, o: Opts = {}) {
   };
   const ctx = {
     client: async () => (w.calls.push("ctx.client"), o.client === undefined ? { organizationId: "o1", paused: false } : o.client),
-    gateway: async () => (w.calls.push("ctx.gateway"), o.gateway === "none" ? null : gw),
+    gateway: async () => (w.calls.push("ctx.gateway"), o.loadError ? { ok: false } : { ok: true, gateway: o.gateway === "none" ? null : gw }),
   } as unknown as TickContext;
   const deps: OutboxDeps = {
     db: fakeDb(w) as unknown as OutboxDeps["db"],
@@ -202,6 +203,27 @@ test("sem gateway: NOT_SENT com NOT_CONFIGURED", async () => {
   assert.equal(w.chats[0].statusReason, NOT_CONFIGURED);
   assert.equal(s.reserves.length, 0);
   assert.equal(s.results.length, 0);
+});
+
+test("erro ao carregar o gateway: linha aberta, sem tentativa, 1 min de espera, sem reserva nem envio", async () => {
+  const w = world(outboxRow({ status: "SENDING", attempts: 1 }));
+  const s = setup(w, { loadError: true });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, GATEWAY_LOAD_HOLD);
+  assert.equal(r.attempts, 1);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + 60_000);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+  assert.ok(!w.calls.includes("reserveSlot") && !w.calls.includes("gateway.sendText"));
+});
+
+test("erro ao carregar com a linha vencida: o portão encerra, sem segurar para sempre", async () => {
+  const w = world(outboxRow({ expiresAt: new Date(NOW.getTime() - 1000) }));
+  const s = setup(w, { loadError: true });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  assert.equal(w.outbox[0].status, "NOT_SENT");
 });
 
 test("opt-out: SKIPPED sem reserva nem envio", async () => {

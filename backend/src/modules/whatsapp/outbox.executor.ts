@@ -31,6 +31,7 @@ const FIRST_TICK_MS = 20_000;
 export const BATCH = 10;
 export const LEASE_MS = 2 * 60_000;
 export const MAX_ATTEMPTS = 4;
+export const GATEWAY_LOAD_HOLD = "segurado: erro ao ler a configuração do WhatsApp, nova tentativa em 1 min";
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const SWITCH_RECHECK_MS = 5 * 60_000;
 
@@ -133,7 +134,16 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   }
 
   const client = await ctx.client(row.clientId);
-  const gateway = client ? await ctx.gateway(client.organizationId) : null;
+  const loaded = client ? await ctx.gateway(client.organizationId) : null;
+  // Erro passageiro ao carregar: espera 1 min e tenta de novo. Vencida a linha, o portão encerra.
+  if (loaded && !loaded.ok && now.getTime() <= row.expiresAt.getTime()) {
+    await db.whatsAppOutbox.updateMany({
+      where: { id: row.id, ...open },
+      data: { statusReason: GATEWAY_LOAD_HOLD, nextAttemptAt: new Date(now.getTime() + 60_000), ...(row.status === "SENDING" ? { status: "RETRY" } : {}) },
+    });
+    return "HOLD";
+  }
+  const gateway = loaded && loaded.ok ? loaded.gateway : null;
   const instance = row.instanceKey
     ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
     : null;

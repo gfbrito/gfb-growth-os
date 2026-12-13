@@ -15,7 +15,7 @@ import { Prisma } from "@prisma/client";
 import { prisma, genId, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { refreshLaunchCounters } from "../../services/launchRouterService.js";
-import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange } from "../whatsapp/gateway.js";
+import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange, type WhatsAppGateway } from "../whatsapp/gateway.js";
 import { parseLaunchMessageBody } from "./launch.media.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, NOT_SENT_WHY, notSentText, optedOutSet, reserveSlot, sendsGloballyDisabled } from "../whatsapp/sendGate.js";
 import { TickContext } from "../whatsapp/tickContext.js";
@@ -73,12 +73,12 @@ const dueTime = (scheduledAt: Date | null, createdAt: Date) => (scheduledAt ?? c
 const notAppliedText = (why: string) => `não aplicada: ${why}`;
 
 /** `why` é o motivo solto; cada parte monta o próprio texto (não enviado, pendente, não aplicada). */
-type Precheck = { kind: "go"; gatewayOrg: string } | { kind: "hold"; why: string } | { kind: "stop"; why: string };
+type Precheck = { kind: "go"; gatewayOrg: string; gateway: WhatsAppGateway } | { kind: "hold"; why: string } | { kind: "stop"; why: string };
 
 type SwitchCheck = (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
 const defaultCheck: SwitchCheck = (a) => sendAllowed(a);
 
-async function precheck(ctx: TickContext, clientId: string, instanceKey: string | null, check: SwitchCheck): Promise<Precheck> {
+export async function precheck(ctx: TickContext, clientId: string, instanceKey: string | null, check: SwitchCheck): Promise<Precheck> {
   if (sendsGloballyDisabled()) return { kind: "hold", why: "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)" };
   if (sendSwitchesEnabled()) {
     const sw = await check({ channel: "whatsapp", clientId, channelAccountId: instanceKey });
@@ -87,9 +87,11 @@ async function precheck(ctx: TickContext, clientId: string, instanceKey: string 
   const client = await ctx.client(clientId);
   if (!client) return { kind: "stop", why: "cliente não encontrado" };
   if (client.paused) return { kind: "hold", why: "envios do cliente pausados (freio de emergência)" };
-  if (!(await ctx.gateway(client.organizationId))) return { kind: "stop", why: NOT_SENT_WHY.NOT_CONFIGURED };
+  const loaded = await ctx.gateway(client.organizationId);
+  if (!loaded.ok) return { kind: "hold", why: "erro ao ler a configuração do WhatsApp" };
+  if (!loaded.gateway) return { kind: "stop", why: NOT_SENT_WHY.NOT_CONFIGURED };
   if (!instanceKey) return { kind: "stop", why: "o lançamento não tem chip de WhatsApp escolhido" };
-  return { kind: "go", gatewayOrg: client.organizationId };
+  return { kind: "go", gatewayOrg: client.organizationId, gateway: loaded.gateway };
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +122,7 @@ async function expandDueMessages(ctx: TickContext, now: Date, check: SwitchCheck
     // Mídia: só pela Evolution API e com URL válida (a EvoGo recusa com mensagem clara)
     const media = m.type === "TEXT" ? null : parseLaunchMessageBody(m.type, m.content, m.mediaUrl);
     if (media && !media.ok) { await stop(notSentText(media.error)); continue; }
-    if (media && media.kind !== "TEXT" && (await ctx.gateway(pre.gatewayOrg))?.provider === "evogo") { await stop(notSentText(EVOGO_NO_MEDIA)); continue; }
+    if (media && media.kind !== "TEXT" && pre.gateway.provider === "evogo") { await stop(notSentText(EVOGO_NO_MEDIA)); continue; }
     const mediaUrl = media && media.ok && media.kind !== "TEXT" ? media.url : null;
     const mediaType = media && media.ok && media.kind !== "TEXT" ? media.kind : null;
     const msgText = media && media.ok && media.kind !== "TEXT" ? media.caption : m.content;
@@ -268,7 +270,7 @@ async function processGroupQueue(ctx: TickContext, now: Date, check: SwitchCheck
       data: { status: "CREATING", attempts: { increment: 1 }, nextAttemptAt: new Date(now.getTime() + QUEUE_LEASE_MS) },
     });
     if (!claimed.count) continue;
-    const gw = (await ctx.gateway(pre.gatewayOrg))!;
+    const gw = pre.gateway;
     try {
       const name = groupName(launch.groupNamePattern, launch.name, it.groupNumber);
       const g = await gw.createGroup(launch.instanceKey!, name, launch.groupDescription || "");
@@ -350,7 +352,7 @@ async function processActions(ctx: TickContext, now: Date, check: SwitchCheck): 
       data: { status: "RUNNING", attempts: { increment: 1 }, statusReason: null },
     });
     if (!claimed.count) continue;
-    const gw = (await ctx.gateway(pre.gatewayOrg))!;
+    const gw = pre.gateway;
     const results: Array<{ groupId: string; status: "SUCCESS" | "FAILED" | "NOT_SENT"; error?: string }> = [];
     for (const g of groups) {
       let slot = await reserveSlot(launch.instanceKey!, launch.clientId, new Date());
