@@ -13,7 +13,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
 process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
-const { eraseSubject, exportSubject, eraseClientData } = await import("./privacy.service.js");
+const { eraseSubject, eraseSubjectByKey, exportSubject, eraseClientData } = await import("./privacy.service.js");
 const { phoneVariants } = await import("../../utils/phone.js");
 const { registerModules } = await import("../registry/index.js");
 type Db = Parameters<typeof eraseClientData>[1];
@@ -81,7 +81,7 @@ function table(rows: Row[]) {
 const MODELS = [
   "client", "lead", "launch", "order", "capiOutbox", "recoveryItem", "subscriptionItem", "chatConversation", "chatMessage",
   "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
-  "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload",
+  "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
 ] as const;
 type Model = (typeof MODELS)[number];
 type FakeDb = Record<Model, ReturnType<typeof table>> & { $transaction: (fn: (tx: unknown) => Promise<unknown>, opts?: unknown) => Promise<unknown> };
@@ -337,6 +337,14 @@ test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => 
   });
 });
 
+test("0.1d caso 3b: Instagram sem módulo registrado devolve contagens vazias", async () => {
+  const db = freshDb();
+  const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
+  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "17841400000000000" }, asDb(db)), {});
+  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "@fulano" }, asDb(db)), {});
+  assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
+});
+
 test("IG.4-d caso 1: eraseClientData chama eraseClient de cada módulo, em ordem, depois do CRM e antes dos leads", async () => {
   ensureModules();
   const db = freshDb();
@@ -355,13 +363,13 @@ test("IG.4-d caso 1: eraseClientData chama eraseClient de cada módulo, em ordem
   assert.equal(c.leads, 2);
 });
 
-test("IG.4-d caso 2: eraseSubject passa clientId e leadId para eraseContact de cada módulo", async () => {
+test("IG.4-d caso 2: eraseSubject passa clientId e { leadId } para eraseContact de cada módulo", async () => {
   ensureModules();
   const db = freshDb();
   const c = await eraseSubject("cA", "L-cA", asDb(db));
   const ours = mod.calls.filter((x) => x.module === MOD_A || x.module === MOD_B);
   assert.deepEqual(ours.map((x) => `${x.module}:${x.fn}`), [`${MOD_A}:eraseContact`, `${MOD_B}:eraseContact`]);
-  for (const x of ours) assert.deepEqual(x.args, [db, "cA", "L-cA"]);
+  for (const x of ours) assert.deepEqual(x.args, [db, "cA", { leadId: "L-cA" }]);
   assert.equal(ours[0].leadsA, 2, "lead ainda lá");
   assert.equal(c![MOD_A], 2);
   assert.equal(c![`${MOD_B}.contatos`], 1);
@@ -377,4 +385,175 @@ test("IG.4-d caso 3: módulo que lança desfaz tudo e o erro cita o módulo", as
     assert.ok(mod.calls.some((x) => x.module === MOD_A), "módulo A rodou antes");
     assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
   }
+});
+
+// 0.1d: exclusão pela chave do canal. Os módulos de teste da IG.4-d já estão registrados daqui em diante.
+
+const SEM_LEAD = "+5562988880002";
+const SEM_LEAD_DIGITS = SEM_LEAD.replace(/\D/g, "");
+
+/** Telefone sem Lead nos dois clientes: 1 conversa, 2 mensagens e 1 CHAT no outbox em cada. */
+function seedSemLead(db: FakeDb): void {
+  for (const cid of ["cA", "cB"]) {
+    db.chatConversation.rows.push({ id: `CVS-${cid}`, clientId: cid, leadId: null, phone: SEM_LEAD_DIGITS, notes: "", messages: [] });
+    for (let i = 1; i <= 2; i++) db.chatMessage.rows.push({ id: `MS${i}-CVS-${cid}`, conversationId: `CVS-${cid}`, sender: "CONTACT", text: "oi", status: "RECEIVED" });
+    db.whatsAppOutbox.rows.push({ id: `W-SL-${cid}`, clientId: cid, sourceType: "CHAT", recipient: SEM_LEAD_DIGITS, status: "PENDING" });
+  }
+}
+
+test("0.1d caso 1: WhatsApp sem Lead apaga conversa, mensagens e outbox do telefone só no cliente", async () => {
+  ensureModules();
+  const db = freshDb();
+  seedSemLead(db);
+  const antesB = snapshotB(db);
+  const leadsAntes = db.lead.rows.length;
+  const c = await eraseSubjectByKey("cA", { channel: "whatsapp", key: "(62) 98888-0002" }, asDb(db));
+  assert.equal(c.chats, 1);
+  assert.equal(c.chatMessages, 2);
+  assert.equal(c.outboxItems, 1);
+  assert.equal(c.leads, 0);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CVS-cA").length, 0);
+  assert.equal(msgsOf(db, ["CVS-cA"]).length, 0);
+  assert.equal(of(db, "whatsAppOutbox", (r) => r.id === "W-SL-cA").length, 0);
+  assert.equal(snapshotB(db), antesB);
+  assert.equal(db.lead.rows.length, leadsAntes);
+  // Módulos recebem a chave do canal em dígitos
+  const ours = mod.calls.filter((x) => x.fn === "eraseContact");
+  assert.deepEqual(ours.map((x) => x.args[2]), [
+    { channel: "whatsapp", key: "5562988880002" },
+    { channel: "whatsapp", key: "5562988880002" },
+  ]);
+  assert.equal(c[MOD_A], 2);
+  // Sem PII no retorno: só números
+  assert.ok(Object.values(c).every((v) => typeof v === "number"));
+});
+
+test("0.1d caso 1b: sem Lead também apaga participante, caixa, recuperação, assinatura e checkout pelo telefone", async () => {
+  ensureModules();
+  const db = freshDb();
+  db.launchParticipant.rows.push({ id: "PS-cA", launchId: "LA-cA", phone: SEM_LEAD, name: "Bia", crmLeadId: null });
+  db.launchInboxMessage.rows.push({ id: "IS-cA", launchId: "LA-cA", participantPhone: SEM_LEAD_DIGITS, messageText: "oi" });
+  db.recoveryItem.rows.push({ id: "RS-cA", clientId: "cA", customerEmail: null, customerPhone: SEM_LEAD_DIGITS });
+  db.subscriptionItem.rows.push({ id: "SS-cA", clientId: "cA", leadId: null, customerEmail: null, customerPhone: SEM_LEAD });
+  db.clientPixel.rows.push({ id: "PX-cA", clientId: "cA", pixelKey: "pk-a" });
+  db.checkoutIntent.rows.push({ id: "CI-cA", pixelKey: "pk-a", leadEmail: null, leadPhone: SEM_LEAD_DIGITS, capiIdx: null });
+  const c = await eraseSubjectByKey("cA", { channel: "whatsapp", key: SEM_LEAD }, asDb(db));
+  assert.equal(c.launchParticipants, 1);
+  assert.equal(c.launchInbox, 1);
+  assert.equal(c.recoveryItems, 1);
+  assert.equal(c.subscriptions, 1);
+  assert.equal(c.checkoutIntents, 1);
+  const p = db.launchParticipant.rows.find((r) => r.id === "PS-cA")!;
+  assert.equal(p.name, "[removido]");
+  assert.ok(!String(p.phone).includes(SEM_LEAD_DIGITS.slice(2)));
+  for (const [m, id] of [["launchInboxMessage", "IS-cA"], ["recoveryItem", "RS-cA"], ["subscriptionItem", "SS-cA"], ["checkoutIntent", "CI-cA"]] as const) {
+    assert.equal(of(db, m, (r) => r.id === id).length, 0, m);
+  }
+});
+
+test("0.1d caso 1c: número estrangeiro de 10 dígitos não pega o celular BR de DDD igual", async () => {
+  ensureModules();
+  const db = freshDb();
+  // (49) 98912-3456 é de outra pessoa; '+49 89 123456' é um fixo alemão
+  db.lead.rows.push({ id: "L-BR-cA", clientId: "cA", email: null, secondaryEmails: [], phone: "+5549989123456" });
+  db.chatConversation.rows.push({ id: "CV-BR-cA", clientId: "cA", leadId: null, phone: "554989123456", notes: "", messages: [] });
+  db.whatsAppOutbox.rows.push({ id: "W-BR-cA", clientId: "cA", sourceType: "CHAT", recipient: "49989123456", status: "PENDING" });
+  db.recoveryItem.rows.push({ id: "R-BR-cA", clientId: "cA", customerEmail: null, customerPhone: "+5549989123456" });
+  db.chatConversation.rows.push({ id: "CV-DE-cA", clientId: "cA", leadId: null, phone: "4989123456", notes: "", messages: [] });
+  db.chatConversation.rows.push({ id: "CV-US-cA", clientId: "cA", leadId: null, phone: "+15551234567", notes: "", messages: [] });
+  db.chatConversation.rows.push({ id: "CV-BR15-cA", clientId: "cA", leadId: null, phone: "+5515551234567", notes: "", messages: [] });
+  const c = await eraseSubjectByKey("cA", { channel: "whatsapp", key: "+49 89 123456" }, asDb(db));
+  assert.equal(c.leads, 0);
+  assert.equal(c.chats, 1);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CV-DE-cA").length, 0);
+  assert.equal(of(db, "lead", (r) => r.id === "L-BR-cA").length, 1);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CV-BR-cA").length, 1);
+  assert.equal(of(db, "whatsAppOutbox", (r) => r.id === "W-BR-cA").length, 1);
+  assert.equal(of(db, "recoveryItem", (r) => r.id === "R-BR-cA").length, 1);
+  const us = await eraseSubjectByKey("cA", { channel: "whatsapp", key: "+1 555 123 4567" }, asDb(db));
+  assert.equal(us.chats, 1);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CV-US-cA").length, 0);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CV-BR15-cA").length, 1);
+});
+
+test("0.1d caso 1d: sem Lead, checkout do mesmo telefone em outro cliente fica", async () => {
+  ensureModules();
+  const db = freshDb();
+  db.clientPixel.rows.push({ id: "PX-cA", clientId: "cA", pixelKey: "pk-a" });
+  db.clientPixel.rows.push({ id: "PX-cB", clientId: "cB", pixelKey: "pk-b" });
+  db.checkoutIntent.rows.push({ id: "CI-cA", pixelKey: "pk-a", leadEmail: null, leadPhone: SEM_LEAD_DIGITS, capiIdx: null });
+  db.checkoutIntent.rows.push({ id: "CI-cB", pixelKey: "pk-b", leadEmail: null, leadPhone: SEM_LEAD_DIGITS, capiIdx: null });
+  const c = await eraseSubjectByKey("cA", { channel: "whatsapp", key: SEM_LEAD }, asDb(db));
+  assert.equal(c.checkoutIntents, 1);
+  assert.equal(of(db, "checkoutIntent", (r) => r.id === "CI-cA").length, 0);
+  assert.equal(of(db, "checkoutIntent", (r) => r.id === "CI-cB").length, 1);
+});
+
+test("0.1d caso 2: WhatsApp com Lead dá o mesmo resultado que eraseSubject", async () => {
+  ensureModules();
+  const a = freshDb();
+  const porLead = await eraseSubject("cA", "L-cA", asDb(a));
+  const fotoA = JSON.stringify(MODELS.map((m) => [m, a[m].rows]));
+  const callsA = mod.calls.map((x) => x.args[2]);
+  const b = freshDb();
+  const porChave = await eraseSubjectByKey("cA", { channel: "whatsapp", key: "64 99999-0001" }, asDb(b));
+  assert.deepEqual(porChave, porLead);
+  assert.equal(JSON.stringify(MODELS.map((m) => [m, b[m].rows])), fotoA);
+  assert.deepEqual(mod.calls.map((x) => x.args[2]), callsA);
+});
+
+test("0.1d caso 2b: dois Leads com o mesmo telefone saem os dois e as contagens somam", async () => {
+  ensureModules();
+  const db = freshDb();
+  db.lead.rows.push({ id: "L3-cA", clientId: "cA", email: "ana2@ex.com", secondaryEmails: [], phone: PHONE });
+  db.order.rows.push({ id: "O3-cA", clientId: "cA", leadId: "L3-cA", leadEmail: "ana2@ex.com", capiIdxMatched: null });
+  const c = await eraseSubjectByKey("cA", { channel: "whatsapp", key: PHONE }, asDb(db));
+  assert.equal(c.leads, 2);
+  assert.equal(c.orders, 2);
+  assert.equal(of(db, "lead", (r) => r.clientId === "cA" && r.phone === PHONE).length, 0);
+  assert.equal(of(db, "lead", (r) => r.id === "L-cB").length, 1);
+});
+
+test("0.1d caso 3: Instagram passa IGSID e @usuario normalizado para eraseContact", async () => {
+  ensureModules();
+  const db = freshDb();
+  const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
+  const c = await eraseSubjectByKey("cA", { channel: "instagram", key: " 17841400000000000 " }, asDb(db));
+  assert.deepEqual(c, { [MOD_A]: 2, [`${MOD_B}.contatos`]: 1 });
+  await eraseSubjectByKey("cA", { channel: "instagram", key: " @Fulano.Da_Silva " }, asDb(db));
+  const ours = mod.calls.filter((x) => x.fn === "eraseContact");
+  assert.deepEqual(ours.map((x) => [x.module, x.args[1], x.args[2]]), [
+    [MOD_A, "cA", { channel: "instagram", key: "17841400000000000" }],
+    [MOD_B, "cA", { channel: "instagram", key: "17841400000000000" }],
+    [MOD_A, "cA", { channel: "instagram", key: "@fulano.da_silva" }],
+    [MOD_B, "cA", { channel: "instagram", key: "@fulano.da_silva" }],
+  ]);
+  assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
+});
+
+test("0.1d caso 4: chave inválida dá erro de validação e não apaga nada", async () => {
+  ensureModules();
+  const db = freshDb();
+  seedSemLead(db);
+  const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
+  const ruins = [
+    { channel: "whatsapp", key: "999990001" },
+    { channel: "whatsapp", key: "" },
+    { channel: "instagram", key: "1784140000000000a" },
+    { channel: "instagram", key: "0" },
+    { channel: "instagram", key: "1".repeat(21) },
+    { channel: "instagram", key: "fulano" },
+    { channel: "instagram", key: "@" },
+    { channel: "instagram", key: "@ful ano!" },
+    { channel: "email", key: "ana@ex.com" },
+  ];
+  for (const ref of ruins) {
+    await assert.rejects(
+      eraseSubjectByKey("cA", ref as Parameters<typeof eraseSubjectByKey>[1], asDb(db)),
+      (err: Error) => err.name === "SubjectKeyError",
+      JSON.stringify(ref),
+    );
+  }
+  assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
+  assert.equal(mod.calls.length, 0);
 });

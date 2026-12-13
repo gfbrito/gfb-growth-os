@@ -20,10 +20,13 @@ export type OutboundQueue = {
 /** Chamado quando a saída de um item com este sourceType termina. */
 export type OutboxCompletion = (tx: unknown, row: unknown) => Promise<unknown>;
 
+/** Titular a apagar: pelo Lead ou pela chave do canal (telefone em dígitos, IGSID ou @usuario). */
+export type ContactRef = { leadId: string } | { channel: "whatsapp" | "instagram"; key: string };
+
 export type PrivacyHandler = {
   tables: readonly string[];
   eraseClient?: (tx: unknown, clientId: string) => Promise<unknown>;
-  eraseContact?: (tx: unknown, clientId: string, contactId: string) => Promise<unknown>;
+  eraseContact?: (tx: unknown, clientId: string, contact: ContactRef) => Promise<unknown>;
 };
 
 export type ModuleDescriptor = {

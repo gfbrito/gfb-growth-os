@@ -1,19 +1,20 @@
 /**
  * LGPD do CRM (item 9 do bloco CRM e vendas).
  * - eraseSubject: exclusão real do titular (LGPD-1) em todas as tabelas com cópia dos dados dele.
+ * - eraseSubjectByKey: o mesmo pela chave do canal (telefone, IGSID ou @usuario), com ou sem Lead.
  *   Pedidos são anonimizados, não apagados (obrigação fiscal, art. 16, I).
  * - exportSubject: tudo o que temos do titular, em JSON (LGPD-10, art. 18, II e V).
  * - eraseClientData: offboarding do cliente da agência (LGPD-12).
  * - maskCpf / canMessageLead: CPF mascarado na listagem (LGPD-5) e opt-out aplicado (LGPD-4, AUTO-5).
  * Os logs levam ids e contagens, nunca PII.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Lead, Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
-import { normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
+import { contactKey, normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
-import { getPrivacyHandlers, type PrivacyHandler } from "../registry/index.js";
+import { getPrivacyHandlers, type ContactRef, type PrivacyHandler } from "../registry/index.js";
 
 type Tx = Prisma.TransactionClient;
 /** Costura para teste: as funções de LGPD recebem o cliente do banco (padrão: prisma). */
@@ -36,7 +37,7 @@ async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<nu
 
 /**
  * Handlers `privacy` dos módulos registrados, na ordem de registro, dentro da transação.
- * eraseContact recebe contactId = Lead.id (a 0.1d acrescenta a chave de canal).
+ * eraseContact recebe { leadId } ou { channel, key }.
  * Retorno: número vira `<modulo>`, objeto de contagens vira `<modulo>.<chave>`.
  * Handler que lança desfaz a transação; o erro sobe com o nome do módulo.
  */
@@ -103,71 +104,178 @@ const anyContact = (k: SubjectKeys, f: { email?: string; phone?: string; leadId?
   return or;
 };
 
+const sha = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
+
+/** Apaga o titular dentro da transação. Devolve contagens por tabela (sem PII). */
+async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record<string, number>> {
+  const k = await subjectKeys(tx, lead);
+  const c: Record<string, number> = {};
+  const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
+
+  const orderWhere = { clientId, OR: anyContact(k, { leadId: "leadId", email: "leadEmail" }) };
+  const orderRows = await tx.order.findMany({ where: orderWhere, select: { id: true, capiIdxMatched: true } });
+  const orderIds = orderRows.map((o) => o.id);
+  const intentIdxs = orderRows.map((o) => o.capiIdxMatched).filter((x): x is string => !!x);
+  c.orders = (await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { leadName: "[removido]", leadEmail: "", leadId: null, capiIdxMatched: null } })).count;
+  c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId, source: "ORDER", sourceId: { in: orderIds } } })).count;
+  c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } })).count;
+  c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } })).count;
+  const chatIds = (
+    await tx.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) }, select: { id: true } })
+  ).map((x) => x.id);
+  c.chatMessages = await deleteChatMessages(tx, chatIds);
+  // As colunas antigas messages e notes saem junto com a linha
+  c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
+  // Outbox guarda o telefone só com dígitos. Apagar a linha pendente cancela o envio.
+  const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
+  c.broadcastItems = recipients.length
+    ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: recipients } } })).count
+    : 0;
+  c.outboxItems = recipients.length ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, recipient: { in: recipients } } })).count : 0;
+  if (launchIds.length) {
+    c.launchParticipants = (
+      await tx.launchParticipant.updateMany({
+        where: { launchId: { in: launchIds }, OR: anyContact(k, { leadId: "crmLeadId", phone: "phone" }) },
+        data: { name: "[removido]", phone: `removido_${lead.id}`, crmLeadId: null },
+      })
+    ).count;
+    c.launchInbox = (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { phone: "participantPhone" }) } })).count;
+  }
+  // Checkout do titular: pelo pedido (capiIdx), pelo contato em claro ou pelo hash que a retenção grava
+  const intentOr: any[] = [...anyContact(k, { email: "leadEmail", phone: "leadPhone" })];
+  if (intentIdxs.length) intentOr.push({ capiIdx: { in: intentIdxs } });
+  if (k.emails.length) intentOr.push({ leadEmail: { in: k.emails.map((e) => sha(e.trim().toLowerCase())) } });
+  if (k.phones.length) intentOr.push({ leadPhone: { in: k.phones.map((p) => sha(p.replace(/\D/g, ""))) } });
+  c.checkoutIntents = intentOr.length ? (await tx.checkoutIntent.deleteMany({ where: { OR: intentOr } })).count : 0;
+  c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId, leadId: lead.id } })).count;
+  c.auditLogs = (await tx.conversionAuditLog.updateMany({ where: { clientId, leadId: lead.id }, data: { leadName: "[removido]", metaResponse: undefined } })).count;
+  c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: lead.id } })).count;
+  c.notifications = (await tx.operationalNotification.updateMany({ where: { clientId, leadId: lead.id }, data: { leadId: null } })).count;
+  // Lead do formulário Meta ligado a este contato: anonimiza (a sincronização só cria leads novos)
+  c.adsLeads = (
+    await tx.adsLead.updateMany({
+      where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" }), ...(k.phones.length ? [{ phone: { in: [...k.phones, ...k.phones.map((p) => p.replace(/^\+/, ""))] } }] : [])] },
+      data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
+    })
+  ).count;
+  await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, { leadId: lead.id }));
+  // LeadIdentity sai em cascata
+  await tx.lead.delete({ where: { id: lead.id } });
+  c.leads = 1;
+  return c;
+}
+
 /** Exclusão do titular. Devolve contagens por tabela (sem PII) para o registro. */
 export async function eraseSubject(clientId: string, leadId: string, db: Db = prisma): Promise<Record<string, number> | null> {
   const counts = await db.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, clientId } });
-    if (!lead) return null;
-    const k = await subjectKeys(tx, lead);
-    const c: Record<string, number> = {};
-    const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
-
-    const orderWhere = { clientId, OR: anyContact(k, { leadId: "leadId", email: "leadEmail" }) };
-    const orderRows = await tx.order.findMany({ where: orderWhere, select: { id: true, capiIdxMatched: true } });
-    const orderIds = orderRows.map((o) => o.id);
-    const intentIdxs = orderRows.map((o) => o.capiIdxMatched).filter((x): x is string => !!x);
-    c.orders = (await tx.order.updateMany({ where: { id: { in: orderIds } }, data: { leadName: "[removido]", leadEmail: "", leadId: null, capiIdxMatched: null } })).count;
-    c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId, source: "ORDER", sourceId: { in: orderIds } } })).count;
-    c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } })).count;
-    c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } })).count;
-    const chatIds = (
-      await tx.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) }, select: { id: true } })
-    ).map((x) => x.id);
-    c.chatMessages = await deleteChatMessages(tx, chatIds);
-    // As colunas antigas messages e notes saem junto com a linha
-    c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
-    // Outbox guarda o telefone só com dígitos. Apagar a linha pendente cancela o envio.
-    const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
-    c.broadcastItems = recipients.length
-      ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: recipients } } })).count
-      : 0;
-    c.outboxItems = recipients.length ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, recipient: { in: recipients } } })).count : 0;
-    if (launchIds.length) {
-      c.launchParticipants = (
-        await tx.launchParticipant.updateMany({
-          where: { launchId: { in: launchIds }, OR: anyContact(k, { leadId: "crmLeadId", phone: "phone" }) },
-          data: { name: "[removido]", phone: `removido_${lead.id}`, crmLeadId: null },
-        })
-      ).count;
-      c.launchInbox = (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { phone: "participantPhone" }) } })).count;
-    }
-    // Checkout do titular: pelo pedido (capiIdx), pelo contato em claro ou pelo hash que a retenção grava
-    const sha = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
-    const intentOr: any[] = [...anyContact(k, { email: "leadEmail", phone: "leadPhone" })];
-    if (intentIdxs.length) intentOr.push({ capiIdx: { in: intentIdxs } });
-    if (k.emails.length) intentOr.push({ leadEmail: { in: k.emails.map((e) => sha(e.trim().toLowerCase())) } });
-    if (k.phones.length) intentOr.push({ leadPhone: { in: k.phones.map((p) => sha(p.replace(/\D/g, ""))) } });
-    c.checkoutIntents = intentOr.length ? (await tx.checkoutIntent.deleteMany({ where: { OR: intentOr } })).count : 0;
-    c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId, leadId: lead.id } })).count;
-    c.auditLogs = (await tx.conversionAuditLog.updateMany({ where: { clientId, leadId: lead.id }, data: { leadName: "[removido]", metaResponse: undefined } })).count;
-    c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: lead.id } })).count;
-    c.notifications = (await tx.operationalNotification.updateMany({ where: { clientId, leadId: lead.id }, data: { leadId: null } })).count;
-    // Lead do formulário Meta ligado a este contato: anonimiza (a sincronização só cria leads novos)
-    c.adsLeads = (
-      await tx.adsLead.updateMany({
-        where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" }), ...(k.phones.length ? [{ phone: { in: [...k.phones, ...k.phones.map((p) => p.replace(/^\+/, ""))] } }] : [])] },
-        data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
-      })
-    ).count;
-    await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, lead.id));
-    // LeadIdentity sai em cascata
-    await tx.lead.delete({ where: { id: lead.id } });
-    c.leads = 1;
-    return c;
+    return lead ? eraseLeadTx(tx, clientId, lead) : null;
   }, ERASE_TX);
   if (!counts) return null;
   identityService.forgetTimeline(leadId);
   logger.info({ clientId, leadId, counts }, "LGPD: titular excluído");
+  return counts;
+}
+
+export type ChannelKey = Extract<ContactRef, { channel: string }>;
+
+export class SubjectKeyError extends Error {
+  override name = "SubjectKeyError";
+}
+
+/**
+ * Normaliza a chave do canal ou lança SubjectKeyError.
+ * WhatsApp: telefone com 10 dígitos ou mais. Os módulos recebem a contactKey (dígitos com DDI e o
+ * nono dígito); a busca no CRM usa o E.164 da chave crua, para número estrangeiro não ganhar 55.
+ * Instagram: IGSID (5 a 20 dígitos) ou @usuario; a chave perde os espaços e vai para minúsculas,
+ * e depois do @ só aceita letra, dígito, ponto e sublinhado (até 30).
+ */
+function normalizeChannelKey(ref: ChannelKey): { key: ChannelKey; e164: string } {
+  const raw = typeof ref?.key === "string" ? ref.key : "";
+  if (ref?.channel === "whatsapp") {
+    const d = raw.replace(/\D/g, "").length >= 10 ? contactKey(raw) : null;
+    const e164 = normalizePhoneE164(raw);
+    if (!d || !e164) throw new SubjectKeyError("LGPD: telefone inválido (precisa de 10 dígitos ou mais)");
+    return { key: { channel: "whatsapp", key: d }, e164 };
+  }
+  if (ref?.channel === "instagram") {
+    const t = raw.replace(/\s+/g, "").toLowerCase();
+    if (/^\d{5,20}$/.test(t) || /^@[a-z0-9._]{1,30}$/.test(t)) return { key: { channel: "instagram", key: t }, e164: "" };
+    throw new SubjectKeyError("LGPD: chave do Instagram inválida (use o IGSID só com dígitos ou @usuario)");
+  }
+  throw new SubjectKeyError("LGPD: canal inválido (use whatsapp ou instagram)");
+}
+
+/** Sem Lead: apaga pelo telefone o que eraseSubject acha por telefone. */
+async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Record<string, number>> {
+  const k: SubjectKeys = { leadIds: [], emails: [], phones: phoneVariants(e164) };
+  const c: Record<string, number> = {};
+  const byPhone = (field: string) => anyContact(k, { phone: field });
+  c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
+  c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
+  const chatIds = (await tx.chatConversation.findMany({ where: { clientId, OR: byPhone("phone") }, select: { id: true } })).map((x) => x.id);
+  c.chatMessages = await deleteChatMessages(tx, chatIds);
+  c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
+  const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
+  c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: recipients } } })).count;
+  c.outboxItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, recipient: { in: recipients } } })).count;
+  const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
+  if (launchIds.length) {
+    c.launchParticipants = (
+      await tx.launchParticipant.updateMany({
+        where: { launchId: { in: launchIds }, OR: byPhone("phone") },
+        data: { name: "[removido]", phone: `removido_${randomUUID()}`, crmLeadId: null },
+      })
+    ).count;
+    c.launchInbox = (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds }, OR: byPhone("participantPhone") } })).count;
+  }
+  const intentOr = [...byPhone("leadPhone"), { leadPhone: { in: k.phones.map((p) => sha(p.replace(/\D/g, ""))) } }];
+  // CheckoutIntent não tem clientId: só os pixels deste cliente
+  const pixelKeys = [
+    ...(await tx.clientPixel.findMany({ where: { clientId }, select: { pixelKey: true } })).map((p) => p.pixelKey),
+    ...(await tx.client.findMany({ where: { id: clientId }, select: { pixelKey: true } })).map((x) => x.pixelKey),
+  ].filter((x): x is string => !!x);
+  c.checkoutIntents = pixelKeys.length
+    ? (await tx.checkoutIntent.deleteMany({ where: { pixelKey: { in: pixelKeys }, OR: intentOr } })).count
+    : 0;
+  c.adsLeads = (
+    await tx.adsLead.updateMany({
+      where: { clientId, OR: byPhone("phone") },
+      data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
+    })
+  ).count;
+  return c;
+}
+
+/**
+ * Exclusão pela chave do canal, para quem não tem Lead.
+ * WhatsApp com Lead no telefone: o mesmo que eraseSubject para cada Lead (contagens somadas).
+ * WhatsApp sem Lead: apaga pelo telefone e chama eraseContact dos módulos com { channel, key }.
+ * Instagram: só os módulos (não há tabela do Instagram com dado pessoal no CRM).
+ * Chave inválida lança SubjectKeyError antes de abrir a transação.
+ */
+export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: Db = prisma): Promise<Record<string, number>> {
+  const { key, e164 } = normalizeChannelKey(ref);
+  const leadIds: string[] = [];
+  const counts = await db.$transaction(async (tx) => {
+    const c: Record<string, number> = {};
+    if (key.channel === "whatsapp") {
+      const leads = await tx.lead.findMany({ where: { clientId, phone: { in: phoneVariants(e164) } } });
+      if (leads.length) {
+        for (const lead of leads) {
+          leadIds.push(lead.id);
+          for (const [t, n] of Object.entries(await eraseLeadTx(tx, clientId, lead))) c[t] = (c[t] ?? 0) + n;
+        }
+        return c;
+      }
+      Object.assign(c, await erasePhoneTx(tx, clientId, e164));
+      c.leads = 0;
+    }
+    await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, key));
+    return c;
+  }, ERASE_TX);
+  for (const id of leadIds) identityService.forgetTimeline(id);
+  logger.info({ clientId, channel: key.channel, leadIds, counts }, "LGPD: titular excluído pela chave do canal");
   return counts;
 }
 

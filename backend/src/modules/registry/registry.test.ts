@@ -13,6 +13,7 @@ import {
   getChannelPolicy,
   getOutboxCompletion,
   getPrivacyHandlers,
+  type ContactRef,
   type ModuleDescriptor,
 } from "./index.js";
 
@@ -73,6 +74,21 @@ test("registra e lê por canal, sourceType e privacidade", () => {
   const handlers = getPrivacyHandlers();
   assert.equal(handlers.length, before + 1);
   assert.deepEqual(handlers.at(-1), { module: "t1", handler: privacy });
+});
+
+test("eraseContact recebe { leadId } ou { channel, key }", async () => {
+  const seen: string[] = [];
+  const privacy = {
+    tables: ["t6_tabela"],
+    eraseContact: async (_tx: unknown, _clientId: string, contact: ContactRef) => {
+      seen.push("leadId" in contact ? `lead:${contact.leadId}` : `${contact.channel}:${contact.key}`);
+    },
+  };
+  registerModules([{ name: "t6", privacy }]);
+  const h = getPrivacyHandlers().find((x) => x.module === "t6")!.handler;
+  await h.eraseContact!(null, "c1", { leadId: "L1" });
+  await h.eraseContact!(null, "c1", { channel: "instagram", key: "@ana" });
+  assert.deepEqual(seen, ["lead:L1", "instagram:@ana"]);
 });
 
 test("nome repetido é recusado com o nome no erro", () => {
