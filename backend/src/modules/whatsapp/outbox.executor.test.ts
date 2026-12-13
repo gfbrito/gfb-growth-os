@@ -77,6 +77,7 @@ interface Opts {
   optedOut?: boolean;
   slot?: { ok: true } | { ok: false; reason: string; until: Date };
   quarantined?: boolean;
+  switchVerdict?: { ok: true } | { ok: false; motivo: "SENDS_ALL" | "CANAL" | "CLIENTE_PAUSADO" | "CONTA_PAUSADA" };
 }
 
 function setup(w: World, o: Opts = {}) {
@@ -84,6 +85,7 @@ function setup(w: World, o: Opts = {}) {
   const results: Array<{ instanceKey: string; ok: boolean }> = [];
   const reserves: Array<{ instanceKey: string; clientId: string }> = [];
   const tasks: Array<Record<string, unknown>> = [];
+  const switchCalls: Array<Record<string, unknown>> = [];
   const gw = {
     sendText: async (instanceKey: string, to: string, text: string) => {
       w.calls.push("gateway.sendText");
@@ -111,13 +113,18 @@ function setup(w: World, o: Opts = {}) {
       },
       isOptedOut: async () => (w.calls.push("isOptedOut"), !!o.optedOut),
     },
+    sendAllowed: async (a: Record<string, unknown>) => {
+      w.calls.push("sendAllowed");
+      switchCalls.push(a);
+      return o.switchVerdict ?? { ok: true };
+    },
     ensureSystemTask: (async (p: Record<string, unknown>) => {
       w.calls.push("ensureSystemTask");
       tasks.push(p);
       return {};
     }) as unknown as OutboxDeps["ensureSystemTask"],
   };
-  return { ctx, deps, sends, results, reserves, tasks };
+  return { ctx, deps, sends, results, reserves, tasks, switchCalls };
 }
 
 const NOW = new Date("2026-12-10T15:00:00Z"); // 12h BRT
@@ -140,6 +147,7 @@ const input = (w: World) => ({ ...w.outbox[0] }) as never;
 
 beforeEach(() => {
   delete process.env.WHATSAPP_SENDS_DISABLED;
+  delete process.env.SEND_SWITCHES_ENABLED;
 });
 
 test("SENDING com attempts >= MAX_ATTEMPTS vira FAILED sem tocar portão nem envio", async () => {
@@ -330,4 +338,44 @@ test("chip entra em quarentena: ensureSystemTask instance-quarantine:<chip> ante
   assert.equal(s.tasks[0].clientId, "c1");
   assert.equal(s.tasks[0].priority, "URGENT");
   assert.deepEqual(w.calls.slice(-3), ["recordInstanceResult:false", "ensureSystemTask", "outbox.updateMany:RETRY"]);
+});
+
+test("SEND_SWITCHES_ENABLED desligada: envia sem chamar sendAllowed", async () => {
+  const w = world();
+  const s = setup(w, { switchVerdict: { ok: false, motivo: "SENDS_ALL" } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.equal(s.switchCalls.length, 0);
+});
+
+test("chave geral desligada: HOLD como o freio geral, sem tentativa, reserva nem envio", async () => {
+  process.env.SEND_SWITCHES_ENABLED = "1";
+  const w = world(outboxRow({ status: "SENDING", attempts: 2 }));
+  const s = setup(w, { switchVerdict: { ok: false, motivo: "SENDS_ALL" } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, "envios desligados pela chave geral");
+  assert.equal(r.attempts, 2);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + 5 * 60_000);
+  assert.deepEqual(s.switchCalls, [{ channel: "whatsapp", clientId: "c1", channelAccountId: "chip1" }]);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+});
+
+test("chave geral desligada perto do expiresAt: NOT_SENT com o motivo até expirar", async () => {
+  process.env.SEND_SWITCHES_ENABLED = "1";
+  const w = world(outboxRow({ expiresAt: new Date(NOW.getTime() + 60_000) }));
+  const s = setup(w, { switchVerdict: { ok: false, motivo: "SENDS_ALL" } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  assert.equal(w.outbox[0].statusReason, "não enviado — envios desligados pela chave geral até expirar");
+  assert.equal(s.sends.length, 0);
+});
+
+test("chave ligada e liberada: envia normal, uma consulta por linha", async () => {
+  process.env.SEND_SWITCHES_ENABLED = "1";
+  const w = world();
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.equal(s.switchCalls.length, 1);
+  assert.equal(s.sends.length, 1);
 });

@@ -49,7 +49,8 @@ const NOW = new Date("2026-11-20T15:00:00Z");
 const OLD = new Date(NOW.getTime() - 7 * 3600_000); // passou do MAX_HOLD_MS padrão (6 h)
 
 /** Um ciclo do executor com um só item vencido; devolve os `data` gravados por updateMany. */
-async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; at?: Date; instanceKey?: string | null; gateway?: boolean }) {
+type Check = NonNullable<Parameters<typeof runLaunchExecutorOnce>[1]>;
+async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; at?: Date; instanceKey?: string | null; gateway?: boolean; check?: Check }) {
   const writes: Row[] = [];
   const at = o.at ?? NOW;
   const rec = async (a: { data: Row }) => (writes.push(a.data), { count: 1 });
@@ -71,7 +72,7 @@ async function tick(o: { kind: "msg" | "queue" | "action"; client: Row | null; a
     }
   }
   try {
-    await runLaunchExecutorOnce(NOW);
+    await runLaunchExecutorOnce(NOW, o.check);
   } finally {
     for (const [model, fn, orig] of saved) p[model][fn] = orig;
   }
@@ -108,3 +109,47 @@ test("caracterização: lançamento sem chip escolhido", async () => {
   assert.equal((await tick({ kind: "queue", ...noChip }))[0].error, "pendente — o lançamento não tem chip de WhatsApp escolhido");
   assert.equal((await tick({ kind: "action", ...noChip }))[0].statusReason, "não aplicada — o lançamento não tem chip de WhatsApp escolhido");
 });
+
+// Chaves sem deploy (V3.1): precheck consulta sendAllowed só com SEND_SWITCHES_ENABLED=1.
+function counter(verdict: Awaited<ReturnType<Check>>) {
+  const calls: Array<Record<string, unknown>> = [];
+  const check: Check = async (a) => (calls.push(a as Record<string, unknown>), verdict);
+  return { calls, check };
+}
+
+test("SEND_SWITCHES_ENABLED desligada: precheck não chama sendAllowed", async () => {
+  delete process.env.SEND_SWITCHES_ENABLED;
+  const c = counter({ ok: false, motivo: "SENDS_ALL" });
+  assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado — WhatsApp não configurado");
+  await tick({ kind: "queue", client: CLIENT, check: c.check });
+  await tick({ kind: "action", client: CLIENT, check: c.check });
+  assert.equal(c.calls.length, 0);
+});
+
+test("chave geral desligada: precheck devolve hold nas três partes", async () => {
+  process.env.SEND_SWITCHES_ENABLED = "1";
+  try {
+    const c = counter({ ok: false, motivo: "SENDS_ALL" });
+    const held = "segurada: envios desligados pela chave geral";
+    assert.equal((await tick({ kind: "msg", client: CLIENT, gateway: true, check: c.check }))[0].statusReason, held);
+    assert.equal((await tick({ kind: "action", client: CLIENT, gateway: true, check: c.check }))[0].statusReason, held);
+    assert.equal((await tick({ kind: "queue", client: CLIENT, gateway: true, check: c.check }))[0].error, "pendente — envios desligados pela chave geral");
+    assert.equal((await tick({ kind: "msg", client: CLIENT, gateway: true, at: OLD, check: c.check }))[0].statusReason, "não enviado — envios desligados pela chave geral até expirar");
+    assert.equal(c.calls.length, 4);
+    assert.deepEqual(c.calls[0], { channel: "whatsapp", clientId: "c1", channelAccountId: "chip1" });
+  } finally {
+    delete process.env.SEND_SWITCHES_ENABLED;
+  }
+});
+
+test("chave ligada e liberada: segue o caminho de hoje", async () => {
+  process.env.SEND_SWITCHES_ENABLED = "1";
+  try {
+    const c = counter({ ok: true });
+    assert.equal((await tick({ kind: "msg", client: CLIENT, check: c.check }))[0].statusReason, "não enviado — WhatsApp não configurado");
+    assert.equal(c.calls.length, 1);
+  } finally {
+    delete process.env.SEND_SWITCHES_ENABLED;
+  }
+});
+

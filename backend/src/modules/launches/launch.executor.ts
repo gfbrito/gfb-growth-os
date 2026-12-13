@@ -9,6 +9,7 @@
  * - Ações agendadas (nome, descrição, foto, travar/destravar): aplicadas grupo a grupo pelo gateway, com o mesmo
  *   intervalo mínimo do chip; resultado por grupo em `results`.
  * Pausa do cliente / WHATSAPP_SENDS_DISABLED seguram tudo (sem gastar); depois de MAX_HOLD_MS, NOT_SENT.
+ * Com SEND_SWITCHES_ENABLED=1, sendAllowed (chaves sem deploy) também segura.
  */
 import { Prisma } from "@prisma/client";
 import { prisma, genId, toJson } from "../../services/db.js";
@@ -18,6 +19,7 @@ import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange } from "../wh
 import { parseLaunchMessageBody } from "./launch.media.js";
 import { MAX_HOLD_MS, MAX_RECIPIENTS, NOT_SENT_WHY, notSentText, optedOutSet, reserveSlot, sendsGloballyDisabled } from "../whatsapp/sendGate.js";
 import { TickContext } from "../whatsapp/tickContext.js";
+import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 
 const MSG_BATCH = 5;
 const QUEUE_BATCH = 3;
@@ -73,8 +75,15 @@ const notAppliedText = (why: string) => `não aplicada — ${why}`;
 /** `why` é o motivo solto; cada parte monta o próprio texto (não enviado, pendente, não aplicada). */
 type Precheck = { kind: "go"; gatewayOrg: string } | { kind: "hold"; why: string } | { kind: "stop"; why: string };
 
-async function precheck(ctx: TickContext, clientId: string, instanceKey: string | null): Promise<Precheck> {
+type SwitchCheck = (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
+const defaultCheck: SwitchCheck = (a) => sendAllowed(a);
+
+async function precheck(ctx: TickContext, clientId: string, instanceKey: string | null, check: SwitchCheck): Promise<Precheck> {
   if (sendsGloballyDisabled()) return { kind: "hold", why: "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)" };
+  if (sendSwitchesEnabled()) {
+    const sw = await check({ channel: "whatsapp", clientId, channelAccountId: instanceKey });
+    if (!sw.ok) return { kind: "hold", why: switchHoldText(sw.motivo) };
+  }
   const client = await ctx.client(clientId);
   if (!client) return { kind: "stop", why: "cliente não encontrado" };
   if (client.paused) return { kind: "hold", why: "envios do cliente pausados (freio de emergência)" };
@@ -87,7 +96,7 @@ async function precheck(ctx: TickContext, clientId: string, instanceKey: string 
 // Mensagens → outbox
 // ---------------------------------------------------------------------------
 
-async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
+async function expandDueMessages(ctx: TickContext, now: Date, check: SwitchCheck): Promise<void> {
   const due = await prisma.launchMessage.findMany({
     where: { status: "SCHEDULED", OR: [{ scheduledAt: null }, { scheduledAt: { lte: now } }] },
     orderBy: { createdAt: "asc" },
@@ -101,7 +110,7 @@ async function expandDueMessages(ctx: TickContext, now: Date): Promise<void> {
       await prisma.launchMessage.updateMany({ where: { id: m.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason, updatedAt: new Date() } });
     };
     if (!launch) { await stop(notSentText("lançamento não encontrado")); continue; }
-    const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
+    const pre = await precheck(ctx, launch.clientId, launch.instanceKey, check);
     if (pre.kind === "stop") { await stop(notSentText(pre.why)); continue; }
     if (pre.kind === "hold") {
       if (expired) await stop(notSentText(`${pre.why} até expirar`));
@@ -221,7 +230,7 @@ export async function finalizeLaunchMessages(): Promise<void> {
 // Fila de criação de grupos
 // ---------------------------------------------------------------------------
 
-async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
+async function processGroupQueue(ctx: TickContext, now: Date, check: SwitchCheck): Promise<void> {
   const items = await prisma.launchQueueItem.findMany({
     where: {
       OR: [
@@ -247,7 +256,7 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
       await prisma.launchQueueItem.updateMany({ where: { id: it.id, status: it.status }, data: { status: "FAILED", error: it.error || "tentativas esgotadas", processedAt: new Date() } });
       continue;
     }
-    const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
+    const pre = await precheck(ctx, launch.clientId, launch.instanceKey, check);
     if (pre.kind !== "go") { await later(pre.why); continue; }
     const slot = await reserveSlot(launch.instanceKey!, launch.clientId, now);
     if (!slot.ok) {
@@ -308,7 +317,7 @@ async function processGroupQueue(ctx: TickContext, now: Date): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function processActions(ctx: TickContext, now: Date): Promise<void> {
+async function processActions(ctx: TickContext, now: Date, check: SwitchCheck): Promise<void> {
   const due = await prisma.launchScheduledGroupAction.findMany({
     where: { status: "SCHEDULED", scheduledAt: { lte: now } },
     orderBy: { scheduledAt: "asc" },
@@ -319,7 +328,7 @@ async function processActions(ctx: TickContext, now: Date): Promise<void> {
       prisma.launchScheduledGroupAction.updateMany({ where: { id: a.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason } });
     const launch = await prisma.launch.findUnique({ where: { id: a.launchId }, select: { clientId: true, instanceKey: true } });
     if (!launch) { await stop(notAppliedText("lançamento não encontrado")); continue; }
-    const pre = await precheck(ctx, launch.clientId, launch.instanceKey);
+    const pre = await precheck(ctx, launch.clientId, launch.instanceKey, check);
     const expired = now.getTime() > a.scheduledAt.getTime() + MAX_HOLD_MS;
     if (pre.kind === "stop") { await stop(notAppliedText(pre.why)); continue; }
     if (pre.kind === "hold") {
@@ -374,11 +383,11 @@ async function processActions(ctx: TickContext, now: Date): Promise<void> {
 }
 
 /** Um ciclo do lado de lançamentos. Erro numa parte não impede as outras. */
-export async function runLaunchExecutorOnce(now = new Date()): Promise<void> {
+export async function runLaunchExecutorOnce(now = new Date(), check: SwitchCheck = defaultCheck): Promise<void> {
   const ctx = new TickContext();
   for (const [name, fn] of [["mensagens", expandDueMessages], ["grupos", processGroupQueue], ["ações", processActions]] as const) {
     try {
-      await fn(ctx, now);
+      await fn(ctx, now, check);
     } catch (err) {
       logger.error({ etapa: name, err: (err as Error)?.message }, "Lançamentos: falha no executor");
     }

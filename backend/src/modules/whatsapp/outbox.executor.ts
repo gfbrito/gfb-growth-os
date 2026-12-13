@@ -13,6 +13,7 @@
  *   3. o estado volta para a origem (mensagem de chat, resposta da inbox, mensagem do lançamento).
  * Nada é marcado SENT sem resposta do gateway.
  * WHATSAPP_EXECUTOR_DISABLED=1 não sobe o executor (as linhas ficam esperando); WHATSAPP_SENDS_DISABLED=1 segura os envios.
+ * SEND_SWITCHES_ENABLED=1: antes do portão, consulta sendAllowed (chaves sem deploy) e segura do mesmo jeito.
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
@@ -21,6 +22,7 @@ import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
 import { gateDecision, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
+import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
 
 const TICK_MS = 5_000;
@@ -29,6 +31,7 @@ export const BATCH = 10;
 export const LEASE_MS = 2 * 60_000;
 export const MAX_ATTEMPTS = 4;
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+const SWITCH_RECHECK_MS = 5 * 60_000;
 
 export type OutboxStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "FAILED" | "NOT_SENT" | "SKIPPED" | "CANCELED";
 export const OPEN_OUTBOX: OutboxStatus[] = ["PENDING", "SENDING", "RETRY"];
@@ -72,9 +75,15 @@ export interface OutboxDb {
 export interface OutboxDeps {
   db: OutboxDb;
   gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut };
+  sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
   ensureSystemTask: typeof ensureSystemTask;
 }
-export const defaultOutboxDeps = (): OutboxDeps => ({ db: prisma, gate: { reserveSlot, recordInstanceResult, isOptedOut }, ensureSystemTask });
+export const defaultOutboxDeps = (): OutboxDeps => ({
+  db: prisma,
+  gate: { reserveSlot, recordInstanceResult, isOptedOut },
+  sendAllowed: (a) => sendAllowed(a),
+  ensureSystemTask,
+});
 
 /** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
 async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null }, where: Record<string, unknown> = {}) {
@@ -105,6 +114,21 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   if (row.status === "SENDING" && row.attempts >= MAX_ATTEMPTS) {
     await settle(db, row, { status: "FAILED", statusReason: "envio interrompido (reinício do servidor) na última tentativa" }, open);
     return "FAILED";
+  }
+
+  // Freio do ambiente e linha vencida ficam com o gateDecision
+  if (sendSwitchesEnabled() && !sendsGloballyDisabled() && now.getTime() <= row.expiresAt.getTime()) {
+    const sw = await deps.sendAllowed({ channel: "whatsapp", clientId: row.clientId, channelAccountId: row.instanceKey });
+    if (!sw.ok) {
+      const why = switchHoldText(sw.motivo);
+      const until = new Date(now.getTime() + SWITCH_RECHECK_MS);
+      if (until.getTime() > row.expiresAt.getTime()) {
+        await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado — ${why} até expirar` }, open);
+        return "NOT_SENT";
+      }
+      await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: why, nextAttemptAt: until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
+      return "HOLD";
+    }
   }
 
   const client = await ctx.client(row.clientId);
