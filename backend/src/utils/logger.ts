@@ -35,6 +35,15 @@ const SENSITIVE_KEYS = [
   "recipientPhone",
   "cpf",
   "document",
+  // conteúdo e ids de pessoas nos webhooks da Meta (Instagram, WhatsApp)
+  "text",
+  "message",
+  "comment",
+  "recipient",
+  "recipientName",
+  "username",
+  "igsid",
+  "payload",
 ];
 
 export const REDACT_PATHS = [

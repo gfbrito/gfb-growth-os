@@ -41,7 +41,7 @@ test("e-mail, telefone e segredos saem do log, no topo e um nível abaixo", () =
   assert.equal(out.userId, "u1");
   for (const k of ["email", "phone", "number", "access_token"]) assert.ok(!(k in out), k);
   assert.deepEqual(out.customer, { name: "Fulano" });
-  assert.deepEqual(out.payload, {});
+  assert.ok(!("payload" in out), "payload");
   assert.deepEqual((out.req as any).headers, { host: "h" });
 });
 
@@ -63,4 +63,21 @@ test("aviso de lead: objetos de status whatsapp/mail sobrevivem; só o número �
   assert.deepEqual(out.mail, { sent: 0, failed: 1, skipped: null, error: "SMTP 535" });
   // e-mail como texto continua removido
   assert.ok(!("email" in capture({ email: "a@b.com" })));
+});
+
+test("webhook da Meta: texto, mensagem, destinatário e ids do Instagram saem do log", () => {
+  const out = capture({
+    eventId: "ev1",
+    clientId: "c1",
+    message: { mid: "m1", text: "oi, quero o preço" },
+    recipient: { id: "17841400000000000" },
+    entry: { recipientName: "Fulana", username: "fulana.ig", igsid: "123", comment: "lindo!", text: "t", payload: "p" },
+  });
+  assert.equal(out.eventId, "ev1");
+  assert.equal(out.clientId, "c1");
+  assert.ok(!("message" in out), "message");
+  assert.ok(!("recipient" in out), "recipient");
+  assert.deepEqual(out.entry, {});
+  const flat = JSON.stringify(out);
+  for (const v of ["oi, quero o preço", "17841400000000000", "Fulana", "fulana.ig", "lindo!"]) assert.ok(!flat.includes(v), v);
 });
