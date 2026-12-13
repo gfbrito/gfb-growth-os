@@ -225,7 +225,16 @@ export async function graphGet<T = any>(path: string, token: string, params: Rec
   return request<T>("GET", path, token, params);
 }
 
-export async function graphPost<T = any>(path: string, token: string, params: Record<string, string | number> = {}): Promise<T> {
+/** Tipo de toda escrita na Graph que fala com pessoa; ainda não muda o comportamento. */
+export type GraphWriteKind = "dm" | "reply_public" | "reply_human" | "setup";
+
+/** Único ponto de escrita (POST) na Graph. O tipo é obrigatório. */
+export async function graphWrite<T = any>(
+  _tipo: GraphWriteKind,
+  path: string,
+  token: string,
+  params: Record<string, string | number> = {},
+): Promise<T> {
   return request<T>("POST", path, token, params);
 }
 
@@ -265,7 +274,7 @@ export async function replyToComment(clientId: string, commentId: string, messag
   if (!token) throw new GraphError("Cliente sem token da Meta cadastrado", "token");
   if (!/^\d{5,30}$/.test(commentId)) throw new GraphError("Comentário inválido", "not_found");
   try {
-    const r = await graphPost<{ id?: string }>(`${commentId}/replies`, token, { message });
+    const r = await graphWrite<{ id?: string }>("reply_human", `${commentId}/replies`, token, { message });
     if (!r?.id) throw new GraphError("A Meta não confirmou a resposta", "other");
     return { id: String(r.id) };
   } catch (err) {
