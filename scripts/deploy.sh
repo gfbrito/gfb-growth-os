@@ -2,65 +2,276 @@
 # ==============================================================================
 # GFB Growth OS: deploy pelo Easypanel (projeto "grupos"), sem registry.
 #
-# Uso (na raiz do repositório, no VPS):
-#   scripts/deploy.sh backend            # dump do banco + backend
-#   scripts/deploy.sh frontend           # só o frontend (sem dump)
-#   scripts/deploy.sh all                # dump + backend + frontend
+# Uso (só no clone de deploy, /root/gfb-wt/deploy):
+#   scripts/deploy.sh backend|frontend|all <ref> --autorizou <nome> [--tarefa <id> --motivo <texto>]
+#   scripts/deploy.sh dump                # só gera o dump do banco e imprime o caminho
+#
+# <ref> é commit ou tag (ex.: origin/main depois de git fetch). O sha no ar de cada
+# serviço é o da tag prod/* ou rollback/* mais recente do clone com Alvo igual ao
+# serviço ou "all" (a tag-base não tem Alvo e vale para os dois); git fetch --tags antes.
+# Em "all" a ref é comparada com o sha no ar do backend e com o do frontend.
+#   - ref descendente do sha no ar: DEPLOY;
+#   - ref ancestral: ROLLBACK, exige --tarefa e --motivo;
+#   - ref divergente (ou sem tag no clone): recusa, salvo FORCE=1;
+#   - "all" que avança um serviço e volta o outro: recusa (faça um alvo por vez).
 #
 # Passos:
-#   1. aborta se a árvore git não estiver limpa (o que sobe é o HEAD commitado);
-#   2. backend: pg_dump -Fc do growthos-db em /root/backups/growthos-AAAAMMDD-HHMM-pre-<sha>.dump
-#      (aborta se o dump falhar ou sair vazio);
-#   3. git archive HEAD:<pasta> → /etc/easypanel/projects/grupos/.uploads/<serviço>.tar.gz;
-#   4. tRPC services.app.uploadCodeArchive → services.app.deployService {forceRebuild:true}
-#      (a chamada do deploy pode dar timeout; o build continua no Easypanel);
-#   5. espera um container novo de cada serviço e o /health responder 200 (até HEALTH_WAIT_S s).
-# Os testes puros rodam no build da imagem (RUN npm test no backend/Dockerfile):
-# teste quebrado = build quebrado = a versão anterior continua no ar.
+#   1. recusa fora do clone de deploy, árvore suja, trava ocupada e carga acima de LOAD_MAX;
+#   2. backend: pg_dump -Fc em $BACKUP_DIR/growthos-AAAAMMDD-HHMM-pre-<sha>.dump;
+#   3. git archive <sha>:<pasta> com o sha em scripts/BUILD_SHA (backend) ou
+#      public/BUILD_SHA.txt (frontend) → $UPLOADS_DIR/<serviço>.tar.gz;
+#   4. tRPC services.app.uploadCodeArchive → services.app.deployService {forceRebuild:true};
+#   5. espera contêiner novo e /health 200; confere o BUILD_SHA dentro do contêiner novo;
+#   6. tag anotada prod/AAAAMMDD-HHMM-<sha7> em UTC (volta: rollback/...; "-2", "-3"...
+#      se já houver tag no mesmo minuto), empurrada para $TAG_REMOTE;
+#   7. uma linha em $DEPLOYS_LOG. Com o log vazio, antes ele é refeito a partir das tags
+#      (com só a tag-base, sai uma linha BASE).
+#
+# deploys.log, uma linha por deploy, campos separados por TAB:
+#   data  sha  alvo  tipo(BASE|DEPLOY|ROLLBACK)  ids  desfeitos  autorizou  dump  tag  obs
+# ids vêm do título do squash "[<id>] ..." em git log --first-parent <anterior>..<sha>,
+# com <anterior> do mesmo serviço; na volta, ids = --tarefa e desfeitos = ids de <sha>..<anterior>.
 #
 # Variáveis (opcionais):
+#   DEPLOY_CLONE       default /root/gfb-wt/deploy
 #   EASYPANEL_URL      default http://127.0.0.1:3000
 #   EASYPANEL_TOKEN_FILE default /root/.easypanel-token
+#   UPLOADS_DIR        default /etc/easypanel/projects/grupos/.uploads
 #   HEALTH_URL         default https://cliente.gfbdigital.com.br/health
 #   HEALTH_WAIT_S      default 600
 #   DB_SERVICE         default grupos_growthos-db   (prefixo do container do Postgres)
 #   DB_USER / DB_NAME  default growthos / growthos
 #   BACKUP_DIR         default /root/backups
+#   DEPLOYS_LOG        default $BACKUP_DIR/deploys.log
+#   DEPLOY_LOCK        default $BACKUP_DIR/.deploy.lock
+#   HEAVY_LOCK         default /tmp/growthos-heavy.lock
+#   LOAD_MAX           load de 5 min acima do qual recusa (p75 da linha de base + 2).
+#                      Sem valor, a trava de carga fica desligada (aviso no log).
+#   LOADAVG_FILE       default /proc/loadavg
+#   TAG_REMOTE         default origin
+#   DEPLOY_STAMP       default $(date -u +%Y%m%d-%H%M), usado na tag e no nome do dump
 #   SKIP_DUMP=1        pula o dump (só para deploy de frontend; não use com migration)
+#   FORCE=1            aceita ref divergente e carga acima de LOAD_MAX
 # ==============================================================================
 set -euo pipefail
 
+usage() {
+  echo "uso: $0 backend|frontend|all <ref> --autorizou <nome> [--tarefa <id> --motivo <texto>]" >&2
+  echo "     $0 dump" >&2
+  exit 2
+}
+
 TARGET="${1:-}"
+[ $# -gt 0 ] && shift
+REF="" AUTORIZOU="" TAREFA="" MOTIVO=""
 case "$TARGET" in
-  backend|frontend|all) ;;
-  *) echo "uso: $0 backend|frontend|all" >&2; exit 2 ;;
+  dump) [ $# -eq 0 ] || usage ;;
+  backend|frontend|all)
+    REF="${1:-}"
+    [ -n "$REF" ] || usage
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --autorizou) AUTORIZOU="${2:-}"; shift 2 || usage ;;
+        --tarefa)    TAREFA="${2:-}"; shift 2 || usage ;;
+        --motivo)    MOTIVO="${2:-}"; shift 2 || usage ;;
+        *) usage ;;
+      esac
+    done
+    ;;
+  *) usage ;;
 esac
+# Quebra de linha viraria linha "Chave: valor" falsa na mensagem da tag.
+AUTORIZOU="${AUTORIZOU//[$'\r\n']/ }"
+TAREFA="${TAREFA//[$'\r\n']/ }"
+MOTIVO="${MOTIVO//[$'\r\n']/ }"
 
 PROJECT="grupos"
+DEPLOY_CLONE="${DEPLOY_CLONE:-/root/gfb-wt/deploy}"
 EASYPANEL_URL="${EASYPANEL_URL:-http://127.0.0.1:3000}"
 EASYPANEL_TOKEN_FILE="${EASYPANEL_TOKEN_FILE:-/root/.easypanel-token}"
-UPLOADS_DIR="/etc/easypanel/projects/${PROJECT}/.uploads"
+UPLOADS_DIR="${UPLOADS_DIR:-/etc/easypanel/projects/${PROJECT}/.uploads}"
 HEALTH_URL="${HEALTH_URL:-https://cliente.gfbdigital.com.br/health}"
 HEALTH_WAIT_S="${HEALTH_WAIT_S:-600}"
 DB_SERVICE="${DB_SERVICE:-grupos_growthos-db}"
 DB_USER="${DB_USER:-growthos}"
 DB_NAME="${DB_NAME:-growthos}"
 BACKUP_DIR="${BACKUP_DIR:-/root/backups}"
+DEPLOYS_LOG="${DEPLOYS_LOG:-${BACKUP_DIR}/deploys.log}"
+DEPLOY_LOCK="${DEPLOY_LOCK:-${BACKUP_DIR}/.deploy.lock}"
+HEAVY_LOCK="${HEAVY_LOCK:-/tmp/growthos-heavy.lock}"
+LOADAVG_FILE="${LOADAVG_FILE:-/proc/loadavg}"
+TAG_REMOTE="${TAG_REMOTE:-origin}"
+STAMP="${DEPLOY_STAMP:-$(date -u +%Y%m%d-%H%M)}"
+BACKEND_SHA_PATH="/app/scripts/BUILD_SHA"
+FRONTEND_SHA_PATH="/usr/share/nginx/html/BUILD_SHA.txt"
 
-log() { printf '[deploy %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-die() { printf '[deploy] ERRO: %s\n' "$*" >&2; exit 1; }
+# Mensagens vão para stderr: no modo dump o stdout leva só o caminho do arquivo.
+log() { printf '[deploy %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+# FAIL_HINT: aviso extra para falhas depois que algo já subiu.
+FAIL_HINT=""
+die() { printf '[deploy] ERRO: %s\n' "$*${FAIL_HINT:+ ${FAIL_HINT}}" >&2; exit 1; }
 
-REPO_ROOT="$(git rev-parse --show-toplevel)" || die "rode dentro do repositório"
+[[ "$STAMP" =~ ^[0-9]{8}-[0-9]{4}$ ]] || die "DEPLOY_STAMP inválido: ${STAMP} (esperado AAAAMMDD-HHMM)"
+
+take_locks() {
+  mkdir -p "$(dirname "$DEPLOY_LOCK")" "$(dirname "$HEAVY_LOCK")"
+  exec 8>>"$DEPLOY_LOCK"
+  flock -n 8 || die "trava ocupada: ${DEPLOY_LOCK} (outro deploy ou dump rodando)"
+  exec 9>>"$HEAVY_LOCK"
+  flock -n 9 || die "trava ocupada: ${HEAVY_LOCK} (comando pesado rodando; tente depois)"
+}
+
+# Gera o dump e imprime o caminho. $1 = sufixo do nome.
+make_dump() {
+  local cid out
+  cid="$(docker ps --filter "name=${DB_SERVICE}" --format '{{.ID}}' | head -n1)"
+  [ -n "$cid" ] || die "container do Postgres (${DB_SERVICE}) não encontrado"
+  mkdir -p "$BACKUP_DIR"
+  out="${BACKUP_DIR}/growthos-${STAMP}-$1.dump"
+  [ ! -e "$out" ] || die "dump já existe: ${out}"
+  log "pg_dump → ${out}"
+  if ! docker exec "$cid" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$out"; then
+    rm -f "$out"
+    die "pg_dump falhou: deploy abortado"
+  fi
+  [ -s "$out" ] || { rm -f "$out"; die "dump vazio: deploy abortado"; }
+  chmod 600 "$out"
+  log "dump ok ($(du -h "$out" | cut -f1))"
+  printf '%s\n' "$out"
+}
+
+if [ "$TARGET" = "dump" ]; then
+  take_locks
+  make_dump manual
+  exit 0
+fi
+
+[ -n "$AUTORIZOU" ] || die "informe quem autorizou: --autorizou <nome>"
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel)" || die "script fora de um repositório git"
+[ "$(realpath -m "$REPO_ROOT")" = "$(realpath -m "$DEPLOY_CLONE")" ] \
+  || die "rode só do clone de deploy ${DEPLOY_CLONE} (este é ${REPO_ROOT})"
 cd "$REPO_ROOT"
 
-# 1. Árvore limpa
 if [ -n "$(git status --porcelain)" ]; then
   git status --short >&2
   die "árvore git suja: faça commit ou stash antes do deploy"
 fi
-SHA="$(git rev-parse --short HEAD)"
-BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-log "commit ${SHA} (branch ${BRANCH})"
+
+take_locks
+
+if [ -z "${LOAD_MAX:-}" ]; then
+  log "LOAD_MAX não definido: trava de carga desligada"
+else
+  [[ "$LOAD_MAX" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "LOAD_MAX inválido: ${LOAD_MAX} (use ponto, ex.: 8.5)"
+  LOAD5="$(awk '{print $2}' "$LOADAVG_FILE")"
+  if awk -v l="$LOAD5" -v m="$LOAD_MAX" 'BEGIN { exit !(l > m) }'; then
+    [ "${FORCE:-0}" = "1" ] || die "carga de 5 min ${LOAD5} acima de LOAD_MAX=${LOAD_MAX}: espere a carga cair ou use FORCE=1"
+    log "carga de 5 min ${LOAD5} acima de LOAD_MAX=${LOAD_MAX}; FORCE=1, seguindo"
+  fi
+fi
+
+SHA="$(git rev-parse --verify --quiet "${REF}^{commit}")" || die "ref não encontrada: ${REF}"
+SHORT="${SHA:0:7}"
+
+# Tags de deploy em ordem: carimbo do nome (AAAAMMDD-HHMM), depois o sufixo -N do minuto.
+deploy_tags() {
+  git tag -l 'prod/*' 'rollback/*' \
+    | awk -F'[/-]' '{ printf "%s%s-%04d\t%s\n", $2, $3, ($5 == "" ? 1 : $5), $0 }' \
+    | LC_ALL=C sort | cut -f2
+}
+tag_field() { git tag -l --format='%(contents)' "$1" | sed -n "s/^$2: //p" | head -n1; }
+# Última tag que pôs o serviço $1 no ar: Alvo igual a $1 ou "all" (sem Alvo conta como "all").
+last_tag_for() {
+  local t a last=""
+  while read -r t; do
+    [ -n "$t" ] || continue
+    a="$(tag_field "$t" Alvo)"
+    case "${a:-all}" in "$1"|all) last="$t" ;; esac
+  done < <(deploy_tags)
+  printf '%s' "$last"
+}
+task_ids() {
+  git log --first-parent --format=%s "$@" | sed -n 's/^\[\([^]]*\)\].*/\1/p'
+}
+# Junta listas de ids (uma por linha) sem repetir; vazio vira "nenhum".
+join_ids() {
+  local ids
+  ids="$(awk 'NF && !seen[$0]++' | paste -sd, -)"
+  printf '%s' "${ids:-nenhum}"
+}
+# Uma linha no log; TAB e quebra de linha dentro do campo viram espaço, campo vazio vira "-".
+write_line() {
+  local out="" f
+  for f in "$@"; do
+    f="${f//$'\t'/ }"; f="${f//$'\n'/ }"
+    out+="${out:+$'\t'}${f:--}"
+  done
+  mkdir -p "$(dirname "$DEPLOYS_LOG")"
+  printf '%s\n' "$out" >> "$DEPLOYS_LOG"
+}
+
+# Log vazio: refaz a partir das tags (com só a tag-base, uma linha BASE).
+if [ ! -s "$DEPLOYS_LOG" ]; then
+  while read -r t; do
+    [ -n "$t" ] || continue
+    write_line "$(git for-each-ref --format='%(taggerdate:iso-strict)' "refs/tags/$t")" \
+      "$(git rev-parse "$t^{commit}")" "$(tag_field "$t" Alvo)" "$(tag_field "$t" Tipo)" \
+      "$(tag_field "$t" Ids)" "$(tag_field "$t" Desfeitos)" "$(tag_field "$t" Autorizou)" \
+      "$(tag_field "$t" Dump)" "$t" "$(tag_field "$t" Motivo)"
+  done < <(deploy_tags)
+fi
+
+case "$TARGET" in
+  all) SERVICES=(backend frontend) ;;
+  *) SERVICES=("$TARGET") ;;
+esac
+# Compara a ref com o sha no ar de cada serviço do alvo.
+# FWD/BACK/ALL_PREV: shas no ar; ODD: texto para a mensagem de divergente.
+FWD="" BACK="" ODD="" NONE="" ON_AIR="" ALL_PREV=""
+for svc in "${SERVICES[@]}"; do
+  ptag="$(last_tag_for "$svc")"
+  if [ -z "$ptag" ]; then
+    NONE+="${svc} "
+    ON_AIR+="${svc}: nenhum; "
+    continue
+  fi
+  prev="$(git rev-parse "${ptag}^{commit}")"
+  ON_AIR+="${svc}: ${prev:0:7} (${ptag}); "
+  ALL_PREV+="${prev} "
+  if git merge-base --is-ancestor "$prev" "$SHA"; then
+    FWD+="${prev} "
+  elif git merge-base --is-ancestor "$SHA" "$prev"; then
+    BACK+="${prev} "
+  else
+    ODD+="${svc} ${prev:0:7} (${ptag}); "
+  fi
+done
+ON_AIR="${ON_AIR%; }"
+
+KIND=DEPLOY IDS="" UNDONE="" NOTE=""
+if [ -n "$NONE" ] || [ -n "$ODD" ]; then
+  [ -z "$NONE" ] || [ "${FORCE:-0}" = "1" ] \
+    || die "nenhuma tag prod/* ou rollback/* no clone para ${NONE% }: rode git fetch --tags ou use FORCE=1"
+  [ -z "$ODD" ] || [ "${FORCE:-0}" = "1" ] \
+    || die "ref ${REF} (${SHORT}) divergente do sha no ar de ${ODD%; }; use FORCE=1 só se for de propósito"
+  IDS="$( { [ -z "$NONE" ] || task_ids -1 "$SHA"
+            for p in $ALL_PREV; do task_ids "${p}..${SHA}"; done; } | join_ids)"
+  NOTE="FORCE=1 (no ar: ${ON_AIR})"
+elif [ -n "$BACK" ] && [ -n "$FWD" ]; then
+  die "a ref ${SHORT} avança um serviço e volta o outro (no ar: ${ON_AIR}); faça o deploy de cada alvo separado"
+elif [ -n "$BACK" ]; then
+  KIND=ROLLBACK
+  [ -n "$TAREFA" ] && [ -n "$MOTIVO" ] \
+    || die "volta de versão para ${SHORT} (no ar: ${ON_AIR}): informe --tarefa <id> e --motivo <texto>"
+  IDS="$TAREFA"
+  UNDONE="$(for p in $BACK; do task_ids "${SHA}..${p}"; done | join_ids)"
+  NOTE="$MOTIVO"
+else
+  IDS="$(for p in $FWD; do task_ids "${p}..${SHA}"; done | join_ids)"
+fi
+log "${KIND} ${SHA} (${TARGET}); no ar: ${ON_AIR}; ids: ${IDS}"
 
 [ -r "$EASYPANEL_TOKEN_FILE" ] || die "token do Easypanel não encontrado em ${EASYPANEL_TOKEN_FILE}"
 EASYPANEL_TOKEN="$(tr -d '[:space:]' < "$EASYPANEL_TOKEN_FILE")"
@@ -77,34 +288,13 @@ trpc() {
     --data "{\"json\":${input}}"
 }
 
-# 2. Dump do banco antes de qualquer deploy de backend (migrations rodam no start do container)
-dump_db() {
-  if [ "${SKIP_DUMP:-0}" = "1" ]; then
-    log "SKIP_DUMP=1: dump pulado"
-    return
-  fi
-  local cid out
-  cid="$(docker ps --filter "name=${DB_SERVICE}" --format '{{.ID}}' | head -n1)"
-  [ -n "$cid" ] || die "container do Postgres (${DB_SERVICE}) não encontrado"
-  mkdir -p "$BACKUP_DIR"
-  out="${BACKUP_DIR}/growthos-$(date +%Y%m%d-%H%M)-pre-${SHA}.dump"
-  log "pg_dump → ${out}"
-  if ! docker exec "$cid" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$out"; then
-    rm -f "$out"
-    die "pg_dump falhou: deploy abortado"
-  fi
-  [ -s "$out" ] || { rm -f "$out"; die "dump vazio: deploy abortado"; }
-  chmod 600 "$out"
-  log "dump ok ($(du -h "$out" | cut -f1))"
-}
-
-# 3 e 4. Pacote do código + upload + rebuild
+# Pacote do código com o sha dentro + upload + rebuild. $3 = caminho do arquivo do sha no pacote.
 deploy_service() {
-  local dir="$1" svc="$2" archive
+  local dir="$1" svc="$2" shafile="$3" archive
   archive="${UPLOADS_DIR}/${svc}.tar.gz"
   mkdir -p "$UPLOADS_DIR"
-  log "git archive HEAD:${dir} → ${archive}"
-  git archive --format=tar.gz -o "$archive" "HEAD:${dir}"
+  log "git archive ${SHORT}:${dir} (+${shafile}) → ${archive}"
+  git archive --format=tar.gz --add-virtual-file="${shafile}:${SHA}"$'\n' -o "$archive" "${SHA}:${dir}"
   log "uploadCodeArchive ${svc}"
   trpc "services.app.uploadCodeArchive" \
     "{\"projectName\":\"${PROJECT}\",\"serviceName\":\"${svc}\",\"archivePath\":\"${archive}\"}" >/dev/null \
@@ -117,44 +307,85 @@ deploy_service() {
   fi
 }
 
-# 5. Espera um container NOVO do serviço (criado depois do início do deploy) e o /health 200.
-#    Só o /health não basta: durante o build o container antigo continua respondendo 200.
-new_container_up() {
+# Imprime o id de um container NOVO do serviço (criado depois do início do deploy).
+# Só o /health não basta: durante o build o container antigo continua respondendo 200.
+new_container_id() {
   local svc="$1" id created
   for id in $(docker ps --filter "name=${PROJECT}_${svc}" --format '{{.ID}}'); do
     created="$(date -d "$(docker inspect -f '{{.Created}}' "$id")" +%s 2>/dev/null || echo 0)"
-    [ "$created" -ge "$DEPLOY_STARTED" ] && return 0
+    [ "$created" -ge "$DEPLOY_STARTED" ] && { echo "$id"; return 0; }
   done
   return 1
 }
 
-wait_health() {
-  local svc="$1" deadline=$(( $(date +%s) + HEALTH_WAIT_S )) code=""
+# Espera container novo e /health 200; depois confere o BUILD_SHA dentro dele. $2 = caminho no container.
+wait_and_verify() {
+  local svc="$1" shapath="$2" deadline=$(( $(date +%s) + HEALTH_WAIT_S )) code="" cid="" got
   log "aguardando container novo de ${svc} e ${HEALTH_URL} (até ${HEALTH_WAIT_S}s)"
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if new_container_up "$svc"; then
+    if cid="$(new_container_id "$svc")"; then
       code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$HEALTH_URL" || true)"
-      if [ "$code" = "200" ]; then
-        log "${svc} novo no ar e /health 200: deploy de ${SHA} concluído"
-        return 0
-      fi
+      [ "$code" = "200" ] && break
     fi
+    cid=""
     sleep 10
   done
-  die "${svc}: sem container novo com /health 200 em ${HEALTH_WAIT_S}s (último código: ${code:-n/d}). Ver logs no Easypanel; dump em ${BACKUP_DIR}."
+  [ -n "$cid" ] || die "${svc}: sem container novo com /health 200 em ${HEALTH_WAIT_S}s (último código: ${code:-n/d}). Ver logs no Easypanel; dump em ${BACKUP_DIR}."
+  got="$(docker exec "$cid" cat "$shapath" 2>/dev/null | tr -d '[:space:]' || true)"
+  [ "$got" = "$SHA" ] \
+    || die "${svc}: BUILD_SHA no container novo (${cid}) é '${got:-vazio}', esperado ${SHA}. Deploy não registrado; confira no Easypanel."
+  log "${svc} novo no ar, /health 200 e BUILD_SHA ${SHORT} conferido"
 }
 
+DUMP_NAME="n/a"
 DEPLOY_STARTED="$(date +%s)"
 if [ "$TARGET" = "backend" ] || [ "$TARGET" = "all" ]; then
-  dump_db
-  deploy_service backend growthos-backend
+  if [ "${SKIP_DUMP:-0}" = "1" ]; then
+    log "SKIP_DUMP=1: dump pulado"
+  else
+    DUMP_PATH="$(make_dump "pre-${SHORT}")"
+    DUMP_NAME="$(basename "$DUMP_PATH")"
+  fi
+  deploy_service backend growthos-backend scripts/BUILD_SHA
 fi
 if [ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ]; then
-  deploy_service frontend growthos-frontend
+  deploy_service frontend growthos-frontend public/BUILD_SHA.txt
 fi
 if [ "$TARGET" = "backend" ] || [ "$TARGET" = "all" ]; then
-  wait_health growthos-backend
+  wait_and_verify growthos-backend "$BACKEND_SHA_PATH"
+  [ "$TARGET" = "all" ] && FAIL_HINT="ATENÇÃO: o backend ${SHORT} já está no ar, mas sem tag e sem linha no ${DEPLOYS_LOG}."
 fi
 if [ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ]; then
-  wait_health growthos-frontend
+  wait_and_verify growthos-frontend "$FRONTEND_SHA_PATH"
 fi
+
+if [ "$KIND" = "ROLLBACK" ]; then TAG="rollback/"; else TAG="prod/"; fi
+TAG+="${STAMP}-${SHORT}"
+# Outra tag no mesmo minuto: sufixo -2, -3...
+SAME_MIN="$(git tag -l "prod/${STAMP}-*" "rollback/${STAMP}-*" | wc -l)"
+[ "$SAME_MIN" -eq 0 ] || TAG+="-$((SAME_MIN + 1))"
+TAG_MSG="${KIND} ${SHORT} (${TARGET})
+
+Tipo: ${KIND}
+Alvo: ${TARGET}
+Ids: ${IDS}
+Desfeitos: ${UNDONE:-nenhum}
+Autorizou: ${AUTORIZOU}
+Dump: ${DUMP_NAME}
+Motivo: ${NOTE:--}"
+TAG_GIT=(git)
+[ -n "$(git config user.email || true)" ] || TAG_GIT=(git -c user.name=deploy -c user.email=deploy@localhost)
+if "${TAG_GIT[@]}" tag -a "$TAG" "$SHA" -m "$TAG_MSG"; then
+  if ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" git push --quiet "$TAG_REMOTE" "refs/tags/${TAG}"; then
+    log "tag ${TAG} não foi empurrada para ${TAG_REMOTE}"
+    NOTE="${NOTE:+${NOTE}; }TAG-NAO-EMPURRADA"
+  fi
+else
+  log "tag ${TAG} não foi criada"
+  NOTE="${NOTE:+${NOTE}; }TAG-NAO-CRIADA"
+  TAG="-"
+fi
+
+write_line "$(date -Iseconds)" "$SHA" "$TARGET" "$KIND" "$IDS" "${UNDONE:-nenhum}" \
+  "$AUTORIZOU" "$DUMP_NAME" "$TAG" "$NOTE"
+log "${KIND} de ${SHORT} concluído; tag ${TAG}; linha gravada em ${DEPLOYS_LOG}"
