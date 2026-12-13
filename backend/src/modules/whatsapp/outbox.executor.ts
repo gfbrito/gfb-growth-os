@@ -18,6 +18,7 @@
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
@@ -240,19 +241,47 @@ export async function runOutboxOnce(now = new Date()): Promise<Record<string, nu
 }
 
 let started = false;
-let ticking = false;
 
-async function tick(): Promise<void> {
-  if (ticking) return;
-  ticking = true;
-  try {
-    await runLaunchExecutorOnce();
-    await runOutboxOnce();
-    await finalizeLaunchMessages();
-  } catch (err) {
-    logger.error({ err: (err as Error)?.message }, "WhatsApp: falha no ciclo do executor");
-  } finally {
-    ticking = false;
+/**
+ * Prazo de cada passo. Lançamento passa do aluguel da fila de grupos (5 min) e a fila passa do LEASE_MS:
+ * ciclo novo não pega linha ainda alugada pelo pendurado.
+ */
+export const STEP_MAX_RUN_MS = { launch: 6 * 60_000, outbox: 3 * 60_000, finalize: 3 * 60_000 } as const;
+// Janela do alerta "sem ciclo": cada passo pode esperar os outros dois até o prazo (6 + 3 + 3 min).
+const ALERT_INTERVAL_MS = 5 * 60_000;
+
+export interface ExecutorSteps {
+  launch: () => Promise<unknown>;
+  outbox: () => Promise<unknown>;
+  finalize: () => Promise<unknown>;
+}
+const defaultSteps: ExecutorSteps = {
+  launch: () => runLaunchExecutorOnce(),
+  outbox: () => runOutboxOnce(),
+  finalize: () => finalizeLaunchMessages(),
+};
+const STEPS = [["whatsapp-launch", "launch"], ["whatsapp-outbox", "outbox"], ["whatsapp-finalize", "finalize"]] as const;
+
+export function registerExecutorSchedulers(): void {
+  for (const [name, key] of STEPS) {
+    registerScheduler(name, { intervalMs: ALERT_INTERVAL_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: STEP_MAX_RUN_MS[key] });
+  }
+}
+
+const logged = new WeakSet<object>();
+
+/**
+ * Um ciclo: os três passos em ordem, cada um com trava e prazo próprios (runTick).
+ * Passo que estourou o prazo ou deu erro não segura o seguinte.
+ */
+export async function runExecutorTick(steps: ExecutorSteps = defaultSteps): Promise<void> {
+  for (const [name, key] of STEPS) {
+    const r = await runTick(name, steps[key], { maxRunMs: STEP_MAX_RUN_MS[key] });
+    // Quem entrou no ciclo já em andamento recebe o mesmo resultado: loga uma vez só
+    if (!r.ok && !logged.has(r)) {
+      logged.add(r);
+      logger.error({ passo: name, err: r.error }, "WhatsApp: falha no ciclo do executor");
+    }
   }
 }
 
@@ -261,10 +290,11 @@ export function startWhatsAppExecutor(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.WHATSAPP_EXECUTOR_DISABLED === "1") return;
   started = true;
+  registerExecutorSchedulers();
   const first = trackTimer(
     setTimeout(() => {
-      void tick();
-      const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
+      void runExecutorTick();
+      const iv = trackTimer(setInterval(() => void runExecutorTick(), TICK_MS));
       iv.unref?.();
     }, FIRST_TICK_MS),
   );

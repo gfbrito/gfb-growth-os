@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
+import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { redactToken } from "../traffic/traffic.graph.js";
 import { friendlyMetaError, isPermanentMetaError, isTooOldForMeta, nextRetryDelayMs, META_BATCH_SIZE, META_MAX_ATTEMPTS, MSG_PRAZO, type MetaCallError } from "../traffic/traffic.leadsMeta.js";
 import { postCapiEvents } from "./capi.client.js";
@@ -151,7 +152,7 @@ async function reflectOnSource(rows: Array<{ source: string; sourceId: string }>
 // ---------------------------------------------------------------------------
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 25_000;
-const LEASE_MS = 10 * 60_000;
+export const LEASE_MS = 10 * 60_000;
 const MAX_ROWS_PER_RUN = 500;
 /** Linhas finalizadas (enviadas ou erro final) somem depois disso: o payload tem IP/UA (LGPD). */
 const RETENTION_MS = 30 * 24 * 3600_000;
@@ -296,21 +297,37 @@ export function kickCapiSender(clientId: string): void {
 }
 
 let started = false;
-let ticking = false;
 
-async function tick(): Promise<void> {
-  if (ticking) return;
-  ticking = true;
-  try {
-    const clients = await prisma.capiOutbox.findMany({ where: dueWhere(new Date()), select: { clientId: true }, distinct: ["clientId"], take: 200 });
-    for (const c of clients) await runClient(c.clientId);
-    await prisma.capiOutbox.deleteMany({
-      where: { createdAt: { lt: new Date(Date.now() - RETENTION_MS) }, OR: [{ status: "SENT" }, { status: "ERROR", nextAt: null }] },
-    });
-  } catch (err) {
-    logger.error({ err: redactToken(String((err as Error)?.message || err)) }, "CAPI: falha no ciclo");
-  } finally {
-    ticking = false;
+/** Prazo do ciclo. Passa do LEASE_MS: ciclo novo não pega linha ainda alugada pelo pendurado. */
+export const CAPI_TICK_MAX_RUN_MS = 15 * 60_000;
+
+async function capiCycle(): Promise<void> {
+  const clients = await prisma.capiOutbox.findMany({ where: dueWhere(new Date()), select: { clientId: true }, distinct: ["clientId"], take: 200 });
+  for (const c of clients) await runClient(c.clientId);
+  await prisma.capiOutbox.deleteMany({
+    where: { createdAt: { lt: new Date(Date.now() - RETENTION_MS) }, OR: [{ status: "SENT" }, { status: "ERROR", nextAt: null }] },
+  });
+}
+
+export function registerCapiScheduler(): void {
+  registerScheduler("capi-outbox", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: CAPI_TICK_MAX_RUN_MS });
+}
+
+const logged = new WeakSet<object>();
+
+/** Um ciclo da fila por runTick("capi-outbox"): trava, prazo e sinal de vida. */
+export async function runCapiTick(cycle: () => Promise<void> = capiCycle): Promise<void> {
+  const r = await runTick("capi-outbox", async () => {
+    try {
+      await cycle();
+    } catch (err) {
+      // O texto vai para o heartbeat (/health/ready): sem token
+      throw new Error(redactToken(String((err as Error)?.message || err)));
+    }
+  }, { maxRunMs: CAPI_TICK_MAX_RUN_MS });
+  if (!r.ok && !logged.has(r)) {
+    logged.add(r);
+    logger.error({ err: r.error }, "CAPI: falha no ciclo");
   }
 }
 
@@ -319,9 +336,10 @@ export function startCapiOutboxSender(): void {
   if (started) return;
   if (process.env.NODE_ENV === "test" || process.env.CAPI_OUTBOX_DISABLED === "1") return;
   started = true;
+  registerCapiScheduler();
   const first = trackTimer(setTimeout(() => {
-    void tick();
-    const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
+    void runCapiTick();
+    const iv = trackTimer(setInterval(() => void runCapiTick(), TICK_MS));
     iv.unref?.();
   }, FIRST_TICK_MS));
   first.unref?.();
