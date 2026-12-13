@@ -84,6 +84,18 @@ export function scanFile(file: string, text: string): Violation[] {
   return found;
 }
 
+/** Toda chamada de sendEvoGoText abre com o tipo escrito como texto literal (L791). */
+const KIND_CALL = /(?<!function\s+)\bsendEvoGoText\s*\(\s*(?!\s|["'](?:lead|report|test|ops)["']\s*,)/g;
+
+export function scanKinds(file: string, text: string): Violation[] {
+  const clean = stripComments(text);
+  return [...clean.matchAll(KIND_CALL)].map((m) => ({
+    file,
+    line: clean.slice(0, m.index).split("\n").length,
+    rule: "sendEvoGoText sem tipo",
+  }));
+}
+
 const explain = (v: Violation) =>
   `${v.file}:${v.line}: envio fora da lista (${v.rule}). Passe pelo freio (sendGate) ou peça ao coordenador para incluir o arquivo na lista.`;
 
@@ -105,6 +117,12 @@ test("nenhum envio de WhatsApp fora da lista fechada", () => {
   assert.deepEqual(bad.map(explain), []);
 });
 
+test("toda chamada de sendEvoGoText passa o tipo", () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const bad = listSources(src).flatMap((f) => scanKinds(relative(src, f).split(sep).join("/"), readFileSync(f, "utf8")));
+  assert.deepEqual(bad.map((v) => `${v.file}:${v.line}: ${v.rule}. Primeiro argumento: "lead", "report", "test" ou "ops".`), []);
+});
+
 test("a lista fechada ainda bate com o código", () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   for (const f of EVOGO_CALLERS) {
@@ -119,6 +137,19 @@ const rulesOf = (file: string, text: string) => scanFile(file, text).map((v) => 
 test("reprova chamada nova de sendEvoGoText", () => {
   assert.deepEqual(rulesOf(OUTSIDE, "await sendEvoGoText(w, n, t);"), ["sendEvoGoText"]);
   assert.deepEqual(rulesOf("modules/ops/alertOps.ts", "await sendEvoGoText(w, n, t);"), []);
+});
+
+test("reprova sendEvoGoText sem tipo literal", () => {
+  const kinds = (t: string) => scanKinds(OUTSIDE, t).map((v) => v.line);
+  assert.deepEqual(kinds("await sendEvoGoText(w, n, t);"), [1]);
+  assert.deepEqual(kinds("await sendEvoGoText(kind, w, n, t);"), [1]);
+  assert.deepEqual(kinds('await sendEvoGoText("outro", w, n, t);'), [1]);
+  assert.deepEqual(kinds('await sendEvoGoText("lead"+x, w, n, t);'), [1]);
+  assert.deepEqual(kinds('\nawait sendEvoGoText(\n  w, n, t);'), [2]);
+  for (const k of ["lead", "report", "test", "ops"]) assert.deepEqual(kinds(`await sendEvoGoText("${k}", w, n, t);`), []);
+  assert.deepEqual(kinds("await sendEvoGoText(\n  'ops', w, n, t);"), []);
+  assert.deepEqual(kinds("export async function sendEvoGoText(kind: K, w: W) {}"), []);
+  assert.deepEqual(kinds("// sendEvoGoText(w, n, t)"), []);
 });
 
 test("reprova fetch com /send/", () => {

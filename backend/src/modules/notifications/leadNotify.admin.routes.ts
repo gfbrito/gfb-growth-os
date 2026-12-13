@@ -12,7 +12,7 @@ import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { requireRole } from "../../middlewares/scope.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import {
-  DEFAULT_CHANNELS, LEAD_SELECT, SMTP_KEY, WA_KEY,
+  DEFAULT_CHANNELS, HeldError, LEAD_SELECT, SMTP_KEY, WA_KEY,
   buildWhatsappText, evoGoStatus, formQuestionKeys, mailFrom, formQuestions, getMailer, loadOrgChannels, normalizePhone,
   parseChannels, parseFieldCfg, parseSmtpSettings, parseWhatsappSettings, sendEvoGoText, sendLeadNotification, smtpReady,
   splitList, whatsappReady, type LeadForNotify,
@@ -98,9 +98,10 @@ router.post(`${BASE}/settings/whatsapp/test`, testLimiter, async (req: Request, 
   const number = normalizePhone(req.body?.number);
   if (!number) return res.json({ status, sent: false });
   try {
-    await sendEvoGoText(w, number, "✅ Teste do aviso de novo lead — GFB Growth OS");
+    await sendEvoGoText("test", w, number, "✅ Teste do aviso de novo lead — GFB Growth OS");
     res.json({ status, sent: true });
   } catch (err) {
+    if (err instanceof HeldError) return res.status(409).json({ error: "Envios pausados pelo freio. Nada foi enviado." });
     res.json({ status, sent: false, error: (err as Error)?.message });
   }
 });

@@ -27,6 +27,7 @@ export type FlagName = keyof typeof FLAGS;
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
   APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",
+  DIRECT_SEND_BRAKE_ENABLED: "\"1\" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste); lido em notifications/leadNotify.ts.",
   HEALTH_TOKEN: "Opcional; lido na hora em /health/ready.",
   LEAD_NOTIFY_KICK: "\"1\" manda o aviso de lead logo depois da busca de leads, sem esperar o ciclo de 1 min.",
   LEAD_NOTIFY_TEXT_SEM_EMOJI: "Formato do aviso de lead; \"0\" volta o texto com emoji.",

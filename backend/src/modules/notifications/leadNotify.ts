@@ -30,6 +30,8 @@ import { isShuttingDown, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
 import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
+import { sendAllowed, switchHoldText, type SwitchDb } from "../channels/sendAllowed.js";
+import { flag } from "../../config/flags.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
@@ -328,9 +330,49 @@ export const waPace = createPacer(WA_GAP_MS);
 // Canais
 // ---------------------------------------------------------------------------
 
-/** POST {url}/send/text na EvoGo; lança com a resposta resumida se falhar. */
-export async function sendEvoGoText(w: WhatsappSettings, number: string, text: string): Promise<void> {
-  const r = await fetch(`${w.url}/send/text`, {
+/** Quem manda o envio direto; obrigatório em toda chamada (sendInventory.test.ts confere). */
+export type DirectSendKind = "lead" | "report" | "test" | "ops";
+
+/** Envio segurado pelo freio: nada saiu. Não é sucesso nem falha. */
+export class HeldError extends Error {
+  constructor(readonly kind: DirectSendKind, readonly why: string) {
+    super(`segurado pelo freio: ${why}`);
+    this.name = "HeldError";
+  }
+}
+
+/** "1" liga o freio nos envios diretos à EvoGo (WHATSAPP_SENDS_DISABLED e sendAllowed). */
+export function directSendBrakeEnabled(): boolean {
+  return process.env.DIRECT_SEND_BRAKE_ENABLED === "1";
+}
+
+export interface DirectSendOpts {
+  clientId?: string;
+  fetch?: typeof fetch;
+  allowed?: typeof sendAllowed;
+}
+
+/** Motivo para segurar, ou null para enviar. Erro ao ler as chaves segura (falha fechada). */
+async function directSendHold(opts: DirectSendOpts): Promise<string | null> {
+  if (flag("WHATSAPP_SENDS_DISABLED")) return "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)";
+  // Sem cliente (ops, test) vale só sends.all.
+  const db: SwitchDb = opts.clientId ? prisma : { appSetting: prisma.appSetting, client: { findUnique: async () => null } };
+  try {
+    const v = await (opts.allowed ?? sendAllowed)({ channel: "whatsapp", clientId: opts.clientId ?? "" }, db);
+    return v.ok ? null : switchHoldText(v.motivo);
+  } catch (err) {
+    logger.error({ clientId: opts.clientId, err: (err as Error)?.message }, "Freio do envio direto: falha ao ler as chaves");
+    return "não deu para ler as chaves de envio";
+  }
+}
+
+/** POST {url}/send/text na EvoGo; lança com a resposta resumida se falhar, ou HeldError se o freio segurar. */
+export async function sendEvoGoText(kind: DirectSendKind, w: WhatsappSettings, number: string, text: string, opts: DirectSendOpts = {}): Promise<void> {
+  if (directSendBrakeEnabled()) {
+    const why = await directSendHold(opts);
+    if (why) throw new HeldError(kind, why);
+  }
+  const r = await (opts.fetch ?? fetch)(`${w.url}/send/text`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: w.token },
     body: JSON.stringify({ number, text }),
@@ -384,7 +426,8 @@ export interface ClientCfg {
 
 export interface NotifyResult {
   app: boolean;
-  whatsapp: { sent: number; failed: number; skipped: string | null; error?: string };
+  /** held: números segurados pelo freio (HeldError); não é envio nem falha. */
+  whatsapp: { sent: number; failed: number; held?: number; skipped: string | null; error?: string };
   email: { sent: number; failed: number; skipped: string | null; error?: string };
 }
 
@@ -438,9 +481,14 @@ export async function sendLeadNotification(
     for (const p of phones) {
       try {
         await (opts.pace ?? waPace)();
-        await sendEvoGoText(org.whatsapp, p, text);
+        await sendEvoGoText("lead", org.whatsapp, p, text, { clientId: client.id });
         res.whatsapp.sent++;
       } catch (err) {
+        if (err instanceof HeldError) {
+          res.whatsapp.held = (res.whatsapp.held ?? 0) + 1;
+          logger.warn({ clientId: client.id, why: err.why }, "Aviso de lead: WhatsApp segurado pelo freio");
+          continue;
+        }
         res.whatsapp.failed++;
         res.whatsapp.error = (err as Error)?.message;
         logger.error({ clientId: client.id, err: res.whatsapp.error }, "Aviso de lead: falha no WhatsApp");

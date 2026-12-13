@@ -78,3 +78,37 @@ test("tarefa agendada não roda em teste nem com REPORTS_SEND_DISABLED=1", async
   await S.runMonthlyReports(new Date(), { build: async () => { built++; return fixtureData(); } });
   assert.equal(built, 0);
 });
+
+// sendReport com Prisma remendado (sem banco) e WhatsApp falso
+const { prisma } = await import("../../services/prisma.js");
+const { HeldError } = await import("../notifications/leadNotify.js");
+
+async function sendWith(sendWhatsapp: (orgId: string, n: string, t: string) => Promise<void>) {
+  const db = prisma as unknown as Record<string, Record<string, unknown>>;
+  const patch: Array<[string, string, unknown]> = [
+    ["client", "findUnique", async () => ({ id: "c1", organizationId: "org1", name: "Cliente", tradeName: null })],
+    ["clientReportConfig", "findUnique", async () => ({ secoesVisiveis: [], layout: null, envio: { ativo: true, canais: ["whatsapp"], whatsapp: ["5564999998888"], emails: [] }, ultimoEnvioMes: null })],
+    ["clientReportLink", "create", async () => ({ id: "l1" })],
+    ["clientReportLink", "update", async () => ({ id: "l1" })],
+  ];
+  const saved = patch.map(([m, f]) => db[m][f]);
+  for (const [m, f, v] of patch) db[m][f] = v;
+  try {
+    return await S.sendReport("c1", "2026-11", { origem: "manual" }, { build: async () => fixtureData(), sendWhatsapp, sendEmail: async () => undefined });
+  } finally {
+    patch.forEach(([m, f], i) => (db[m][f] = saved[i]));
+  }
+}
+
+test("envio do relatório: WhatsApp segurado pelo freio vira erro e não conta como enviado", async () => {
+  const r = await sendWith(async () => { throw new HeldError("report", "envios desligados pela chave geral"); });
+  assert.deepEqual(r.enviados, []);
+  assert.deepEqual(r.erros, ["WhatsApp 5564999998888: segurado pelo freio"]);
+});
+
+test("envio do relatório sem freio: igual a hoje", async () => {
+  const ok = await sendWith(async () => undefined);
+  assert.deepEqual(ok, { enviados: ["whatsapp:5564999998888"], erros: [] });
+  const fail = await sendWith(async () => { throw new Error("EvoGo 500: x"); });
+  assert.deepEqual(fail, { enviados: [], erros: ["WhatsApp 5564999998888: EvoGo 500: x"] });
+});

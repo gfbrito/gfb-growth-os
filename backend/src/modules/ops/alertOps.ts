@@ -11,7 +11,7 @@
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { pushTokenInvalid } from "../push/push.events.js";
-import { getMailer, loadOrgChannels, mailFrom, normalizePhone, sendEvoGoText, smtpReady, splitList, waPace, whatsappReady } from "../notifications/leadNotify.js";
+import { HeldError, getMailer, loadOrgChannels, mailFrom, normalizePhone, sendEvoGoText, smtpReady, splitList, waPace, whatsappReady } from "../notifications/leadNotify.js";
 
 export const ALERT_DEDUP_MS = 6 * 3600_000;
 
@@ -84,10 +84,12 @@ export async function sendOpsMessage(subject: string, text: string, html?: strin
         for (const p of t.phones) {
           try {
             await waPace();
-            await sendEvoGoText(ch.whatsapp, p, `⚠️ ${subject}\n\n${text}`.slice(0, 3500));
+            await sendEvoGoText("ops", ch.whatsapp, p, `⚠️ ${subject}\n\n${text}`.slice(0, 3500));
             sent++;
           } catch (err) {
-            errors.push(`WhatsApp: ${(err as Error)?.message}`);
+            // Segurado pelo freio: só log, sem nova tentativa.
+            if (err instanceof HeldError) logger.warn({ why: err.why }, "Alerta ao operador: WhatsApp segurado pelo freio");
+            else errors.push(`WhatsApp: ${(err as Error)?.message}`);
           }
         }
       }

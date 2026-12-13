@@ -18,7 +18,7 @@
  */
 import { prisma } from "../../services/prisma.js";
 import { logger } from "../../utils/logger.js";
-import { getMailer, loadOrgChannels, mailFrom, sendEvoGoText, smtpReady, waPace, whatsappReady } from "../notifications/leadNotify.js";
+import { HeldError, getMailer, loadOrgChannels, mailFrom, sendEvoGoText, smtpReady, waPace, whatsappReady } from "../notifications/leadNotify.js";
 import { addMonitorTask } from "../ops/monitor.js";
 import { alertOps } from "../ops/alertOps.js";
 import { pushReportReady } from "../push/push.events.js";
@@ -201,11 +201,12 @@ export async function sendReport(
         if (deps.sendWhatsapp) await deps.sendWhatsapp(client.organizationId, n, msg.texto);
         else if (!testMode && ch) {
           await waPace();
-          await sendEvoGoText(ch.whatsapp, n, msg.texto);
+          await sendEvoGoText("report", ch.whatsapp, n, msg.texto, { clientId });
         }
         enviados.push(`whatsapp:${n}`);
       } catch (err) {
-        erros.push(`WhatsApp ${n}: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
+        if (err instanceof HeldError) erros.push(`WhatsApp ${n}: segurado pelo freio`);
+        else erros.push(`WhatsApp ${n}: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
       }
     }
   }
