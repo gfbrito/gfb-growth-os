@@ -1,0 +1,46 @@
+/**
+ * Porta de canal local, com a assinatura da 3.04 (windowFor(contato, conta, agora)).
+ * Na IG.3c troca pelo tipo de modules/channels/policy.ts (validateFlow, triggerTypes e
+ * variables entram lá).
+ */
+
+export interface ContaCanal {
+  id: string;
+  provider: string;
+  scope: string;
+}
+
+export interface ContatoCanal {
+  id: string;
+  /** Última mensagem ou comentário da pessoa. */
+  ultimaMensagemEm: Date | null;
+  /** Pessoa pediu para sair. */
+  saiu: boolean;
+  etiquetas: string[];
+  campos: Record<string, string>;
+}
+
+export interface JanelaCanal {
+  aberta: boolean;
+  fechaEm: Date | null;
+  motivo: string | null;
+}
+
+export interface PoliticaCanal {
+  channel: string;
+  windowFor(contato: ContatoCanal, conta: ContaCanal, agora: Date): JanelaCanal;
+}
+
+export const MOTIVO_JANELA = "janela de 24 h";
+const JANELA_MS = 24 * 60 * 60 * 1000;
+
+/** Instagram: só manda Direct até 24 h depois da última mensagem da pessoa. */
+export const politicaInstagramSimulada: PoliticaCanal = {
+  channel: "instagram",
+  windowFor(contato, _conta, agora) {
+    if (!contato.ultimaMensagemEm) return { aberta: false, fechaEm: null, motivo: MOTIVO_JANELA };
+    const fechaEm = new Date(contato.ultimaMensagemEm.getTime() + JANELA_MS);
+    const aberta = agora.getTime() < fechaEm.getTime();
+    return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };
+  },
+};

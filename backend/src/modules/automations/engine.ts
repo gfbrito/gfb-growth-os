@@ -1,0 +1,247 @@
+/**
+ * decideNext: lógica pura do motor. Sem banco, sem relógio próprio (o tempo vem em `agora`),
+ * sem import de canal. O executor (IG.3b) carrega os dados, chama, grava o estado e aplica os efeitos.
+ */
+import { destino, validarGrafo, type Grafo, type No } from "./graph.js";
+import { casaPalavra, dadoValido, opcaoEscolhida, pediuSaida } from "./match.js";
+import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
+import { MAX_PASSAGENS, stepKey } from "./stepKey.js";
+
+export type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
+
+export const MOTIVO = {
+  semGatilho: "sem gatilho",
+  aguardando: "aguardando",
+  saida: "saída",
+  limite: `limite de ${MAX_PASSAGENS} passagens`,
+  humano: "passado para humano",
+  semSaida: "grafo sem saída",
+} as const;
+
+export type StatusExecucao = "nova" | "esperando" | "concluida" | "parada" | "humano";
+const TERMINAIS: ReadonlySet<StatusExecucao> = new Set(["concluida", "parada", "humano"]);
+
+/** Estado persistível da execução (só JSON: datas em ISO). */
+export interface Execucao {
+  clientId: string;
+  runId: string;
+  grafoId: string;
+  conta: ContaCanal;
+  status: StatusExecucao;
+  noAtual: string | null;
+  /** Visitas por nó; a visita é a `passagem` da chave. */
+  visitas: Record<string, number>;
+  esperandoDesde: string | null;
+  motivo: string | null;
+  /** Etiquetas e campos escritos nesta execução. */
+  etiquetas: string[];
+  campos: Record<string, string>;
+}
+
+export type Evento =
+  | { id: string; tipo: "comentario"; texto: string; em: Date }
+  | { id: string; tipo: "mensagem"; texto: string; em: Date }
+  | { id: string; tipo: "tempo"; em: Date };
+
+type Comum = { chave: string; nodeId: string; passagem: number };
+export type Efeito =
+  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[] })
+  | (Comum & { tipo: "etiqueta"; etiqueta: string; acao: "adicionar" | "remover" })
+  | (Comum & { tipo: "campo"; campo: string; valor: string })
+  | (Comum & { tipo: "humano"; nota: string })
+  | (Comum & { tipo: "iniciar_lead"; campos: Record<string, string> });
+
+export interface EntradaDecisao {
+  grafo: Grafo;
+  execucao: Execucao;
+  evento?: Evento;
+  contato: ContatoCanal;
+  politica: PoliticaCanal;
+  agora: Date;
+}
+
+export interface Decisao {
+  efeitos: Efeito[];
+  proximoEstado: Execucao;
+  /** Visita ao nó em que a execução parou (0 se não entrou em nenhum). */
+  passagem: number;
+}
+
+// Trava contra laço sem espera dentro de uma única chamada.
+const MAX_NOS_POR_CHAMADA = 50;
+
+export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo; conta: ContaCanal }): Execucao {
+  return {
+    clientId: p.clientId,
+    runId: p.runId,
+    grafoId: p.grafo.id,
+    conta: p.conta,
+    status: "nova",
+    noAtual: null,
+    visitas: {},
+    esperandoDesde: null,
+    motivo: null,
+    etiquetas: [],
+    campos: {},
+  };
+}
+
+export function decideNext(entrada: EntradaDecisao): Decisao {
+  const { grafo, evento, politica, agora } = entrada;
+  const erros = validarGrafo(grafo);
+  if (erros.length) throw new Error(`grafo inválido: ${erros.join("; ")}`);
+
+  const est = structuredClone(entrada.execucao);
+  const efeitos: Efeito[] = [];
+  const saida = (): Decisao => ({
+    efeitos,
+    proximoEstado: est,
+    passagem: est.noAtual ? (est.visitas[est.noAtual] ?? 0) : 0,
+  });
+
+  if (TERMINAIS.has(est.status)) return saida();
+
+  const textoDaPessoa = evento && evento.tipo !== "tempo" ? evento.texto : null;
+  // A mensagem que chega agora já abre a janela, mesmo que o contato ainda não tenha sido gravado.
+  const contato: ContatoCanal =
+    evento && evento.tipo !== "tempo" && (!entrada.contato.ultimaMensagemEm || entrada.contato.ultimaMensagemEm < evento.em)
+      ? { ...entrada.contato, ultimaMensagemEm: evento.em }
+      : entrada.contato;
+
+  if (contato.saiu || (textoDaPessoa !== null && pediuSaida(textoDaPessoa))) {
+    est.status = "parada";
+    est.motivo = MOTIVO.saida;
+    return saida();
+  }
+
+  let proximo: string | null;
+  if (est.status === "nova") {
+    if (evento?.tipo !== "comentario" || !casaPalavra(evento.texto, grafo.gatilho.palavras)) {
+      est.motivo = MOTIVO.semGatilho;
+      return saida();
+    }
+    proximo = grafo.inicio;
+  } else {
+    const no = acharNo(grafo, est.noAtual);
+    const rotulo = retomar(grafo, no, est, evento, agora);
+    if (rotulo === null) {
+      est.motivo = MOTIVO.aguardando;
+      return saida();
+    }
+    proximo = destino(grafo, no.id, rotulo);
+  }
+
+  for (let n = 0; ; n++) {
+    if (proximo === null || n >= MAX_NOS_POR_CHAMADA) {
+      est.status = "parada";
+      est.motivo = MOTIVO.semSaida;
+      return saida();
+    }
+    const no = acharNo(grafo, proximo);
+    const passagem = (est.visitas[no.id] ?? 0) + 1;
+    est.noAtual = no.id;
+    est.esperandoDesde = null;
+    est.motivo = null;
+    if (passagem > MAX_PASSAGENS) {
+      est.status = "parada";
+      est.motivo = MOTIVO.limite;
+      return saida();
+    }
+    est.visitas[no.id] = passagem;
+    const comum = { chave: stepKey({ clientId: est.clientId, runId: est.runId, nodeId: no.id, passagem }), nodeId: no.id, passagem };
+
+    if (no.sideEffect === "envio") {
+      const janela = politica.windowFor(contato, est.conta, agora);
+      if (!janela.aberta) {
+        est.status = "parada";
+        est.motivo = janela.motivo ?? "janela fechada";
+        return saida();
+      }
+    }
+
+    switch (no.tipo) {
+      case "mensagem":
+        efeitos.push({ ...comum, tipo: "enviar", texto: no.texto });
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "botoes":
+        efeitos.push({ ...comum, tipo: "enviar", texto: no.texto, opcoes: [...no.opcoes] });
+        return esperar(est, agora, saida);
+      case "pedir_dado":
+        efeitos.push({ ...comum, tipo: "enviar", texto: passagem > 1 ? (no.textoInvalido ?? no.texto) : no.texto });
+        return esperar(est, agora, saida);
+      case "espera":
+        return esperar(est, agora, saida);
+      case "condicao": {
+        const sim =
+          "etiqueta" in no.se
+            ? new Set([...contato.etiquetas, ...est.etiquetas]).has(no.se.etiqueta)
+            : Boolean(est.campos[no.se.campo] ?? contato.campos[no.se.campo]);
+        proximo = destino(grafo, no.id, sim ? "sim" : "nao");
+        continue;
+      }
+      case "etiqueta":
+        efeitos.push({ ...comum, tipo: "etiqueta", etiqueta: no.etiqueta, acao: no.acao });
+        est.etiquetas =
+          no.acao === "adicionar"
+            ? [...new Set([...est.etiquetas, no.etiqueta])]
+            : est.etiquetas.filter((e) => e !== no.etiqueta);
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "campo":
+        efeitos.push({ ...comum, tipo: "campo", campo: no.campo, valor: no.valor });
+        est.campos[no.campo] = no.valor;
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "humano":
+        efeitos.push({ ...comum, tipo: "humano", nota: no.nota });
+        est.status = "humano";
+        est.motivo = MOTIVO.humano;
+        return saida();
+      case "iniciar_lead":
+        efeitos.push({ ...comum, tipo: "iniciar_lead", campos: { ...contato.campos, ...est.campos } });
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "fim":
+        est.status = "concluida";
+        return saida();
+    }
+  }
+}
+
+function esperar(est: Execucao, agora: Date, saida: () => Decisao): Decisao {
+  est.status = "esperando";
+  est.esperandoDesde = agora.toISOString();
+  return saida();
+}
+
+function acharNo(grafo: Grafo, id: string | null): No {
+  const no = grafo.nos.find((n) => n.id === id);
+  if (!no) throw new Error(`nó ${String(id)} não existe no grafo ${grafo.id}`);
+  return no;
+}
+
+/** Rótulo da aresta para sair do nó em espera, ou null para continuar esperando. */
+function retomar(grafo: Grafo, no: No, est: Execucao, evento: Evento | undefined, agora: Date): string | null {
+  switch (no.tipo) {
+    case "espera": {
+      const desde = Date.parse(est.esperandoDesde ?? "");
+      if (Number.isNaN(desde)) throw new Error(`execução ${est.runId} esperando sem data`);
+      return agora.getTime() >= desde + no.horas * 3_600_000 ? "proximo" : null;
+    }
+    case "botoes":
+      if (evento?.tipo !== "mensagem") return null;
+      // Fora das opções: sai por "outro" se o grafo tiver; senão segue esperando.
+      return opcaoEscolhida(evento.texto, no.opcoes) ?? (destino(grafo, no.id, "outro") ? "outro" : null);
+    case "pedir_dado": {
+      if (evento?.tipo !== "mensagem") return null;
+      const valor = evento.texto.trim();
+      if (!dadoValido(no.dado, valor)) return "invalido";
+      est.campos[no.campo] = valor;
+      return "valido";
+    }
+    default:
+      throw new Error(`execução ${est.runId} esperando em nó que não espera: ${no.id}`);
+  }
+}
+

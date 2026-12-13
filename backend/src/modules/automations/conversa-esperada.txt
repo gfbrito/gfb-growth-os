@@ -1,0 +1,46 @@
+Simulação do motor do Instagram. Nada foi enviado de verdade. Horários em UTC.
+
+== Comentário com a palavra QUERO ==
+[13/12 10:00] Pessoa comentou no post: "QUERO o guia!"
+[13/12 10:00] Robô (Direct): "Oi! Vi seu comentário. O guia está aqui: https://exemplo.com/guia"
+[13/12 10:00] Automação terminou.
+Resumo: 1 mensagem enviada.
+
+== O mesmo comentário chega 2 vezes ==
+[13/12 10:00] Pessoa comentou no post: "QUERO o guia!"
+[13/12 10:00] Robô (Direct): "Oi! Vi seu comentário. O guia está aqui: https://exemplo.com/guia"
+[13/12 10:00] Automação terminou.
+[13/12 10:00] Evento repetido (ig-comment-1): ignorado.
+Resumo: 1 mensagem enviada.
+
+== Pessoa respondeu SAIR ==
+[13/12 10:00] Pessoa comentou no post: "QUERO o guia!"
+[13/12 10:00] Robô (Direct): "Oi! Vi seu comentário. O guia está aqui: https://exemplo.com/guia"
+[13/12 10:00] Robô espera 25 h antes do próximo passo.
+[13/12 10:05] Pessoa respondeu no Direct: "SAIR"
+[13/12 10:05] Robô não enviou nada. Motivo: saída.
+[14/12 09:00] Pessoa comentou no post: "quero"
+[14/12 09:00] Robô não enviou nada. Motivo: saída.
+Resumo: 1 mensagem enviada.
+
+== Última mensagem da pessoa há 25 h ==
+[13/12 10:00] Pessoa comentou no post: "QUERO o guia!"
+[13/12 10:00] Robô (Direct): "Oi! Vi seu comentário. O guia está aqui: https://exemplo.com/guia"
+[13/12 10:00] Robô espera 25 h antes do próximo passo.
+[14/12 11:00] Relógio: conferindo se a espera acabou.
+[14/12 11:00] Robô não enviou nada. Motivo: janela de 24 h.
+Resumo: 1 mensagem enviada.
+
+== Pedir e-mail, inválido, pedir de novo ==
+[13/12 10:00] Pessoa comentou no post: "QUERO o guia!"
+[13/12 10:00] Robô (Direct): "Oi! Me manda seu e-mail que eu envio as aulas."
+[13/12 10:02] Pessoa respondeu no Direct: "joao@"
+[13/12 10:02] Robô (Direct): "Esse e-mail parece incompleto. Pode mandar de novo?"
+[13/12 10:02] Executor repetiu o último passo (caiu antes de gravar).
+[13/12 10:02] Passo já feito (mesma chave): nada repetido.
+[13/12 10:03] Pessoa respondeu no Direct: "joao@exemplo.com"
+[13/12 10:03] Robô pôs a etiqueta "quer-aulas".
+[13/12 10:03] Robô criou o lead no CRM (email: joao@exemplo.com).
+[13/12 10:03] Robô (Direct): "Pronto, anotei. As aulas chegam no seu e-mail."
+[13/12 10:03] Automação terminou.
+Resumo: 3 mensagens enviadas, 1 repetição barrada pela chave do passo.
