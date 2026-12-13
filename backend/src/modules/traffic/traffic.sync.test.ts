@@ -415,6 +415,28 @@ test("outras tabelas continuam atualizando synced_at no conflito", async () => {
   assert.ok((await sqlDoUpsert("ads_ads")).includes(`"synced_at" = EXCLUDED."synced_at"`));
 });
 
+// Exclusão LGPD: a passada diária não regrava o lead anonimizado (0.1c).
+test("ads_leads: o conflito pula a linha anonimizada pela exclusão LGPD", async () => {
+  const sql = await sqlDoUpsert("ads_leads");
+  const upd = sql.indexOf("UPDATE SET");
+  assert.ok(upd > 0, sql);
+  assert.ok(sql.trimEnd().endsWith(`WHERE "ads_leads"."name" IS DISTINCT FROM '[removido]'`), sql);
+  assert.ok(sql.indexOf("WHERE", upd) > upd, sql);
+});
+
+test("a marca do WHERE é o mesmo nome que a exclusão LGPD grava", async () => {
+  const { ERASED_NAME } = await import("../crm/privacy.service.js");
+  assert.equal(ERASED_NAME, "[removido]");
+  assert.ok((await sqlDoUpsert("ads_leads")).includes(`IS DISTINCT FROM '${ERASED_NAME}'`));
+});
+
+test("outras tabelas seguem sem WHERE no conflito", async () => {
+  for (const t of ["ads_ads", "ads_campaigns", "ads_creatives"]) {
+    const sql = await sqlDoUpsert(t);
+    assert.ok(!sql.slice(sql.indexOf("ON CONFLICT")).includes("WHERE"), `${t}: ${sql}`);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // upsertLeadRows + kick do aviso depois da busca (V2a/a)
 // ---------------------------------------------------------------------------

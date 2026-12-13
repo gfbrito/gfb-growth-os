@@ -11,6 +11,7 @@ import { adsGet, adsGetAll, adsInsightsAsync, pageGetAll, listManagedPages, last
 import { downloadThumb, thumbExists } from "./traffic.media.js";
 import { pushSyncError } from "../push/push.events.js";
 import { kickLeadNotify } from "../notifications/leadNotify.js";
+import { ERASED_NAME } from "../crm/privacy.service.js";
 
 export type AdsJob = "estrutura" | "insights" | "criativos" | "conta" | "leads" | "backfill";
 
@@ -421,14 +422,18 @@ export interface Col {
 }
 // Colunas que o conflito não reescreve, por tabela. ads_leads.synced_at guarda a primeira chegada do lead.
 const NO_UPDATE_BY_TABLE: Record<string, string[]> = { ads_leads: ["synced_at"] };
+// Condição do UPDATE no conflito, por tabela. ads_leads: o lead anonimizado pela exclusão LGPD não volta.
+const sqlText = (v: string) => `'${v.replace(/'/g, "''")}'`;
+const UPDATE_WHERE_BY_TABLE: Record<string, string> = { ads_leads: `"ads_leads"."name" IS DISTINCT FROM ${sqlText(ERASED_NAME)}` };
 export async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], conflict: string[], noUpdate: string[] = []) {
   if (!rows.length) return 0;
   noUpdate = [...noUpdate, ...(NO_UPDATE_BY_TABLE[table] ?? [])];
   const perRow = cols.length;
   const chunk = Math.max(1, Math.floor(20_000 / perRow));
   const colList = Prisma.raw(cols.map((c) => `"${c.name}"`).join(", "));
+  const where = UPDATE_WHERE_BY_TABLE[table];
   const upd = cols.filter((c) => !conflict.includes(c.name) && !noUpdate.includes(c.name)).map((c) => `"${c.name}" = EXCLUDED."${c.name}"`);
-  const onConflict = Prisma.raw(`ON CONFLICT (${conflict.map((c) => `"${c}"`).join(", ")}) DO ${upd.length ? `UPDATE SET ${upd.join(", ")}` : "NOTHING"}`);
+  const onConflict = Prisma.raw(`ON CONFLICT (${conflict.map((c) => `"${c}"`).join(", ")}) DO ${upd.length ? `UPDATE SET ${upd.join(", ")}${where ? ` WHERE ${where}` : ""}` : "NOTHING"}`);
   let n = 0;
   for (let i = 0; i < rows.length; i += chunk) {
     const part = rows.slice(i, i + chunk);

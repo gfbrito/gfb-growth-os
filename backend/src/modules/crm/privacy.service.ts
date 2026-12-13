@@ -16,6 +16,9 @@ import { contactKey, normalizePhoneE164, phoneVariants } from "../../utils/phone
 import { logger } from "../../utils/logger.js";
 import { getPrivacyHandlers, type ContactRef, type PrivacyHandler } from "../registry/index.js";
 
+// Nome gravado no lugar do titular excluído. A busca de leads (traffic.sync) não atualiza linha com esse nome.
+export const ERASED_NAME = "[removido]";
+
 type Tx = Prisma.TransactionClient;
 /** Costura para teste: as funções de LGPD recebem o cliente do banco (padrão: prisma). */
 type Db = typeof prisma;
@@ -151,11 +154,11 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
   c.auditLogs = (await tx.conversionAuditLog.updateMany({ where: { clientId, leadId: lead.id }, data: { leadName: "[removido]", metaResponse: undefined } })).count;
   c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: lead.id } })).count;
   c.notifications = (await tx.operationalNotification.updateMany({ where: { clientId, leadId: lead.id }, data: { leadId: null } })).count;
-  // Lead do formulário Meta ligado a este contato: anonimiza (a sincronização só cria leads novos)
+  // Lead do formulário Meta ligado a este contato: anonimiza; a busca de leads pula a linha anonimizada
   c.adsLeads = (
     await tx.adsLead.updateMany({
       where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" }), ...(k.phones.length ? [{ phone: { in: [...k.phones, ...k.phones.map((p) => p.replace(/^\+/, ""))] } }] : [])] },
-      data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
+      data: { name: ERASED_NAME, email: null, phone: null, fieldData: [], crmLeadId: null },
     })
   ).count;
   await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, { leadId: lead.id }));
@@ -241,7 +244,7 @@ async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Rec
   c.adsLeads = (
     await tx.adsLead.updateMany({
       where: { clientId, OR: byPhone("phone") },
-      data: { name: "[removido]", email: null, phone: null, fieldData: [], crmLeadId: null },
+      data: { name: ERASED_NAME, email: null, phone: null, fieldData: [], crmLeadId: null },
     })
   ).count;
   return c;
