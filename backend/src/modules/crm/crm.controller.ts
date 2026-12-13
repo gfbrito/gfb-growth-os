@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { validateAutomationPatch } from "./automationRule.validate.js";
 import { Prisma } from "@prisma/client";
 import { prisma, nowIso, genId, toJson } from "../../services/db.js";
 import type { MockCrmSettings } from "../../services/domainTypes.js";
@@ -550,7 +551,12 @@ export async function listAutomations(req: Request, res: Response): Promise<void
 export async function updateAutomation(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "configurar automações")) return;
   const id = String(req.params.id);
-  const { isActive, delayMinutes, templateMessage } = req.body;
+  const { isActive, templateMessage } = req.body;
+  const patch = validateAutomationPatch(req.body);
+  if ("erro" in patch) {
+    res.status(400).json({ error: `${patch.campo} inválido`, code: "INVALID_FIELD" });
+    return;
+  }
 
   const rule = await prisma.automationRule.findUnique({ where: { id } });
   if (!rule || outOfScope(req, rule.clientId)) {
@@ -560,7 +566,7 @@ export async function updateAutomation(req: Request, res: Response): Promise<voi
 
   const data: Prisma.AutomationRuleUpdateInput = {};
   if (isActive !== undefined) data.isActive = Boolean(isActive);
-  if (delayMinutes !== undefined) data.delayMinutes = Number(delayMinutes);
+  if (patch.delayMinutes !== undefined) data.delayMinutes = patch.delayMinutes;
   if (templateMessage !== undefined) data.templateMessage = String(templateMessage);
 
   const updated = Object.keys(data).length > 0 ? await prisma.automationRule.update({ where: { id }, data }) : rule;

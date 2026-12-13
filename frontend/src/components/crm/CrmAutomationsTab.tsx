@@ -1,4 +1,4 @@
-import { CheckCircle, Clock, Gift, Eye, Calendar, TrendingUp } from 'lucide-react';
+import { CheckCircle, Clock, Gift, Eye, Calendar } from 'lucide-react';
 import { activateOnKey } from '../ui/clickable';
 import { ATTENDANT_HINT } from '../../auth';
 import { getTriggerMeta, formatAutomationDate } from './automationFormat';
@@ -25,51 +25,6 @@ export function CrmAutomationsTab({ automations, clientName, isAttendant }: { au
           <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
             <CheckCircle size={12} /> Motor Anti-Ban Ativo
           </div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Total de Disparos
-          </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-cyan)', marginTop: '4px' }}>
-            {automationsList.reduce((acc, a) => acc + (a.sentCount || 0), 0).toLocaleString('pt-BR')}
-          </div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Mensagens enviadas via SendGate
-          </div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Recuperações Concluídas
-          </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '4px' }}>
-            {automationsList.reduce((acc, a) => acc + (a.convertedCount || 0), 0).toLocaleString('pt-BR')}
-          </div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Clientes recuperados após régua
-          </div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Taxa Média de Conversão
-          </div>
-          {(() => {
-            const totalSent = automationsList.reduce((acc, a) => acc + (a.sentCount || 0), 0);
-            const totalConv = automationsList.reduce((acc, a) => acc + (a.convertedCount || 0), 0);
-            const rate = totalSent > 0 ? ((totalConv / totalSent) * 100).toFixed(1) : '0.0';
-            return (
-              <>
-                <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#A78BFA', marginTop: '4px' }}>
-                  {rate}%
-                </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', marginTop: '4px' }}>
-                  +R$ {(totalConv * 997).toLocaleString('pt-BR')} recuperados
-                </div>
-              </>
-            );
-          })()}
         </div>
       </div>
 
@@ -167,8 +122,6 @@ export function CrmAutomationsTab({ automations, clientName, isAttendant }: { au
                 <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Gatilho</th>
                 <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Criação</th>
                 <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Delay</th>
-                <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Disparos / Conv.</th>
-                <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Taxa Conv.</th>
                 <th scope="col" style={{ padding: '12px 14px', fontWeight: 700 }}>Status</th>
                 <th scope="col" style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Ação</th>
               </tr>
@@ -177,7 +130,6 @@ export function CrmAutomationsTab({ automations, clientName, isAttendant }: { au
               {automationsList.map((auto) => {
                 const triggerMeta = getTriggerMeta(auto.triggerType);
                 const TriggerIcon = triggerMeta.icon;
-                const convRate = auto.sentCount > 0 ? ((auto.convertedCount / auto.sentCount) * 100).toFixed(1) : '0.0';
 
                 return (
                   <tr tabIndex={0} onKeyDown={activateOnKey}
@@ -216,6 +168,9 @@ export function CrmAutomationsTab({ automations, clientName, isAttendant }: { au
                           </div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', maxWidth: '340px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {auto.description || triggerMeta.desc}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--accent-amber)', fontWeight: 600 }}>
+                            Esta regra ainda não envia mensagens.
                           </div>
                         </div>
                       </div>
@@ -260,26 +215,6 @@ export function CrmAutomationsTab({ automations, clientName, isAttendant }: { au
                         <Clock size={11} />
                         {auto.delayMinutes === 0 ? 'Imediato' : `${auto.delayMinutes} min`}
                       </span>
-                    </td>
-
-                    {/* Sent / Converted */}
-                    <td style={{ padding: '14px 14px', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--white)' }}>
-                        {auto.sentCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>envios</span>
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--accent-green)', fontWeight: 600 }}>
-                        {auto.convertedCount} convertidos
-                      </div>
-                    </td>
-
-                    {/* Conversion Rate */}
-                    <td style={{ padding: '14px 14px', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <div style={{ fontWeight: 800, color: '#A78BFA', fontSize: '0.85rem' }}>
-                          {convRate}%
-                        </div>
-                        <TrendingUp size={12} color="#A78BFA" />
-                      </div>
                     </td>
 
                     {/* Status Toggle */}
