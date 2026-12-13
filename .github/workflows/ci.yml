@@ -1,4 +1,5 @@
-# CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos, npm audit (aviso).
+# CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos, npm audit (aviso),
+# pastas de migração (migracoes).
 # Só em PR: rastreio, check-lane e falha-antes (scripts/ci; leem o evento do PR, sem token nem API).
 # Roda em push de qualquer branch e em todo PR (repositório público, minutos não pesam).
 # Sem banco e sem rede externa no job backend: npm test roda só os testes puros (ver backend/package.json).
@@ -85,6 +86,17 @@ jobs:
       - run: npx prisma migrate deploy
       - name: Versão do Postgres
         run: psql -h localhost -U ci -d growthos_test -tAc 'SHOW server_version'
+      # Migrações aplicadas num banco de sombra x schema.prisma; o que está no SQL_MANUAL.md é descontado.
+      # Aviso até ficar verde em main (sem Postgres fora do CI para conferir antes).
+      - name: Migrações batem com o schema.prisma
+        continue-on-error: true
+        env:
+          SOMBRA: postgresql://ci:ci@localhost:5432/growthos_sombra_test
+        run: |
+          psql -h localhost -U ci -d growthos_test -c 'CREATE DATABASE growthos_sombra_test'
+          npx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "$SOMBRA" --script > "$RUNNER_TEMP/migrate-diff.sql"
+          node ../scripts/ci/migracoes.mjs filtrar-diff "$RUNNER_TEMP/migrate-diff.sql" ../docs/SQL_MANUAL.md
       - name: Testes de banco
         run: |
           inicio=$(date +%s)
@@ -153,6 +165,36 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
             detect --source /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+
+  # Pastas de migração (docs/MIGRACOES.md): data repetida e nome fora do padrão sempre; em PR também
+  # data menor ou igual à última da base e falta do id do título no nome da pasta nova.
+  # Em PR o script vem do commit-base quando existe lá, como nos jobs de PR abaixo.
+  migracoes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.base_ref }}
+      TITULO: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: github.event_name != 'pull_request'
+        run: node scripts/ci/migracoes.mjs backend/prisma/migrations
+      - if: github.event_name == 'pull_request'
+        run: |
+          git fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git worktree add -q --detach "$RUNNER_TEMP/base" "origin/$BASE"
+          s="$RUNNER_TEMP/base/scripts/ci/migracoes.mjs"; [ -f "$s" ] || s=scripts/ci/migracoes.mjs
+          ID=$(printf '%s' "$TITULO" | sed -n 's/^\[\([^] ]*\)\].*/\1/p')
+          if [ -n "$ID" ]; then
+            node "$s" backend/prisma/migrations --base "origin/$BASE" --id "$ID"
+          else
+            node "$s" backend/prisma/migrations --base "origin/$BASE"
+          fi
 
   # Jobs de PR: checkout do head do PR (não do merge) para o diff bater com o patch-id do coordenador.
   # O script vem do commit-base quando existe lá, para o PR não afrouxar a própria checagem.

@@ -219,6 +219,7 @@ envia `git archive HEAD:<pasta>` pela API do Easypanel (`uploadCodeArchive` + `d
 container novo com `/health` 200. O build da imagem do backend roda `npm test` (teste quebrado = deploy não sai).
 No start, o container aplica `prisma migrate deploy` e cria o admin inicial (`scripts/bootstrap.mjs`).
 Migration que falhou: restaurar o dump ou `npx prisma migrate resolve --rolled-back <nome>`.
+Como escrever migração: `docs/MIGRACOES.md`. Objetos que só existem em SQL e a versão do Postgres de produção: `docs/SQL_MANUAL.md`.
 
 Volume persistente: `/app/data/uploads` (uid 1001). O `docker-compose.yml` da raiz é só para desenvolvimento local.
 
@@ -227,7 +228,8 @@ Volume persistente: `/app/data/uploads` (uid 1001). O `docker-compose.yml` da ra
 `cd backend && npm test` roda os `src/**/*.test.ts` puros, sem banco e sem rede (fora ficam `*.db.test.ts` e `conversion.test.ts`; é o que o `Dockerfile` roda). `npm run test:db` roda esses dois grupos com `ALLOW_DB_TESTS=1`, em série, só no CI. A guarda `src/test/dbGuard.ts` recusa banco que não termine em `_test` ou host que não seja `localhost`, `127.0.0.1` ou `postgres`; com `ALLOW_DB_TESTS=1` e a guarda falhando, o teste fica vermelho, não pulado.
 Frontend: `cd frontend && npm test` (`src/**/*.test.ts`, remoção de tipos nativa do Node). Scripts: `node --test $(find scripts -name '*.test.mjs' | sort)` na raiz.
 CI (`.github/workflows/ci.yml`, Node 22, em push de qualquer branch e em todo PR): backend `npm ci`, `tsc` e `npm test` com `NODE_ENV=test`;
-backend-db: Postgres 16 do runner (mesma versão principal de produção), banco `growthos_test`, `prisma migrate deploy`, `SHOW server_version` e `npm run test:db`;
+backend-db: Postgres 16 do runner (mesma versão principal de produção), banco `growthos_test`, `prisma migrate deploy`, `SHOW server_version`, `prisma migrate diff` das migrações contra o `schema.prisma` num banco de sombra, descontado o `docs/SQL_MANUAL.md` (só aviso por enquanto), e `npm run test:db`;
+migracoes (`scripts/ci/migracoes.mjs`): pasta de migração com data repetida ou nome fora de `<AAAAMMDDHHMMSS>_<minúsculas>` reprova; em PR, pasta nova com data menor ou igual à última da base ou sem o id do título reprova. Regras de migração em `docs/MIGRACOES.md`;
 frontend `npm ci`, `npm run build`, `npm test` e `npm run lint` (os dois últimos sem travar, por enquanto);
 scripts: testes `scripts/**/*.test.mjs` e `shellcheck scripts/*.sh` (sem travar); gitleaks no histórico inteiro com `.gitleaks.toml`; audit: `npm audit --omit=dev --audit-level=high` no backend e no frontend, só como aviso (`continue-on-error`). `.github/dependabot.yml` abre PRs mensais e agrupados (limite 2) só de npm. Pre-commit opcional: `.pre-commit-config.yaml`.
 Só em PR (scripts em `scripts/ci/`, leem o evento do PR, sem token; rodam a versão do commit-base quando ela existe):

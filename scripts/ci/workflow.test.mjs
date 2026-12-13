@@ -109,3 +109,32 @@ test('dependabot.yml: só npm em backend e frontend, mensal, agrupado, limite 2'
     assert.match(b, /open-pull-requests-limit: 2\b/, 'limite de PRs abertos deve ser 2');
   }
 });
+
+test('job migracoes: sempre, histórico inteiro, base e id só em PR', () => {
+  const j = job('migracoes');
+  assert.doesNotMatch(j, /^ {4}if:/m, 'o job migracoes roda em push e em PR');
+  assert.match(j, /fetch-depth: 0/, 'falta fetch-depth: 0 no job migracoes');
+  assert.match(j, /node scripts\/ci\/migracoes\.mjs backend\/prisma\/migrations\n/, 'em push roda migracoes.mjs em backend/prisma/migrations');
+  assert.match(j, /s="\$RUNNER_TEMP\/base\/scripts\/ci\/migracoes\.mjs"; \[ -f "\$s" \] \|\| s=scripts\/ci\/migracoes\.mjs/, 'em PR o script vem da base');
+  assert.match(j, /node "\$s" backend\/prisma\/migrations --base/, 'em PR roda o script da base nas pastas do PR');
+  assert.match(j, /--base "origin\/\$BASE"/, 'em PR o job passa --base origin/<base>');
+  assert.match(j, /--id "\$ID"/, 'em PR o job passa o id do título');
+  assert.match(j, /TITULO: \$\{\{ github\.event\.pull_request\.title \}\}/, 'o título entra por env, não direto no script');
+  assert.doesNotMatch(j, /run:[^\n]*\$\{\{ github\.event\.pull_request\.title/, 'título no run abre injeção de comando');
+});
+
+test('job backend-db: migrate diff contra banco de sombra depois do migrate deploy, como aviso', () => {
+  const j = job('backend-db');
+  const deploy = j.indexOf('npx prisma migrate deploy');
+  const diff = j.indexOf('npx prisma migrate diff');
+  assert.ok(diff > deploy && deploy > -1, 'o migrate diff vem depois do migrate deploy');
+  const passo = j.slice(j.lastIndexOf('\n      - ', diff));
+  const fim = passo.indexOf('\n      - ', 1);
+  const p = fim > -1 ? passo.slice(0, fim) : passo;
+  assert.match(p, /continue-on-error: true/, 'o passo do migrate diff entra com continue-on-error');
+  assert.match(p, /CREATE DATABASE \w+_test/, 'falta criar o banco de sombra (nome _test)');
+  assert.match(p, /--from-migrations prisma\/migrations --to-schema-datamodel prisma\/schema\.prisma/, 'migrate diff das migrações para o schema');
+  assert.match(p, /--shadow-database-url "\$\w+"/, 'falta --shadow-database-url');
+  assert.match(p, /--script/, 'falta --script');
+  assert.match(p, /scripts\/ci\/migracoes\.mjs filtrar-diff \S+ \.\.\/docs\/SQL_MANUAL\.md/, 'a sobra passa pelo filtro do SQL_MANUAL.md');
+});
