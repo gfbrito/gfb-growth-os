@@ -20,12 +20,13 @@ const { buildReadyBody, makeShaReader, healthReady } = await import("./health.js
 
 const NOW = Date.parse("2026-12-13T12:00:00Z");
 
-function fakeDb(o: { oldest?: Date | null; sending?: number; failed?: number; down?: boolean; outboxError?: boolean } = {}): HealthDb {
+type Conta = { clientId: string; lastLeadsSyncAt: Date | null; createdAt: Date };
+function fakeDb(o: { oldest?: Date | null; sending?: number; failed?: number; down?: boolean; outboxError?: boolean; clientes?: Array<{ id: string; name: string }>; contas?: Conta[] } = {}): HealthDb {
   return {
     $queryRaw: async () => { if (o.down) throw new Error("conexão recusada"); return [1]; },
-    adsAccount: { aggregate: async () => ({ _max: { lastInsightsSyncAt: null, lastLeadsSyncAt: null } }) },
+    adsAccount: { aggregate: async () => ({ _max: { lastInsightsSyncAt: null, lastLeadsSyncAt: null } }), findMany: async () => (o.contas ?? []).map((c) => ({ adAccountId: "act_1", ...c })) },
     organicStore: { aggregate: async () => ({ _max: { lastSyncedAt: null, lastStoriesSyncAt: null } }) },
-    client: { count: async () => 0 },
+    client: { count: async () => 0, findMany: async () => (o.clientes ?? []).map((c) => ({ selectedAdAccountIds: ["act_1"], ...c })) },
     adsLead: { count: async () => 0 },
     whatsAppOutbox: {
       aggregate: async () => { if (o.outboxError) throw new Error("tabela sumiu"); return { _min: { nextAttemptAt: o.oldest ?? null } }; },
@@ -104,4 +105,28 @@ test("rota: sem HEALTH_TOKEN 404, token errado 401", async () => {
   } finally {
     if (old === undefined) delete process.env.HEALTH_TOKEN; else process.env.HEALTH_TOKEN = old;
   }
+});
+
+test("leadsPiorCliente: mostra o pior cliente e o status segue 200", async () => {
+  const velho = new Date(NOW - 60 * 60_000);
+  const db = fakeDb({
+    clientes: [{ id: "a", name: "A" }, { id: "b", name: "B" }],
+    contas: [
+      { clientId: "a", lastLeadsSyncAt: new Date(NOW - 2 * 60_000), createdAt: new Date(NOW - 99 * 86400_000) },
+      { clientId: "b", lastLeadsSyncAt: velho, createdAt: new Date(NOW - 99 * 86400_000) },
+    ],
+  });
+  const { status, body } = await buildReadyBody({ db, readSha: () => null, beats: [beat()], now: NOW });
+  assert.equal(status, 200);
+  const p = (body.sync as any).leadsPiorCliente;
+  assert.equal(p.clientId, "b");
+  assert.equal(p.ultimaBusca, velho.toISOString());
+  assert.ok(p.ciclosAtrasados >= 4);
+});
+
+test("leadsPiorCliente: null quando todos estão em dia", async () => {
+  const db = fakeDb({ clientes: [{ id: "a", name: "A" }], contas: [{ clientId: "a", lastLeadsSyncAt: new Date(NOW - 60_000), createdAt: new Date(NOW - 99 * 86400_000) }] });
+  const { status, body } = await buildReadyBody({ db, readSha: () => null, beats: [beat()], now: NOW });
+  assert.equal(status, 200);
+  assert.equal((body.sync as any).leadsPiorCliente, null);
 });

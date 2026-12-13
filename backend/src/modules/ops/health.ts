@@ -5,7 +5,7 @@
  * de Meta Ads e Instagram, tokens Meta inválidos e avisos de lead FAILED nas últimas 24 h.
  * Responde 503 se o banco falhar ou algum agendador estiver parado, preso ou falhando.
  * Também traz `fila.whatsapp` (idade da linha mais velha vencida em PENDING/RETRY, SENDING, FAILED 24 h),
- * `schedulers[].lastDurationMs` e `buildSha`. Esses números não mudam o 200/503.
+ * `sync.leadsPiorCliente` (cliente com a busca de leads mais atrasada, 0.19c), `schedulers[].lastDurationMs` e `buildSha`. Esses números não mudam o 200/503.
  * Token: ?key=..., cabeçalho X-Health-Token ou Authorization: Bearer. Sem HEALTH_TOKEN → 404.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Request, Response } from "express";
 import { prisma } from "../../services/db.js";
+import { loadLeadsSyncRows, staleLeadsSync, type LeadsSyncDb } from "./leadsSyncAlarm.js";
 import { heartbeatSnapshot, schedulerProblems, type SchedulerState } from "./heartbeat.js";
 
 const DB_TIMEOUT_MS = 3_000;
@@ -71,9 +72,9 @@ const defaultShaReader = makeShaReader();
 /** Parte do prisma que o /health/ready usa; o teste injeta um falso. */
 export interface HealthDb {
   $queryRaw: (...a: any[]) => Promise<unknown>;
-  adsAccount: { aggregate: (a: any) => Promise<any> };
+  adsAccount: { aggregate: (a: any) => Promise<any>; findMany: LeadsSyncDb["adsAccount"]["findMany"] };
   organicStore: { aggregate: (a: any) => Promise<any> };
-  client: { count: (a: any) => Promise<number> };
+  client: { count: (a: any) => Promise<number>; findMany: LeadsSyncDb["client"]["findMany"] };
   adsLead: { count: (a: any) => Promise<number> };
   whatsAppOutbox: { aggregate: (a: any) => Promise<any>; count: (a: any) => Promise<number> };
 }
@@ -103,6 +104,12 @@ async function filaWhatsapp(db: HealthDb, now: number) {
     sending,
     failed24h,
   };
+}
+
+/** Cliente com a busca de leads mais atrasada, ou null. Não muda o 200/503. */
+async function leadsPiorCliente(db: HealthDb, now: number) {
+  const pior = staleLeadsSync(await loadLeadsSyncRows(db), new Date(now))[0];
+  return pior ? { clientId: pior.clientId, ultimaBusca: iso(pior.ultimaBusca), ciclosAtrasados: pior.ciclosAtrasados } : null;
 }
 
 /** Monta a resposta do /health/ready. O status segue só banco e agendadores. */
@@ -139,7 +146,13 @@ export async function buildReadyBody(deps: ReadyDeps): Promise<{ status: number;
         instagramStories: iso(ig._max.lastStoriesSyncAt),
         clientesComTokenInvalido: tokensInvalidos,
         avisosDeLeadFalhos24h: avisosFalhos,
+        leadsPiorCliente: null as unknown,
       };
+      try {
+        sync.leadsPiorCliente = await withTimeout(leadsPiorCliente(prisma, now), DB_TIMEOUT_MS);
+      } catch {
+        // falha aqui não derruba o resto do bloco
+      }
     } catch (err) {
       sync = { error: (err as Error)?.message?.slice(0, 200) };
     }

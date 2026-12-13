@@ -2,12 +2,14 @@
  * Monitor do operador (P1-01): a cada 5 min confere os heartbeats dos agendadores e chama
  * alertOps para agendador parado (sem tick há mais de 3x o intervalo), preso ou falhando.
  * Também dispara o resumo diário de alertas de tráfego das 08:00 BRT (trafficDigest.ts, P1-20).
+ * A tarefa leads-sync-alarm abre tarefa de sistema por cliente com a busca de leads parada (0.19c).
  * Desligado com NODE_ENV=test ou OPS_MONITOR_DISABLED=1.
  */
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { alertOps } from "./alertOps.js";
 import { heartbeatSnapshot, schedulerProblems } from "./heartbeat.js";
+import { runLeadsSyncAlarm } from "./leadsSyncAlarm.js";
 import { runTrafficDigest } from "./trafficDigest.js";
 
 const TICK_MS = 5 * 60_000;
@@ -53,6 +55,7 @@ export function startOpsMonitor(): void {
   if (process.env.NODE_ENV === "test" || process.env.OPS_MONITOR_DISABLED === "1") return;
   started = true;
   addMonitorTask({ name: "traffic-digest", run: runTrafficDigest });
+  addMonitorTask({ name: "leads-sync-alarm", run: async (now) => void (await runLeadsSyncAlarm(now)) });
   const first = trackTimer(setTimeout(() => {
     void tick();
     const iv = trackTimer(setInterval(() => void tick(), TICK_MS));
