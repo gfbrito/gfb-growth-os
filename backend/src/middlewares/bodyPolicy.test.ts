@@ -65,7 +65,7 @@ test("parseBeaconBody: text/plain com JSON vira objeto; lixo vira {}", async () 
 });
 
 // Webhooks da Meta: parser de 2 MB com corpo cru, antes do de 100 KB e do genérico.
-// Pilha Express mínima com os mesmos parsers de server.ts; a ordem em server.ts é conferida no texto.
+// Pilha Express mínima com os mesmos parsers de app.ts; a ordem em app.ts é conferida no texto.
 import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -170,8 +170,8 @@ test("mutação: com o parser de 100 KB na frente, 150 KB da Meta recebe 413", a
   }
 });
 
-test("server.ts registra o parser da Meta antes do de 100 KB e do genérico, com o limite da constante", () => {
-  const src = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+test("app.ts registra o parser da Meta antes do de 100 KB e do genérico, com o limite da constante", () => {
+  const src = readFileSync(new URL("../app.ts", import.meta.url), "utf8");
   const meta = src.indexOf("app.use(META_WEBHOOK_PATHS, express.json({ limit: META_WEBHOOK_BODY_LIMIT, verify: keepRawBodyForWebhooks }))");
   const ingest = src.indexOf("app.use(PUBLIC_INGEST_BODY_PATHS, express.json(");
   const generic = src.indexOf("app.use(express.json(");

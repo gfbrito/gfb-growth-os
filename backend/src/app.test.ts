@@ -1,0 +1,104 @@
+/**
+ * buildApp(): a pilha real do Express sem listen e sem banco.
+ *   cd backend && node --import tsx --test src/app.test.ts
+ */
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+process.env.COOKIE_SECRET ||= "z".repeat(20);
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+// Import dinâmico: o import estático rodaria antes das variáveis acima (config/env valida no import).
+const { buildApp } = await import("./app.js");
+
+async function withServer(fn: (url: string) => Promise<void>): Promise<void> {
+  const server = http.createServer(buildApp());
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await fn(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    await new Promise<void>((r) => {
+      server.close(() => r());
+      server.closeAllConnections();
+    });
+  }
+}
+
+test("buildApp() devolve apps independentes", () => {
+  const a = buildApp();
+  const b = buildApp();
+  assert.notEqual(a, b);
+  assert.notEqual((a as any)._router, (b as any)._router);
+});
+
+test("GET /health responde 200 sem banco", async () => {
+  await withServer(async (url) => {
+    const r = await fetch(url + "/health");
+    assert.equal(r.status, 200);
+  });
+});
+
+// O handler de /api/webhooks/kiwify autentica no banco antes de responder, então a prova sem banco
+// é o corpo acima do limite da Meta recusado com 413 pelo parser, antes de qualquer handler.
+test("corpo de 3 MB em webhook da Meta é recusado com 413 sem banco", async () => {
+  await withServer(async (url) => {
+    const r = await fetch(url + "/api/webhooks/meta/instagram", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pad: "a".repeat(3 * 1024 * 1024) }),
+    });
+    assert.equal(r.status, 413);
+  });
+});
+
+// Camadas (nome, caminho) copiadas da montagem anterior, em server.ts (commit 345f9d7).
+const EXPECTED_STACK: Array<[string, string]> = [
+  ["query", "/^\\/?(?=\\/|$)/i"],
+  ["expressInit", "/^\\/?(?=\\/|$)/i"],
+  ["requestIdMiddleware", "/^\\/?(?=\\/|$)/i"],
+  ["helmetMiddleware", "/^\\/?(?=\\/|$)/i"],
+  ["<anonymous>", "/^\\/s\\/?(?=\\/|$)/i"],
+  ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
+  ["cookieParser", "/^\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/crm\\/import-csv\\/?(?=\\/|$)|^\\/api\\/crm\\/leads\\/import-csv\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/leadradar\\/import\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/webhooks\\/meta\\/instagram\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/leadgen\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/meta(?:\\/([^/]+?))\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/webhook\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)|^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)|^\\/api\\/launches\\/participant-webhook\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/click-redirect\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/inbound-webhook\\/?(?=\\/|$)/i"],
+  ["textParser", "/^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)/i"],
+  ["urlencodedParser", "/^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/?(?=\\/|$)/i"],
+  ["rejectFormBodies", "/^\\/?(?=\\/|$)/i"],
+  ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
+  ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
+  ["authUserMiddleware", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["requireApiAuth", "/^\\/?(?=\\/|$)/i"],
+  ["clientResourceGuard", "/^\\/?(?=\\/|$)/i"],
+  ["enforceAccess", "/^\\/?(?=\\/|$)/i"],
+  ["bound dispatch", "/health"],
+  ["bound dispatch", "/health/ready"],
+  ["router", "/^\\/api\\/auth\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"],
+  ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
+];
+
+test("camadas de app._router.stack iguais às da montagem anterior", () => {
+  const stack = ((buildApp() as any)._router.stack as any[])
+    // com ../frontend/dist presente, a app acrescenta estático e fallback da SPA
+    .filter((l) => l.name !== "serveStatic" && l.route?.path !== "*")
+    .map((l) => [l.name, l.route ? l.route.path : String(l.regexp)]);
+  assert.deepEqual(stack, EXPECTED_STACK);
+});

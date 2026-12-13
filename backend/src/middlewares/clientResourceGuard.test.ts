@@ -2,7 +2,7 @@
  * Isolamento por rota, sem banco (tarefa 0.5a).
  *   cd backend && node --import tsx --test src/middlewares/clientResourceGuard.test.ts
  *
- * Percorre as rotas dos routers montados em server.ts e exige, para cada rota com
+ * Percorre as rotas dos routers montados em app.ts e exige, para cada rota com
  * parâmetro no caminho, uma regra do clientResourceGuard ou uma exceção com motivo.
  */
 import { test } from "node:test";
@@ -24,7 +24,7 @@ const { isPublicRoute, setPublicIngestForTests, PUBLIC_INGEST_GROUPS } = await i
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-// Routers que server.ts monta com app.use; caminho do módulo relativo a este arquivo
+// Routers que app.ts monta com app.use; caminho do módulo relativo a este arquivo
 const ROUTERS: Record<string, string> = {
   authRoutes: "../modules/auth/auth.routes.js",
   trackingRoutes: "../modules/tracking/tracking.routes.js",
@@ -136,9 +136,9 @@ function walk(stack: any[], router: string, prefix: string, out: Route[]): void 
   }
 }
 
-/** app.use(<nome>Routes) e app.use("/prefixo", <nome>Routes) de server.ts. */
+/** app.use(<nome>Routes) e app.use("/prefixo", <nome>Routes) de app.ts. */
 function mountedInServer(): Map<string, string> {
-  const src = readFileSync(join(here, "..", "server.ts"), "utf8");
+  const src = readFileSync(join(here, "..", "app.ts"), "utf8");
   const out = new Map<string, string>();
   for (const m of src.matchAll(/app\.use\(\s*(?:["'`]([^"'`]+)["'`]\s*,\s*)?(\w+Routes)\s*\)/g)) out.set(m[2], m[1] ?? "");
   return out;
@@ -158,11 +158,11 @@ const withParam = routes.filter((r) => r.path.includes(":"));
 const sample = (path: string) => path.replace(/:(\w+)\??/g, (_, n) => `v-${n}`);
 const firstParam = (path: string) => path.match(/:(\w+)/)![1];
 
-test("todo router montado em server.ts está na lista do teste, e vice-versa", () => {
+test("todo router montado em app.ts está na lista do teste, e vice-versa", () => {
   const faltam = [...mounted.keys()].filter((n) => !(n in ROUTERS));
-  assert.deepEqual(faltam, [], `router novo em server.ts: inclua em ROUTERS deste teste: ${faltam.join(", ")}`);
+  assert.deepEqual(faltam, [], `router novo em app.ts: inclua em ROUTERS deste teste: ${faltam.join(", ")}`);
   const sobram = Object.keys(ROUTERS).filter((n) => !mounted.has(n));
-  assert.deepEqual(sobram, [], `ROUTERS lista router que server.ts não monta: ${sobram.join(", ")}`);
+  assert.deepEqual(sobram, [], `ROUTERS lista router que app.ts não monta: ${sobram.join(", ")}`);
   assert.ok(withParam.length > 100, `poucas rotas lidas (${withParam.length}); a leitura dos routers quebrou?`);
 });
 
