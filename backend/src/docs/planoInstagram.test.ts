@@ -3,7 +3,7 @@
  * das linhas D88 e D89 em docs/DECISOES.md.
  *   cd backend && node --import tsx --test src/docs/planoInstagram.test.ts
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,8 +11,12 @@ import { fileURLToPath } from "node:url";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const docs = path.resolve(aqui, "../../../docs");
-const plano = fs.readFileSync(path.join(docs, "PLANO_AUTOMACOES_INSTAGRAM.md"), "utf8");
-const decisoes = fs.readFileSync(path.join(docs, "DECISOES.md"), "utf8");
+// O pacote do Docker leva só backend/; lá docs/ não existe e estes testes pulam.
+const semDocs = !fs.existsSync(docs);
+const test = (nome: string, fn: () => void) =>
+  nodeTest(nome, { skip: semDocs && "docs/ fora do pacote do backend" }, fn);
+const plano = (semDocs ? "" : fs.readFileSync(path.join(docs, "PLANO_AUTOMACOES_INSTAGRAM.md"), "utf8"));
+const decisoes = (semDocs ? "" : fs.readFileSync(path.join(docs, "DECISOES.md"), "utf8"));
 const linhas = plano.split("\n");
 const titulos = linhas.filter((l) => /^#{1,4} /.test(l));
 

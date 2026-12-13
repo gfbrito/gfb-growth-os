@@ -2,7 +2,7 @@
  * Confere a forma de docs/MAPA_FUNIL.md: três seções, as 5 etapas do Tráfego, caminhos que existem e sem travessão.
  *   cd backend && node --import tsx --test src/docs/mapaFunil.test.ts
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(aqui, "../../..");
-const texto = fs.readFileSync(path.join(raiz, "docs/MAPA_FUNIL.md"), "utf8");
+// O pacote do Docker leva só backend/; lá docs/ não existe e estes testes pulam.
+const semDocs = !fs.existsSync(path.join(raiz, "docs/MAPA_FUNIL.md"));
+const test = (nome: string, fn: () => void) =>
+  nodeTest(nome, { skip: semDocs && "docs/ fora do pacote do backend" }, fn);
+const texto = (semDocs ? "" : fs.readFileSync(path.join(raiz, "docs/MAPA_FUNIL.md"), "utf8"));
 
 test("tem as três seções", () => {
   for (const t of ["## O que existe", "## O que falta", "## Decisão do dono"]) {

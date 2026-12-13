@@ -2,7 +2,7 @@
  * Confere a forma de docs/INCIDENTE_NUMERO_MESTRE.md (V3.9).
  *   cd backend && node --import tsx --test src/docs/incidenteMestre.test.ts
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const arquivo = path.resolve(aqui, "../../../docs/INCIDENTE_NUMERO_MESTRE.md");
-const texto = fs.readFileSync(arquivo, "utf8");
+// O pacote do Docker leva só backend/; lá docs/ não existe e estes testes pulam.
+const semDocs = !fs.existsSync(arquivo);
+const test = (nome: string, fn: () => void) =>
+  nodeTest(nome, { skip: semDocs && "docs/ fora do pacote do backend" }, fn);
+const texto = (semDocs ? "" : fs.readFileSync(arquivo, "utf8"));
 
 const CENARIOS = [
   "Token vazado",

@@ -2,7 +2,7 @@
  * Confere a forma de docs/DECISOES.md: o rastreio e o decisao-impacto.sh leem esse arquivo.
  *   cd backend && node --import tsx --test src/docs/decisoes.test.ts
  */
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const arquivo = path.resolve(aqui, "../../../docs/DECISOES.md");
-const texto = fs.readFileSync(arquivo, "utf8");
+// O pacote do Docker leva só backend/; lá docs/ não existe e estes testes pulam.
+const semDocs = !fs.existsSync(arquivo);
+const test = (nome: string, fn: () => void) =>
+  nodeTest(nome, { skip: semDocs && "docs/ fora do pacote do backend" }, fn);
+const texto = (semDocs ? "" : fs.readFileSync(arquivo, "utf8"));
 
 const CABECALHO = "| id | pergunta | valor_assumido | estado | prazo | trava | fonte |";
 const CABECALHO_MARCOS = "| marco | prova | metrica_principal | guarda_corpos | quem_confere | fonte |";
@@ -32,7 +36,7 @@ function linhasDaTabela(cabecalho: string): string[][] {
   return out;
 }
 
-const decisoes = linhasDaTabela(CABECALHO);
+const decisoes = semDocs ? [] : linhasDaTabela(CABECALHO);
 
 test("cabeçalho exato e 7 colunas em toda linha", () => {
   assert.equal(celulas(CABECALHO).length, 7);
