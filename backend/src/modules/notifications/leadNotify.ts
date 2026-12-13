@@ -112,7 +112,7 @@ export function defaultEmoji(key: string): string {
 }
 
 /** Linhas das perguntas: primeiro as configuradas (na ordem), depois as demais respondidas. */
-export function questionLines(fieldData: unknown, cfg: LeadFieldCfg[] = [], formQuestions: string[] = []): string[] {
+export function questionLines(fieldData: unknown, cfg: LeadFieldCfg[] = [], formQuestions: string[] = [], withEmoji = true): string[] {
   const answers = new Map<string, string>();
   if (Array.isArray(fieldData)) {
     for (const f of fieldData) {
@@ -131,7 +131,7 @@ export function questionLines(fieldData: unknown, cfg: LeadFieldCfg[] = [], form
     if (c?.hidden || isContactKey(k)) continue;
     const emoji = c?.emoji?.trim() || defaultEmoji(k);
     const label = c?.label?.trim() || humanizeKey(k);
-    out.push(`${emoji} ${label}: ${answers.get(k) || NOT_INFORMED}`);
+    out.push(`${withEmoji ? `${emoji} ` : ""}${label}: ${answers.get(k) || NOT_INFORMED}`);
     if (out.length >= 20) break;
   }
   return out;
@@ -175,35 +175,45 @@ function platformLabel(l: LeadForNotify): string | null {
   return name;
 }
 
-/** Mensagem no formato do WhatsApp (negrito com *). */
-export function buildWhatsappText(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = []): string {
+/** Monta o aviso. `plain` = texto sem emoji e com rótulos diretos; senão, o formato antigo com emoji. */
+function buildLeadText(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[], plain: boolean): string {
   const title = (l.formName || clientName).toUpperCase();
   const plat = platformLabel(l);
-  const lines = [`🔔 *NOVO LEAD — ${title}*`, `🕒 ${formatBrt(l.createdTime)}${plat ? ` • ${plat}` : ""}`, ""];
-  lines.push(`👤 *${l.name || "Sem nome"}*`);
+  const when = `${formatBrt(l.createdTime)}${plat ? ` • ${plat}` : ""}`;
+  const lines = plain ? [`*Novo lead: ${title}*`, `Recebido em ${when}`, ""] : [`🔔 *NOVO LEAD — ${title}*`, `🕒 ${when}`, ""];
+  lines.push(plain ? `Nome: *${l.name || "Sem nome"}*` : `👤 *${l.name || "Sem nome"}*`);
   const phone = formatPhone(l.phone);
-  if (phone) lines.push(`📱 ${phone}`);
-  if (l.email) lines.push(`📧 ${l.email}`);
-  const q = questionLines(l.fieldData, cfg, l.formQuestions);
+  if (phone) lines.push(plain ? `Telefone: ${phone}` : `📱 ${phone}`);
+  if (l.email) lines.push(plain ? `E-mail: ${l.email}` : `📧 ${l.email}`);
+  const q = questionLines(l.fieldData, cfg, l.formQuestions, !plain);
   if (q.length) lines.push("", ...q);
   const wa = normalizePhone(l.phone);
-  if (wa) lines.push("", `💬 Falar agora: https://wa.me/${wa}`);
-  const origin = [
-    l.campaignName && `🎯 ${l.campaignName}`,
-    l.adsetName && `👥 ${l.adsetName}`,
-    l.adName && `📣 ${l.adName}`,
-  ].filter(Boolean) as string[];
-  if (origin.length) lines.push("━━━━━━━━━━━━━━━", ...origin);
+  if (wa) lines.push("", plain ? `Chamar no WhatsApp: https://wa.me/${wa}` : `💬 Falar agora: https://wa.me/${wa}`);
+  const origin = (plain
+    ? [l.campaignName && `Campanha: ${l.campaignName}`, l.adsetName && `Conjunto: ${l.adsetName}`, l.adName && `Anúncio: ${l.adName}`]
+    : [l.campaignName && `🎯 ${l.campaignName}`, l.adsetName && `👥 ${l.adsetName}`, l.adName && `📣 ${l.adName}`]
+  ).filter(Boolean) as string[];
+  if (origin.length) lines.push(...(plain ? [""] : ["━━━━━━━━━━━━━━━"]), ...origin);
   return lines.join("\n");
+}
+
+/**
+ * Mensagem do WhatsApp (negrito com *). Texto sem emoji aprovado pelo dono em 13/12/2026 e ligado por padrão;
+ * LEAD_NOTIFY_TEXT_SEM_EMOJI=0 volta ao texto antigo. O 4º parâmetro força o formato nos testes.
+ */
+export function buildWhatsappText(
+  clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = [], plain: boolean = process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI !== "0"
+): string {
+  return buildLeadText(clientName, l, cfg, plain);
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Mesmo conteúdo da mensagem do WhatsApp; negrito vira <strong> no HTML. */
+/** E-mail no formato antigo com emoji (não muda com a chave do WhatsApp); negrito vira <strong> no HTML. */
 export function buildEmail(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = []): { subject: string; text: string; html: string } {
   // Nome do lead logo no começo: é o que aparece na prévia do celular
   const subject = l.name ? `Novo lead: ${l.name} — ${l.formName || clientName}` : `Novo lead — ${l.formName || clientName}`;
-  const wa = buildWhatsappText(clientName, l, cfg);
+  const wa = buildLeadText(clientName, l, cfg, false);
   const text = wa.replace(/\*([^*\n]+)\*/g, "$1");
   const html =
     `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#222">` +

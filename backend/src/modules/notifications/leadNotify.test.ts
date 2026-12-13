@@ -42,30 +42,45 @@ const cfg = [
   { key: "tem_dependentes?", emoji: "👨‍👩‍👧", label: "Dependentes" },
 ];
 
-test("mensagem igual ao modelo do usuário", () => {
+test("mensagem sem emoji (chave ligada)", () => {
   assert.equal(
-    buildWhatsappText("MP Incorporadora", lead, cfg),
+    buildWhatsappText("MP Incorporadora", lead, cfg, true),
     [
-      "🔔 *NOVO LEAD — HOUSING PARANAÍBA - CONDICIONAL*",
-      "🕒 23/08/2026 às 07:38 • Instagram",
+      "*Novo lead: HOUSING PARANAÍBA - CONDICIONAL*",
+      "Recebido em 23/08/2026 às 07:38 • Instagram",
       "",
-      "👤 *Sergio Humberto Martins*",
-      "📱 +55 (64) 99624-6234",
+      "Nome: *Sergio Humberto Martins*",
+      "Telefone: +55 (64) 99624-6234",
       "",
-      "💰 Renda familiar: De 6 a 11 mil reais mensais",
-      "💼 Origem da renda: Autônomo",
-      "📄 3+ anos de carteira: Não informado",
-      "🏠 Já tem imóvel: Sim",
-      "💍 Estado civil: Casado",
-      "👨‍👩‍👧 Dependentes: Não",
+      "Renda familiar: De 6 a 11 mil reais mensais",
+      "Origem da renda: Autônomo",
+      "3+ anos de carteira: Não informado",
+      "Já tem imóvel: Sim",
+      "Estado civil: Casado",
+      "Dependentes: Não",
       "",
-      "💬 Falar agora: https://wa.me/5564996246234",
-      "━━━━━━━━━━━━━━━",
-      "🎯 [GFBDIGITAL] [HOUSING] [INSTFORMS] 200826",
-      "👥 [00] - ITUMBIARA ABERTO - PROFUNDO",
-      "📣 AD017 - NA OBRA TELA DIVIDIDA",
+      "Chamar no WhatsApp: https://wa.me/5564996246234",
+      "",
+      "Campanha: [GFBDIGITAL] [HOUSING] [INSTFORMS] 200826",
+      "Conjunto: [00] - ITUMBIARA ABERTO - PROFUNDO",
+      "Anúncio: AD017 - NA OBRA TELA DIVIDIDA",
     ].join("\n")
   );
+});
+
+test("padrão: texto sem emoji; LEAD_NOTIFY_TEXT_SEM_EMOJI=0 volta ao antigo, igual ao e-mail", () => {
+  const prev = process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI;
+  delete process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI;
+  try {
+    assert.equal(buildWhatsappText("MP Incorporadora", lead, cfg), buildWhatsappText("MP Incorporadora", lead, cfg, true));
+    process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI = "0";
+    const t = buildWhatsappText("MP Incorporadora", lead, cfg);
+    assert.match(t, /^🔔 \*NOVO LEAD — HOUSING PARANAÍBA - CONDICIONAL\*\n🕒 /);
+    assert.match(t, /💬 Falar agora: https:\/\/wa\.me\/5564996246234/);
+    assert.equal(buildEmail("MP", lead, cfg).text, t.replace(/\*([^*\n]+)\*/g, "$1"));
+  } finally {
+    if (prev === undefined) delete process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI; else process.env.LEAD_NOTIFY_TEXT_SEM_EMOJI = prev;
+  }
 });
 
 test("sem configuração: emoji por palavra-chave e rótulo do nome da pergunta", () => {
@@ -89,7 +104,7 @@ test("formatação", () => {
   assert.deepEqual(parseFieldCfg([{ key: " k " }, { key: "" }, null]), [{ key: "k", emoji: "", label: "", hidden: false }]);
 });
 
-test("e-mail: mesmo conteúdo, HTML escapado", () => {
+test("e-mail: formato antigo com emoji, HTML escapado", () => {
   const e = buildEmail("MP", { ...lead, name: "Zé <b>" }, cfg);
   assert.equal(e.subject, "Novo lead: Zé <b> — HOUSING PARANAÍBA - CONDICIONAL");
   assert.equal(buildEmail("MP", { ...lead, name: null }, cfg).subject, "Novo lead — HOUSING PARANAÍBA - CONDICIONAL");
