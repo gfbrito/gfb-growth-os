@@ -15,6 +15,23 @@ import { normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
 
 type Tx = Prisma.TransactionClient;
+/** Costura para teste: as funções de LGPD recebem o cliente do banco (padrão: prisma). */
+type Db = typeof prisma;
+
+/**
+ * chat_messages não tem client_id: sai pelos ids das conversas, em lotes de 1.000 dentro da
+ * transação. A transação ganha prazo maior para cliente com muitas mensagens.
+ */
+const MSG_BATCH = 1000;
+const ERASE_TX = { timeout: 120_000, maxWait: 30_000 };
+
+async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
+    n += (await tx.chatMessage.deleteMany({ where: { conversationId: { in: conversationIds.slice(i, i + MSG_BATCH) } } })).count;
+  }
+  return n;
+}
 
 /** "12345678900" → "***.456.789-**". Qualquer outro formato vira só os 3 dígitos do meio visíveis. */
 export function maskCpf(cpf: string | null | undefined): string | null {
@@ -62,8 +79,8 @@ const anyContact = (k: SubjectKeys, f: { email?: string; phone?: string; leadId?
 };
 
 /** Exclusão do titular. Devolve contagens por tabela (sem PII) para o registro. */
-export async function eraseSubject(clientId: string, leadId: string): Promise<Record<string, number> | null> {
-  const counts = await prisma.$transaction(async (tx) => {
+export async function eraseSubject(clientId: string, leadId: string, db: Db = prisma): Promise<Record<string, number> | null> {
+  const counts = await db.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, clientId } });
     if (!lead) return null;
     const k = await subjectKeys(tx, lead);
@@ -78,11 +95,18 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
     c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId, source: "ORDER", sourceId: { in: orderIds } } })).count;
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } })).count;
-    c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) } })).count;
-    // Itens de mensagens em massa do CRM guardam telefone (só dígitos) e nome do titular
-    c.broadcastItems = k.phones.length
-      ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: k.phones.map((p) => p.replace(/\D/g, "")) } } })).count
+    const chatIds = (
+      await tx.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) }, select: { id: true } })
+    ).map((x) => x.id);
+    c.chatMessages = await deleteChatMessages(tx, chatIds);
+    // As colunas antigas messages e notes saem junto com a linha
+    c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
+    // Outbox guarda o telefone só com dígitos. Apagar a linha pendente cancela o envio.
+    const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
+    c.broadcastItems = recipients.length
+      ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: recipients } } })).count
       : 0;
+    c.outboxItems = recipients.length ? (await tx.whatsAppOutbox.deleteMany({ where: { clientId, recipient: { in: recipients } } })).count : 0;
     if (launchIds.length) {
       c.launchParticipants = (
         await tx.launchParticipant.updateMany({
@@ -114,7 +138,7 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
     await tx.lead.delete({ where: { id: lead.id } });
     c.leads = 1;
     return c;
-  });
+  }, ERASE_TX);
   if (!counts) return null;
   identityService.forgetTimeline(leadId);
   logger.info({ clientId, leadId, counts }, "LGPD: titular excluído");
@@ -122,27 +146,35 @@ export async function eraseSubject(clientId: string, leadId: string): Promise<Re
 }
 
 /** Tudo do titular em JSON (para atender ao pedido de acesso/portabilidade). */
-export async function exportSubject(clientId: string, leadId: string): Promise<Record<string, unknown> | null> {
-  const lead = await prisma.lead.findFirst({ where: { id: leadId, clientId }, include: { identities: true } });
+export async function exportSubject(clientId: string, leadId: string, db: Db = prisma): Promise<Record<string, unknown> | null> {
+  const lead = await db.lead.findFirst({ where: { id: leadId, clientId }, include: { identities: true } });
   if (!lead) return null;
-  const k = await subjectKeys(prisma as unknown as Tx, lead);
-  const launchIds = (await prisma.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
+  const k = await subjectKeys(db as unknown as Tx, lead);
+  const launchIds = (await db.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
   const [orders, recoveryItems, subscriptions, chats, launchParticipants, adsLeads, conversionLogs] = await Promise.all([
-    prisma.order.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "leadEmail" }) } }),
-    prisma.recoveryItem.findMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } }),
-    prisma.subscriptionItem.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } }),
-    prisma.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) } }),
-    launchIds.length ? prisma.launchParticipant.findMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { leadId: "crmLeadId", phone: "phone" }) } }) : Promise.resolve([]),
-    prisma.adsLead.findMany({ where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" })] } }),
-    prisma.conversionAuditLog.findMany({ where: { clientId, leadId: lead.id } }),
+    db.order.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "leadEmail" }) } }),
+    db.recoveryItem.findMany({ where: { clientId, OR: anyContact(k, { email: "customerEmail", phone: "customerPhone" }) } }),
+    db.subscriptionItem.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } }),
+    db.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) } }),
+    launchIds.length ? db.launchParticipant.findMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { leadId: "crmLeadId", phone: "phone" }) } }) : Promise.resolve([]),
+    db.adsLead.findMany({ where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" })] } }),
+    db.conversionAuditLog.findMany({ where: { clientId, leadId: lead.id } }),
   ]);
+  const chatIds = chats.map((x) => x.id);
+  const messages = chatIds.length
+    ? await db.chatMessage.findMany({
+        where: { conversationId: { in: chatIds } },
+        select: { id: true, conversationId: true, sender: true, text: true, status: true, createdAt: true },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
   return {
     geradoEm: new Date().toISOString(),
     titular: lead,
     pedidos: orders,
     recuperacao: recoveryItems,
     assinaturas: subscriptions,
-    conversasWhatsApp: chats,
+    conversasWhatsApp: chats.map((x) => ({ ...x, mensagens: messages.filter((m) => m.conversationId === x.id) })),
     participacoesEmLancamentos: launchParticipants,
     leadsDeAnuncio: adsLeads,
     conversoesEnviadas: conversionLogs,
@@ -151,18 +183,28 @@ export async function exportSubject(clientId: string, leadId: string): Promise<R
 
 /**
  * Offboarding do cliente da agência (LGPD-12): apaga os dados pessoais do CRM do cliente
- * (contatos, pedidos, recuperação, assinaturas, conversas, conversões, fila da Meta) e os segredos de
- * webhook. Exige o cliente já CANCELADO. Exporte antes (CSV de leads / export por titular).
+ * (contatos, pedidos, recuperação, assinaturas, conversas e mensagens, outbox, lançamentos, leads de
+ * anúncio, registros de mídia, conversões, fila da Meta) e os segredos de webhook. Arquivos de mídia no
+ * disco ficam. Exige o cliente já CANCELADO. Exporte antes (CSV de leads / export por titular).
  */
-export async function eraseClientData(clientId: string): Promise<Record<string, number>> {
+export async function eraseClientData(clientId: string, db: Db = prisma): Promise<Record<string, number>> {
   const c: Record<string, number> = {};
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId } })).count;
     c.orders = (await tx.order.deleteMany({ where: { clientId } })).count;
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId } })).count;
+    const chatIds = (await tx.chatConversation.findMany({ where: { clientId }, select: { id: true } })).map((x) => x.id);
+    c.chatMessages = await deleteChatMessages(tx, chatIds);
     c.chats = (await tx.chatConversation.deleteMany({ where: { clientId } })).count;
     c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST" } })).count;
+    c.outboxItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId } })).count;
+    const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
+    c.launchParticipants = launchIds.length ? (await tx.launchParticipant.deleteMany({ where: { launchId: { in: launchIds } } })).count : 0;
+    c.launchInbox = launchIds.length ? (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds } } })).count : 0;
+    c.adsLeads = (await tx.adsLead.deleteMany({ where: { clientId } })).count;
+    c.mediaAssets = (await tx.mediaAsset.deleteMany({ where: { clientId } })).count;
+    c.mediaUploads = (await tx.mediaUpload.deleteMany({ where: { clientId } })).count;
     c.broadcasts = (await tx.crmBroadcast.deleteMany({ where: { clientId } })).count;
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;
     c.auditLogs = (await tx.conversionAuditLog.deleteMany({ where: { clientId } })).count;
@@ -174,7 +216,7 @@ export async function eraseClientData(clientId: string): Promise<Record<string, 
       where: { id: clientId },
       data: { salesWebhookSecret: null, kiwifyWebhookToken: null, hotmartHottok: null, eduzzWebhookKey: null, metaToken: null, metaTokenValid: false },
     });
-  });
+  }, ERASE_TX);
   logger.info({ clientId, counts: c }, "LGPD: dados do CRM do cliente apagados (offboarding)");
   return c;
 }

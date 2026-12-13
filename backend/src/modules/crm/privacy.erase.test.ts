@@ -1,0 +1,268 @@
+/**
+ * Exclusão e exportação LGPD com um banco falso em memória (sem banco, sem rede).
+ *   cd backend && node --import tsx --test src/modules/crm/privacy.erase.test.ts
+ *
+ * O falso entende só os filtros que privacy.service usa: igualdade, null, { in },
+ * { equals, mode: "insensitive" } e OR. Teste com banco real fica para a 0.25a.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+process.env.COOKIE_SECRET ||= "z".repeat(20);
+
+const { eraseSubject, exportSubject, eraseClientData } = await import("./privacy.service.js");
+const { phoneVariants } = await import("../../utils/phone.js");
+type Db = Parameters<typeof eraseClientData>[1];
+
+type Row = Record<string, unknown>;
+
+function matchOne(v: unknown, cond: unknown): boolean {
+  if (cond === null) return v === null || v === undefined;
+  if (cond instanceof Date) return v instanceof Date && v.getTime() === cond.getTime();
+  if (typeof cond === "object") {
+    const c = cond as { in?: unknown[]; equals?: string; mode?: string };
+    if (c.in) return c.in.includes(v);
+    if (c.equals !== undefined) {
+      return c.mode === "insensitive" ? typeof v === "string" && v.toLowerCase() === c.equals.toLowerCase() : v === c.equals;
+    }
+    throw new Error(`filtro não suportado pelo falso: ${JSON.stringify(cond)}`);
+  }
+  return v === cond;
+}
+
+function matches(row: Row, where: Row = {}): boolean {
+  for (const [k, cond] of Object.entries(where)) {
+    if (k === "OR") {
+      if (!(cond as Row[]).some((w) => matches(row, w))) return false;
+    } else if (!matchOne(row[k], cond)) return false;
+  }
+  return true;
+}
+
+function table(rows: Row[]) {
+  const apply = (r: Row, data: Row) => {
+    for (const [k, v] of Object.entries(data)) if (v !== undefined) r[k] = v;
+  };
+  return {
+    rows,
+    findFirst: async (a: { where: Row }) => {
+      const r = rows.find((x) => matches(x, a.where));
+      return r ? { ...r, identities: [] } : null;
+    },
+    findMany: async (a: { where?: Row } = {}) => rows.filter((x) => matches(x, a.where)).map((x) => ({ ...x })),
+    updateMany: async (a: { where: Row; data: Row }) => {
+      let count = 0;
+      for (const r of rows) if (matches(r, a.where)) (apply(r, a.data), count++);
+      return { count };
+    },
+    update: async (a: { where: Row; data: Row }) => {
+      const r = rows.find((x) => matches(x, a.where));
+      if (!r) throw new Error("registro não encontrado");
+      apply(r, a.data);
+      return { ...r };
+    },
+    deleteMany: async (a: { where?: Row } = {}) => {
+      const before = rows.length;
+      for (let i = rows.length - 1; i >= 0; i--) if (matches(rows[i], a.where)) rows.splice(i, 1);
+      return { count: before - rows.length };
+    },
+    delete: async (a: { where: Row }) => {
+      const i = rows.findIndex((x) => matches(x, a.where));
+      if (i < 0) throw new Error("registro não encontrado");
+      return rows.splice(i, 1)[0];
+    },
+  };
+}
+
+const MODELS = [
+  "client", "lead", "launch", "order", "capiOutbox", "recoveryItem", "subscriptionItem", "chatConversation", "chatMessage",
+  "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
+  "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload",
+] as const;
+type Model = (typeof MODELS)[number];
+type FakeDb = Record<Model, ReturnType<typeof table>> & { $transaction: (fn: (tx: unknown) => Promise<unknown>, opts?: unknown) => Promise<unknown> };
+
+const PHONE = "+5564999990001";
+// Mesmo telefone nos dois clientes: a exclusão em A não pode tocar em B.
+const PHONE_DIGITS = PHONE.replace(/\D/g, "");
+const PHONE_SEM_55 = PHONE_DIGITS.slice(2);
+
+function seed(): FakeDb {
+  const data: Record<Model, Row[]> = Object.fromEntries(MODELS.map((m) => [m, []])) as unknown as Record<Model, Row[]>;
+  for (const cid of ["cA", "cB"]) {
+    const lid = `L-${cid}`;
+    const other = `L2-${cid}`;
+    const launch = `LA-${cid}`;
+    data.client.push({ id: cid, salesWebhookSecret: "s", metaToken: "t" });
+    data.lead.push({ id: lid, clientId: cid, email: "Ana@Ex.com", secondaryEmails: [], phone: PHONE });
+    data.lead.push({ id: other, clientId: cid, email: "outro@ex.com", secondaryEmails: [], phone: "+5511988887777" });
+    data.launch.push({ id: launch, clientId: cid });
+    data.order.push({ id: `O-${cid}`, clientId: cid, leadId: lid, leadEmail: "ana@ex.com", capiIdxMatched: null });
+    data.order.push({ id: `O2-${cid}`, clientId: cid, leadId: other, leadEmail: "outro@ex.com", capiIdxMatched: null });
+    data.recoveryItem.push({ id: `R-${cid}`, clientId: cid, customerEmail: "ANA@ex.com", customerPhone: null });
+    data.subscriptionItem.push({ id: `S-${cid}`, clientId: cid, leadId: null, customerEmail: null, customerPhone: PHONE_DIGITS });
+    // Conversa pelo leadId e conversa achada só pelo telefone sem o 55
+    data.chatConversation.push({ id: `CV1-${cid}`, clientId: cid, leadId: lid, phone: PHONE_DIGITS, notes: "nota", messages: [{ t: "antiga" }] });
+    data.chatConversation.push({ id: `CV2-${cid}`, clientId: cid, leadId: null, phone: PHONE_SEM_55, notes: "", messages: [] });
+    data.chatConversation.push({ id: `CV3-${cid}`, clientId: cid, leadId: other, phone: "5511988887777", notes: "", messages: [] });
+    for (let i = 1; i <= 3; i++) data.chatMessage.push({ id: `M${i}-CV1-${cid}`, conversationId: `CV1-${cid}`, sender: "CONTACT", text: `oi ${i}`, status: "RECEIVED" });
+    data.chatMessage.push({ id: `M1-CV2-${cid}`, conversationId: `CV2-${cid}`, sender: "AGENT", text: "olá", status: "SENT" });
+    data.chatMessage.push({ id: `M1-CV3-${cid}`, conversationId: `CV3-${cid}`, sender: "CONTACT", text: "de outro", status: "RECEIVED" });
+    data.whatsAppOutbox.push({ id: `W-BC-${cid}`, clientId: cid, sourceType: "CRM_BROADCAST", recipient: PHONE_DIGITS, status: "SENT" });
+    data.whatsAppOutbox.push({ id: `W-CHAT-${cid}`, clientId: cid, sourceType: "CHAT", recipient: PHONE_DIGITS, status: "PENDING" });
+    data.whatsAppOutbox.push({ id: `W-LI-${cid}`, clientId: cid, sourceType: "LAUNCH_INBOX", recipient: PHONE_DIGITS, status: "RETRY" });
+    data.whatsAppOutbox.push({ id: `W-LM-${cid}`, clientId: cid, sourceType: "LAUNCH_MESSAGE", recipient: PHONE_SEM_55, status: "SENT" });
+    data.whatsAppOutbox.push({ id: `W-OUT-${cid}`, clientId: cid, sourceType: "CHAT", recipient: "5511988887777", status: "PENDING" });
+    data.crmBroadcast.push({ id: `B-${cid}`, clientId: cid });
+    data.launchParticipant.push({ id: `P-${cid}`, launchId: launch, phone: PHONE, name: "Ana", crmLeadId: lid });
+    data.launchParticipant.push({ id: `P2-${cid}`, launchId: launch, phone: "+5511988887777", name: "Outro", crmLeadId: other });
+    data.launchInboxMessage.push({ id: `I-${cid}`, launchId: launch, participantPhone: PHONE_DIGITS, messageText: "dúvida" });
+    data.launchInboxMessage.push({ id: `I2-${cid}`, launchId: launch, participantPhone: "5511988887777", messageText: "outra" });
+    data.conversionReviewQueueItem.push({ id: `Q-${cid}`, clientId: cid, leadId: lid });
+    data.conversionAuditLog.push({ id: `AL-${cid}`, clientId: cid, leadId: lid, leadName: "Ana" });
+    data.dispatchedRule.push({ leadId: lid, ruleId: "r1", cycle: 1 });
+    data.operationalNotification.push({ id: `N-${cid}`, clientId: cid, leadId: lid });
+    data.adsLead.push({ id: `AD-${cid}`, clientId: cid, crmLeadId: lid, email: "ana@ex.com", phone: PHONE, name: "Ana", fieldData: [] });
+    data.adsLead.push({ id: `AD2-${cid}`, clientId: cid, crmLeadId: null, email: "x@ex.com", phone: null, name: "X", fieldData: [] });
+    data.mediaAsset.push({ id: `MA-${cid}`, clientId: cid });
+    data.mediaUpload.push({ id: `MU-${cid}`, clientId: cid });
+  }
+  const db = Object.fromEntries(MODELS.map((m) => [m, table(data[m])])) as unknown as FakeDb;
+  db.$transaction = async (fn) => fn(db);
+  return db;
+}
+
+const asDb = (db: FakeDb) => db as unknown as Db;
+const of = (db: FakeDb, m: Model, f: (r: Row) => boolean) => db[m].rows.filter(f);
+const cidOf = (r: Row) => String(r.clientId ?? r.launchId ?? r.conversationId ?? r.leadId ?? "").split("-").pop();
+
+function snapshotB(db: FakeDb): string {
+  return JSON.stringify(MODELS.map((m) => [m, db[m].rows.filter((r) => r.id === "cB" || cidOf(r) === "cB")]));
+}
+
+test("seed: variantes do telefone cobrem a forma sem o 55", () => {
+  const vs = phoneVariants(PHONE).map((p) => p.replace(/\D/g, ""));
+  assert.ok(vs.includes(PHONE_SEM_55));
+});
+
+test("caracterização: eraseSubject mantém as contagens de hoje", async () => {
+  const db = seed();
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  assert.ok(c);
+  const hoje = {
+    orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chats: 2, broadcastItems: 1, launchParticipants: 1, launchInbox: 1,
+    checkoutIntents: 0, reviewQueue: 1, auditLogs: 1, dispatchedRules: 1, notifications: 1, adsLeads: 1, leads: 1,
+  };
+  for (const [k, v] of Object.entries(hoje)) assert.equal(c[k], v, `chave ${k}`);
+});
+
+test("caracterização: eraseSubject devolve null para lead de outro cliente", async () => {
+  const db = seed();
+  assert.equal(await eraseSubject("cA", "L-cB", asDb(db)), null);
+});
+
+test("caracterização: exportSubject mantém as seções de hoje", async () => {
+  const db = seed();
+  const out = await exportSubject("cA", "L-cA", asDb(db));
+  assert.ok(out);
+  for (const k of ["geradoEm", "titular", "pedidos", "recuperacao", "assinaturas", "conversasWhatsApp", "participacoesEmLancamentos", "leadsDeAnuncio", "conversoesEnviadas"]) {
+    assert.ok(k in out, `seção ${k}`);
+  }
+  assert.equal((out.conversasWhatsApp as Row[]).length, 2);
+  assert.equal((out.pedidos as Row[]).length, 1);
+});
+
+test("caracterização: eraseClientData mantém as contagens de hoje", async () => {
+  const db = seed();
+  const c = await eraseClientData("cA", asDb(db));
+  const hoje = {
+    capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chats: 3, broadcastItems: 1, broadcasts: 1, reviewQueue: 1,
+    auditLogs: 1, notifications: 1, dispatchedRules: 1, leads: 2,
+  };
+  for (const [k, v] of Object.entries(hoje)) assert.equal(c[k], v, `chave ${k}`);
+  const cli = db.client.rows.find((r) => r.id === "cA")!;
+  assert.equal(cli.salesWebhookSecret, null);
+  assert.equal(cli.metaToken, null);
+});
+
+const msgsOf = (db: FakeDb, convIds: string[]) => of(db, "chatMessage", (r) => convIds.includes(r.conversationId as string));
+
+test("caso 1: exportSubject traz as mensagens e eraseSubject apaga mensagens e conversas do titular", async () => {
+  const db = seed();
+  const out = await exportSubject("cA", "L-cA", asDb(db));
+  const conv = (out!.conversasWhatsApp as Row[]).find((c) => c.id === "CV1-cA")!;
+  assert.deepEqual((conv.mensagens as Row[]).map((m) => m.text), ["oi 1", "oi 2", "oi 3"]);
+
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  assert.equal(c!.chatMessages, 4);
+  assert.equal(msgsOf(db, ["CV1-cA", "CV2-cA"]).length, 0);
+  assert.equal(of(db, "chatConversation", (r) => r.id === "CV1-cA" || r.id === "CV2-cA").length, 0);
+  // Conversa de outro contato do mesmo cliente fica
+  assert.equal(msgsOf(db, ["CV3-cA"]).length, 1);
+});
+
+test("caso 2: eraseSubject apaga o outbox do titular de qualquer sourceType, inclusive pendente", async () => {
+  const db = seed();
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  const sobra = of(db, "whatsAppOutbox", (r) => r.clientId === "cA" && r.id !== "W-OUT-cA");
+  assert.deepEqual(sobra, []);
+  assert.equal(c!.broadcastItems, 1);
+  assert.equal(c!.outboxItems, 3);
+  assert.equal(of(db, "whatsAppOutbox", (r) => r.id === "W-OUT-cA").length, 1);
+});
+
+test("caso 3: apagar o titular ou o cliente A não muda nada do cliente B", async () => {
+  const db = seed();
+  const antes = snapshotB(db);
+  await eraseSubject("cA", "L-cA", asDb(db));
+  assert.equal(snapshotB(db), antes);
+  await eraseClientData("cA", asDb(db));
+  assert.equal(snapshotB(db), antes);
+  assert.equal(of(db, "chatMessage", (r) => cidOf(r) === "cA").length, 0);
+  assert.equal(of(db, "whatsAppOutbox", (r) => r.clientId === "cA").length, 0);
+  assert.equal(msgsOf(db, ["CV1-cB", "CV2-cB", "CV3-cB"]).length, 5);
+});
+
+test("caso 4: eraseClientData zera cada tabela nova do cliente e devolve a contagem", async () => {
+  const db = seed();
+  const c = await eraseClientData("cA", asDb(db));
+  assert.equal(c.chatMessages, 5);
+  assert.equal(c.outboxItems, 4);
+  assert.equal(c.adsLeads, 2);
+  assert.equal(c.launchParticipants, 2);
+  assert.equal(c.launchInbox, 2);
+  assert.equal(c.mediaAssets, 1);
+  assert.equal(c.mediaUploads, 1);
+  assert.equal(msgsOf(db, ["CV1-cA", "CV2-cA", "CV3-cA"]).length, 0);
+  for (const m of ["whatsAppOutbox", "adsLead", "mediaAsset", "mediaUpload", "chatConversation"] as const) {
+    assert.equal(of(db, m, (r) => r.clientId === "cA").length, 0, m);
+    assert.ok(of(db, m, (r) => r.clientId === "cB").length > 0, `${m} de B`);
+  }
+  for (const m of ["launchParticipant", "launchInboxMessage"] as const) {
+    assert.equal(of(db, m, (r) => r.launchId === "LA-cA").length, 0, m);
+    assert.equal(of(db, m, (r) => r.launchId === "LA-cB").length, 2, `${m} de B`);
+  }
+});
+
+test("caso 5: mensagens em lotes de 1.000 conversas", async () => {
+  const db = seed();
+  for (let i = 0; i < 2500; i++) {
+    db.chatConversation.rows.push({ id: `CVX${i}-cA`, clientId: "cA", leadId: null, phone: `55119000${String(i).padStart(5, "0")}`, notes: "", messages: [] });
+    db.chatMessage.rows.push({ id: `MX${i}-cA`, conversationId: `CVX${i}-cA`, sender: "CONTACT", text: "x", status: "RECEIVED" });
+  }
+  const inSizes: number[] = [];
+  const del = db.chatMessage.deleteMany;
+  db.chatMessage.deleteMany = async (a: { where?: Row } = {}) => {
+    inSizes.push(((a.where?.conversationId as { in: unknown[] }) ?? { in: [] }).in.length);
+    return del(a);
+  };
+  const opts: unknown[] = [];
+  db.$transaction = async (fn, o) => (opts.push(o), fn(db));
+  const c = await eraseClientData("cA", asDb(db));
+  assert.deepEqual(opts, [{ timeout: 120_000, maxWait: 30_000 }]);
+  assert.equal(c.chatMessages, 2505);
+  assert.ok(inSizes.every((n) => n <= 1000), String(inSizes));
+});
