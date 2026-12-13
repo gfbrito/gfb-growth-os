@@ -129,29 +129,6 @@ export function AutomationDetailModal({ automations, clientName, isAttendant }: 
         >
           {/* Left Column: Rules & Editor */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            {/* Performance Metrics Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-              <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Enviados</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--white)', marginTop: '2px' }}>
-                  {selectedAutomation.sentCount}
-                </div>
-              </div>
-              <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '0.68rem', color: 'var(--accent-green)', textTransform: 'uppercase' }}>Convertidos</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--accent-green)', marginTop: '2px' }}>
-                  {selectedAutomation.convertedCount}
-                </div>
-              </div>
-              <div style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.25)', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '0.68rem', color: '#A78BFA', textTransform: 'uppercase' }}>Taxa Conversão</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#A78BFA', marginTop: '2px' }}>
-                  {selectedAutomation.sentCount > 0
-                    ? ((selectedAutomation.convertedCount / selectedAutomation.sentCount) * 100).toFixed(1)
-                    : '0.0'}%
-                </div>
-              </div>
-            </div>
 
             {/* Trigger Event Info */}
             <div style={{ background: 'rgba(255, 255, 255, 0.02)', border: '1px solid var(--border-subtle)', borderRadius: '10px', padding: '14px' }}>
