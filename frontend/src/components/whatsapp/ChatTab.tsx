@@ -4,6 +4,7 @@ import { activateOnKey } from '../ui/clickable';
 import type { CrmLead } from './types';
 import type { ChatState } from './useChats';
 import { countUnread, filterConversations, findLinkedLead } from './helpers';
+import { AGENT_BUBBLE_BG, AGENT_BUBBLE_TEXT } from './chatBubble';
 import { Button } from '../ui/Button';
 
 interface ChatTabProps {
@@ -166,8 +167,8 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
                   style={{
                     alignSelf: isAgent ? 'flex-end' : 'flex-start',
                     maxWidth: '70%',
-                    background: isAgent ? 'linear-gradient(135deg, #059669, #10B981)' : 'rgba(255, 255, 255, 0.08)',
-                    color: 'var(--white)',
+                    background: isAgent ? AGENT_BUBBLE_BG : 'rgba(255, 255, 255, 0.08)',
+                    color: isAgent ? AGENT_BUBBLE_TEXT : 'var(--white)',
                     padding: '10px 14px',
                     borderRadius: isAgent ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
                     fontSize: 'var(--fs-base)',
