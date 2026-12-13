@@ -1,0 +1,333 @@
+/**
+ * Caracterização de processOutboxRow com Prisma falso (sem banco, sem rede).
+ *   cd backend && node --import tsx --test src/modules/whatsapp/outbox.executor.test.ts
+ *
+ * Fixa o comportamento de hoje: estado gravado e ordem das chamadas (portão, reserva, claim, envio, settle).
+ * O falso entende só updateMany/findUnique com os filtros que o executor usa. reserveSlot e
+ * recordInstanceResult são falsos: a contagem de sent_today_count fica para o teste com banco (0.26a).
+ */
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
+process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
+process.env.COOKIE_SECRET ||= "x".repeat(16);
+
+const ex = await import("./outbox.executor.js");
+const { processOutboxRow, MAX_ATTEMPTS, LEASE_MS, RETRY_DELAYS_MS } = ex;
+const { GatewayUnsupportedError } = await import("./gateway.js");
+const { NOT_CONFIGURED } = await import("./sendGate.js");
+type OutboxDeps = import("./outbox.executor.js").OutboxDeps;
+type TickContext = import("./tickContext.js").TickContext;
+
+type Row = Record<string, unknown>;
+
+function matches(row: Row, where: Row): boolean {
+  for (const [k, cond] of Object.entries(where)) {
+    const v = row[k];
+    if (cond instanceof Date) {
+      if (!(v instanceof Date) || v.getTime() !== cond.getTime()) return false;
+    } else if (v !== cond) return false;
+  }
+  return true;
+}
+
+function apply(row: Row, data: Row) {
+  for (const [k, v] of Object.entries(data)) {
+    row[k] = v && typeof v === "object" && "increment" in v ? (row[k] as number) + (v as { increment: number }).increment : v;
+  }
+}
+
+interface World {
+  outbox: Row[];
+  instances: Row[];
+  chats: Row[];
+  calls: string[];
+}
+
+function fakeDb(w: World) {
+  const updateMany = (table: string, rows: Row[], label: (d: Row) => string) => async (a: { where: Row; data: Row }) => {
+    w.calls.push(`${table}.updateMany:${label(a.data)}`);
+    let count = 0;
+    for (const r of rows) {
+      if (!matches(r, a.where)) continue;
+      apply(r, a.data);
+      count++;
+    }
+    return { count };
+  };
+  return {
+    whatsAppOutbox: { updateMany: updateMany("outbox", w.outbox, (d) => String(d.status ?? "hold")) },
+    whatsAppInstance: {
+      findUnique: async (a: { where: { instanceKey: string }; select: Record<string, boolean> }) => {
+        w.calls.push("instance.findUnique");
+        const r = w.instances.find((i) => i.instanceKey === a.where.instanceKey);
+        return r ? Object.fromEntries(Object.keys(a.select).map((k) => [k, r[k]])) : null;
+      },
+    },
+    chatMessage: { updateMany: updateMany("chat", w.chats, (d) => String(d.status)) },
+    launchInboxMessage: { updateMany: updateMany("inbox", [], (d) => String(d.status)) },
+  };
+}
+
+interface Opts {
+  client?: { organizationId: string; paused: boolean } | null;
+  gateway?: "ok" | "none" | Error;
+  optedOut?: boolean;
+  slot?: { ok: true } | { ok: false; reason: string; until: Date };
+  quarantined?: boolean;
+}
+
+function setup(w: World, o: Opts = {}) {
+  const sends: Array<{ instanceKey: string; to: string; text: string }> = [];
+  const results: Array<{ instanceKey: string; ok: boolean }> = [];
+  const reserves: Array<{ instanceKey: string; clientId: string }> = [];
+  const tasks: Array<Record<string, unknown>> = [];
+  const gw = {
+    sendText: async (instanceKey: string, to: string, text: string) => {
+      w.calls.push("gateway.sendText");
+      sends.push({ instanceKey, to, text });
+      if (o.gateway instanceof Error) throw o.gateway;
+      return { providerMessageId: "wamid-1" };
+    },
+  };
+  const ctx = {
+    client: async () => (w.calls.push("ctx.client"), o.client === undefined ? { organizationId: "o1", paused: false } : o.client),
+    gateway: async () => (w.calls.push("ctx.gateway"), o.gateway === "none" ? null : gw),
+  } as unknown as TickContext;
+  const deps: OutboxDeps = {
+    db: fakeDb(w) as unknown as OutboxDeps["db"],
+    gate: {
+      reserveSlot: async (instanceKey: string, clientId: string) => {
+        w.calls.push("reserveSlot");
+        reserves.push({ instanceKey, clientId });
+        return o.slot ?? { ok: true };
+      },
+      recordInstanceResult: async (instanceKey: string, ok: boolean) => {
+        w.calls.push(`recordInstanceResult:${ok}`);
+        results.push({ instanceKey, ok });
+        return { quarantined: !ok && !!o.quarantined };
+      },
+      isOptedOut: async () => (w.calls.push("isOptedOut"), !!o.optedOut),
+    },
+    ensureSystemTask: (async (p: Record<string, unknown>) => {
+      w.calls.push("ensureSystemTask");
+      tasks.push(p);
+      return {};
+    }) as unknown as OutboxDeps["ensureSystemTask"],
+  };
+  return { ctx, deps, sends, results, reserves, tasks };
+}
+
+const NOW = new Date("2026-12-10T15:00:00Z"); // 12h BRT
+
+function outboxRow(o: Row = {}): Row {
+  return {
+    id: "ob1", clientId: "c1", instanceKey: "chip1", sourceType: "CHAT", sourceId: "m1", recipient: "+5564999998888",
+    recipientKind: "CONTACT", recipientName: "Ana Souza", text: "Oi {nome}", mediaUrl: null, mediaType: null,
+    status: "PENDING", attempts: 0, expiresAt: new Date(NOW.getTime() + 3600_000), nextAttemptAt: NOW, statusReason: null,
+    sentAt: null, providerMessageId: null, ...o,
+  };
+}
+
+function world(row: Row = outboxRow(), instance: Row | null = { instanceKey: "chip1", status: "CONNECTED", clientId: "c1" }): World {
+  return { outbox: [row], instances: instance ? [instance] : [], chats: [{ outboxId: row.id, status: "PENDING", statusReason: null }], calls: [] };
+}
+
+// Cópia da linha como o executor recebe do findMany (o falso muda o objeto do "banco").
+const input = (w: World) => ({ ...w.outbox[0] }) as never;
+
+beforeEach(() => {
+  delete process.env.WHATSAPP_SENDS_DISABLED;
+});
+
+test("SENDING com attempts >= MAX_ATTEMPTS vira FAILED sem tocar portão nem envio", async () => {
+  const w = world(outboxRow({ status: "SENDING", attempts: MAX_ATTEMPTS }));
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "FAILED");
+  const r = w.outbox[0];
+  assert.equal(r.status, "FAILED");
+  assert.equal(r.statusReason, "envio interrompido (reinício do servidor) na última tentativa");
+  assert.equal(r.attempts, MAX_ATTEMPTS);
+  assert.deepEqual(w.calls, ["outbox.updateMany:FAILED", "chat.updateMany:FAILED"]);
+  assert.equal(w.chats[0].status, "FAILED");
+});
+
+test("freio global: HOLD sem gastar tentativa; SENDING volta a RETRY", async () => {
+  process.env.WHATSAPP_SENDS_DISABLED = "1";
+  const w = world(outboxRow({ status: "SENDING", attempts: 2 }));
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, "envios de WhatsApp desligados (WHATSAPP_SENDS_DISABLED)");
+  assert.equal(r.attempts, 2);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + 5 * 60_000);
+  assert.deepEqual(w.calls, ["ctx.client", "ctx.gateway", "instance.findUnique", "isOptedOut", "outbox.updateMany:RETRY"]);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.results.length, 0);
+});
+
+test("cliente pausado: HOLD; linha PENDING continua PENDING", async () => {
+  const w = world();
+  const s = setup(w, { client: { organizationId: "o1", paused: true } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "PENDING");
+  assert.equal(r.statusReason, "envios do cliente pausados (freio de emergência)");
+  assert.equal(r.attempts, 0);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + 5 * 60_000);
+  assert.deepEqual(w.calls.slice(-1), ["outbox.updateMany:hold"]);
+  assert.equal(s.reserves.length, 0);
+});
+
+test("sem gateway: NOT_SENT com NOT_CONFIGURED", async () => {
+  const w = world();
+  const s = setup(w, { gateway: "none" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "NOT_SENT");
+  assert.equal(r.statusReason, NOT_CONFIGURED);
+  assert.equal(r.attempts, 0);
+  assert.deepEqual(w.calls, ["ctx.client", "ctx.gateway", "instance.findUnique", "isOptedOut", "outbox.updateMany:NOT_SENT", "chat.updateMany:NOT_SENT"]);
+  assert.equal(w.chats[0].statusReason, NOT_CONFIGURED);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.results.length, 0);
+});
+
+test("opt-out: SKIPPED sem reserva nem envio", async () => {
+  const w = world();
+  const s = setup(w, { optedOut: true });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SKIP");
+  const r = w.outbox[0];
+  assert.equal(r.status, "SKIPPED");
+  assert.equal(r.statusReason, "não enviado — contato pediu para não receber (opt-out)");
+  assert.equal(r.attempts, 0);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+});
+
+test("reserva recusada: HOLD até o fim do intervalo, sem tentativa", async () => {
+  const w = world();
+  const until = new Date(NOW.getTime() + 30_000);
+  const s = setup(w, { slot: { ok: false, reason: "aguardando o intervalo mínimo entre envios do chip", until } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "PENDING");
+  assert.equal(r.statusReason, "aguardando o intervalo mínimo entre envios do chip");
+  assert.equal(r.attempts, 0);
+  assert.equal((r.nextAttemptAt as Date).getTime(), until.getTime());
+  assert.deepEqual(s.reserves, [{ instanceKey: "chip1", clientId: "c1" }]);
+  assert.deepEqual(w.calls.slice(-2), ["reserveSlot", "outbox.updateMany:hold"]);
+  assert.equal(s.sends.length, 0);
+});
+
+test("reserva recusada além do expiresAt: NOT_SENT", async () => {
+  const w = world();
+  const s = setup(w, { slot: { ok: false, reason: "limite diário do chip atingido (50 envios)", until: new Date(NOW.getTime() + 2 * 3600_000) } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "NOT_SENT");
+  assert.equal(r.statusReason, "não enviado — limite diário do chip atingido (50 envios) até expirar");
+  assert.equal(r.attempts, 0);
+  assert.deepEqual(w.calls.slice(-3), ["reserveSlot", "outbox.updateMany:NOT_SENT", "chat.updateMany:NOT_SENT"]);
+});
+
+test("claim perdido (outra linha já mudou): SKIP_CLAIM sem envio, depois da reserva", async () => {
+  const w = world();
+  const s = setup(w);
+  const row = input(w) as Row;
+  w.outbox[0].attempts = 1; // outro processo já pegou a linha
+  assert.equal(await processOutboxRow(row as never, s.ctx, NOW, s.deps), "SKIP_CLAIM");
+  assert.deepEqual(w.calls.slice(-2), ["reserveSlot", "outbox.updateMany:SENDING"]);
+  assert.equal(w.outbox[0].status, "PENDING");
+  assert.equal(s.sends.length, 0);
+  assert.equal(s.results.length, 0);
+});
+
+test("gateway ok: SENT, providerMessageId gravado, recordInstanceResult(true); ordem portão→reserva→claim→envio→settle", async () => {
+  const w = world();
+  const s = setup(w);
+  const before = Date.now();
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "SENT");
+  assert.equal(r.statusReason, null);
+  assert.equal(r.attempts, 1);
+  assert.equal(r.providerMessageId, "wamid-1");
+  assert.ok((r.sentAt as Date).getTime() >= before);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + LEASE_MS);
+  assert.deepEqual(s.sends, [{ instanceKey: "chip1", to: "+5564999998888", text: "Oi Ana" }]);
+  assert.deepEqual(s.results, [{ instanceKey: "chip1", ok: true }]);
+  assert.deepEqual(w.calls, [
+    "ctx.client", "ctx.gateway", "instance.findUnique", "isOptedOut",
+    "reserveSlot", "outbox.updateMany:SENDING", "gateway.sendText", "recordInstanceResult:true",
+    "outbox.updateMany:SENT", "chat.updateMany:SENT",
+  ]);
+  assert.equal(w.chats[0].status, "SENT");
+});
+
+test("erro do gateway na 1ª tentativa: RETRY com RETRY_DELAYS_MS[0]", async () => {
+  const w = world();
+  const s = setup(w, { gateway: new Error("EvoGo 500") });
+  const before = Date.now();
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "RETRY");
+  const after = Date.now();
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, "falhou (tentativa 1): EvoGo 500");
+  assert.equal(r.attempts, 1);
+  const next = (r.nextAttemptAt as Date).getTime();
+  assert.ok(next >= before + RETRY_DELAYS_MS[0] && next <= after + RETRY_DELAYS_MS[0]);
+  assert.deepEqual(s.results, [{ instanceKey: "chip1", ok: false }]);
+  assert.deepEqual(w.calls.slice(-4), ["outbox.updateMany:SENDING", "gateway.sendText", "recordInstanceResult:false", "outbox.updateMany:RETRY"]);
+  assert.equal(w.chats[0].status, "PENDING");
+});
+
+test("erro do gateway na 3ª tentativa: espera RETRY_DELAYS_MS[2]", async () => {
+  const w = world(outboxRow({ status: "RETRY", attempts: 2 }));
+  const s = setup(w, { gateway: new Error("timeout") });
+  const before = Date.now();
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "RETRY");
+  const after = Date.now();
+  const next = (w.outbox[0].nextAttemptAt as Date).getTime();
+  assert.ok(next >= before + RETRY_DELAYS_MS[2] && next <= after + RETRY_DELAYS_MS[2]);
+  assert.equal(w.outbox[0].attempts, 3);
+});
+
+test("erro do gateway na 4ª tentativa: FAILED", async () => {
+  const w = world(outboxRow({ status: "RETRY", attempts: MAX_ATTEMPTS - 1 }));
+  const s = setup(w, { gateway: new Error("EvoGo 500") });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "FAILED");
+  const r = w.outbox[0];
+  assert.equal(r.status, "FAILED");
+  assert.equal(r.statusReason, `falhou ${MAX_ATTEMPTS} vezes: EvoGo 500`);
+  assert.equal(r.attempts, MAX_ATTEMPTS);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + LEASE_MS);
+  assert.deepEqual(w.calls.slice(-2), ["outbox.updateMany:FAILED", "chat.updateMany:FAILED"]);
+  assert.equal(w.chats[0].status, "FAILED");
+});
+
+test("GatewayUnsupportedError: NOT_SENT sem somar falha no chip", async () => {
+  const w = world();
+  const s = setup(w, { gateway: new GatewayUnsupportedError("só texto") });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "NOT_SENT");
+  assert.equal(r.statusReason, "não enviado — só texto");
+  assert.equal(r.attempts, 1);
+  assert.equal(s.results.length, 0);
+  assert.ok(!w.calls.includes("recordInstanceResult:false"));
+});
+
+test("chip entra em quarentena: ensureSystemTask instance-quarantine:<chip> antes do settle", async () => {
+  const w = world();
+  const s = setup(w, { gateway: new Error("EvoGo 500"), quarantined: true });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "RETRY");
+  assert.equal(s.tasks.length, 1);
+  assert.equal(s.tasks[0].sourceRef, "instance-quarantine:chip1");
+  assert.equal(s.tasks[0].clientId, "c1");
+  assert.equal(s.tasks[0].priority, "URGENT");
+  assert.deepEqual(w.calls.slice(-3), ["recordInstanceResult:false", "ensureSystemTask", "outbox.updateMany:RETRY"]);
+});

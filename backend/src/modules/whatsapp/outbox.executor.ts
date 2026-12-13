@@ -61,20 +61,35 @@ interface OutboxRow {
   expiresAt: Date;
 }
 
+type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** O pedaço do Prisma que o executor usa (os testes passam um falso, sem banco). */
+export interface OutboxDb {
+  whatsAppOutbox: { updateMany: Fn };
+  whatsAppInstance: { findUnique: Fn };
+  chatMessage: { updateMany: Fn };
+  launchInboxMessage: { updateMany: Fn };
+}
+export interface OutboxDeps {
+  db: OutboxDb;
+  gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut };
+  ensureSystemTask: typeof ensureSystemTask;
+}
+export const defaultOutboxDeps = (): OutboxDeps => ({ db: prisma, gate: { reserveSlot, recordInstanceResult, isOptedOut }, ensureSystemTask });
+
 /** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
-async function settle(row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null }, where: Record<string, unknown> = {}) {
-  const r = await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...where }, data });
-  if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(row, data.status, data.statusReason);
+async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null }, where: Record<string, unknown> = {}) {
+  const r = await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...where }, data });
+  if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(db, row, data.status, data.statusReason);
   return r.count > 0;
 }
 
 /** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
-async function syncSource(row: OutboxRow, status: OutboxStatus, reason: string | null) {
+async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null) {
   if (row.sourceType === "CHAT") {
-    await prisma.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
+    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
   } else if (row.sourceType === "LAUNCH_INBOX") {
     const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
-    await prisma.launchInboxMessage.updateMany({
+    await db.launchInboxMessage.updateMany({
       where: { id: row.sourceId },
       data: { status: mapped, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" ? { repliedAt: new Date() } : {}) },
     });
@@ -82,23 +97,24 @@ async function syncSource(row: OutboxRow, status: OutboxStatus, reason: string |
 }
 
 /** Processa uma linha do outbox. Devolve o que aconteceu (para estatística/log). */
-export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = new Date()): Promise<string> {
+export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = new Date(), deps: OutboxDeps = defaultOutboxDeps()): Promise<string> {
+  const { db, gate } = deps;
   const open = { status: row.status, attempts: row.attempts };
 
   // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
   if (row.status === "SENDING" && row.attempts >= MAX_ATTEMPTS) {
-    await settle(row, { status: "FAILED", statusReason: "envio interrompido (reinício do servidor) na última tentativa" }, open);
+    await settle(db, row, { status: "FAILED", statusReason: "envio interrompido (reinício do servidor) na última tentativa" }, open);
     return "FAILED";
   }
 
   const client = await ctx.client(row.clientId);
   const gateway = client ? await ctx.gateway(client.organizationId) : null;
   const instance = row.instanceKey
-    ? await prisma.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
+    ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
     : null;
   // Chip de outro cliente não serve (compartilhado da agência, sem cliente, serve)
   const usableInstance = instance && (instance.clientId === null || instance.clientId === row.clientId) ? instance : null;
-  const optedOut = row.recipientKind === "CONTACT" ? await isOptedOut(row.clientId, row.recipient) : false;
+  const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 
   const verdict = gateDecision({
     now,
@@ -113,26 +129,26 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     automatic: row.sourceType === "LAUNCH_MESSAGE" || row.sourceType === "CRM_BROADCAST",
   });
   if (verdict.action === "HOLD") {
-    await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
+    await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
     return "HOLD";
   }
   if (verdict.action === "NOT_SENT" || verdict.action === "SKIP") {
-    await settle(row, { status: verdict.action === "SKIP" ? "SKIPPED" : "NOT_SENT", statusReason: verdict.reason }, open);
+    await settle(db, row, { status: verdict.action === "SKIP" ? "SKIPPED" : "NOT_SENT", statusReason: verdict.reason }, open);
     return verdict.action;
   }
 
-  const slot = await reserveSlot(row.instanceKey!, row.clientId, now);
+  const slot = await gate.reserveSlot(row.instanceKey!, row.clientId, now);
   if (!slot.ok) {
     if (slot.until.getTime() > row.expiresAt.getTime()) {
-      await settle(row, { status: "NOT_SENT", statusReason: `não enviado — ${slot.reason} até expirar` }, open);
+      await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado — ${slot.reason} até expirar` }, open);
       return "NOT_SENT";
     }
-    await prisma.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: slot.reason, nextAttemptAt: slot.until } });
+    await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: slot.reason, nextAttemptAt: slot.until } });
     return "HOLD";
   }
 
   const lease = new Date(now.getTime() + LEASE_MS);
-  const claimed = await prisma.whatsAppOutbox.updateMany({
+  const claimed = await db.whatsAppOutbox.updateMany({
     where: { id: row.id, ...open },
     data: { status: "SENDING", attempts: { increment: 1 }, nextAttemptAt: lease, statusReason: null },
   });
@@ -145,17 +161,17 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
       row.mediaUrl && isMediaKind(row.mediaType)
         ? await gateway!.sendMedia(row.instanceKey!, row.recipient, { kind: row.mediaType, url: row.mediaUrl, caption: text })
         : await gateway!.sendText(row.instanceKey!, row.recipient, text);
-    await recordInstanceResult(row.instanceKey!, true);
-    await settle(row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: r.providerMessageId }, { nextAttemptAt: lease });
+    await gate.recordInstanceResult(row.instanceKey!, true);
+    await settle(db, row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: r.providerMessageId }, { nextAttemptAt: lease });
     logger.info({ outboxId: row.id, clientId: row.clientId, source: row.sourceType, tentativa: attempt }, "WhatsApp: enviado");
     return "SENT";
   } catch (err) {
     const o = failureOutcome(attempt, err);
     if (!(err instanceof GatewayUnsupportedError)) {
-      const q = await recordInstanceResult(row.instanceKey!, false).catch(() => ({ quarantined: false }));
+      const q = await gate.recordInstanceResult(row.instanceKey!, false).catch(() => ({ quarantined: false }));
       if (q.quarantined) {
         logger.error({ instanceKey: row.instanceKey }, "WhatsApp: chip em quarentena por falhas seguidas");
-        await ensureSystemTask({
+        await deps.ensureSystemTask({
           clientId: usableInstance?.clientId ?? null,
           sourceRef: `instance-quarantine:${row.instanceKey}`,
           title: `Chip ${row.instanceKey} em quarentena (falhas seguidas no envio)`,
@@ -166,6 +182,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
       }
     }
     await settle(
+      db,
       row,
       { status: o.status, statusReason: o.reason, ...(o.retryInMs != null ? { nextAttemptAt: new Date(Date.now() + o.retryInMs) } : {}) },
       { nextAttemptAt: lease },
