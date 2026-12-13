@@ -20,6 +20,17 @@ Instância única, sem fila externa, sem Redis, sem MinIO: os agendadores rodam 
 
 Regra para código novo: fica em `modules/<domínio>/`, com função pura testável ao lado (`*.test.ts`).
 
+### Registro de módulos (`modules/registry/`)
+
+Módulo novo com fila de saída, política de canal, fim de envio (por `sourceType`) ou tabela com dado de cliente
+se registra em `backend/src/boot/modules.ts` (lista `MODULES`, com um `ModuleDescriptor` por módulo). O `server.ts`
+chama `bootModules()` uma vez no boot, antes dos agendadores. Nome, canal e `sourceType` repetidos param o boot
+com erro que diz qual. Quem usa lê só por `getOutboundQueue(channel)`, `getChannelPolicy(channel)`,
+`getOutboxCompletion(sourceType)` e `getPrivacyHandlers()`; não se edita `privacy.service.ts` nem o executor.
+
+Regra de import: `modules/registry` não importa nenhum outro arquivo do projeto (só `node:` e tipos do próprio
+diretório; `registry.test.ts` confere). Ele entra na lista de imports permitidos de `automations`, `channels` e `crm`.
+
 ## Fluxos principais
 
 - **Sync Meta Ads** (`traffic.scheduler.ts`, tick de 5 min): 1ª carga de 90 dias; diário a partir de 01:30 BRT;

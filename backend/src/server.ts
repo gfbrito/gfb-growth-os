@@ -7,6 +7,7 @@ import { stopTrackedTimers } from "./utils/shutdown.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { ensureVapidKeys } from "./modules/push/push.vapid.js";
 import { SCHEDULERS } from "./boot/schedulers.js";
+import { bootModules } from "./boot/modules.js";
 import { flag } from "./config/flags.js";
 import { buildApp } from "./app.js";
 
@@ -27,6 +28,8 @@ const server = http.createServer(buildApp());
 const PORT = env.PORT || 3001;
 const secretsOk = await checkSecretsAtBoot();
 if (!secretsOk) process.exit(1);
+// Registro de módulos antes dos agendadores (boot/modules.ts).
+bootModules();
 server.listen(PORT, () => {
   logger.info(`GFB Growth OS Backend running on port ${PORT} [${env.NODE_ENV}]`);
   const ingest = publicIngestStatus();
