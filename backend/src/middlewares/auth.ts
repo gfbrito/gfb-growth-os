@@ -186,7 +186,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
  * as rotas /api caem no portão de login (401) e o snippet /s/*.js responde 404.
  * Assim cada equipe religa o próprio grupo quando o módulo estiver pronto.
  */
-export const PUBLIC_INGEST_GROUPS = ["sales_webhooks", "tracking", "launch_webhooks", "whatsapp_click"] as const;
+export const PUBLIC_INGEST_GROUPS = ["sales_webhooks", "tracking", "launch_webhooks", "whatsapp_click", "meta_webhooks"] as const;
 export type PublicIngestGroup = (typeof PUBLIC_INGEST_GROUPS)[number];
 
 /** Nome antigo aceito como apelido. `whatsapp_inbound` libera só o click-redirect. */
@@ -252,6 +252,11 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i, group: "launch_webhooks" },
   // WhatsApp: clique rastreado do site. /api/whatsapp/inbound-webhook fica fechada até a Fase 1 (autenticação própria).
   { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_click" },
+  // Webhooks da Meta: GET é a verificação do hub.challenge, POST são os eventos. Rotas ainda não existem.
+  { method: "GET", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen)$/i, group: "meta_webhooks" },
+  { method: "POST", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen)$/i, group: "meta_webhooks" },
+  { method: "GET", pattern: /^\/api\/webhooks\/whatsapp\/meta\/[^/]+$/i, group: "meta_webhooks" },
+  { method: "POST", pattern: /^\/api\/webhooks\/whatsapp\/meta\/[^/]+$/i, group: "meta_webhooks" },
 ];
 
 function matchPublicRoute(method: string, path: string) {

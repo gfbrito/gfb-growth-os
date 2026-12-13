@@ -63,3 +63,127 @@ test("parseBeaconBody: text/plain com JSON vira objeto; lixo vira {}", async () 
   assert.deepEqual(parseBeaconBody({ a: 1 }), { a: 1 });
   assert.deepEqual(parseBeaconBody(undefined), {});
 });
+
+// Webhooks da Meta: parser de 2 MB com corpo cru, antes do de 100 KB e do genérico.
+// Pilha Express mínima com os mesmos parsers de server.ts; a ordem em server.ts é conferida no texto.
+import express from "express";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const APP_SECRET = "segredo-de-teste";
+
+function sign(body: Buffer): string {
+  return "sha256=" + createHmac("sha256", APP_SECRET).update(body).digest("hex");
+}
+
+/** metaFirst=false é a mutação: 100 KB antes, cobrindo também as rotas da Meta. */
+async function startStack(metaFirst: boolean): Promise<{ url: string; close: () => Promise<void> }> {
+  const bp = await import("./bodyPolicy.js");
+  const app = express();
+  const meta = express.json({ limit: bp.META_WEBHOOK_BODY_LIMIT, verify: bp.keepRawBodyForWebhooks });
+  if (metaFirst) {
+    app.use(bp.LARGE_JSON_PATHS, express.json({ limit: "10mb" }));
+    app.use(bp.META_WEBHOOK_PATHS, meta);
+    app.use(bp.PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb", verify: bp.keepRawBodyForWebhooks }));
+  } else {
+    app.use([...bp.PUBLIC_INGEST_BODY_PATHS, ...bp.META_WEBHOOK_PATHS], express.json({ limit: "100kb", verify: bp.keepRawBodyForWebhooks }));
+    app.use(bp.META_WEBHOOK_PATHS, meta);
+  }
+  app.use(express.json({ limit: "1mb" }));
+  app.post("*", (req, res) => {
+    const raw = (req as express.Request & { rawBody?: Buffer }).rawBody;
+    const expected = Buffer.from(sign(raw ?? Buffer.alloc(0)));
+    const got = Buffer.from(String(req.headers["x-hub-signature-256"] ?? ""));
+    res.json({
+      hasRaw: !!raw,
+      hmacOk: !!raw && got.length === expected.length && timingSafeEqual(got, expected),
+      parsed: typeof req.body === "object" && req.body !== null && "entry" in req.body,
+    });
+  });
+  app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(err.status ?? 500).json({ status: err.status ?? 500 });
+  });
+  const server: Server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(() => r())) };
+}
+
+/** JSON válido com o tamanho pedido (em bytes), com espaço e acento para os bytes não baterem com JSON.stringify. */
+function bodyOf(size: number): Buffer {
+  const head = '{ "entry": [ { "id": "1", "texto": "ação" } ], "pad": "';
+  const tail = '" }';
+  return Buffer.from(head + "x".repeat(size - Buffer.byteLength(head + tail)) + tail);
+}
+
+async function post(url: string, body: Buffer) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-hub-signature-256": sign(body) },
+    body,
+  });
+  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+}
+
+test("webhooks da Meta: 150 KB assinado passa, rawBody guarda os bytes e o HMAC confere", async () => {
+  const s = await startStack(true);
+  try {
+    const body = bodyOf(150 * 1024);
+    for (const path of ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/org123"]) {
+      const r = await post(s.url + path, body);
+      assert.equal(r.status, 200, path);
+      assert.deepEqual(r.json, { hasRaw: true, hmacOk: true, parsed: true }, path);
+    }
+    // assinatura de outro corpo não confere
+    const r = await fetch(s.url + "/api/webhooks/meta/instagram", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-hub-signature-256": sign(Buffer.from("{}")) },
+      body,
+    });
+    assert.equal(((await r.json()) as { hmacOk: boolean }).hmacOk, false);
+  } finally {
+    await s.close();
+  }
+});
+
+test("webhooks da Meta: corpo acima de 2 MB recebe 413; outras rotas seguem com seus limites", async () => {
+  const s = await startStack(true);
+  try {
+    assert.equal((await post(s.url + "/api/webhooks/meta/instagram", bodyOf(2 * 1024 * 1024 + 1))).status, 413);
+    assert.equal((await post(s.url + "/api/webhooks/whatsapp/meta/org123", bodyOf(2 * 1024 * 1024 + 1))).status, 413);
+    assert.equal((await post(s.url + "/api/webhooks/kiwify", bodyOf(150 * 1024))).status, 413);
+    assert.equal((await post(s.url + "/api/admin/users", bodyOf(1024 * 1024 + 1))).status, 413);
+  } finally {
+    await s.close();
+  }
+});
+
+test("mutação: com o parser de 100 KB na frente, 150 KB da Meta recebe 413", async () => {
+  const s = await startStack(false);
+  try {
+    assert.equal((await post(s.url + "/api/webhooks/meta/instagram", bodyOf(150 * 1024))).status, 413);
+  } finally {
+    await s.close();
+  }
+});
+
+test("server.ts registra o parser da Meta antes do de 100 KB e do genérico, com o limite da constante", () => {
+  const src = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+  const meta = src.indexOf("app.use(META_WEBHOOK_PATHS, express.json({ limit: META_WEBHOOK_BODY_LIMIT, verify: keepRawBodyForWebhooks }))");
+  const ingest = src.indexOf("app.use(PUBLIC_INGEST_BODY_PATHS, express.json(");
+  const generic = src.indexOf("app.use(express.json(");
+  assert.ok(meta > 0, "parser da Meta registrado");
+  assert.ok(ingest > meta, "antes do de 100 KB");
+  assert.ok(generic > meta, "antes do genérico");
+});
+
+test("META_WEBHOOK_PATHS e limite de 2 MB", async () => {
+  const { META_WEBHOOK_PATHS, META_WEBHOOK_BODY_LIMIT, PUBLIC_INGEST_BODY_PATHS } = await import("./bodyPolicy.js");
+  assert.deepEqual(META_WEBHOOK_PATHS, ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/:orgId"]);
+  assert.equal(META_WEBHOOK_BODY_LIMIT, "2mb");
+  // fora da lista de 100 KB, senão o limite dependeria só da ordem
+  for (const p of META_WEBHOOK_PATHS) assert.ok(!PUBLIC_INGEST_BODY_PATHS.includes(p), p);
+});

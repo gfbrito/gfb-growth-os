@@ -16,6 +16,16 @@ export const PUBLIC_INGEST_BODY_PATHS = [
   "/api/whatsapp/inbound-webhook",
 ];
 
+/** Teto do corpo nos webhooks da Meta. Decisão do plano, sem fonte oficial da Meta (N26). */
+export const META_WEBHOOK_BODY_LIMIT = "2mb";
+
+/**
+ * Webhooks da Meta (Instagram, leadgen e WhatsApp Cloud). Parser próprio com corpo cru
+ * (HMAC do X-Hub-Signature-256), registrado antes do de 100 KB e do genérico.
+ * Não entram em PUBLIC_INGEST_BODY_PATHS.
+ */
+export const META_WEBHOOK_PATHS = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/:orgId"];
+
 /** Webhooks de venda que podem chegar como formulário (application/x-www-form-urlencoded). */
 export const FORM_WEBHOOK_PATHS = ["/api/webhooks/kiwify", "/api/webhooks/hotmart", "/api/webhooks/eduzz"];
 
@@ -40,12 +50,12 @@ export function rejectFormBodies(req: Request, res: Response, next: NextFunction
   next();
 }
 
-/** Prefixo dos webhooks de venda cuja assinatura é calculada sobre o corpo cru (HMAC da Kiwify). */
+/** Prefixo dos webhooks cuja assinatura é calculada sobre o corpo cru (Kiwify e Meta). */
 export const RAW_BODY_PREFIX = "/api/webhooks/";
 
 /**
  * `verify` do express.json/urlencoded: guarda o corpo cru em `req.rawBody` só nas rotas
- * /api/webhooks/* (o HMAC da Kiwify é conferido sobre os bytes recebidos, não sobre o JSON
+ * /api/webhooks/* (o HMAC da Kiwify e da Meta é conferido sobre os bytes recebidos, não sobre o JSON
  * re-serializado). Nas outras rotas não guarda nada (memória). Usa originalUrl porque o
  * app.use(caminho, ...) corta o prefixo de req.url.
  */

@@ -104,3 +104,29 @@ test("whatsapp_inbound é apelido de whatsapp_click e vai em deprecated", () => 
   assert.equal(run("POST", "/api/whatsapp/inbound-webhook"), 401);
   setPublicIngestForTests(undefined);
 });
+
+test("meta_webhooks: desligado dá 401, ligado abre GET e POST das rotas da Meta", () => {
+  const paths = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/org123"];
+  setPublicIngestForTests(undefined);
+  for (const p of paths) {
+    assert.equal(run("GET", p), 401, p);
+    assert.equal(run("POST", p), 401, p);
+  }
+  setPublicIngestForTests("sales_webhooks,tracking,launch_webhooks,whatsapp_click");
+  assert.equal(run("POST", "/api/webhooks/meta/instagram"), 401);
+
+  assert.deepEqual([...parsePublicIngest("meta_webhooks").enabled], ["meta_webhooks"]);
+  setPublicIngestForTests("meta_webhooks");
+  for (const p of paths) {
+    assert.equal(run("GET", p), "next", p);
+    assert.equal(run("POST", p), "next", p);
+  }
+  // só esses caminhos e métodos
+  assert.equal(run("PUT", "/api/webhooks/meta/instagram"), 401);
+  assert.equal(run("POST", "/api/webhooks/meta/outra"), 401);
+  assert.equal(run("POST", "/api/webhooks/meta/instagram/x"), 401);
+  assert.equal(run("POST", "/api/webhooks/whatsapp/meta/org123/x"), 401);
+  assert.equal(run("POST", "/api/webhooks/whatsapp/meta/"), 401);
+  assert.equal(run("POST", "/api/webhooks/kiwify"), 401);
+  setPublicIngestForTests(undefined);
+});

@@ -46,7 +46,7 @@ import { startPushRulesScheduler } from "./modules/push/push.rules.js";
 import { registerBadMetricPushTask } from "./modules/push/push.metricJob.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
-import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
+import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, META_WEBHOOK_BODY_LIMIT, META_WEBHOOK_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Rede de segurança: uma promessa rejeitada sem catch é logada e o processo segue.
 // Exceção síncrona não tratada deixa o processo em estado incerto: loga e sai com 1
@@ -104,10 +104,12 @@ app.use((req: Request, res: Response, next: NextFunction) =>
 );
 
 app.use(cookieParser(env.COOKIE_SECRET));
-// Corpo JSON: 1 MB no geral, 10 MB só nas importações, 100 KB nas rotas públicas de
-// ingestão. O primeiro parser que casa consome o corpo; os seguintes o ignoram.
+// Corpo JSON: 1 MB no geral, 10 MB só nas importações, 2 MB nos webhooks da Meta, 100 KB
+// nas rotas públicas de ingestão. O primeiro parser que casa consome o corpo; os seguintes o ignoram.
 app.use(LARGE_JSON_PATHS, express.json({ limit: "10mb" }));
-// Em /api/webhooks/* o corpo cru fica em req.rawBody (HMAC da Kiwify sobre os bytes recebidos).
+// Com verify, o corpo cru fica em req.rawBody nas rotas /api/webhooks/* (HMAC sobre os bytes
+// recebidos). O parser genérico de 1 MB não guarda. O da Meta vem antes do de 100 KB.
+app.use(META_WEBHOOK_PATHS, express.json({ limit: META_WEBHOOK_BODY_LIMIT, verify: keepRawBodyForWebhooks }));
 app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb", verify: keepRawBodyForWebhooks }));
 // Formulário (urlencoded) só nos webhooks de venda (Hotmart/Eduzz podem mandar assim).
 // Em qualquer outra rota /api, corpo de formulário é recusado (CSRF por <form>).
