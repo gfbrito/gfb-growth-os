@@ -26,6 +26,21 @@ test('job backend roda com NODE_ENV: test', () => {
   assert.match(job('backend'), /^\s+NODE_ENV: test$/m, 'falta NODE_ENV: test no env do job backend');
 });
 
+test('job backend-db: Postgres 16, migrate deploy antes do test:db', () => {
+  const j = job('backend-db');
+  assert.match(j, /^\s+image: postgres:16$/m, 'o serviço postgres deve usar postgres:16');
+  assert.match(j, /POSTGRES_DB: growthos_test/, 'o banco do serviço deve ser growthos_test');
+  assert.match(j, /pg_isready/, 'falta o health check pg_isready');
+  assert.match(j, /^\s+NODE_ENV: test$/m, 'falta NODE_ENV: test');
+  assert.match(j, /DATABASE_URL: postgresql:\/\/ci:ci@localhost:5432\/growthos_test/, 'DATABASE_URL deve apontar para growthos_test');
+  const mig = j.indexOf('npx prisma migrate deploy');
+  const db = j.indexOf('npm run test:db');
+  assert.ok(mig > -1, 'falta prisma migrate deploy');
+  assert.ok(db > mig, 'npm run test:db deve vir depois do migrate deploy');
+  assert.match(j, /SHOW server_version/, 'falta imprimir a versão do Postgres');
+  assert.doesNotMatch(job('backend'), /test:db/, 'o job backend não roda test:db');
+});
+
 test('job frontend roda npm test sem travar e o build continua obrigatório', () => {
   const f = job('frontend');
   assert.match(f, /- run: npm run build\n/, 'falta npm run build no job frontend');

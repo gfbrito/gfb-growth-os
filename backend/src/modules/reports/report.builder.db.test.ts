@@ -1,6 +1,7 @@
 /**
- * Integração do builder com um banco de verdade (pulado sem ALLOW_DB_TESTS=1 e DATABASE_URL).
- *   cd backend && ALLOW_DB_TESTS=1 DATABASE_URL=postgres://... \
+ * Integração do builder com um banco de verdade. Roda no CI por `npm run test:db`.
+ * Sem ALLOW_DB_TESTS=1 pula; com ele, banco fora do padrão (_test, host local) ou sem DATABASE_URL fica vermelho.
+ *   cd backend && ALLOW_DB_TESTS=1 DATABASE_URL=postgres://...@localhost/algo_test \
  *     JWT_ACCESS_SECRET=... JWT_REFRESH_SECRET=... COOKIE_SECRET=... \
  *     node --import tsx --test src/modules/reports/report.builder.db.test.ts
  * JWT_ACCESS_SECRET, JWT_REFRESH_SECRET e COOKIE_SECRET são obrigatórias: a cadeia de imports carrega a
@@ -10,10 +11,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertTestDatabase } from "../../test/dbGuard.js";
 
-const enabled = process.env.ALLOW_DB_TESTS === "1" && !!process.env.DATABASE_URL;
+const enabled = process.env.ALLOW_DB_TESTS === "1";
 
-test("buildReportData monta o relatório em menos de 2 s", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1/DATABASE_URL" }, async () => {
+test("buildReportData monta o relatório em menos de 2 s", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1" }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
   const { prisma } = await import("../../services/db.js");
   const { buildReportData } = await import("./report.builder.js");
   const { brtDay } = await import("../dashboard/dashboard.metrics.js");
@@ -34,7 +37,8 @@ test("buildReportData monta o relatório em menos de 2 s", { skip: enabled ? fal
   await prisma.$disconnect();
 });
 
-test("buildReportData recusa mês inválido e futuro", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1/DATABASE_URL" }, async () => {
+test("buildReportData recusa mês inválido e futuro", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1" }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
   const { buildReportData, ReportInputError } = await import("./report.builder.js");
   await assert.rejects(buildReportData("x", "2026-13"), ReportInputError);
   await assert.rejects(buildReportData("x", "2999-01"), ReportInputError);

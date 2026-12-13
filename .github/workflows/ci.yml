@@ -1,7 +1,8 @@
 # CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos.
 # Só em PR: rastreio, check-lane e falha-antes (scripts/ci; leem o evento do PR, sem token nem API).
 # Roda em push de qualquer branch e em todo PR (repositório público, minutos não pesam).
-# Sem banco e sem rede externa nos testes: npm test roda só os *.test.ts puros (ver backend/package.json).
+# Sem banco e sem rede externa no job backend: npm test roda só os testes puros (ver backend/package.json).
+# Teste de banco só no job backend-db, num Postgres 16 do runner (mesma versão principal de produção).
 name: CI
 
 on:
@@ -43,6 +44,52 @@ jobs:
       - run: npm test
       # layoutOps importa sem extensão; a remoção de tipos nativa não resolve, então roda com o tsx daqui.
       - run: node --import tsx --test ../frontend/src/components/reports/builder/layoutOps.test.ts
+
+  backend-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: growthos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d growthos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      # Valores falsos de CI; o banco é o serviço acima (a guarda exige nome _test e host local).
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/growthos_test
+      PGPASSWORD: ci
+      JWT_ACCESS_SECRET: ci-access-secret-0000000000000000000000
+      JWT_REFRESH_SECRET: ci-refresh-secret-000000000000000000000
+      COOKIE_SECRET: ci-cookie-secret-0000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Versão do Postgres
+        run: psql -h localhost -U ci -d growthos_test -tAc 'SHOW server_version'
+      - name: Testes de banco
+        run: |
+          inicio=$(date +%s)
+          npm run test:db
+          echo "test:db levou $(( $(date +%s) - inicio )) s"
 
   frontend:
     runs-on: ubuntu-latest

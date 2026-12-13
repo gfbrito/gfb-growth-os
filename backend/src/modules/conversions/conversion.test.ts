@@ -4,9 +4,9 @@
  *
  * Teste de INTEGRAÇÃO contra Postgres (Prisma): cria uma organização e clientes
  * de teste com ids únicos, roda os critérios e apaga tudo no final (finally).
- * Por segurança só executa com ALLOW_DB_TESTS=1 — aponte DATABASE_URL para um
- * banco de testes. Ex.:
- *   ALLOW_DB_TESTS=1 DATABASE_URL=postgres://... npx tsx src/modules/conversions/conversion.test.ts
+ * Só executa com ALLOW_DB_TESTS=1 e com DATABASE_URL de banco _test em host local
+ * (guarda em src/test/dbGuard.ts). No CI roda por `npm run test:db`. Ex.:
+ *   ALLOW_DB_TESTS=1 DATABASE_URL=postgres://...@localhost/algo_test npm run test:db
  */
 
 import assert from "node:assert/strict";
@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 
 import { Prisma, Lead } from "@prisma/client";
 import { prisma } from "../../services/db.js";
+import { assertTestDatabase } from "../../test/dbGuard.js";
 import { identityService } from "../../services/identityService.js";
 import { ruleEngineService, conversionRuleToData } from "./ruleEngine.service.js";
 import { conversionRouterService } from "./conversionRouter.service.js";
@@ -397,6 +398,7 @@ async function main() {
     console.log("⏭ conversion.test.ts é um teste de integração com Postgres — defina ALLOW_DB_TESTS=1 (e um DATABASE_URL de teste) para executar.");
     return;
   }
+  assertTestDatabase(process.env.DATABASE_URL);
   let failed = false;
   try {
     await setupFixtures();
