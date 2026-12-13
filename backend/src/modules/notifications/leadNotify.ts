@@ -9,6 +9,8 @@
  *     - todos os canais externos pedidos falharam → RETRY em 1, 5 e 15 min; na 4ª falha, FAILED (sai da fila, fica
  *       na tela de Leads com "WhatsApp falhou: <erro>"; o reenvio manual continua disponível).
  *   Reinício no meio do envio: o aluguel vence e o lead volta (pode repetir o aviso; é melhor que perder).
+ * - Com DIRECT_SEND_BRAKE_ENABLED=1 e o freio ligado (WHATSAPP_SENDS_DISABLED, sends.all ou cliente pausado), o lead
+ *   inteiro fica segurado: nenhum canal sai, volta a RETRY em 1 min sem gastar tentativa (vale o limite de 6 h).
  * - Lead pulado por regra (notified_at + SKIPPED, sem envio):
  *     - cliente com aviso desligado ou formulário desativado (ligar depois não dispara o histórico);
  *     - lead que chegou ao sistema mais de MAX_LAG_MS depois de criado (1ª carga de 90 dias de um cliente novo);
@@ -333,6 +335,9 @@ export const waPace = createPacer(WA_GAP_MS);
 /** Quem manda o envio direto; obrigatório em toda chamada (sendInventory.test.ts confere). */
 export type DirectSendKind = "lead" | "report" | "test" | "ops";
 
+/** notify_error do lead segurado inteiro pelo freio. */
+export const HELD_TEXT = "segurado pelo freio";
+
 /** Envio segurado pelo freio: nada saiu. Não é sucesso nem falha. */
 export class HeldError extends Error {
   constructor(readonly kind: DirectSendKind, readonly why: string) {
@@ -364,6 +369,11 @@ async function directSendHold(opts: DirectSendOpts): Promise<string | null> {
     logger.error({ clientId: opts.clientId, err: (err as Error)?.message }, "Freio do envio direto: falha ao ler as chaves");
     return "não deu para ler as chaves de envio";
   }
+}
+
+/** Motivo para segurar o aviso de lead do cliente, ou null. Chave desligada: null, sem consulta. */
+export async function leadNotifyHold(clientId: string): Promise<string | null> {
+  return directSendBrakeEnabled() ? directSendHold({ clientId }) : null;
 }
 
 /** POST {url}/send/text na EvoGo; lança com a resposta resumida se falhar, ou HeldError se o freio segurar. */
@@ -602,6 +612,8 @@ export function notifyOutcome(r: NotifyResult, attempt: number): NotifyOutcome {
       fails.push(`${name} falhou: ${c.error || "erro desconhecido"}${parcial}`);
     } else if (c.skipped && !QUIET_SKIPS.has(c.skipped)) {
       notes.push(`${name} não enviado: ${c.skipped}`);
+    } else if ("held" in c && c.held) {
+      notes.push(`${name} não enviado: ${HELD_TEXT}`);
     }
   }
   const error = [...fails, ...notes].join(" · ").slice(0, 500) || null;
@@ -645,8 +657,31 @@ export interface DispatchDeps {
    * desligado. Lead antigo (regra de 6 h / 48 h) ou formulário desativado não gera push. Opcional nos testes.
    */
   push?: (p: LeadPushInput) => Promise<void>;
+  /** Freio do cliente (padrão: leadNotifyHold). */
+  hold?: (clientId: string) => Promise<string | null>;
 }
-const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead });
+const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead, hold: leadNotifyHold });
+
+/** Espera do lead segurado pelo freio até o próximo ciclo. */
+export const HELD_RETRY_MS = 60_000;
+
+/**
+ * Leads que já tiveram push e aviso no painel. O lead segurado não soma tentativa, então "1ª tentativa"
+ * se repetiria a cada ciclo. Em memória até a 0.12c: um reinício pode repetir uma vez.
+ */
+const pushed = new Set<string>();
+const paneled = new Set<string>();
+const ONCE_MAX = 5_000;
+function firstTime(set: Set<string>, key: string): boolean {
+  if (set.has(key)) return false;
+  if (set.size >= ONCE_MAX) set.delete(set.values().next().value!);
+  set.add(key);
+  return true;
+}
+function forget(key: string): void {
+  pushed.delete(key);
+  paneled.delete(key);
+}
 
 /** Dispara o push sem esperar nem lançar (o despachante segue para os canais externos). */
 function firePush(deps: DispatchDeps, c: ClientRow, l: PendingLead, formName: string | null): void {
@@ -676,14 +711,21 @@ export function avisoLogFields<T extends Record<string, unknown>>(base: T, r: No
   return { ...base, ...rest, mail: email };
 }
 
-export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number }
+/**
+ * Com a chave do freio, o lead segurado volta com notify_next_at e vai para o fim da fila: lead novo (nulo)
+ * e lead que venceu antes entram primeiro, senão um cliente pausado com mais de BATCH leads trava os outros.
+ */
+const pendingOrder = () =>
+  directSendBrakeEnabled() ? [{ notifyNextAt: { sort: "asc", nulls: "first" } }, { createdTime: "asc" }] as const : { createdTime: "asc" } as const;
+
+export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number; held: number }
 
 export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
   const { db } = deps;
-  const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0 };
+  const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0 };
   const pending: PendingLead[] = await db.adsLead.findMany({
     where: pendingWhere(new Date(deps.now())),
-    orderBy: { createdTime: "asc" },
+    orderBy: pendingOrder(),
     take: BATCH,
     select: DISPATCH_SELECT,
   });
@@ -708,11 +750,18 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
   );
 
   const formQs = new Map<string, string[]>();
+  // Freio lido uma vez por cliente no ciclo. Erro ao ler conta como segurado.
+  const holds = new Map<string, Promise<string | null>>();
+  const holdOf = (id: string) => {
+    if (!holds.has(id)) holds.set(id, (deps.hold ?? leadNotifyHold)(id).catch((err) => `falha ao ler o freio: ${(err as Error)?.message}`));
+    return holds.get(id)!;
+  };
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
   for (const l of pending) {
     const now = deps.now();
     const c = clients.get(l.clientId);
     const fk = `${l.clientId}:${l.formId}`;
+    const lk = `${l.clientId}:${l.id}`;
     const fc = formCfg.get(fk);
     // Mesma condição da busca + tentativas iguais às lidas: outra réplica que já pegou → count 0 → pula
     const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)) };
@@ -725,6 +774,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       });
       if (r.count) {
         stats.skipped++;
+        forget(lk);
         // Só o aviso do cliente desligado: o push (preferência do usuário) sai mesmo assim, se o lead é recente
         if (c && !c.leadNotifyEnabled && (fc?.enabled ?? true) && !notifySkip({ clientEnabled: true, formEnabled: true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now)) {
           firePush(deps, c, l, forms.get(fk) ?? null);
@@ -755,7 +805,16 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     if (!claimed.count) continue;
     const attempt = l.notifyAttempts + 1;
     // Push na 1ª tentativa só (as seguintes refazem apenas WhatsApp/e-mail)
-    if (attempt === 1) firePush(deps, c, l, forms.get(fk) ?? null);
+    if (attempt === 1 && firstTime(pushed, lk)) firePush(deps, c, l, forms.get(fk) ?? null);
+
+    // Freio: segura o lead inteiro (nenhum canal), sem gastar tentativa
+    const why = await holdOf(c.id);
+    if (why) {
+      await holdLead(db, l, lease, deps.now());
+      stats.held++;
+      logger.warn({ clientId: c.id, leadId: l.id, why }, "Aviso de lead segurado pelo freio");
+      continue;
+    }
 
     let outcome: NotifyOutcome;
     try {
@@ -763,11 +822,19 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       if (!orgs.has(c.organizationId)) orgs.set(c.organizationId, await deps.loadOrg(c.organizationId));
       const channels = parseChannels(fc?.channels);
       // O aviso no painel sai só na 1ª tentativa (nas seguintes, só os canais externos são refeitos)
+      const app = channels.app && attempt === 1 && firstTime(paneled, lk);
       const r = await deps.send(
         c,
         { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) },
-        { channels: { ...channels, app: channels.app && attempt === 1 }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
+        { channels: { ...channels, app }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
       );
+      // Freio ligou no meio do envio e nada saiu: segura o lead inteiro (com algo enviado, fecha com a nota)
+      if (r.whatsapp.held && !r.whatsapp.sent && !r.whatsapp.failed && !r.email.sent && !r.email.failed) {
+        await holdLead(db, l, lease, deps.now());
+        stats.held++;
+        logger.warn({ clientId: c.id, leadId: l.id }, "Aviso de lead segurado pelo freio no envio");
+        continue;
+      }
       outcome = notifyOutcome(r, attempt);
       const log = avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status }, r);
       if (outcome.status === "RETRY" || outcome.status === "FAILED") logger.error(log, "Aviso de novo lead: falhou");
@@ -780,10 +847,19 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       logger.error({ clientId: c.id, leadId: l.id, tentativa: attempt, err: msg }, "Aviso de novo lead: erro antes do envio");
     }
     stats[outcome.status === "SENT" ? "sent" : outcome.status === "PARTIAL" ? "partial" : outcome.status === "RETRY" ? "retry" : "failed"]++;
+    if (outcome.status !== "RETRY") forget(lk);
     // Só grava se o aluguel ainda for deste ciclo
     await db.adsLead.updateMany({ where: { clientId: l.clientId, id: l.id, notifyNextAt: lease }, data: outcomeData(outcome, deps.now()) });
   }
   return stats;
+}
+
+/** Devolve o lead alugado à fila sem gastar a tentativa do aluguel. Só se o aluguel ainda for deste ciclo. */
+async function holdLead(db: DispatchDb, l: PendingLead, lease: Date, now: number): Promise<void> {
+  await db.adsLead.updateMany({
+    where: { clientId: l.clientId, id: l.id, notifyNextAt: lease },
+    data: { notifyStatus: "RETRY", notifyAttempts: l.notifyAttempts, notifyNextAt: new Date(now + HELD_RETRY_MS), notifyError: HELD_TEXT },
+  });
 }
 
 let started = false;

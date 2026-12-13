@@ -22,8 +22,6 @@ const EVOGO_CALLERS = [
 const EXCEPTIONS: Record<string, string> = {
   "modules/whatsapp/outbox.executor.ts": "único chamador de gateway.sendText e gateway.sendMedia; passa pelo sendGate",
   "modules/whatsapp/gateway.ts": "implementa o envio (EvoGo /send/text, Evolution /message/send*); só o outbox.executor o usa",
-  "modules/whatsapp/evolutionClient.ts":
-    "temporária: sendTextMessage e sendMediaMessage não têm chamador; sair da lista quando forem apagados",
 };
 
 const ALLOWED_SEND = new Set([...EVOGO_CALLERS, ...Object.keys(EXCEPTIONS)]);
@@ -34,7 +32,7 @@ const RULES: Rule[] = [
   { name: "caminho /send/", re: /\/send\//, allowed: ALLOWED_SEND },
   { name: ".sendText( ou .sendMedia(", re: /\.send(?:Text|Media)\(/, allowed: ALLOWED_SEND },
   { name: "/message/send", re: /\/message\/send/, allowed: ALLOWED_SEND },
-  { name: "sendTextMessage ou sendMediaMessage", re: /\bsend(?:Text|Media)Message\b/, allowed: ALLOWED_SEND },
+  { name: "send(Text|Media)Message", re: /\bsend(?:Text|Media)Message\b/, allowed: ALLOWED_SEND },
 ];
 
 /** Troca comentários por espaços, mantendo as linhas. Respeita aspas e template. */
@@ -164,11 +162,13 @@ test("reprova .sendText( e .sendMedia(", () => {
   assert.deepEqual(rulesOf("modules/whatsapp/outbox.executor.ts", "await g.sendText(a, b, c);"), []);
 });
 
-test("reprova /message/send e sendTextMessage|sendMediaMessage", () => {
+test("reprova /message/send e send(Text|Media)Message, inclusive no evolutionClient", () => {
+  // Nome montado: os métodos foram apagados e o git grep pelo nome fica vazio
+  const old = (k: string) => `c.send${k}Message(a)`;
   assert.deepEqual(rulesOf(OUTSIDE, "fetch(`${u}/message/sendText/x`)"), ["/message/send"]);
-  assert.deepEqual(rulesOf(OUTSIDE, "c.sendTextMessage(a, b, c)"), ["sendTextMessage ou sendMediaMessage"]);
-  assert.deepEqual(rulesOf(OUTSIDE, "c.sendMediaMessage(a)"), ["sendTextMessage ou sendMediaMessage"]);
-  assert.deepEqual(rulesOf("modules/whatsapp/evolutionClient.ts", "c.sendTextMessage(a)"), []);
+  assert.deepEqual(rulesOf(OUTSIDE, old("Text")), ["send(Text|Media)Message"]);
+  assert.deepEqual(rulesOf(OUTSIDE, old("Media")), ["send(Text|Media)Message"]);
+  assert.deepEqual(rulesOf("modules/whatsapp/evolutionClient.ts", old("Text")), ["send(Text|Media)Message"]);
 });
 
 test("ignora comentário, mas não texto com // dentro de aspas", () => {

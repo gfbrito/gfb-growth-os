@@ -5,7 +5,7 @@
  * O banco é um falso em memória que entende só os filtros que o despachante usa
  * (igualdade, null, { in }, { lte }, OR, { increment }).
  */
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
@@ -14,6 +14,9 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const ln = await import("./leadNotify.js");
+const { prisma } = await import("../../services/db.js");
+const { enqueueResend, resendPending } = await import("./leadNotify.resend.js");
+const nodemailer = (await import("nodemailer")).default;
 const { runLeadNotifyOnce, sendLeadNotification, LEASE_MS, MAX_ATTEMPTS, BATCH, SKIP } = ln;
 type NotifyResult = import("./leadNotify.js").NotifyResult;
 type DispatchDeps = import("./leadNotify.js").DispatchDeps;
@@ -40,15 +43,28 @@ function matches(row: Row, where: Row): boolean {
   return true;
 }
 
+/** orderBy do Prisma só com datas asc ({ campo: "asc" } ou { campo: { sort: "asc", nulls: "first" } }). */
+function byOrder(order: Row[]) {
+  const t = (v: unknown) => (v instanceof Date ? v.getTime() : -Infinity);
+  return (x: Row, y: Row) => {
+    for (const o of order) {
+      const k = Object.keys(o)[0];
+      const d = t(x[k]) - t(y[k]);
+      if (d) return d;
+    }
+    return 0;
+  };
+}
+
 function fakeDb(leads: Row[], clients: Row[] = [CLIENT]) {
   const calls: string[] = [];
   const db = {
     adsLead: {
-      findMany: async (a: { where: Row; take: number }) => {
+      findMany: async (a: { where: Row; take: number; orderBy: Row | Row[] }) => {
         calls.push("adsLead.findMany");
         return leads
           .filter((l) => matches(l, a.where))
-          .sort((x, y) => (x.createdTime as Date).getTime() - (y.createdTime as Date).getTime())
+          .sort(byOrder([a.orderBy].flat()))
           .slice(0, a.take)
           .map((l) => ({ ...l }));
       },
@@ -105,7 +121,7 @@ test("EvoGo 500: lead não é marcado, attempts=1, volta no ciclo depois de 1 mi
   const send = async (_c: unknown, _l: unknown, o: { channels: { app: boolean } }) => (sent.push({ app: o.channels.app }), fail ? evo500() : ok());
 
   const s1 = await runLeadNotifyOnce(deps(db, clock, send as never));
-  assert.deepEqual(s1, { sent: 0, partial: 0, retry: 1, failed: 0, skipped: 0 });
+  assert.deepEqual(s1, { sent: 0, partial: 0, retry: 1, failed: 0, skipped: 0, held: 0 });
   assert.equal(leads[0].notifiedAt, null);
   assert.equal(leads[0].notifyAttempts, 1);
   assert.equal(leads[0].notifyStatus, "RETRY");
@@ -317,4 +333,177 @@ test("push: falha no push não atrapalha o aviso nem a marcação", async () => 
   const s = await runLeadNotifyOnce(deps(db, clock, ok as never, { push: (async () => { throw new Error("push fora"); }) as never }));
   assert.equal(s.sent, 1);
   assert.equal(leads[0].notifyStatus, "SENT");
+});
+
+// ---------------------------------------------------------------------------
+// Freio (DIRECT_SEND_BRAKE_ENABLED=1): lead inteiro segurado
+// ---------------------------------------------------------------------------
+
+const ENV_KEYS = ["DIRECT_SEND_BRAKE_ENABLED", "WHATSAPP_SENDS_DISABLED"] as const;
+const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+const restores: Array<() => void> = [];
+afterEach(() => {
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+  while (restores.length) restores.pop()!();
+});
+
+function patch<T extends object, K extends keyof T>(obj: T, key: K, fn: T[K]) {
+  const real = obj[key];
+  obj[key] = fn;
+  restores.push(() => void (obj[key] = real));
+}
+
+const W = { url: "http://evo", token: "t" };
+const SMTP = { host: "smtp.teste", port: 587, secure: false, user: "", pass: "", from: "aviso@gfb.teste" };
+const BRAKED = { ...CLIENT, leadNotifyWhatsapp: "64999998888, 64988887777", leadNotifyEmail: "dono@cliente.teste" };
+
+// getMailer guarda o transporte entre testes: o e-mail vai sempre para os contadores do teste atual
+let mailSink: string[] = [];
+nodemailer.createTransport = (() => ({ sendMail: async (m: { to: string }) => void mailSink.push(m.to) })) as never;
+
+/** fetch, e-mail, painel e chaves falsos; devolve os contadores. */
+function fakeChannels(paused = false, client: Row = BRAKED) {
+  const out = { fetch: [] as string[], mails: [] as string[], panel: 0 };
+  mailSink = out.mails;
+  patch(globalThis, "fetch", (async (url: string) => (out.fetch.push(String(url)), new Response("{}", { status: 200 }))) as typeof fetch);
+  const p = prisma as unknown as Record<string, Record<string, unknown>>;
+  patch(p.operationalNotification, "create", async () => void out.panel++);
+  patch(p.appSetting, "findMany", async (a: { where: { key: { in: string[] } } }) => (a.where.key.in.includes(ln.WA_KEY) ? [{ key: ln.WA_KEY, value: W }, { key: ln.SMTP_KEY, value: SMTP }] : []));
+  patch(p.client, "findUnique", async () => ({ ...client, whatsappSendsPausedAt: paused ? new Date() : null }));
+  return out;
+}
+
+function brakedDeps(db: DispatchDeps["db"], clock: { t: number }, pushes: string[]): DispatchDeps {
+  return {
+    ...deps(db, clock, (c, l, o) => sendLeadNotification(c, l, { ...o, pace: async () => {} })),
+    loadOrg: async () => ({ whatsapp: W, smtp: SMTP }),
+    push: async (p) => void pushes.push(p.leadId),
+  };
+}
+
+test("freio ligado 30 min: nada sai, tentativa não soma, 1 push; freio desligado no minuto 31: uma vez por destino", async () => {
+  process.env.DIRECT_SEND_BRAKE_ENABLED = "1";
+  process.env.WHATSAPP_SENDS_DISABLED = "1";
+  const out = fakeChannels();
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t)];
+  const { db } = fakeDb(leads, [BRAKED]);
+  const pushes: string[] = [];
+
+  let held = 0;
+  for (let i = 0; i < 30; i++) {
+    held += (await runLeadNotifyOnce(brakedDeps(db, clock, pushes))).held ?? 0;
+    clock.t += 60_000;
+  }
+  assert.equal(leads[0].notifyAttempts, 0);
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(out.fetch, []);
+  assert.deepEqual(out.mails, []);
+  assert.equal(out.panel, 0);
+  assert.equal(held, 30);
+  assert.equal(leads[0].notifiedAt, null);
+  assert.equal(leads[0].notifyStatus, "RETRY");
+  assert.equal(leads[0].notifyError, "segurado pelo freio");
+  assert.equal((leads[0].notifyNextAt as Date).getTime(), clock.t);
+
+  delete process.env.WHATSAPP_SENDS_DISABLED;
+  const s = await runLeadNotifyOnce(brakedDeps(db, clock, pushes));
+  assert.equal(s.sent, 1);
+  assert.deepEqual(out.fetch, ["http://evo/send/text", "http://evo/send/text"]);
+  assert.deepEqual(out.mails, ["dono@cliente.teste"]);
+  assert.equal(out.panel, 1);
+  assert.equal(pushes.length, 1);
+  assert.equal(leads[0].notifyStatus, "SENT");
+  assert.equal(leads[0].notifyAttempts, 1);
+
+  clock.t += 60_000;
+  await runLeadNotifyOnce(brakedDeps(db, clock, pushes));
+  assert.equal(out.fetch.length, 2);
+  assert.equal(out.mails.length, 1);
+});
+
+test("freio ligado: lead segurado por mais de 6 h desde o sync é descartado", async () => {
+  process.env.DIRECT_SEND_BRAKE_ENABLED = "1";
+  process.env.WHATSAPP_SENDS_DISABLED = "1";
+  const out = fakeChannels();
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t, { syncedAt: new Date(clock.t - ln.MAX_AGE_MS + 60_000) })];
+  const { db } = fakeDb(leads, [BRAKED]);
+  const pushes: string[] = [];
+  await runLeadNotifyOnce(brakedDeps(db, clock, pushes));
+  assert.equal(leads[0].notifyStatus, "RETRY");
+  clock.t += 61_000;
+  const s = await runLeadNotifyOnce(brakedDeps(db, clock, pushes));
+  assert.equal(s.skipped, 1);
+  assert.equal(leads[0].notifyStatus, "SKIPPED");
+  assert.match(String(leads[0].notifyError), /na fila sem envio/);
+  assert.deepEqual(out.fetch, []);
+  assert.deepEqual(out.mails, []);
+  assert.equal(leads[0].notifyAttempts, 0);
+});
+
+test("chave desligada e freio ligado: o ciclo manda como hoje", async () => {
+  delete process.env.DIRECT_SEND_BRAKE_ENABLED;
+  process.env.WHATSAPP_SENDS_DISABLED = "1";
+  const out = fakeChannels(true);
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t)];
+  const { db } = fakeDb(leads, [BRAKED]);
+  const s = await runLeadNotifyOnce(brakedDeps(db, clock, []));
+  assert.equal(s.sent, 1);
+  assert.equal(out.fetch.length, 2);
+  assert.deepEqual(out.mails, ["dono@cliente.teste"]);
+  assert.equal(leads[0].notifyStatus, "SENT");
+  assert.equal(leads[0].notifyAttempts, 1);
+});
+
+test("reenvio manual com cliente pausado e chave ligada: nenhum fetch para a EvoGo", async () => {
+  process.env.DIRECT_SEND_BRAKE_ENABLED = "1";
+  delete process.env.WHATSAPP_SENDS_DISABLED;
+  // um número só: o portão real (waPace) espera 3 s entre números
+  const out = fakeChannels(true, { ...BRAKED, leadNotifyWhatsapp: "64999998888" });
+  const clock = { t: Date.now() };
+  const row = lead("L1", clock.t);
+  const writes: Array<Record<string, unknown>> = [];
+  const p = prisma as unknown as Record<string, Record<string, unknown>>;
+  patch(p.adsLead, "findUnique", async () => row);
+  patch(p.adsLead, "updateMany", async (a: { data: Record<string, unknown> }) => (writes.push(a.data), { count: 1 }));
+  patch(p.adsLeadForm, "findUnique", async () => ({ name: "Formulário" }));
+  patch(p.leadNotifyForm, "findUnique", async () => null);
+  patch(prisma as unknown as Record<string, unknown>, "$queryRaw", (async () => []) as unknown);
+
+  enqueueResend("c1", ["L1"]);
+  for (let i = 0; i < 200 && (resendPending("c1") || writes.length < 2); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(out.fetch, []);
+  assert.deepEqual(out.mails, ["dono@cliente.teste"]);
+  assert.equal(writes.length, 2);
+  assert.match(String(writes[1].notifyError), /WhatsApp não enviado: segurado pelo freio/);
+});
+
+test("freio: cliente pausado com mais de BATCH leads não trava o lead de outro cliente; freio lido 1x por cliente", async () => {
+  process.env.DIRECT_SEND_BRAKE_ENABLED = "1";
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [
+    ...Array.from({ length: BATCH + 5 }, (_, i) => lead(`P${i}`, clock.t, { createdTime: new Date(clock.t - 3600_000 + i) })),
+    lead("C2", clock.t, { clientId: "c2" }),
+  ];
+  const { db } = fakeDb(leads, [CLIENT, { ...CLIENT, id: "c2" }]);
+  const reads: string[] = [];
+  const hold = async (id: string) => (reads.push(id), id === "c1" ? "cliente pausado" : null);
+  const sent: string[] = [];
+  const send = async (_c: unknown, l: { id: string }) => (sent.push(l.id), ok());
+
+  const c2 = leads.at(-1)!;
+  for (let i = 0; i < 3 && c2.notifyStatus !== "SENT"; i++) {
+    reads.length = 0;
+    await runLeadNotifyOnce(deps(db, clock, send as never, { hold }));
+    assert.ok(reads.filter((id) => id === "c1").length <= 1, "freio lido mais de 1x por cliente no ciclo");
+    clock.t += 60_000;
+  }
+  assert.equal(c2.notifyStatus, "SENT");
+  assert.deepEqual(sent, ["C2"]);
+  assert.ok(leads.slice(0, -1).every((l) => l.notifyStatus !== "SENT" && l.notifyAttempts === 0));
 });

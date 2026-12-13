@@ -136,10 +136,16 @@ Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo
 
 ## Decisões registradas
 
-- **Aviso de lead e freio por cliente**: `leadNotify` e o reenvio manual NÃO respeitam
-  `clients.whatsapp_sends_paused_at`. O freio é para WhatsApp de campanha (disparos aos contatos do cliente);
-  o aviso de lead vai para o próprio cliente/equipe e continua saindo com o cliente pausado. Para calar o aviso,
-  use `leadNotifyEnabled` do cliente ou `LEAD_NOTIFY_DISABLED=1`.
+- **Aviso de lead e freio por cliente** (D21): com `DIRECT_SEND_BRAKE_ENABLED=1`, todo envio direto à EvoGo
+  (`sendEvoGoText`: aviso de lead, relatório, alerta de operação e botão de teste) respeita o freio:
+  `WHATSAPP_SENDS_DISABLED=1`, a chave `sends.all` e `clients.whatsapp_sends_paused_at`. No ciclo do aviso, o lead
+  com freio ligado fica segurado inteiro (nem WhatsApp, nem e-mail, nem painel): volta a `RETRY` em 1 min com
+  `notify_error` "segurado pelo freio", sem gastar tentativa, até sair ou passar das 6 h desde o sync. A fila
+  pega primeiro o lead novo e o que venceu antes (`notify_next_at` crescente), para um cliente pausado com muitos
+  leads não travar os outros; o freio é lido uma vez por cliente em cada ciclo. Push e
+  aviso no painel saem uma vez por lead (controle em memória: um reinício pode repetir uma vez). No reenvio
+  manual, o WhatsApp é segurado e o resto sai. Com a chave desligada (padrão), o aviso NÃO respeita o freio,
+  como antes. `leadNotifyEnabled` do cliente e `LEAD_NOTIFY_DISABLED=1` continuam calando o aviso por conta própria.
 
 - **Mídia em mensagem de lançamento**: imagem, vídeo, áudio e documento saem só pela Evolution API
   (`/message/sendMedia`, `/message/sendWhatsAppAudio`), com URL https pública. A EvoGo recusa no agendamento e no
