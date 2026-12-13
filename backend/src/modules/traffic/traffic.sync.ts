@@ -414,12 +414,15 @@ async function patchState(clientId: string, adAccountId: string, fn: (s: SyncSta
 }
 
 // ---- bulk upsert helper (INSERT ... ON CONFLICT DO UPDATE) ----------------
-interface Col {
+export interface Col {
   name: string;
   cast?: string;
 }
-async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], conflict: string[], noUpdate: string[] = []) {
+// Colunas que o conflito não reescreve, por tabela. ads_leads.synced_at guarda a primeira chegada do lead.
+const NO_UPDATE_BY_TABLE: Record<string, string[]> = { ads_leads: ["synced_at"] };
+export async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], conflict: string[], noUpdate: string[] = []) {
   if (!rows.length) return 0;
+  noUpdate = [...noUpdate, ...(NO_UPDATE_BY_TABLE[table] ?? [])];
   const perRow = cols.length;
   const chunk = Math.max(1, Math.floor(20_000 / perRow));
   const colList = Prisma.raw(cols.map((c) => `"${c.name}"`).join(", "));

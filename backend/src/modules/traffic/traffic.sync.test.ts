@@ -380,3 +380,37 @@ test("graph: interactive call does not retry a rate limit and then fails fast wh
     globalThis.fetch = realFetch;
   }
 });
+
+// ---------------------------------------------------------------------------
+// ads_leads: synced_at guarda a primeira chegada (bulkUpsert real, SQL capturado)
+// ---------------------------------------------------------------------------
+const { prisma } = await import("../../services/prisma.js");
+
+async function sqlDoUpsert(table: string): Promise<string> {
+  let captured = "";
+  const orig = (prisma as any).$executeRaw;
+  (prisma as any).$executeRaw = async (strings: TemplateStringsArray, ...vals: any[]) => {
+    captured = strings.reduce((acc, s, i) => acc + s + (i < vals.length ? (vals[i]?.strings ? vals[i].strings.join("?") : "?") : ""), "");
+    return 1;
+  };
+  try {
+    const cols = ["client_id", "id", "name", "email", "phone", "field_data", "campaign_id", "synced_at"].map((name) => ({ name }));
+    await sync.bulkUpsert(table, cols, [["c", "1", "n", "e", "p", "{}", "k", new Date()]], ["client_id", "id"]);
+  } finally {
+    (prisma as any).$executeRaw = orig;
+  }
+  return captured;
+}
+
+test("ads_leads: o conflito não reescreve synced_at e atualiza o resto", async () => {
+  const sql = await sqlDoUpsert("ads_leads");
+  assert.ok(sql.includes("ON CONFLICT"), sql);
+  assert.ok(!sql.includes(`"synced_at" = EXCLUDED."synced_at"`), sql);
+  for (const c of ["name", "email", "phone", "field_data", "campaign_id"]) {
+    assert.ok(sql.includes(`"${c}" = EXCLUDED."${c}"`), c);
+  }
+});
+
+test("outras tabelas continuam atualizando synced_at no conflito", async () => {
+  assert.ok((await sqlDoUpsert("ads_ads")).includes(`"synced_at" = EXCLUDED."synced_at"`));
+});
