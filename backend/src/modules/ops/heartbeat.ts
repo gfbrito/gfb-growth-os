@@ -87,6 +87,8 @@ export function heartbeatSnapshot(): SchedulerState[] {
 /** Só para testes. */
 export function resetHeartbeatsForTests(): void {
   states.clear();
+  inFlight.clear();
+  lastRun.clear();
 }
 
 export interface SchedulerProblem {
@@ -116,4 +118,107 @@ export function schedulerProblems(list: SchedulerState[], now = Date.now()): Sch
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// runTick / waitInFlight / wake (0.6-b)
+// ---------------------------------------------------------------------------
+
+export interface TickOpts {
+  /** prazo do ciclo; sem valor usa o maxRunMs do registerScheduler */
+  maxRunMs?: number;
+}
+
+export interface TickResult {
+  ok: boolean;
+  timedOut?: boolean;
+  error?: string;
+}
+
+/** Prazo quando o nome não foi registrado e não veio maxRunMs. */
+export const DEFAULT_TICK_MAX_RUN_MS = 10 * 60_000;
+
+interface Tick {
+  promise: Promise<TickResult>;
+  rerun: boolean;
+}
+
+const inFlight = new Map<string, Tick>();
+const lastRun = new Map<string, { fn: () => unknown; opts: TickOpts }>();
+
+/**
+ * Roda um ciclo do agendador `name` com beatStart/beatOk/beatFail.
+ * Se já houver ciclo do mesmo nome em andamento, devolve a promessa dele e não roda `fn`.
+ * Passou de maxRunMs: marca falha e solta a trava. A promessa de `fn` não é cancelada
+ * (JS não deixa); se ela terminar depois, o resultado é ignorado.
+ * Nunca rejeita.
+ */
+export function runTick(name: string, fn: () => unknown, opts: TickOpts = {}): Promise<TickResult> {
+  const current = inFlight.get(name);
+  if (current) return current.promise;
+
+  lastRun.set(name, { fn, opts });
+  const maxRunMs = opts.maxRunMs ?? states.get(name)?.maxRunMs ?? DEFAULT_TICK_MAX_RUN_MS;
+
+  let settle!: (r: TickResult) => void;
+  const tick: Tick = { promise: new Promise((res) => { settle = res; }), rerun: false };
+  inFlight.set(name, tick);
+
+  let done = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (r: TickResult) => {
+    if (done) return;
+    done = true;
+    if (timer !== undefined) clearTimeout(timer);
+    if (r.ok) beatOk(name);
+    else beatFail(name, r.error);
+    if (inFlight.get(name) === tick) inFlight.delete(name);
+    settle(r);
+    if (tick.rerun) wake(name);
+  };
+
+  beatStart(name);
+  timer = setTimeout(() => finish({ ok: false, timedOut: true, error: `ciclo passou do prazo de ${maxRunMs} ms` }), maxRunMs);
+  (timer as { unref?: () => void }).unref?.();
+
+  new Promise<unknown>((res) => res(fn())).then(
+    () => finish({ ok: true }),
+    (err) => finish({ ok: false, error: String((err as Error)?.message ?? err).slice(0, 300) }),
+  );
+  return tick.promise;
+}
+
+/**
+ * Espera os ciclos em andamento (inclusive os que um wake disparar) terminarem, até `ms`.
+ * Devolve quantos ainda estavam rodando no fim.
+ */
+export async function waitInFlight(ms: number): Promise<{ pending: number }> {
+  const deadline = Date.now() + ms;
+  while (inFlight.size > 0) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<"timeout">((res) => { timer = setTimeout(() => res("timeout"), left); });
+    const r = await Promise.race([Promise.all([...inFlight.values()].map((t) => t.promise)), expired]);
+    clearTimeout(timer);
+    if (r === "timeout") break;
+  }
+  return { pending: inFlight.size };
+}
+
+/**
+ * Dispara o ciclo `name` agora, com a última `fn` passada ao runTick.
+ * Se já estiver rodando, marca para rodar mais uma vez ao terminar (várias chamadas viram uma).
+ * Só dentro deste processo. Devolve false se o nome nunca rodou por runTick.
+ */
+export function wake(name: string): boolean {
+  const current = inFlight.get(name);
+  if (current) {
+    current.rerun = true;
+    return true;
+  }
+  const last = lastRun.get(name);
+  if (!last) return false;
+  void runTick(name, last.fn, last.opts);
+  return true;
 }
