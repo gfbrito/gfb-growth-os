@@ -1,624 +1,510 @@
-# Plano: automações de Direct no Instagram (estilo ManyChat)
+# Especificação IG.0: automações do Instagram no motor único
 
-Este documento é o passo a passo para colocar no painel automações de Direct no Instagram, do mesmo tipo que o ManyChat faz. Exemplos:
+Este documento diz como as automações de Direct no Instagram funcionam dentro do motor único do Growth OS: quais tabelas existem, quem decide o quê, o que acontece quando algo falha e quais textos você precisa aprovar. Ele também é a base da 4.0, que acrescenta o WhatsApp ao mesmo motor.
 
-- a pessoa comenta "QUERO" num post e recebe o link no Direct;
-- a pessoa responde um Story e recebe uma mensagem automática;
-- a pessoa manda uma palavra-chave no Direct e entra num fluxo com botões.
+Exemplos do que o motor faz:
 
-O plano está escrito para seguir em ordem. Cada etapa diz o que fazer, onde mexer no código e como saber se deu certo.
+- a pessoa comenta "quero" num post e recebe o link no Direct;
+- a pessoa manda uma palavra no Direct e entra num fluxo com botões;
+- a pessoa deixa o telefone no Direct e vira lead no painel.
 
-> **Estado em 13/11/2026:** o token salvo (usuário de sistema, não expira) já tem todas as permissões necessárias:
->
-> - `instagram_manage_messages` e `instagram_manage_comments`;
-> - `pages_messaging`, `pages_manage_metadata` e `pages_show_list`;
-> - `instagram_basic` e `business_management`.
->
-> Falta conferir o **Acesso avançado** no app da Meta (etapa 0.3) e configurar os **avisos que a Meta manda para o painel quando algo acontece** (webhooks).
+## Como ler
 
----
+- Fonte: `/root/auditorias/growthos-plano-mestre-20261212.md`. `L<n>` é a linha dele. Vale a emenda mais nova: 3.04 sobre 3.03, 3.03 sobre 3.02, 3.02 sobre a linha da tabela.
+- FATO quer dizer conferido no código do `main` (commit `19082e6`). INFERÊNCIA quer dizer dedução sem prova. Sem marca, o texto é decisão desta especificação ou proposta.
+- Situação do documento: rascunho. Sem resposta à D88, à D89 e à D96, as escolhas valem como provisórias (IG.0 (o)). Migração e envio da IG esperam o ok da D88 (L1508).
+- Estimativa é sempre marcada como estimativa. Nenhum número aqui foi medido, salvo quando diz FATO.
+- O desenho de 13/11 (tabelas próprias do Instagram) foi substituído. O resumo dele está no fim, na seção "Histórico".
 
-## Sumário
+## 1. O motor em uma página
 
-0. Preparação na Meta (feita por você, fora do código)
-1. Cliente de teste no painel
-2. Banco de dados (Prisma)
-3. Receber os avisos da Meta (endpoint de webhook)
-4. Motor de regras (decidir o que responder)
-5. Envio de mensagens (Graph API)
-6. Fila, limites e segurança
-7. Tela no painel (frontend)
-8. Testes
-9. Publicação em produção e acompanhamento
-10. Regras da Meta que o sistema precisa respeitar
-11. O que fica para uma segunda versão
+Uma entrada, um motor, uma fila por canal.
 
----
+1. A Meta avisa o painel (webhook) ou a consulta do Orgânico acha um comentário. O aviso vira um `inbound_event` (o corpo recebido) e um ou mais `inbound_items` (um por mensagem, comentário ou clique), gravados antes da resposta 200.
+2. O ciclo de entrada pega cada item, acha a conta (`channel_accounts`) e o contato (`channel_contacts`) e entrega ao handler registrado (`inboundHandlers`).
+3. O motor procura um gatilho (`automation_triggers`) que case com o item. Se casar, abre uma execução (`automation_runs`) na versão publicada do fluxo (`automation_flows`).
+4. A cada passo, a lógica pura `decideNext` diz o que fazer. O executor grava o passo em `automation_run_steps` e põe o envio na fila do canal (`instagram_outbox` ou `whatsapp_outbox`) pela porta `OutboundQueue`.
+5. A fila do canal envia, grava o estado final e avisa o motor na mesma transação.
 
-## 0. Preparação na Meta (você faz, fora do código)
+Nada sai sem passar pelo freio: `sends.all`, a chave do canal (`instagram.send`), a pausa do cliente e a pausa da conta, lidas por `sendAllowed` (L380).
 
-### 0.1 Descobrir qual app da Meta gerou o token
+## 2. Tabelas do motor
 
-1. Acesse **business.facebook.com → Configurações do negócio → Usuários → Usuários do sistema**.
-2. Abra o usuário de sistema usado no painel e veja em quais **apps** ele foi gerado.
-3. Anote o **ID do app**.
-4. Em **developers.facebook.com → Meus apps → (o app) → Configurações → Básico**, copie a **Chave secreta do app** (App Secret).
-   - Ela vai para o servidor como `META_APP_SECRET`.
-   - Nunca vai para o código nem para o chat.
+Os campos listados são os que esta especificação fixa; a migração da pista E pode acrescentar colunas técnicas (datas, índices) sem mudar o sentido. Nenhuma tabela nasce nesta tarefa: as migrações são da IG.2, da IG.3, da IG.4 e da IG.6, e esperam o ok da D88.
 
-### 0.2 App no modo "Ao vivo" (Live)
+### 2.1 Núcleo de canal (`backend/src/modules/channels/`)
 
-1. No topo do painel do app, o seletor precisa estar em **Ao vivo**, não em **Desenvolvimento**.
-2. Em modo Desenvolvimento, a Meta só manda avisos e só deixa enviar mensagem para quem tem função no app (admin, desenvolvedor, testador). Para os testes iniciais isso basta, desde que você use a sua própria conta pessoal para comentar.
-3. Para passar para Ao vivo, o app precisa ter:
-   - URL da **Política de Privacidade**;
-   - **categoria** preenchida;
-   - **ícone**.
-
-### 0.3 Conferir o Acesso avançado
-
-1. Abra **App → Análise do app → Permissões e recursos**.
-2. Confira se cada uma destas está como **Acesso avançado**:
-   - `instagram_manage_messages`
-   - `instagram_manage_comments`
-   - `pages_messaging`
-   - `pages_manage_metadata`
-   - `instagram_basic`
-   - `pages_show_list`
-3. Se alguma estiver em **Acesso padrão**, é preciso enviar o app para análise da Meta. A Meta pede:
-   - um **vídeo de tela** mostrando o painel recebendo um comentário e mandando o Direct;
-   - um texto explicando o uso.
-   - Por isso a análise acontece **depois** da etapa 7, quando já houver tela para gravar.
-   - Até lá, os testes funcionam com contas que têm função no app.
-4. O recurso **Human Agent** (marcação de atendimento humano, que permite responder até 7 dias depois da última mensagem da pessoa) também precisa de análise separada. Ele é opcional na primeira versão.
-
-### 0.4 Ajustes na conta do Instagram do cliente
-
-1. A conta precisa ser **Profissional** (Empresa ou Criador de conteúdo) e estar **ligada a uma Página do Facebook**.
-2. No app do Instagram, abra **Configurações → Mensagens e respostas aos stories → Ferramentas de mensagens → Permitir acesso às mensagens**. A opção precisa estar **ligada**. Sem ela, a Meta não entrega nenhuma mensagem do Direct para apps.
-3. Se a conta usa ManyChat, decida antes dos testes quem responde o quê, para a pessoa não receber duas respostas. O ideal é testar numa conta **sem** ManyChat.
-
-### 0.5 Configurar os webhooks no app
-
-Esta parte depende da etapa 3 estar no ar: a Meta testa o endereço na hora de salvar.
-
-1. Abra **App → Webhooks**.
-2. Escolha o objeto **Instagram**:
-   - URL de retorno: `https://cliente.gfbdigital.com.br/api/meta/webhook`
-   - Token de verificação: um texto aleatório longo. Ele vai para o servidor como `META_WEBHOOK_VERIFY_TOKEN`.
-   - Assine os campos `comments`, `messages`, `messaging_postbacks`, `messaging_seen` (opcional) e `mentions`.
-3. Escolha o objeto **Page** com a mesma URL e o mesmo token:
-   - Assine `messages` e `messaging_postbacks`. Isso só é necessário se o Messenger do Facebook entrar depois.
-4. A ligação da Página com o app (`subscribed_apps`) **o próprio painel faz** pela API, na etapa 5.4.
-
----
-
-## 1. Cliente de teste no painel
-
-1. Em **Clientes → Novo cliente**, crie o cliente de teste com um nome claro, como "Teste Automação".
-2. No cadastro dele, em **Integrações Meta**:
-   - cole o mesmo token de usuário de sistema, ou outro com as mesmas permissões;
-   - marque **só** a conta do Instagram de teste.
-3. Aguarde a primeira sincronização do Orgânico. Ela confirma que o token enxerga a conta (aparecem seguidores e publicações).
-4. Crie no Instagram de teste um post simples só para os testes de comentário.
-5. Do lado de quem comenta, use uma conta pessoal **que tenha função no app**: admin, desenvolvedor ou testador.
-   - Para adicionar testadores: **App → Funções do app → Testadores**.
-   - Enquanto o Acesso avançado (0.3) não sai, só essas contas recebem o Direct.
-
----
-
-## 2. Banco de dados (Prisma)
-
-Arquivo: `backend/prisma/schema.prisma`. Crie a migration com `npx prisma migrate dev --name ig_automations`.
-
-> Já existe `AutomationRule` (`automation_rules`), mas ela é do CRM/WhatsApp e tem outro formato. **Não reaproveite.** Crie modelos novos com o prefixo `IgAuto` para não misturar.
-
-### 2.1 `IgAutoRule`: a regra
-
-| Campo | Tipo | Para quê |
+| Tabela ou peça | Para quê | Campos que importam |
 |---|---|---|
-| `id` | String @id cuid | |
-| `clientId` | String | cliente dono |
-| `igUserId` | String | conta do Instagram (igual a `OrganicStore.igUserId`) |
-| `name` | String | nome que aparece na tela |
-| `isActive` | Boolean, padrão false | nasce desligada |
-| `trigger` | String | `COMMENT`, `DM_KEYWORD`, `STORY_REPLY`, `STORY_MENTION` ou `FIRST_MESSAGE` |
-| `mediaIds` | String[] | só para `COMMENT`: posts escolhidos (vazio = todos) |
-| `includeFutureMedia` | Boolean | `COMMENT` em "todos os posts" vale também para posts novos |
-| `keywords` | String[] | palavras-chave já normalizadas (minúsculas, sem acento) |
-| `matchMode` | String | `ANY` (qualquer palavra), `EXACT` (texto igual) ou `ALL` (qualquer texto dispara) |
-| `publicReplies` | String[] | respostas públicas ao comentário (sorteia uma) |
-| `flowId` | String? | fluxo de Direct que é disparado |
-| `oncePerUser` | Boolean, padrão true | não dispara de novo para a mesma pessoa |
-| `cooldownHours` | Int, padrão 24 | intervalo mínimo entre disparos para a mesma pessoa |
-| `activeFrom` / `activeUntil` | DateTime? | período em que a regra vale |
-| `priority` | Int, padrão 100 | menor número = avaliada primeiro |
-| `stats` | Json | contadores (disparos, enviados, cliques) para a tela |
-| `createdAt` / `updatedAt` | DateTime | |
+| `channel_accounts` | cadastro único de conta de canal: conta do Instagram, número da API oficial, chip EvoGo ou Evolution | `id`, `channel`, `external_id` (no Instagram, o `entry.id` do webhook), `client_id`, `organization_id`, `scope` (CLIENT, AGENCY_SHARED, MASTER), `status` (`active`, `released`), `active_since`, `released_at`, `meta_app_key`, `login_type`, `page_id` |
+| `channel_contacts` | a pessoa numa conta | `id`, `channel_account_id`, `client_id` (copiado da conta), `external_id` (IGSID no Instagram, `contactKey` da 1.7a no WhatsApp), `username`, `nome`, `last_inbound_at`, `human_takeover_until`, `lead_ref`, etiquetas, campos, `media_id` e `ref` de origem |
+| `contact_suppressions` | quem pediu para sair, por cliente ou organização; guarda HMAC do contato e sobrevive à exclusão | `client_id` ou `organization_id`, `channel`, hash do contato, `origin` (`pending_review`, `confirmed`) |
+| `inbound_events` | o corpo recebido, uma linha por POST | `channel`, `received_at`, `meta_app_key`, corpo (apagado conforme a D90) |
+| `inbound_items` | um item por mensagem, comentário, clique ou status | `channel`, `channel_account_id` (anulável), `external_account_id`, remetente externo, `client_id`, `organization_id`, `scope` (CLIENT, MASTER, UNKNOWN), `dedupe_key`, `state`, `via` (`webhook`, `poll`), `optout_candidate`, hora do provedor |
+| `dedupeKey.ts` | função única que monta a chave de deduplicação | ver IG.0 (g) |
+| ciclo de entrada | pega itens e entrega ao `inboundHandlers` registrado | ver IG.0 (w) e IG.0 3.02 (d) |
+| `OutboundQueue` | porta de fila de saída | `enqueue`, `cancelOpenFor(contactId, {motivo, alcance})`, `oldestOpenAge()` |
+| `ChannelPolicy` | porta de regras do canal, em `modules/channels/policy.ts` | `validateFlow`, `windowFor(contato, conta, agora)`, `triggerTypes`, `variables` (L695) |
 
-Índices: `@@index([clientId, igUserId, trigger, isActive])`.
+`governance_events` mora em `backend/src/modules/governance/`: trilha de quem mudou teto, chave, fluxo e aprovação. Sem FK para `clients` e sem dado do titular (L384).
 
-### 2.2 `IgAutoFlow` e `IgAutoStep`: o fluxo de mensagens
+### 2.2 Motor (`backend/src/modules/automations/`)
 
-- `IgAutoFlow`: `id`, `clientId`, `igUserId`, `name`, `firstStepId`.
-- `IgAutoStep`:
-  - `id`, `flowId`, `order`, `kind` (`TEXT`, `BUTTONS`, `QUICK_REPLIES`, `IMAGE`, `DELAY`, `ASK_FOLLOW`, `COLLECT_EMAIL`, `COLLECT_PHONE` ou `TAG`) e `payload` (Json).
-  - O `payload` guarda o texto, os botões e o próximo passo de cada botão.
+| Tabela | Para quê | Campos que importam |
+|---|---|---|
+| `automation_flows` | o fluxo, com rascunho e versão publicada | `id`, `client_id`, `channel_account_id` (o fluxo publicado declara a conta), nome, `draftVersionId`, `currentVersionId`, situação (`rascunho`, `em_teste`, `no_ar`, `pausada`, `pausado_por_sinal`) |
+| versões do fluxo | o grafo congelado de cada publicação | `flow_id`, grafo (formato de `graph.ts`), hash aprovado |
+| `automation_triggers` | o gatilho: quando a automação começa | `flow_id`, tipo (comentário, palavra no Direct, resposta a Story, menção, `ig.me` com `ref`, botão), posts escolhidos ou "todos os posts", palavras, `valid_for`, intervalo por contato |
+| `automation_runs` | uma execução por pessoa e fluxo | `flow_id`, `flow_version_id`, `channel_account_id`, `channel_contact_id`, estado, nó atual, `next_run_at`, `handoff_at`, motivo; uma execução ativa por `(fluxo, channel_contact)` |
+| `automation_run_steps` | cada passo executado | `run_id`, `node_id`, passagem, `idempotency_key` única (de `stepKey`), efeito pedido, resultado |
 
-Exemplo de `payload` de um passo `BUTTONS`:
+O formato do grafo não é descrito aqui de novo: a fonte única é `backend/src/modules/automations/graph.ts`. Ver IG.0 L661, na seção 5.
 
-```json
-{
-  "text": "Oi {{first_name}}! Aqui está o link do catálogo 👇",
-  "buttons": [
-    { "type": "web_url", "title": "Ver catálogo", "url": "https://...", "track": true },
-    { "type": "postback", "title": "Falar com atendente", "next": "step_humano" }
-  ]
-}
-```
+### 2.3 Filas de saída
 
-### 2.3 `IgContact`: quem já falou com a conta
+| Fila | Canal | Situação |
+|---|---|---|
+| `instagram_outbox` | Instagram | nova (IG.6); é o `channel_outbox` da IG.0a renomeado |
+| `whatsapp_outbox` | WhatsApp | FATO: já existe (`schema.prisma:671`), estados em `:688`; ganha `channel_contact_id` e `run_id` opcionais com índice (IG.0 (r)) |
 
-| Campo | Para quê |
+As duas usam os mesmos estados: PENDING, SENDING, RETRY, SENT, FAILED, NOT_SENT, SKIPPED e CANCELED, com um tipo só em `modules/channels` (L576). "Descartado" é só o nome na tela para CANCELED com motivo.
+
+### 2.4 O que já existe no código (IG.3a)
+
+FATO, conferido em `backend/src/modules/automations/`:
+
+| Arquivo | O que faz |
 |---|---|
-| `clientId`, `igUserId`, `igsid` (id da pessoa nessa conta) | chave `@@id([clientId, igUserId, igsid])` |
-| `username`, `name` | preenchidos pela API quando der |
-| `lastInboundAt` | **abre a janela de 24 h**: só depois de uma mensagem da pessoa pode-se mandar mensagem livre |
-| `lastOutboundAt` | |
-| `tags` | String[] |
-| `email`, `phone` | coletados no fluxo |
-| `isFollower` | quando a API informar |
-| `optedOut` | a pessoa pediu para parar ("sair", "parar") |
-| `humanTakeoverUntil` | atendimento humano assumiu; a automação fica calada até essa data |
-| `leadId` | String?, ligação com `Lead` do CRM (fase 2) |
+| `graph.ts` | formato do grafo, `schemaVersion: 1`, lista fechada de 10 tipos de nó, `sideEffect` obrigatório por tipo, `validarGrafo` |
+| `engine.ts` | `decideNext({grafo, execucao, evento?, contato, politica, agora}) -> {efeitos, proximoEstado, passagem}`, lógica pura |
+| `policy.ts` | porta de canal local com `windowFor(contato, conta, agora)` e a janela de 24 h simulada do Instagram |
+| `stepKey.ts` | chave única do passo; ver IG.0 L463 |
+| `match.ts` | casamento de palavra inteira, sem acento e sem caixa; pedido de saída; validação de dado |
+| `simulador.ts` | roda um fluxo com cenários, sem banco e sem Meta |
 
-### 2.4 `IgAutoRun`: cada disparo (histórico e controle de repetição)
+Duas diferenças entre o plano e o código, registradas para a IG.3b decidir:
 
-- Campos:
-  - `id`, `ruleId`, `clientId`, `igUserId`, `igsid`;
-  - `sourceType` (`comment`, `message`, `story_reply` ou `mention`) e `sourceId` (id do comentário ou da mensagem);
-  - `status`: `QUEUED`, `SENT`, `SKIPPED`, `FAILED` ou `WAITING_REPLY`;
-  - `skipReason`, `currentStepId`, `error`, `createdAt`, `updatedAt`.
-- **`@@unique([ruleId, sourceId])`**: garante que o mesmo comentário nunca dispara duas vezes, mesmo que a Meta reenvie o aviso.
+- o plano põe a comparação de palavra em `modules/instagram/match.ts` (L661); o código a deixou em `modules/automations/match.ts`, porque o motor não pode importar `modules/instagram` (comentário no topo do arquivo);
+- o plano chama o último pedaço da chave de `ciclo` (L463); o código chama de `passagem`, de 1 a 3.
 
-### 2.5 `IgWebhookEvent`: a caixa de entrada bruta
+### 2.5 O que se mantém do desenho de 13/11
 
-- Campos: `id` (cuid), `receivedAt`, `object`, `field`, `igUserId`, `payload` (Json), `processedAt`, `error`, `dedupeKey` (unique).
-- O `dedupeKey` é o `mid` da mensagem, o `id` do comentário ou o hash do payload.
-- Serve para:
-  - responder rápido à Meta: grava e responde 200 em menos de 1 s;
-  - processar depois;
-  - investigar problemas.
-- Limpeza: apagar eventos com mais de 30 dias numa rotina diária.
+O evento, o gatilho e o contato continuam, com nome novo:
 
-### 2.6 `IgAutoLinkClick` (opcional na v1)
-
-- Link curto próprio, `/r/:token`, que conta o clique e redireciona.
-- Campos: `token`, `runId`, `url` e `clicks`.
-
-Depois da migration, conferir no staging: `npx prisma migrate deploy` roda limpo numa cópia do banco de produção.
-
----
-
-## 3. Receber os avisos da Meta (endpoint de webhook)
-
-> **Alternativa sem webhook (só para comentários):** o Painel Meta de referência faz assim. A cada minuto:
->
-> 1. uma chamada `GET /{ig}/media?fields=id,comments_count` mostra quais posts ganharam comentário;
-> 2. o sistema lê só esses posts com `GET /{midia}/comments`;
-> 3. responde com `POST /{comentário}/replies` (público) e `POST /{ig}/messages` com `recipient.comment_id` (Direct).
->
-> Isso dispensa as etapas 0.5 e 3 para o gatilho de comentário, e o Orgânico já faz a leitura de contagem a cada 30 min (`refreshCounts` em `organic.sync.ts`).
->
-> O custo é um atraso de até 1 min e cerca de 1.440 chamadas por dia por conta.
->
-> Os gatilhos de Direct e de Story **exigem** webhook. Sugestão: começar a v1 por esse caminho e ligar o webhook depois.
-
-Crie o módulo novo `backend/src/modules/igauto/` com:
-
-```
-igauto.webhook.ts   // GET (verificação) e POST (recebimento)
-igauto.engine.ts    // decide qual regra dispara
-igauto.sender.ts    // chama a Graph API para enviar
-igauto.queue.ts     // fila com ritmo e novas tentativas
-igauto.routes.ts    // CRUD de regras, fluxos, contatos e histórico (painel)
-igauto.repo.ts
-igauto.types.ts
-igauto.test.ts
-```
-
-### 3.1 Variáveis de ambiente
-
-Em `backend/src/config/env.ts`, com zod e todas opcionais, para não quebrar quem não usa:
-
-```ts
-META_APP_SECRET: z.string().optional(),
-META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
-IGAUTO_ENABLED: z.string().default("false"),   // chave geral de liga/desliga
-```
-
-No Easypanel (serviço `growthos-backend` → Environment), adicione as três. O segredo fica só ali.
-
-### 3.2 Corpo cru para validar a assinatura
-
-Hoje `server.ts:112` usa `express.json()` para todas as rotas. A Meta assina o corpo **exato** em `X-Hub-Signature-256` (HMAC-SHA256 com o App Secret), então a rota do webhook precisa do corpo cru:
-
-```ts
-// server.ts, ANTES de app.use(express.json(...))
-app.use("/api/meta/webhook", express.raw({ type: "application/json", limit: "1mb" }), igautoWebhookRouter);
-```
-
-### 3.3 GET: verificação
-
-```ts
-// GET /api/meta/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
-if (mode === "subscribe" && timingSafeEqual(token, env.META_WEBHOOK_VERIFY_TOKEN)) return res.status(200).send(challenge);
-return res.sendStatus(403);
-```
-
-### 3.4 POST: recebimento
-
-1. Calcular `sha256=` + HMAC(App Secret, corpo cru) e comparar com o cabeçalho usando `crypto.timingSafeEqual`. Se não bater, responder **401** e registrar o caso (sem o corpo).
-2. `JSON.parse` do corpo.
-3. Para cada `entry` e cada `change` ou `messaging`, gravar uma linha em `IgWebhookEvent` com `dedupeKey`. Se a chave repetir, ignorar (a Meta reenvia).
-4. Responder **200 imediatamente**. A Meta desliga o webhook se demorar ou falhar muitas vezes.
-5. O processamento acontece fora da requisição: a fila (etapa 6) pega os eventos com `processedAt = null`.
-
-### 3.5 Formatos que chegam (Instagram)
-
-**Comentário** (`object: "instagram"`, `changes[].field = "comments"`):
-
-```json
-{ "entry": [{ "id": "<ig_user_id>", "time": 0,
-  "changes": [{ "field": "comments", "value": {
-    "id": "<comment_id>", "text": "quero",
-    "from": { "id": "<igsid>", "username": "fulano" },
-    "media": { "id": "<media_id>", "media_product_type": "FEED" },
-    "parent_id": "<se for resposta>" } }] }] }
-```
-
-**Mensagem no Direct** (`entry[].messaging[]`):
-
-```json
-{ "sender": { "id": "<igsid>" }, "recipient": { "id": "<ig_user_id>" }, "timestamp": 0,
-  "message": { "mid": "...", "text": "catalogo",
-    "quick_reply": { "payload": "..." },
-    "reply_to": { "story": { "id": "...", "url": "..." } },
-    "attachments": [{ "type": "story_mention", "payload": { "url": "..." } }],
-    "is_echo": true } }
-```
-
-- `is_echo: true` é mensagem **enviada pela própria conta**, pelo painel, pelo app do Instagram ou pelo ManyChat. Nunca disparar regra com ela. Use-a para detectar que um humano respondeu e preencher `humanTakeoverUntil`, por exemplo, por 12 h.
-- `postback` (clique em botão): `{ "postback": { "mid": "...", "title": "...", "payload": "..." } }`.
-
-**Regra de ouro:** ignorar comentários e mensagens cujo `from.id` ou `sender.id` seja a própria conta. Sem isso a automação responde a si mesma em loop.
-
-### 3.6 Como validar
-
-1. `curl` com assinatura certa → 200 e linha no banco. Com assinatura errada → 401.
-2. Em **App → Webhooks → Testar**, mandar um exemplo de `comments` e ver a linha chegar.
-3. Comentar de verdade no post de teste e ver o evento chegar em segundos.
-
----
-
-## 4. Motor de regras (`igauto.engine.ts`)
-
-Recebe um evento normalizado (`{ clientId, igUserId, type, igsid, username, text, mediaId, sourceId, isEcho }`) e decide.
-
-### 4.1 Descobrir o cliente
-
-- Usar `igUserId` (o `entry.id`) para achar `OrganicStore` e, por ele, o `clientId`.
-- Se a mesma conta estiver em dois clientes, usar o que tem regra ativa. Se houver regra ativa nos dois, registrar aviso e usar o mais recente.
-
-### 4.2 Filtros antes de qualquer regra (nesta ordem)
-
-1. `IGAUTO_ENABLED` desligado → `SKIPPED: desligado`.
-2. Mensagem da própria conta, ou eco → ignorar.
-3. Contato com `optedOut` → `SKIPPED: pediu para sair`. As palavras "parar", "sair" e "stop" ligam o `optedOut` e mandam uma confirmação curta uma única vez.
-4. `humanTakeoverUntil` no futuro → `SKIPPED: atendimento humano`.
-5. Comentário que é resposta a outro comentário (`parent_id`) → por padrão, não dispara.
-
-### 4.3 Normalização do texto
-
-- Converter para minúsculas, tirar acentos (`normalize("NFD").replace(/\p{M}/gu, "")`) e emojis, e juntar espaços.
-- `ANY`: dispara se alguma palavra-chave aparecer **como palavra inteira**, para "quero" não casar com "queroquero".
-- `EXACT`: o texto inteiro precisa ser igual a uma das palavras-chave.
-- `ALL`: qualquer texto dispara.
-
-### 4.4 Escolha da regra
-
-- Filtrar por `trigger` compatível, `isActive`, período válido e `mediaIds` (quando houver).
-- Ordenar por `priority` e pegar **a primeira** que casar. Só uma regra por evento.
-- `oncePerUser`: se já existe `IgAutoRun` com `SENT` para o mesmo `ruleId` e `igsid`, `SKIPPED: já recebeu`.
-- `cooldownHours`: se o último envio para a pessoa foi há menos tempo, `SKIPPED: intervalo`.
-- Criar o `IgAutoRun` com `QUEUED`. O `@@unique([ruleId, sourceId])` barra duplicatas.
-
-### 4.5 Sem regra
-
-Marcar o evento como processado e não fazer nada. Opcionalmente, guardar o contato (`IgContact.lastInboundAt`) para a janela de 24 h.
-
-### 4.6 Variáveis nos textos
-
-`{{first_name}}`, `{{username}}` e `{{link:<id>}}`. Quando faltar o dado, trocar por texto vazio, nunca deixar `{{...}}` aparecer para a pessoa.
-
----
-
-## 5. Envio de mensagens (`igauto.sender.ts`)
-
-Reaproveite o padrão de `traffic.graph.ts` e `organic.graph.ts`:
-
-- token lido do banco;
-- nunca registrado em log;
-- chamadas só para `graph.facebook.com`;
-- leitura dos cabeçalhos de uso.
-
-Versão: `env.META_GRAPH_API_VERSION`.
-
-### 5.1 Token da Página
-
-- O envio de Direct pelo caminho "Instagram com login do Facebook" usa o **token da Página** ligada ao Instagram, não o token do usuário de sistema.
-- Obter com `GET /{page-id}?fields=access_token,instagram_business_account`, usando o token do cliente.
-- Guardar só em memória, com cache de 1 h.
-- O `page-id` sai de `GET /me/accounts?fields=id,name,instagram_business_account`.
-
-### 5.2 Resposta privada a um comentário (o "comentou, recebeu no Direct")
-
-```
-POST /{page-id}/messages
-{ "recipient": { "comment_id": "<comment_id>" },
-  "message": { "text": "..." } }
-```
-
-- **Só 1 resposta privada por comentário**, e o comentário precisa ter **no máximo 7 dias**.
-- Depois que a pessoa responder no Direct, a janela de 24 h abre e o resto do fluxo usa `recipient: { id: igsid }`.
-- Na v1, a primeira mensagem do comentário é **só texto**, ou texto com botões quando a API aceitar. Se a Meta recusar o modelo de mensagem, o sistema reenvia como texto com o link.
-
-### 5.3 Mensagem normal no Direct (dentro da janela de 24 h)
-
-```
-POST /{page-id}/messages
-{ "recipient": { "id": "<igsid>" }, "messaging_type": "RESPONSE",
-  "message": { "text": "...", "quick_replies": [ { "content_type": "text", "title": "Sim", "payload": "STEP:abc" } ] } }
-```
-
-- **Botões com link:** use `attachment.type = "template"` com `template_type: "generic"` (cartão com imagem, título e até 3 botões) ou `"button"`.
-- **Respostas rápidas:** até 13, cada título com até 20 caracteres.
-- **Imagem:** `attachment.type = "image"` com `payload.url` público.
-
-### 5.4 Ligar a Página ao app (feito pelo painel, uma vez por cliente)
-
-```
-POST /{page-id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,feed
-```
-
-- Feito com o token da Página, quando a automação é ativada pela primeira vez.
-- Conferir com `GET /{page-id}/subscribed_apps`.
-- Mostrar o resultado na tela ("Conta conectada para receber mensagens: sim/não").
-
-### 5.5 Resposta pública ao comentário (opcional por regra)
-
-```
-POST /{comment_id}/replies   { "message": "Te mandei no Direct! 📩" }
-```
-
-- Sortear entre os textos de `publicReplies`, para não parecer robô e a Meta não tratar como spam.
-- **Atenção:** durante os testes, só no post de teste do cliente de teste. Nunca nas contas reais de clientes.
-
-### 5.6 Nome da pessoa
-
-`GET /{igsid}?fields=name,username,profile_pic,is_user_follow_business,follower_count`, com o token da Página.
-
-- Só funciona depois que a pessoa mandou mensagem.
-- Preenche `IgContact`.
-- Também alimenta o passo `ASK_FOLLOW`, que pede para seguir antes de liberar o link.
-
-### 5.7 Erros que precisam de tratamento
-
-| Erro da Meta | O que fazer |
+| Ideia | Onde mora agora |
 |---|---|
-| `code 10` / `subcode 2018278` (fora da janela de 24 h) | `FAILED: janela fechada`, sem nova tentativa |
-| `code 551` (pessoa indisponível ou bloqueou) | `FAILED`, marcar contato |
-| `code 613` / `4` / `80002` / `32` (limite de uso) | voltar para a fila com espera crescente (1, 2, 5 e 10 min) |
-| `code 190` (token inválido) | parar todas as regras do cliente, mostrar aviso no painel (`TokenBanner` já existe no Orgânico) |
-| `code 200` (sem permissão) | mostrar "falta Acesso avançado ou a opção de acesso às mensagens está desligada" |
-| comentário com mais de 7 dias ou já respondido em privado | `SKIPPED` |
+| caixa de entrada bruta, com chave única | `inbound_events` e `inbound_items`, chave por `dedupeKey.ts` |
+| regra que diz quando disparar (gatilho) | `automation_triggers`, ligado a um fluxo |
+| fluxo de mensagens em passos | grafo da versão publicada de `automation_flows` |
+| contato com janela de 24 h, etiquetas e campos | `channel_contacts` |
+| histórico de cada execução | `automation_runs` e `automation_run_steps` |
+| link rastreado `/r/:token` | IG.7, destino gravado no servidor |
 
----
+## 3. Registros de decisão do IG.0a
 
-## 6. Fila, limites e segurança
+Formato curto: contexto, opções, escolha, motivo, custo, testes e estado. "Estado: fechado" quer dizer que não depende de decisão sua. "Provisório (D88)" quer dizer que vale a recomendação até você responder a D88 (motor único para Instagram e WhatsApp). A migração da IG.2 só sai depois do ok da D88 (L1508), então os provisórios não travam o trabalho de hoje; o portão da L197 pede estes registros escritos antes da IG.2.
 
-### 6.1 Fila
+### IG.0 (a) Registros do IG.0a e lugar no menu (L896)
 
-Use o mesmo padrão dos agendadores atuais (`traffic.scheduler.ts`, `organic.sync.ts`): um `setInterval` dentro do backend, sem Redis.
+- Dono da conta: IG.0 (f). Caixa de eventos: IG.0 (g). A quem pertence a execução: IG.0 (h). Fila de saída: IG.0 (i).
+- Menu: item "Automações" dentro do cliente, em `?aba=automacoes`. A subaba antiga do CRM vira "Regras antigas"; "Gatilhos de Conversão" não muda. A rota da aba é da 1.17/r (L393); a chave `automacoes` entra em `EnableableTab` (L697).
 
-1. A cada **3 segundos**:
-   - pegar até 20 `IgWebhookEvent` não processados;
-   - passar pelo motor;
-   - marcar como processados.
-2. A cada **2 segundos**:
-   - pegar `IgAutoRun` `QUEUED` com `runAt <= agora`;
-   - enviar **no máximo 1 por segundo por conta**.
-3. Para as mensagens não parecerem robô, colocar um **atraso aleatório de 3 a 15 s** antes da primeira resposta.
-4. Passo `DELAY`: grava `runAt` no futuro e o envio sai quando chegar a hora.
-5. Ao subir o backend, retomar o que ficou `QUEUED`.
-6. Usar `SELECT ... FOR UPDATE SKIP LOCKED` (via `$queryRaw`) para nunca enviar duas vezes, mesmo se um dia houver duas réplicas.
+### IG.0 (f) Cadastro único de conta de canal (L896; emendas L463, L572)
 
-### 6.2 Limites de proteção, além dos limites da Meta
+- Contexto: hoje cada canal guarda a sua conta (`whatsapp_instances`, conta oficial da 1B.1, e nenhuma do Instagram). O motor precisa de uma chave de conta só para rotear evento, contato e envio.
+- Opções: (1) uma tabela por canal, e o motor conhece todas; (2) `channel_accounts` como cadastro único, e cada tabela de provedor guarda só o que é do provedor.
+- Escolha: (2). `channel_accounts` é o cadastro único de identidade de canal. `scope` em CLIENT, AGENCY_SHARED ou MASTER; `client_id` vazio só com `scope = MASTER`, num CHECK igual ao da 1B.2. `whatsapp_instances` e a tabela da conta oficial ganham `channel_account_id` único (1:1); a 1.1a e a 1B.1 criam a linha. O `numberId` da 1.7 e da 1.8 é `channel_accounts.id`. Colunas `meta_app_key` e `login_type` NOT NULL (L463). O `external_id` da conta do Instagram é sempre o `entry.id` do webhook (IG.0 (u)).
+- Troca de dono (vale a 3.04, L572): `status` em `active` ou `released`; único parcial `(channel, external_id) WHERE status = 'active'`. Reatribuir nunca faz UPDATE de `client_id`: desconectar ou apagar o cliente marca `released`, apaga token e `page_id` e grava `released_at`; reconectar a outro cliente cria linha nova com `active_since`. Item recebido antes do `active_since` do novo dono fica `ignorado`. Contatos, conversas e eventos ficam presos ao id e ao cliente antigos. Gatilho no banco recusa UPDATE de `client_id` e `channel_account_id` em `channel_accounts`, `channel_contacts` e `inbound_items` (IG.0 (s)). Reatribuir exige MASTER_AGENCY, grava na trilha e cancela as execuções do dono antigo.
+- Motivo: uma chave de conta só evita que o motor tenha um caminho por canal, e a linha nova a cada troca impede que o cliente B veja dado do cliente A.
+- Custo: a 1.1a e a 1B.1 ganham uma escrita a mais; a IG.2 ganha o gatilho de UPDATE (já na estimativa da IG.2).
+- Testes: item do número mestre é tratado pela regra da 1B.11, não como "sem dono"; conta liberada do A e ligada ao B, evento antigo não chega ao B; B não vê contato nem mensagem de A.
+- Estado: provisório (D88)
 
-- Máximo de **200 envios por hora por conta**, configurável. Acima disso, segurar na fila e mostrar aviso.
-- Se mais de 20% dos envios da última hora falharem, **pausar as regras da conta** e avisar no painel.
-- Chave geral `IGAUTO_ENABLED` e uma chave por cliente: `Client.igAutoEnabled`, campo novo e desligado por padrão.
+### IG.0 (g) Chave de deduplicação (L896; emendas L571, L699)
 
-### 6.3 Segurança e privacidade
+- Contexto: a Meta reenvia o mesmo aviso, e a consulta do Orgânico pode achar o mesmo comentário que o webhook já trouxe.
+- Opções: (1) hash do corpo inteiro; (2) id do provedor por tipo, com hash só quando não há id.
+- Escolha: (2). `dedupe_key = <tipo>:<id do provedor>`, com o estado no fim para eventos de status (`status:<wamid>:delivered`). Único em `(channel, channel_account_id, dedupe_key)`. Montada só em `inbound/dedupeKey.ts`, com uma fixture por tipo. Hash só quando o provedor não dá id, e o hash inclui conta, tipo e hora do provedor. O webhook e a consulta (IG.2b) usam a mesma chave; quem chega depois não grava nada. Ordem e lock por contato usam `(channel, external_account_id, remetente_externo)`, nunca `channel_account_id`, que é anulável (L571). Dividir o corpo, calcular `dedupe_key` e `optout_candidate` e gravar a supressão `pending_review` acontecem antes do 200, sem rede (L699).
+- Motivo: o hash do corpo inteiro muda quando a Meta reenvia com outra hora no envelope e deixaria passar duplicata.
+- Custo: uma fixture por tipo de evento, capturada na IG.1 (4).
+- Testes: o mesmo comentário pelo webhook e pela consulta gera 1 item; corpo com "SAIR" e 2 mensagens gera 3 itens e 1 supressão antes da resposta, com 0 chamadas de rede.
+- Estado: provisório (D88)
 
-- Webhook só aceita com assinatura válida.
-- Token e App Secret nunca vão para log, resposta da API ou frontend.
-- O texto das mensagens recebidas é dado pessoal:
-  - guardar só o necessário;
-  - apagar `IgWebhookEvent` com mais de 30 dias.
-- As rotas do painel passam por `access.ts`:
-  - nova área `automacoes` em `client_members.modules`;
-  - OWNER e ADMIN irrestritos;
-  - os outros perfis só com a área liberada.
-- Validar URLs dos botões: só `https://`.
+### IG.0 (h) Contato e dono da execução (L896; emendas L461, IG.0 (t))
 
----
+- Contexto: a mesma pessoa pode falar com duas contas do mesmo cliente, ou com o Instagram e o WhatsApp.
+- Opções: (1) contato por cliente; (2) contato por conta, ligado ao lead.
+- Escolha: (2). Contato único em `(channel_account_id, external_id)`, com `client_id` copiado da conta. A mesma pessoa em duas contas são dois contatos ligados pelo `lead_ref`. A janela de 24 h é por conta e pessoa. A execução carrega `channel_account_id` e envia sempre por ela. O descadastro continua por cliente ou organização. Uma execução ativa por `(fluxo, channel_contact)`.
+- Alvo do lead (L461): até a `leadIntake` escolher a tabela, a coluna se chama `lead_ref`, sem FK. Etiquetas e campos do motor moram só no contato do canal; o motor não lê nem grava `Lead.tags` e `customFields`. Na Fase 4, "etapa" quer dizer `ads_leads.stage`.
+- Motivo: a janela da Meta e o envio são por conta; um contato por cliente misturaria janelas de contas diferentes.
+- Custo: nenhum além da IG.4.
+- Testes: contato do Instagram só com telefone vira lead pela `leadIntake` sem e-mail inventado; contato da conta A não abre janela na conta B.
+- Estado: provisório (D88)
 
-## 7. Tela no painel (frontend)
+### IG.0 (i) Duas filas de saída e a porta `OutboundQueue` (L896; emendas IG.0 (q), IG.0 (r), L576)
 
-Nova aba **"Automações"** dentro do cliente, ao lado de Orgânico e Tráfego, em `frontend/src/components/igauto/`.
+- Contexto: o WhatsApp já tem `whatsapp_outbox` com executor próprio; o Instagram precisa de uma fila.
+- Opções: (1) uma fila genérica para todos os canais; (2) uma fila por canal atrás de uma porta comum.
+- Escolha: (2). `instagram_outbox` e a `whatsapp_outbox` que já existe, com os mesmos estados. O motor só fala com `OutboundQueue { enqueue, cancelOpenFor(contactId, {motivo, alcance}), oldestOpenAge() }`. Cada canal registra a sua no registro de módulos da 0.36 (`modules/registry/`, L462). A 0.19a, a limpeza da 1B.7 e o cancelamento da IG.4 percorrem esse registro. Cada fila expõe `registerOutboxCompletion(sourceType, handler)`; o executor grava o estado final e chama o handler na mesma transação. `alcance` aceita `todos` (descadastro, LGPD), `automacao` (resposta humana, fim de fluxo), `fluxo` e `conta` (IG.8 (a), L387). O que o passo faz em cada estado final está no mapa de falhas (seção 7).
+- Motivo: uma fila genérica mexeria em Lançamentos (L896). FATO: hoje `settle` grava com `updateMany` e chama `syncSource` fora de transação (`outbox.executor.ts:65-67`); por isso o handler vai na mesma transação.
+- Custo: a `whatsapp_outbox` ganha `channel_contact_id` e `run_id` opcionais (migração da E).
+- Testes: SAIR cancela linhas abertas nas duas filas; falha forçada no handler desfaz o estado final da linha; humano responde com um passo automático na fila, o passo é cancelado e a resposta humana sai.
+- Estado: provisório (D88)
 
-### 7.1 Lista de automações
+### IG.0 (j) Um segredo e uma rota por app da Meta (L896; emendas L465, L466)
 
-- Um cartão por regra, com:
-  - nome e gatilho ("Comentário em 2 posts", "Palavra no Direct: catálogo");
-  - chave liga/desliga;
-  - números dos últimos 7 dias: disparos, enviados, falhas e cliques.
-- Botões **Nova automação**, **Duplicar** e **Excluir** (este pede confirmação).
-- Faixa de estado da conta no topo:
-  - "Recebendo avisos da Meta: ✅ último há 2 min";
-  - "Conta ligada ao app: ✅";
-  - "Acesso às mensagens: ✅".
-  - Cada item tem um "i" explicando como resolver, como nas outras telas.
+- Contexto: a agência usa mais de um app da Meta (Instagram, anúncios, WhatsApp). Cada app assina o corpo com o próprio segredo.
+- Opções: (1) um segredo para tudo; (2) um segredo por app, cada um na sua variável e na sua rota.
+- Escolha: (2). Uma rota por app, sem id de organização no caminho: `/api/webhooks/meta/instagram`, `/api/webhooks/meta/leadgen` e `/api/webhooks/meta/whatsapp`. Cada mudança do WhatsApp é roteada só por `entry.id` (WABA) e `metadata.phone_number_id`, buscados em `channel_accounts`. O campo `object` do corpo precisa ser aceito naquela rota, senão 400. Troca do segredo (IG.2r): a rota aceita o atual e o anterior (`META_APP_SECRET_<APP>` e `_PREV`) por até 24 h.
+- Motivo: um app = uma rota deixa claro qual segredo confere qual corpo, e um corpo do app A nunca é aceito na rota do app B.
+- Custo: uma variável por app no Easypanel, posta por você (D92).
+- FATO: `bodyPolicy.ts:27` ainda lista `/api/webhooks/whatsapp/meta/:orgId`. Pela L465 essa rota passa a responder 404; a mudança é da 0.3 e da 1.5, não desta tarefa.
+- Testes: corpo assinado pelo app A na rota do app B dá 401; dois WABAs de clientes diferentes no mesmo POST geram itens com `client_id` diferentes; `/api/webhooks/whatsapp/meta/:orgId` responde 404.
+- Estado: fechado (não depende da D88; os nomes das variáveis esperam a D92)
 
-### 7.2 Assistente "Nova automação" (4 passos)
+## 4. Itens do IG.0 na L896
 
-1. **Gatilho:**
-   - Comentário em post/Reels;
-   - Palavra no Direct;
-   - Resposta ao Story;
-   - Menção no Story;
-   - Primeira mensagem.
-2. **Onde e quando:**
-   - escolher posts numa grade com miniaturas, usando as publicações que o Orgânico já tem;
-   - ou "todos os posts, inclusive os novos";
-   - palavras-chave em etiquetas, com o modo (qualquer palavra, texto exato ou qualquer comentário).
-3. **O que responder:**
-   - resposta pública (opcional, várias variações);
-   - mensagem no Direct com editor de passos (texto, botões, respostas rápidas, imagem, espera, pedir e-mail/telefone, pedir para seguir).
-   - Mostrar a **prévia** da mensagem como fica no celular.
-4. **Revisar e ativar:**
-   - resumo em frases ("Quando alguém comentar QUERO no post X, responder publicamente e mandar no Direct...");
-   - botão **Testar com minha conta**, que mostra o passo a passo para comentar com uma conta testadora;
-   - botão **Ativar**.
+### IG.0 (b) Tela por tela (L896; emendas L381, L479, L649)
 
-### 7.3 Histórico
+Cada tela ganha um arquivo `docs/telas/<nome>.md` no molde da L649: rota; quem vê; endpoint; blocos de cima para baixo (esboço a 360 px); campos na ordem, com limite, dica e erro; ação principal embaixo e fixa; ação destrutiva separada; estados (vazio, carregando, erro, sem permissão); foco inicial; capturas a 360 px e 1280 px. Os arquivos são da IG.9 e da pista D; aqui fica só a lista. O editor em lista vertical, sem canvas, depende da D89.
 
-- Tabela de `IgAutoRun` com data, pessoa (@usuário), regra, origem (comentário ou mensagem), status e motivo.
-- Filtros por regra e status.
-- Clique abre a conversa: o que entrou e o que saiu.
-
-### 7.4 Contatos
-
-- Lista de `IgContact` com etiquetas, e-mail e telefone coletados, última interação e se pediu para sair.
-- Exportar CSV.
-- Botão **Pausar automação para esta pessoa**, que preenche `humanTakeoverUntil`.
-
-### 7.5 Celular
-
-- Seguir o padrão já usado no Tráfego: tabelas com rolagem horizontal e dica de rolagem.
-- O assistente vira uma página por passo.
-
----
-
-## 8. Testes
-
-### 8.1 Unitários (`igauto.test.ts`, mesmo padrão de `traffic.sync.test.ts`)
-
-- Assinatura: válida passa, alterada falha, cabeçalho ausente falha.
-- Normalização: "QUÉRO!!" casa com "quero"; "queroquero" não casa em `ANY`.
-- Escolha de regra:
-  - prioridade;
-  - período;
-  - post fora da lista;
-  - `oncePerUser`;
-  - `cooldownHours`.
-- Eco e mensagem da própria conta nunca disparam.
-- "parar" liga `optedOut` e não dispara mais nada.
-- Evento repetido (mesmo `dedupeKey`) gera só 1 disparo.
-- Tradução dos erros da Meta (tabela 5.7) para status e nova tentativa.
-
-### 8.2 Integração em staging (banco cópia de produção, porta separada)
-
-- Mandar, com `curl` assinado, os exemplos da etapa 3.5 e conferir `IgAutoRun` e as chamadas que **iriam** para a Meta.
-- Nesse modo o sender roda com `IGAUTO_DRY_RUN=true`: registra a chamada sem enviar.
-
-### 8.3 Ponta a ponta com a Meta (cliente de teste)
-
-| # | Ação | Esperado |
+| Tela | Rota | Fonte |
 |---|---|---|
-| 1 | Comentar "quero" no post de teste com a conta testadora | Direct chega em até ~20 s; histórico mostra `SENT` |
-| 2 | Comentar "quero" de novo | `SKIPPED: já recebeu` |
-| 3 | Comentar "oi" | nada acontece |
-| 4 | Responder o Direct clicando num botão | próximo passo do fluxo chega |
-| 5 | Mandar "catalogo" no Direct | fluxo de palavra-chave dispara |
-| 6 | Responder um Story | regra de Story dispara |
-| 7 | Responder pelo app do Instagram (humano) | automação fica calada nas próximas 12 h para essa pessoa |
-| 8 | Mandar "parar" | confirmação 1 vez, depois silêncio |
-| 9 | Desligar a regra e comentar | nada acontece |
-| 10 | Revogar o token do cliente de teste | aviso no painel, regras pausadas, sem loop de erros |
+| Lista de automações | `?aba=automacoes` | L479 |
+| Nova automação (formulário mínimo) | `?aba=automacoes&nova=1` (proposta) | L381 |
+| Editor de passos, em lista | dentro da automação | L584; provisório (D89) |
+| Testar sem enviar (simulador) | dentro da automação | IG.0 (m) |
+| Revisar antes de ligar | dentro da automação | L479, L670 |
+| Registrar aprovação do cliente (ADMIN) | dentro da automação | L479 |
+| Histórico por pessoa | `?aba=automacoes&sub=pessoas` (proposta) | L479 |
+| Controle de envios | `?aba=automacoes&sub=envios` | L583 |
 
-### 8.4 Carga leve
+Formulário mínimo (L381, proposta): 1 "Quando acontece"; 2 "Em quais posts" (grade de 2 colunas, alvo de 44 px, "Todos os posts"); 3 "Palavra" (contém a palavra inteira, contador); 4 "Resposta no comentário" (opcional); 5 "Direct enviado pelo comentário"; 5b "Link do Direct" (opcional, só https); 6 "Testar"; barra fixa com "Salvar rascunho" e "Ligar automação" (desligado até testar).
 
-- Simular 300 comentários em 1 minuto via `curl` assinado.
-- A fila precisa segurar o ritmo (1 por segundo) e não estourar CPU nem memória na VPS.
-- Rodar com `nice` e pouca concorrência.
+### IG.0 (c) Ciclos novos (L896; emenda L381)
 
----
+Lista fechada. Intervalos e lotes marcados "proposta" são para medir no piloto.
 
-## 9. Publicação em produção e acompanhamento
+| Ciclo | Intervalo | Lote | Chave na 0.36 | Sinal de vida na 0.6 |
+|---|---|---|---|---|
+| entrada (`inbound_items` para o motor) | `wake` mais varredura de 3 s (proposta) | N por `external_account_id`, SAIR primeiro (L383) | `instagram.ingest` | sim |
+| executor do motor | um passo por execução por volta (L901) | 20 (proposta) | `automations.run` | sim |
+| fila `instagram_outbox` | ritmo por conta, teto no banco | 1 por segundo por conta (proposta, L904) | `instagram.send` | sim |
+| varredura de execuções presas | 5 min (IG.0 (q)) | execuções em "aguardando" com linha final há mais de 2 min | `automations.run` | sim |
+| intenções depois do commit (push, webhook, CAPI) | 5 s (proposta) | 1 envio por chave (L662) | `automations.run` | sim |
+| purga (IG.2p) | diária | lotes, itens com mais de 14 dias | sem chave própria | sim |
+| verificação do token e de `subscribed_apps` (IG.6b) | diária; a cada 6 h se a Meta não avisar app removido | por conta com automação | sem chave própria | sim |
 
-1. Fazer commit e preparar o pacote como de costume (`git archive` do `backend` e do `frontend`).
-2. No Easypanel, colocar `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `IGAUTO_ENABLED=false` e `IGAUTO_DRY_RUN=true`.
-3. Deploy do backend; a migration roda na subida. Depois, deploy do frontend.
-4. Configurar o webhook no app da Meta (etapa 0.5). A verificação GET precisa passar.
-5. Ligar `IGAUTO_ENABLED=true` com `IGAUTO_DRY_RUN=true` por **1 dia**: o sistema decide tudo, mas não envia nada. Conferir o histórico.
-6. Desligar o `DRY_RUN` **só para o cliente de teste** (`Client.igAutoEnabled = true` apenas nele) e rodar a tabela 8.3.
-7. Gravar o vídeo e enviar a análise da Meta (etapa 0.3), se faltar Acesso avançado.
-8. Com a aprovação, liberar para clientes reais um por vez, começando por uma regra simples de comentário.
-9. **Acompanhar na primeira semana:**
-   - na tela Status, quantos avisos chegaram, quantos envios saíram e quantos falharam;
-   - alerta (no padrão do "Atenção agora") quando:
-     - o webhook ficar mais de 1 h sem receber nada numa conta com regra ativa;
-     - a taxa de falha passar de 20%.
+### IG.0 (d) Campos de webhook por tipo de login (L896)
 
----
+A matriz é conferida na Meta pela IG.1. Esta é a lista pedida, para o login do Facebook (recomendação da N60):
 
-## 10. Regras da Meta que o sistema precisa respeitar
+| Objeto | Campo | Uso | Conferido na Meta |
+|---|---|---|---|
+| `instagram` | `comments` | gatilho de comentário | a conferir na IG.1 |
+| `instagram` | `messages` | Direct, resposta a Story, eco | a conferir na IG.1 |
+| `instagram` | `messaging_postbacks` | clique em botão | a conferir na IG.1 |
+| `instagram` | `messaging_referral` | link `ig.me` com `ref` em conversa que já existe | a conferir na IG.1 |
+| `instagram` | `mentions` | menção em Story (IG.5/b) | a conferir na IG.1 |
 
-1. **Janela de 24 h:**
-   - mensagem livre só até 24 h depois da última mensagem da pessoa;
-   - depois disso, só com a marcação **Human Agent** (até 7 dias), que precisa de aprovação e de um humano de verdade respondendo.
-   - Mensagem de propaganda fora da janela é proibida.
-2. **Resposta privada a comentário:** 1 por comentário, até 7 dias depois do comentário.
-3. **Não iniciar conversa** com quem nunca interagiu com a conta.
-4. **Não exigir que a pessoa siga** para entregar algo prometido em anúncio, e não enganar sobre o que vai receber. O passo `ASK_FOLLOW` deve ser pedido, não bloqueio enganoso.
-5. **Saída fácil:** respeitar "parar" ou "sair" sempre.
-6. **Volume:** respostas públicas repetidas e idênticas em massa podem ser tratadas como spam. Por isso o sistema sorteia variações e mantém o ritmo da fila.
-7. **Um responsável por conta:** com ManyChat e o painel ligados juntos, os dois recebem os mesmos avisos. Desligar um deles nessa conta.
+Login do Instagram (`graph.instagram.com`) só com decisão nova. FATO: `organic.graph.ts:19` fixa `graph.facebook.com`.
 
----
+### IG.0 (e) Linha de base do piloto (L896)
 
-## 11. Para uma segunda versão
+Substituída pela (z) e pela IG.0m: 90 dias em vez de 30, só agregados. Ver IG.0 (z).
 
-- Ligar `IgContact` a `Lead` do CRM, criando um lead quando o fluxo coletar e-mail ou telefone, e disparar `capi` (conversão) quando fizer sentido.
-- Messenger da Página do Facebook, com o mesmo motor e `platform` diferente.
-- Respostas iniciais sugeridas (ice breakers) e menu fixo do Direct (`messenger_profile` com `platform=instagram`).
-- Teste A/B de mensagens dentro da mesma regra.
-- Automação a partir de anúncios de clique para o Direct (`ref` do anúncio no primeiro evento).
-- Caixa de entrada para um humano responder pelo painel.
-- WhatsApp oficial (API Cloud). O token já tem as permissões, mas o caminho é outro e tem modelos de mensagem aprovados.
+### IG.0 (k) Correções no documento de 13/11 (L896)
 
----
+Ver a seção 9, "Correções factuais".
 
-## Ordem sugerida de trabalho e esforço aproximado
+### IG.0 (l) Textos fixos do sistema (L896)
 
-| Bloco | Conteúdo | Esforço |
+Os textos fixos (aviso de mensagem automática, confirmação de descadastro, pedir e-mail de novo, fim de conversa) estão na seção 8 como proposta. Depois de aprovados, vão para `docs/TEXTOS_IG.md`. Nenhuma automação liga com texto sem situação "aprovado". Modelos de exemplo sem emoji, sem travessão e sem `{{...}}` visível.
+
+### IG.0 (m) Papéis por botão e telas extras (L896)
+
+Cada botão diz o papel que o vê; botão que o papel não pode usar aparece desligado com o motivo escrito. Simulador, aviso de Teste sem enviar, Pausar e Retomar, tetos e aviso de token inválido entram como telas (ver IG.0 (b)). Os papéis são os do código (IG.0 (y)).
+
+### IG.0 (n) Rotas em `/api/automacoes/` (L896)
+
+Rotas novas do Instagram ficam em `/api/automacoes/...`, nunca em `/api/organic/`. FATO: a regra `^\/api\/organic\/([^/]+)` trata o segundo segmento como `clientId` (`clientResourceGuard.ts:90`; o plano citava `:84-87`). Rota nova entra em `MODULE_PATHS` no mesmo PR da chave em `MODULE_KEYS` (L586).
+
+### IG.0 (o) Sem D88, D89 e D96, só rascunho (L896)
+
+Este documento é rascunho até as três respostas. Escolhas que dependem delas estão marcadas "provisório (D88)" ou "provisório (D89)". A D96 (quem monta as automações) muda só quem vê cada botão; até a resposta, vale "a agência monta, o cliente aprova".
+
+### IG.0 (p) Situação da automação em texto (L896; emendas L585, L669)
+
+Vale a 3.04 (L669): situação em "Rascunho", "Em teste", "No ar" ou "Pausada". A lista da (p) vira a frase de baixo, que diz o próximo passo e quem pode agir. Os textos estão na seção 8. "No ar" só com envio de verdade.
+
+### IG.0 (q) Fim de linha na mesma transação (L896)
+
+Ver IG.0 (i). `CHAT` e `LAUNCH_INBOX` viram handlers; `LEAD_NOTIFY` (1B.4) e `AUTOMATION` (IG.3) registram os seus. Varredura a cada 5 min retoma execução em "aguardando" cuja linha está em estado final há mais de 2 min.
+
+### IG.0 (r) Alcance do cancelamento (L896)
+
+Ver IG.0 (i). Descadastro e LGPD: alcance `todos`. Resposta humana e fim de fluxo: alcance `automacao` (só `sourceType = AUTOMATION`).
+
+### IG.0 (s) Troca de dono sem UPDATE (L896; emenda L572)
+
+Ver IG.0 (f). A 3.04 (L572) deixou só `active` e `released`; o estado `CONFLICT` da (s) não entra. INFERÊNCIA: com o único parcial, a segunda tentativa de ligar a mesma conta a outro cliente falha no banco; a tela mostra o erro e pede ação do MASTER_AGENCY.
+
+### IG.0 (t) Nome `channel_contacts` (L896)
+
+Ver IG.0 (h).
+
+### IG.0 (u) Colunas da conta e fixture da IG.1 (L896; emenda L463)
+
+`app_id` e `login_kind` ficam como histórico; valem `meta_app_key` e `login_type` (L463). O `external_id` da conta é sempre o `entry.id` do webhook. A migração só sai depois da fixture da IG.1 (4) com comentário e Direct da mesma pessoa (N60).
+
+### IG.0 (v) Preço do ManyChat e de alternativas (L896)
+
+Leitura com data do preço público do ManyChat Pro e de 2 alternativas, só como informação. A preencher na IG.0m, junto da base.
+
+### IG.0 (w) Núcleo de canal (L896)
+
+- Onde: `backend/src/modules/channels/`, com `channel_accounts`, `channel_contacts`, `contact_suppressions`, `inbound_events`, `inbound_items`, `dedupeKey.ts`, o ciclo de entrada e os tipos de `OutboundQueue` e `ChannelPolicy`. `governance_events` em `backend/src/modules/governance/`.
+- O ciclo de entrada entrega cada item ao handler registrado em `inboundHandlers`; o núcleo não sabe o que o Instagram faz com ele.
+- Direção de import: `instagram`, `whatsapp` e `automations` importam `channels`; `channels` não importa nenhum dos três. Lista permitida (L384): `services/db`, `utils/`, `config/env`, `modules/ops/heartbeat`, `modules/governance/`, `modules/registry/` e os próprios arquivos.
+- Teste: o teste de import da IG.3 (FATO: `automations/imports.test.ts` existe) ganha a regra de `channels`.
+- Estado: provisório (D88), porque o núcleo comum só se paga com o WhatsApp no mesmo motor.
+
+### IG.0 (x) Troca de canal (L896)
+
+- Escolha: troca de canal (por exemplo, coletou telefone no Instagram e segue no WhatsApp) só pela ação "iniciar fluxo para o lead", que cria execução nova no outro canal. A execução nunca troca de conta.
+- Quando: entra na v2. A decisão fica escrita agora para a IG.3 não fechar a porta.
+- Teste (v2): a ação cria uma execução com `channel_account_id` do WhatsApp, e a execução do Instagram termina.
+
+### IG.0 (y) "OWNER" sempre diz de quem (L896; emenda L478)
+
+Vale a matriz da L478, com os nomes do código: SUPER_ADMIN e OWNER viram MASTER_AGENCY; ADMIN e GESTOR viram AGENCY_OPERATOR, separados pelo `UserRole`; COLLABORATOR vira CLIENT_ATTENDANT; CLIENT vira CLIENT_OWNER (L478, `middlewares/auth.ts`). Onde o plano diz "OWNER do cliente", leia CLIENT_OWNER; "OWNER" sozinho, leia MASTER_AGENCY. Célula sem fonte direta na L478 é proposta.
+
+| Ação | MASTER_AGENCY | ADMIN | GESTOR | CLIENT_OWNER | CLIENT_ATTENDANT | Agente de IA |
+|---|---|---|---|---|---|---|
+| Pausar um cliente ou fluxo | sim | sim | sim (proposta) | os próprios fluxos | não, só lê | não |
+| Pausar o canal inteiro (`instagram.send`) | sim | sim, com motivo | não | não | não | não |
+| Retomar | sim, com motivo | sim, com motivo | não | os próprios fluxos, com motivo (proposta) | não | não |
+| Subir teto | escreve o máximo | não | não | até o máximo | não | não |
+| Publicar fluxo | sim | sim | só montar e simular | não | não | não |
+| Ligar envio real pela primeira vez | não aprova o que montou | registra aprovação do cliente | não | aprova o texto e liga | não | não |
+| Editar texto aprovado | pede aprovação de novo | pede aprovação de novo | pede aprovação de novo | aprova de novo | não | não |
+| Trocar token | sim (proposta) | sim (proposta) | não | reconecta a própria conta (proposta) | não | não |
+
+Regra: pausar é fácil; retomar e subir teto pedem motivo escrito; quem montou não aprova o que montou; o agente de IA nunca aprova. O segundo nome da D43 pausa por cliente, além do freio geral. A matriz completa vai para `docs/GOVERNANCA.md`, que é outra tarefa da pista H.
+
+### IG.0 (z) Linha de base do ManyChat (L896; emendas L381, L588)
+
+Precisa de acesso ao ManyChat. A preencher na IG.0m: `docs/baseline/AAAA-MM-DD-manychat-<conta>.md` com 90 dias, só agregados, sem dado pessoal; `docs/baseline/manychat-fluxos.md`; `docs/baseline/manychat-custos.md`. Se a exportação não trouxer horário de envio, a base da IG é "sem base" para o tempo até o Direct.
+
+### IG.0 (z2) Reserva para Direct, Story e menção perdidos (L896)
+
+A preencher na IG.0m, com leitura da documentação da Graph (N58 estendida). Até lá, a única reserva é a consulta de comentários (IG.2b); Direct, resposta a Story e menção perdidos não têm reserva, e o alarme de silêncio da IG.6b avisa.
+
+### IG.0 (z3) Resposta pública repetida (L896)
+
+Vale a recomendação da D106: a resposta pública no comentário não é repetida depois de erro ambíguo; o Direct segue a D22 (duplicar em vez de perder).
+
+### IG.0 (b2) Glossário de rótulos (L896; emendas L479, L585, L669)
+
+Proposta. A versão aprovada mora no `frontend/DESIGN.md` (1.20). Termo em inglês só no código.
+
+| Termo interno | Rótulo na tela | Onde aparece |
 |---|---|---|
-| A | Etapas 0 e 1 (você, na Meta e no painel) | 1 h |
-| B | Etapas 2 e 3 (banco e webhook) + testes de assinatura | 1 dia |
-| C | Etapas 4, 5 e 6 (motor, envio e fila) + testes | 2 dias |
-| D | Etapa 7 (telas) | 2 a 3 dias |
-| E | Etapas 8 e 9 (testes reais, modo sem envio, liberação) | 1 a 2 dias, mais o prazo da análise da Meta |
+| gatilho | "Quando acontece" | formulário, editor |
+| ice breakers | "Perguntas no início da conversa" | formulário (IG.6/c) |
+| ref | "Origem do link" | gatilho `ig.me`, histórico |
+| execução, disparo | "envio" (L585) | lista, histórico |
+| modo sem envio | "Teste sem enviar" | formulário, faixa |
+| resposta pública | "Resposta no comentário" | formulário |
+| resposta privada | "Direct enviado pelo comentário" | formulário |
+| possível robô | motivo "Muitos comentários em 10 min" (a L896 dizia "disparos"; a L585 tira essa palavra da tela) | histórico |
+| automação | "Automação" | menu, lista |
+| contato | "Pessoa" | histórico |
+| janela de 24 h | "Pode responder até HH:MM" | pessoa |
+| descadastro | "Pediu para sair" | pessoa, histórico |
+| chave de envio | "Ligado" e "Desligado desde HH:MM" | Controle de envios |
 
-O **marco mínimo útil** é o bloco B, mais a regra "comentou palavra → Direct com texto e link" do bloco C, mais uma tela simples de lista e liga/desliga. Com isso já dá para testar com o cliente de teste antes de construir o editor completo de fluxos.
+## 5. Emendas ao IG.0 (3.02 a 3.04)
+
+### IG.0 3.02 (a) Porta `leadIntake` (L381; emenda L461)
+
+- `leadIntake.register({clientId, origem, channelContactId, nome, telefone, email})`, dona da pista A. Decide a tabela e enfileira o aviso pelo mesmo despachante. Lead de origem não-Meta nunca entra no `startLeadsMetaSender`.
+- FATO: o aviso de lead lê leads do Meta Lead Ads em `ads_leads` (`leadNotify.ts:2-4`); `ads_leads.form_id` é NOT NULL (`schema.prisma:1607`); as etapas vão para a CAPI (`traffic.leadsMeta.ts:1-12`).
+- Escolha (proposta; a pista A decide antes da IG.7b): tabela própria lida pelo aviso, para não criar `form_id` sintético nem mandar o contato do Instagram para a CAPI. Se a pista A preferir `ads_leads` com `source`, os testes abaixo continuam valendo.
+- Teste: lead do Instagram gera 1 aviso e 0 eventos CAPI; contato só com telefone vira lead sem e-mail inventado.
+
+### IG.0 3.02 (d) Dois processos ao mesmo tempo (L381)
+
+Todo ciclo novo (entrada, motor, filas) é correto com 2 processos juntos: `wake` só acelera; ritmo e teto ficam no banco; estado em memória não decide envio. A ordem de atualização do serviço no Easypanel (N61b) é conferida pelo coordenador.
+
+### IG.0 L463 Nomes únicos e chave do passo
+
+- Valem `meta_app_key` e `login_type`.
+- A chave do passo sai só de `automations/stepKey(...)`, formato `<client_id>:<runId>:<nodeId>:<ciclo>`, usada nas duas filas e em `automation_run_steps.idempotency_key`. Na IG.6, na V3.2 e na 4.5, `sourceId` e a chave da fila são esse valor (L663).
+- FATO: `stepKey.ts` já existe; escapa cada parte com `encodeURIComponent` e aceita passagem de 1 a 3.
+- Teste: a mesma execução gera a mesma chave nas duas filas.
+
+### IG.0 L465 Rota única por app
+
+Ver IG.0 (j).
+
+### IG.0 L468 IG.5, IG.6 e IG.8 divididas
+
+A especificação confirma a divisão (L468 a L472):
+
+| Subfase | Conteúdo | Marco |
+|---|---|---|
+| IG.5/a | gatilho de comentário; 7 dias; 1 envio por 24 h por pessoa e fluxo; possível robô | IG-A |
+| IG.5/b | palavra no Direct, resposta a Story, menção, `ig.me` com `ref` | IG-B |
+| IG.6/a | token da Página por `getPageToken`, `throttle` próprio, resposta privada por `comment_id`, um teste por erro do mapa | IG-A |
+| IG.6/b | janela do Direct e política do canal | IG-A |
+| IG.6/c | resposta pública e perguntas no início da conversa | v1 |
+| IG.6/d | 300 comentários em 1 min saem no ritmo do teto | v1 |
+| IG.8/a | simulador, hash da versão, ligar sem testar é recusado | IG-A |
+| IG.8/b | `dryRun` único e Teste sem enviar por 1 dia | IG-A |
+| IG.8/c | teto do app, parada por falha, `cancelOpenFor` por fluxo e conta | IG-A |
+
+Ordem: IG.5/a e IG.6/a antes da IG.8/b; IG.8/c antes da IG.10a-1.
+
+### IG.0 L479 Telas da IG.9
+
+Ver IG.0 (b) e os textos da seção 8.
+
+### IG.0 L585 Textos
+
+Na IG.9 valem só os textos da 3.03 e da (p), com a troca da L669. "Ligado ou Desligado" e "Recebendo avisos" saem. Cartão da lista: "Directs enviados em 7 dias: N".
+
+### IG.0 L601 Intervalo do Orgânico
+
+Ver a seção 9.
+
+### IG.0 L661 Formato do grafo
+
+A fonte única é `backend/src/modules/automations/graph.ts` (FATO: existe, `schemaVersion: 1`). Esta especificação não descreve o formato de novo. Mudar `graph.ts` depois de publicado exige `schemaVersion` novo e conversor com teste. A lógica pura é `decideNext` em `engine.ts`; a IG.3b só carrega os dados, chama, grava e aplica os efeitos.
+
+## 6. Subfases: tabelas, rotas, testes e pista
+
+Cada subfase com o teste que prova o pronto. Esforço e detalhe ficam na linha do plano.
+
+| Subfase | Tabelas | Rotas | Teste nomeado | Pista |
+|---|---|---|---|---|
+| IG.1 (L897) | nenhuma | nenhuma | fixture da IG.1 (4) com comentário e Direct da mesma pessoa | H |
+| IG.2 (L898) | `channel_accounts`, `inbound_events`, `inbound_items`, `contact_suppressions` | `GET` e `POST /api/webhooks/meta/instagram` | corpo do app A na rota do app B dá 401; "SAIR" em comentário gera 0 supressões | I, migração na E |
+| IG.2b (L899) | `inbound_items` com `via = poll` | nenhuma | gancho que lança na 1ª passada entra na 2ª sem duplicata | I |
+| IG.2p (L900) | `inbound_items` | nenhuma | item com menos de 14 dias nunca sai | I |
+| IG.3 (L901) | `automation_flows`, `automation_triggers`, `automation_runs`, `automation_run_steps` | nenhuma | a mesma execução gera a mesma chave nas duas filas | I, migração na E |
+| IG.4 (L902) | `channel_contacts` | nenhuma | coluna `client_id` nova sem FK para `clients` reprova | I, migração na E |
+| IG.5 (L903) | nenhuma nova | nenhuma | "quero" casa com "Quero!" e não com "queroquero" | I |
+| IG.6 (L904) | `instagram_outbox` | nenhuma | timeout seguido de duplicata dá SENT `presumido` | I, migração na E |
+| IG.6b (L905) | nenhuma nova | `POST /api/webhooks/meta/deauthorize` | conta desconectada cancela as linhas abertas | I |
+| IG.7 (L906) | tabela do link `/r/:token` | `/r/:token` | destino nunca vem da URL | I |
+| IG.8 (L907) | `governance_events` | `/api/automacoes/...` | fluxo desligado com 50 linhas abertas dá 0 envio | I |
+| IG.9 (L908) | nenhuma | `?aba=automacoes` | 6 papéis x 8 ações, rotas e matriz iguais | I e D |
+| IG.10a (L910) | nenhuma | nenhuma | casos 1, 2, 3, 8, 9 e 10 da tabela de ponta a ponta | H |
+
+## 7. Mapa de falhas
+
+A classificação de erro de envio é a função pura `classifyIgSendError(code, subcode, message, httpStatus)` (L577): o cliente de envio faz 1 tentativa por chamada; a fila é dona da nova tentativa; só TOKEN pausa o cliente. Os textos da coluna da direita são proposta (seção 8).
+
+| Falha | O que o motor faz | O que a tela mostra |
+|---|---|---|
+| Assinatura do webhook inválida | 401, não grava nada, registra sem o corpo | nada para o cliente; alerta do vigia se repetir |
+| Corpo com `object` de outro app | 400, não grava nada | nada para o cliente |
+| Gravação do item falha | 5xx para a Meta reenviar; nenhum envio | nada; o vigia mostra o erro |
+| Item de conta sem dono (`entry.id` desconhecido) | item `ignorado` | nada para o cliente; contador para a agência |
+| Item anterior ao `active_since` do dono | item `ignorado` | nada |
+| Evento repetido (mesma `dedupe_key`) | não grava de novo | nada |
+| Comentário com mais de 7 dias, ou fora do `valid_for` | CANCELED, motivo `expirado` | histórico: "Fora da janela de 7 dias" |
+| Palavra não encontrada | nenhuma execução | histórico: "Palavra não encontrada" |
+| Mesma pessoa e fluxo há menos de 24 h | nenhuma execução | histórico: "Já recebeu nas últimas 24 h" |
+| Três gatilhos da mesma pessoa em 10 min | ignora e marca | histórico: "Muitos comentários em 10 min" |
+| Janela de 24 h fechada (`code 10`, subcode `2018278`) | SKIPPED "pulado, janela fechada", zero chamada à Meta; a execução para | histórico: "Passou o prazo de 24 h para responder" |
+| Pessoa indisponível ou bloqueou (`code 551`) | FAILED, marca a pessoa, a execução para | histórico: "A pessoa não pode receber mensagens" |
+| Limite de uso da Meta (`code 4`, `32`, `613`, `80002`) | RETRY com espera; não pausa o cliente | nada, salvo atraso; Controle de envios mostra a fila |
+| Token inválido (`code 190`) | TOKEN: pausa o cliente e cancela as linhas abertas da conta | situação "Pausada": "Conexão com o Instagram com problema" |
+| Falta permissão (`code 200`) | PERMISSAO: a execução para, a conta fica marcada | "Falta permissão no app da Meta. Fale com a agência." |
+| Timeout de 30 s ou 5xx no envio | AMBIGUO: nova tentativa; se voltar "já respondido", SENT `presumido` e o fluxo segue | nada; contador de ambíguos para a agência |
+| "Já respondido" sem tentativa nossa | SKIPPED, motivo "já respondido por outro app" | histórico: "Outro app já respondeu este comentário" |
+| Comentário removido ou oculto pela Meta | conta como falha na IG.8 e no sinal de abuso | nada para o cliente |
+| Mais de 20% de falha na última hora (D93) | pausa a conta, tarefa de sistema | "Pausada pelo sistema: muitas falhas na última hora" |
+| Sinal de abuso por fluxo (L579) | fluxo `pausado_por_sinal`, fila do fluxo cancelada, push ao ADMIN | "Pausada pelo sistema: muitas pessoas pediram para sair" |
+| Freio (`sends.all`, `instagram.send`, pausa do cliente ou da conta) | a linha fica na fila; ao soltar, sai só o que está no prazo | Controle de envios: "Desligado desde HH:MM por <nome>: <motivo>" |
+| Pessoa pediu para sair | supressão na mesma transação do item; `cancelOpenFor` com alcance `todos` | pessoa: "Pediu para sair" |
+| Equipe respondeu pelo app | `cancelOpenFor` com alcance `automacao`; pausa de 12 h (D93) | histórico: "A equipe respondeu" |
+| Passar para humano sem resposta | 4 h: push de novo; 20 h: aviso crítico; janela fechada: execução `expirada` | tarefa: "Janela fecha em 4 h" |
+| App removido pelo cliente | conta desconectada, linhas canceladas, fluxos voltam a rascunho | "Instagram sem conexão. Reconectar." |
+| Silêncio: zero itens em 24 h com média maior que zero | alarme e tarefa de sistema | "O Instagram parou de avisar comentários. Avisamos a agência." |
+| Handler de fim de linha falha | desfaz o estado final da linha; a varredura de 5 min retoma | nada |
+| Laço no grafo | para na 3ª passagem pelo mesmo nó, motivo `limite de 3 passagens` | histórico: "Fluxo parou: passo repetido" |
+
+## 8. Textos para aprovar
+
+Todos são proposta. Português simples, sem emoji, sem travessão. Depois do seu ok vão para `docs/TEXTOS_IG.md` (mensagens) e `docs/telas/<nome>.md` (tela). O teste de texto da 0.43 reprova rótulo fora do glossário.
+
+| Onde | Texto | Situação |
+|---|---|---|
+| Situação | "Rascunho". Abaixo: "Termine os passos e teste antes de ligar. Quem monta pode editar." | proposta |
+| Situação | "Em teste". Abaixo: "Testando, sem enviar, até DD/MM HH:MM. Nada sai para as pessoas." | proposta |
+| Situação | "No ar". Abaixo: "Enviando de verdade. O responsável do cliente pode pausar." | proposta |
+| Situação | "Pausada". Abaixo: "Pausada por você. Para voltar, toque em Retomar e escreva o motivo." | proposta |
+| Situação | "Pausada". Abaixo: "Pausada pelo sistema: <motivo>. Só a agência pode retomar." | proposta |
+| Situação | "Pausada". Abaixo: "Conexão com o Instagram com problema. Reconecte a conta no cadastro do cliente." | proposta |
+| Linha de conexão | "Instagram conectado. Último comentário recebido há N min." | proposta |
+| Linha de conexão | "Instagram conectado. Ainda não recebemos comentários." | proposta |
+| Linha de conexão | "Instagram sem conexão. Reconectar." | proposta |
+| Lista vazia | "Nenhuma automação ainda. Crie a primeira: quando alguém comentar uma palavra, recebe um Direct." | proposta |
+| Lista carregando | "Carregando automações." | proposta |
+| Lista com erro | "Não foi possível carregar. Tentar de novo." | proposta |
+| Sem permissão | "Seu usuário não tem acesso a Automações. Peça ao responsável do cliente." | proposta |
+| Cartão da lista | "Directs enviados em 7 dias: N" | proposta |
+| Revisar antes de ligar | "Li os textos acima e autorizo o envio." | proposta |
+| Revisar antes de ligar | botão desligado: "Marque a caixa para ligar." | proposta |
+| Revisar antes de ligar | "O texto mudou. Confirme de novo." | proposta |
+| Revisar antes de ligar | "Só o responsável do cliente pode ligar pela primeira vez." | proposta |
+| Desligar automação | "Cancelar as N mensagens que já estão na fila?" | proposta |
+| Link do Direct | erro: "O endereço precisa começar com https://." | proposta |
+| Faixa de anomalia | "Alguns comentários podem não ter recebido o Direct." | proposta |
+| Mensagem: aviso de automação (D95) | "Esta é uma mensagem automática. Se quiser falar com alguém da equipe, responda aqui." | proposta |
+| Mensagem: confirmação de descadastro (D94) | "Pronto, você não vai mais receber mensagens automáticas desta conta." | proposta |
+| Mensagem: pedir e-mail de novo | "Não consegui ler esse e-mail. Pode mandar de novo, assim: nome@exemplo.com" | proposta |
+| Mensagem: pedir telefone de novo | "Não consegui ler esse número. Pode mandar com DDD, só os números?" | proposta |
+| Mensagem: fim de conversa | "Obrigado. Se precisar de algo, é só mandar mensagem aqui." | proposta |
+| Mensagem: passar para humano | "Já avisei a equipe. Alguém responde por aqui em breve." | proposta |
+
+## 9. Correções factuais
+
+Conferidas no código do `main` (commit `19082e6`).
+
+| Antes (13/11) | Agora | Prova |
+|---|---|---|
+| módulo novo `modules/igauto/` | `modules/automations/` (motor) e `modules/instagram/` (canal) | FATO: `modules/automations/` existe |
+| `server.ts:112` com corpo cru só na rota | corpo cru em `req.rawBody` para `/api/webhooks/*` | FATO: `bodyPolicy.ts:54` e `:62` |
+| endereço `/api/meta/webhook` | `/api/webhooks/meta/instagram` | FATO: `bodyPolicy.ts:27` |
+| um `META_APP_SECRET` | um segredo por app, com `_PREV` | IG.0 (j) |
+| Orgânico lê a contagem a cada 30 min | `refreshCounts` roda na tarefa de comentários, que vence a cada 29 min | FATO: `organic.sync.ts:1489` (`COMMENTS_EVERY_MS = 30 * 60_000 - 60_000`) e `:1522` |
+| chave geral `IGAUTO_ENABLED` | chaves `instagram.send`, `instagram.ingest` e `automations.run` em `app_settings` com `organizationId = SYSTEM_ORG`, que nascem desligadas | L455, L580 |
+
+Notas sobre o intervalo do Orgânico (L601):
+
+- FATO: o agendador roda a cada 5 min (`organic.sync.ts:1484`), uma tarefa por conta por volta; a de comentários vence depois de 29 min. INFERÊNCIA: na prática a leitura acontece entre 29 e 34 min, mais a espera das outras contas.
+- FATO: a tarefa lê até 60 posts e 200 comentários por post (`organic.sync.ts:58-59`), só posts de até 7 dias, e não roda com uso da API em 90% ou mais (`:1520`).
+- Decisão: a consulta de comentários a cada 1 min fica registrada como reserva opcional e não entra na v1. A reserva da v1 é o gancho da IG.2b sobre a tarefa de 29 min. Os números de 13/11 (atraso de até 1 min e chamadas por dia) não foram reconferidos e saíram; se a reserva de 1 min voltar, a conta é refeita com medida.
+
+## Histórico
+
+Desenho de 13/11/2026, substituído por esta especificação. O texto completo está no git, neste mesmo caminho, antes do commit da IG.0 (`git show 19082e6:docs/PLANO_AUTOMACOES_INSTAGRAM.md`). Ele não vale mais como desenho; fica só para consulta.
+
+| Peça antiga | Para onde foi |
+|---|---|
+| `IgAutoRule` (regra com gatilho, posts, palavras, prioridade) | `automation_triggers` ligado a `automation_flows` |
+| `IgAutoFlow` e `IgAutoStep` | grafo da versão publicada, formato de `graph.ts` |
+| `IgContact` | `channel_contacts` |
+| `IgAutoRun` | `automation_runs` e `automation_run_steps` |
+| `IgWebhookEvent` | `inbound_events` e `inbound_items` |
+| `IgAutoLinkClick` | tabela do link `/r/:token` da IG.7 |
+| fila própria em `setInterval` | ciclos da IG.0 (c), com sinal de vida na 0.6 |
+| `Client.igAutoEnabled` | pausa do cliente única, lida por `sendAllowed` |
+| tabela de erros 5.7 | mapa de falhas (seção 7) |
+| tabela de ponta a ponta 8.3 | IG.10 e IG.10a |
+
+Do texto de 13/11 continuam valendo, já incorporados acima: nunca responder à própria conta nem ao eco; casar a palavra inteira; 1 resposta privada por comentário até 7 dias; nunca deixar `{{...}}` aparecer para a pessoa; a preparação na Meta, que agora é a IG.1.
