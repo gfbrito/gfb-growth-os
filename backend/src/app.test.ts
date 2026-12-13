@@ -63,7 +63,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["<anonymous>", "/^\\/s\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
   ["cookieParser", "/^\\/?(?=\\/|$)/i"],
-  ["jsonParser", "/^\\/api\\/crm\\/import-csv\\/?(?=\\/|$)|^\\/api\\/crm\\/leads\\/import-csv\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/leadradar\\/import\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/crm\\/import-csv\\/?(?=\\/|$)|^\\/api\\/crm\\/leads\\/import-csv\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/webhooks\\/meta\\/instagram\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/leadgen\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/meta(?:\\/([^/]+?))\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/webhook\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)|^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)|^\\/api\\/launches\\/participant-webhook\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/click-redirect\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/inbound-webhook\\/?(?=\\/|$)/i"],
   ["textParser", "/^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)/i"],

@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 
 /** Rotas de importação que aceitam JSON de até 10 MB. */
-export const LARGE_JSON_PATHS = ["/api/crm/import-csv", "/api/crm/leads/import-csv", "/api/whatsapp/leadradar/import"];
+export const LARGE_JSON_PATHS = ["/api/crm/import-csv", "/api/crm/leads/import-csv"];
 
 /** Rotas públicas de ingestão (webhooks e coleta): corpo pequeno, até 100 KB. */
 export const PUBLIC_INGEST_BODY_PATHS = [

@@ -5,7 +5,6 @@ import { evolutionClient } from "./evolutionClient.js";
 import { gatewayReportsStatusFor, loadGatewayConfig } from "./gateway.js";
 import { refreshChipStatuses } from "./chipStatus.job.js";
 import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from "./sendGate.js";
-import { leadRadarService } from "../../services/leadRadarService.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
 import { planToggle } from "./instanceToggle.js";
@@ -475,32 +474,4 @@ export async function previewSendGate(req: Request, res: Response): Promise<void
     isCoffeeBreak: false,
     diagnostic: `Intervalo sorteado de ${p.delaySeconds}s entre envios do mesmo chip (mínimo de 15s). Só pré-visualização: nada foi enviado.`,
   });
-}
-
-// ==================== LEADRADAR B2B SEARCH ====================
-
-export async function searchLeadRadar(req: Request, res: Response): Promise<void> {
-  const clientId = scopedClientId(req, req.query.clientId);
-  const { niche, location, onlyWithWhatsApp } = req.query;
-  const result = await leadRadarService.search({
-    clientId,
-    niche: niche as string,
-    location: location as string,
-    onlyWithWhatsApp: onlyWithWhatsApp === "true",
-  });
-  res.json(result);
-}
-
-export async function importLeadRadar(req: Request, res: Response): Promise<void> {
-  const clientId = scopedClientId(req, req.body.clientId);
-  if (!clientId) {
-    res.status(400).json({ error: "clientId é obrigatório" });
-    return;
-  }
-  const result = await leadRadarService.importToCrm(req.body.items, clientId);
-  if (!result.ok) {
-    res.status(409).json({ error: result.error, code: "LEADRADAR_SOURCE_NOT_CONFIGURED" });
-    return;
-  }
-  res.json({ success: true, importedCount: result.importedCount });
 }

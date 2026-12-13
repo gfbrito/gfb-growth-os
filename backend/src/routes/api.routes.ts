@@ -85,8 +85,6 @@ import {
   openChat,
   sendChatMessage,
   previewSendGate,
-  searchLeadRadar,
-  importLeadRadar,
   listChatMessages,
   linkChatLead,
 } from "../modules/whatsapp/whatsapp.controller.js";
@@ -285,8 +283,6 @@ router.get("/api/whatsapp/chats", listChats);
 router.post("/api/whatsapp/chats/open", openChat);
 router.post("/api/whatsapp/chats/send", sendChatMessage);
 router.post("/api/whatsapp/sendgate/preview", previewSendGate);
-router.get("/api/whatsapp/leadradar", searchLeadRadar);
-router.post("/api/whatsapp/leadradar/import", importLeadRadar);
 router.get("/api/whatsapp/chats/:id/messages", listChatMessages);
 router.patch("/api/whatsapp/chats/:id", linkChatLead);
 router.get("/api/whatsapp/status", getWhatsAppStatus);
