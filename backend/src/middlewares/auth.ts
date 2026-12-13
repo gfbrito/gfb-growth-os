@@ -186,27 +186,39 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
  * as rotas /api caem no portão de login (401) e o snippet /s/*.js responde 404.
  * Assim cada equipe religa o próprio grupo quando o módulo estiver pronto.
  */
-export const PUBLIC_INGEST_GROUPS = ["sales_webhooks", "tracking", "launch_webhooks", "whatsapp_inbound"] as const;
+export const PUBLIC_INGEST_GROUPS = ["sales_webhooks", "tracking", "launch_webhooks", "whatsapp_click"] as const;
 export type PublicIngestGroup = (typeof PUBLIC_INGEST_GROUPS)[number];
 
-/** Lê a lista da variável de ambiente. Nomes desconhecidos são ignorados (e devolvidos em `unknown`). */
-export function parsePublicIngest(raw: string | undefined): { enabled: Set<PublicIngestGroup>; unknown: string[] } {
+/** Nome antigo aceito como apelido. `whatsapp_inbound` libera só o click-redirect. */
+const INGEST_ALIASES: Record<string, PublicIngestGroup> = { whatsapp_inbound: "whatsapp_click" };
+
+/** Lê a lista da variável de ambiente. Nomes desconhecidos são ignorados (e devolvidos em `unknown`); apelidos usados vão em `deprecated`. */
+export function parsePublicIngest(raw: string | undefined): {
+  enabled: Set<PublicIngestGroup>;
+  unknown: string[];
+  deprecated: string[];
+} {
   const enabled = new Set<PublicIngestGroup>();
   const unknown: string[] = [];
+  const deprecated: string[] = [];
   for (const part of (raw ?? "").split(",")) {
-    const name = part.trim().toLowerCase();
+    let name = part.trim().toLowerCase();
     if (!name) continue;
+    if (Object.hasOwn(INGEST_ALIASES, name)) {
+      if (!deprecated.includes(name)) deprecated.push(name);
+      name = INGEST_ALIASES[name];
+    }
     if ((PUBLIC_INGEST_GROUPS as readonly string[]).includes(name)) enabled.add(name as PublicIngestGroup);
     else unknown.push(name);
   }
-  return { enabled, unknown };
+  return { enabled, unknown, deprecated };
 }
 
 let ingestConfig = parsePublicIngest(process.env.PUBLIC_INGEST_ENABLED);
 
 /** Grupos abertos agora (para o log de boot). */
-export function publicIngestStatus(): { enabled: PublicIngestGroup[]; unknown: string[] } {
-  return { enabled: [...ingestConfig.enabled], unknown: ingestConfig.unknown };
+export function publicIngestStatus(): { enabled: PublicIngestGroup[]; unknown: string[]; deprecated: string[] } {
+  return { enabled: [...ingestConfig.enabled], unknown: ingestConfig.unknown, deprecated: ingestConfig.deprecated };
 }
 
 /** Só para testes: troca a configuração sem reiniciar o processo. */
@@ -238,9 +250,8 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   { method: "POST", pattern: /^\/api\/webhooks\/(kiwify|hotmart|eduzz)$/i, group: "sales_webhooks" },
   // Lançamentos: webhook de participantes (Evolution)
   { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i, group: "launch_webhooks" },
-  // WhatsApp: clique rastreado do site e mensagens recebidas (Evolution)
-  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_inbound" },
-  { method: "POST", pattern: /^\/api\/whatsapp\/inbound-webhook$/i, group: "whatsapp_inbound" },
+  // WhatsApp: clique rastreado do site. /api/whatsapp/inbound-webhook fica fechada até a Fase 1 (autenticação própria).
+  { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_click" },
 ];
 
 function matchPublicRoute(method: string, path: string) {

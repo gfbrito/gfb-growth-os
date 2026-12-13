@@ -230,6 +230,7 @@ server.listen(PORT, () => {
   const ingest = publicIngestStatus();
   logger.info({ publicIngest: ingest.enabled }, "Rotas públicas de ingestão abertas (PUBLIC_INGEST_ENABLED)");
   if (ingest.unknown.length) logger.warn({ unknown: ingest.unknown }, "PUBLIC_INGEST_ENABLED com grupo desconhecido (ignorado)");
+  if (ingest.deprecated.length) logger.warn({ deprecated: ingest.deprecated }, "PUBLIC_INGEST_ENABLED usa o nome antigo whatsapp_inbound; use whatsapp_click (libera só click-redirect, inbound-webhook segue fechada)");
   // Sincronização periódica do Instagram (a cada 6h)
   startOrganicSyncScheduler();
   startTrafficSyncScheduler();

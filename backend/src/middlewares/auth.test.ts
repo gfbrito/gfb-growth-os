@@ -69,7 +69,7 @@ test("flag por grupo: liga só o grupo pedido", () => {
   assert.equal(run("GET", "/s/pk1.js"), 404);
   assert.equal(run("POST", "/api/whatsapp/click-redirect"), 401);
 
-  setPublicIngestForTests("tracking,whatsapp_inbound,launch_webhooks");
+  setPublicIngestForTests("tracking,whatsapp_click,launch_webhooks");
   assert.equal(run("GET", "/s/pk1.js"), "next");
   assert.equal(run("POST", "/api/events"), "next");
   assert.equal(run("POST", "/api/whatsapp/click-redirect"), "next");
@@ -83,4 +83,24 @@ test("flag por grupo: liga só o grupo pedido", () => {
 test("rota fechada com usuário logado segue para os próximos portões", () => {
   setPublicIngestForTests(undefined);
   assert.equal(run("POST", "/api/webhooks/kiwify", { id: "u1" }), "next");
+});
+
+test("inbound-webhook segue fechada mesmo com os grupos de WhatsApp ligados", () => {
+  setPublicIngestForTests("whatsapp_inbound,whatsapp_click");
+  assert.equal(run("POST", "/api/whatsapp/inbound-webhook"), 401);
+  assert.equal(isPublicRoute("POST", "/api/whatsapp/inbound-webhook"), false);
+  assert.equal(run("POST", "/api/whatsapp/click-redirect"), "next");
+  setPublicIngestForTests(undefined);
+});
+
+test("whatsapp_inbound é apelido de whatsapp_click e vai em deprecated", () => {
+  const r = parsePublicIngest("whatsapp_inbound");
+  assert.deepEqual([...r.enabled], ["whatsapp_click"]);
+  assert.deepEqual(r.deprecated, ["whatsapp_inbound"]);
+  assert.deepEqual(r.unknown, []);
+  assert.deepEqual(parsePublicIngest("whatsapp_click").deprecated, []);
+  setPublicIngestForTests("whatsapp_inbound");
+  assert.equal(run("POST", "/api/whatsapp/click-redirect"), "next");
+  assert.equal(run("POST", "/api/whatsapp/inbound-webhook"), 401);
+  setPublicIngestForTests(undefined);
 });

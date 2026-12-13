@@ -113,7 +113,7 @@ Cada passo só depois do anterior conferido. Todas as rotas públicas abrem pelo
 1. **Gateway de WhatsApp** (lançamentos, chat, conversões): OWNER cadastra o gateway (EvoGo ou Evolution) em
    `/api/admin/whatsapp/gateway`; sem ele nada sai e a mensagem fica "não enviado". Teste com
    `WHATSAPP_SENDS_DISABLED=1` (segura tudo), depois `0`. Freio por cliente: `clients.whatsapp_sends_paused_at`.
-   Entrada de mensagens e cliques: grupo `whatsapp_inbound`; webhook de participantes: `launch_webhooks`.
+   Cliques do site: grupo `whatsapp_click` (só `click-redirect`; `whatsapp_inbound` é apelido antigo). `inbound-webhook` fica fechada, sem grupo, até a Fase 1 trazer autenticação própria; webhook de participantes: `launch_webhooks`.
 2. **`ClientPixel`** (site): no cadastro do cliente, aba Integrações, cadastrar o pixel (dataset + token CAPI;
    o token volta só mascarado), copiar o snippet para o `<head>` do site, testar com o código de teste e
    **apagar o código** (enquanto existir, os eventos entram como teste; o alerta diário lembra).
