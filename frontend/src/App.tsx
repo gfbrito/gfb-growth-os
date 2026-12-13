@@ -123,7 +123,7 @@ const CRM_SUB_TABS: CrmSubTab[] = [
   'leads', 'products', 'sales', 'recovery', 'automations', 'conversionRules', 'chat',
   'broadcasts', 'import', 'subscriptions', 'notifications', 'settings',
 ];
-const WHATSAPP_SUB_TABS: WhatsAppSubTab[] = ['groups', 'chat', 'heater', 'radar'];
+const WHATSAPP_SUB_TABS: WhatsAppSubTab[] = ['groups', 'chat', 'heater'];
 /** Apelidos antigos de subaba usados em links de tarefas (ex.: "/whatsapp/chips"). */
 const SUB_TAB_ALIASES: Record<string, string> = { chips: 'heater', instancias: 'heater', instances: 'heater' };
 

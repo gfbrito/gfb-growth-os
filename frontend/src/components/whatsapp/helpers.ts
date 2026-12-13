@@ -38,7 +38,6 @@ export const SUBTAB_EYEBROW: Partial<Record<WhatsAppSubTab, string>> = {
   groups: 'Grupos VIP & Lançamentos',
   chat: 'Inbox Omnichannel de Atendimento',
   heater: 'Chips (Instâncias WhatsApp)',
-  radar: 'LeadRadar Prospecção B2B',
 };
 
 /** Título do cabeçalho de cada sub-aba. */
@@ -46,7 +45,6 @@ export const SUBTAB_TITLE: Partial<Record<WhatsAppSubTab, string>> = {
   groups: 'Gestão de Grupos VIP & Link Rotativo',
   chat: 'Inbox WhatsApp & Atendimento em Tempo Real',
   heater: 'Chips & Limites de Envio',
-  radar: 'LeadRadar B2B — Radar de Prospecção',
 };
 
 /** Quantas conversas têm mensagens não lidas (campo unreadCount da API). */

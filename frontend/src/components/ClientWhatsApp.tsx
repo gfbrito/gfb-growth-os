@@ -9,14 +9,12 @@ import { GroupsTab } from './whatsapp/GroupsTab';
 import { ChatTab } from './whatsapp/ChatTab';
 import { ChipsTab } from './whatsapp/ChipsTab';
 import { ChipModals } from './whatsapp/ChipModals';
-import { LeadRadarTab } from './whatsapp/LeadRadarTab';
 import { useChats, useChatTarget, useChatMessages } from './whatsapp/useChats';
 import { useLeads } from './whatsapp/useLeads';
 import { useInstances } from './whatsapp/useInstances';
 import { findConversationByPhone } from './whatsapp/helpers';
 import { useChipActions } from './whatsapp/useChipActions';
 import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
-import { useLeadRadar } from './whatsapp/useLeadRadar';
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -55,7 +53,6 @@ export function ClientWhatsApp({
   const chat = useChats(clientId);
   const { instances, activeInstanceKey, setActiveInstanceKey, reloadInstances } = useInstances(clientId);
   const spintax = useSpintaxPreview(instances);
-  const radar = useLeadRadar(clientId);
 
   const loadData = () => {
     chat.reloadChats();
@@ -64,7 +61,6 @@ export function ClientWhatsApp({
 
   const chips = useChipActions({ reloadAll: loadData, setActiveInstanceKey });
 
-  // O LeadRadar só busca quando o usuário clica em Buscar (nada de chamada no carregamento da tela)
   useEffect(() => {
     loadData();
   }, [clientId]);
@@ -107,9 +103,6 @@ export function ClientWhatsApp({
       {waSubTab === 'heater' && (
         <ChipsTab instances={instances} canManage={canManage} chips={chips} spintax={spintax} />
       )}
-
-      {/* SUBTAB 5: LEADRADAR B2B */}
-      {waSubTab === 'radar' && <LeadRadarTab radar={radar} />}
 
       {/* Modais dos chips (QR Code e nova instância) */}
       <ChipModals chips={chips} activeInstanceKey={activeInstanceKey} />

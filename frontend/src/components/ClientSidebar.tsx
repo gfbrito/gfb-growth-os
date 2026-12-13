@@ -24,7 +24,6 @@ import {
   ChevronRight,
   ChevronDown,
   LogOut,
-  Search,
   ArrowLeft,
   X,
 } from 'lucide-react';
@@ -91,7 +90,6 @@ export const WHATSAPP_SUB_ITEMS: { id: WhatsAppSubTab; label: string; icon: Reac
   { id: 'groups', label: 'Lançamentos', icon: Users },
   { id: 'chat', label: 'Chat WhatsApp (Inbox)', icon: MessageSquare },
   { id: 'heater', label: 'Chips (Instâncias)', icon: Flame },
-  { id: 'radar', label: 'LeadRadar B2B', icon: Search },
 ];
 
 export function ClientSidebar({

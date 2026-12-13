@@ -15,8 +15,7 @@ export type CrmSubTab =
 export type WhatsAppSubTab =
   | 'groups'
   | 'chat'
-  | 'heater'
-  | 'radar';
+  | 'heater';
 
 export interface ChatTarget {
   leadId?: string;

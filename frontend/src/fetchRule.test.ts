@@ -50,7 +50,6 @@ const LEGACY = new Map([
   ['src/components/whatsapp/useChats.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
   ['src/components/whatsapp/useChipActions.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
   ['src/components/whatsapp/useInstances.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
-  ['src/components/whatsapp/useLeadRadar.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
   ['src/components/whatsapp/useLeads.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
   ['src/components/whatsapp/useSpintaxPreview.ts', 'tela do WhatsApp; migra quando a pista dona tocar'],
   ['src/pages/PublicReport.tsx', 'tela de relatórios; migra quando a pista dona tocar'],
