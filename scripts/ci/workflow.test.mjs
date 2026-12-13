@@ -50,3 +50,20 @@ test('todos os jobs com Node 22', () => {
   assert.ok(versoes.length >= 3, 'esperava node-version em backend, frontend e scripts');
   assert.ok(versoes.every((v) => v === '22'), `node-version deve ser 22 em todos, achei: ${versoes.join(', ')}`);
 });
+
+test('jobs de PR: rastreio, check-lane e falha-antes só em pull_request, com histórico inteiro', () => {
+  for (const nome of ['rastreio', 'check-lane', 'falha-antes']) {
+    const j = job(nome);
+    assert.match(j, /^ {4}if: github\.event_name == 'pull_request'$/m, `falta o if de pull_request no job ${nome}`);
+    assert.match(j, /fetch-depth: 0/, `falta fetch-depth: 0 no job ${nome}`);
+    assert.match(j, new RegExp(`scripts/ci/${nome}\\.mjs`), `o job ${nome} deve rodar scripts/ci/${nome}.mjs`);
+  }
+  assert.match(ci, /^permissions:\n {2}contents: read$/m, 'permissions deve continuar contents: read');
+});
+
+test('falha-antes instala o backend e só instala o frontend se o PR tiver teste dele', () => {
+  const j = job('falha-antes');
+  assert.match(j, /npm ci --prefix backend/, 'falta o npm ci do backend no falha-antes');
+  assert.match(j, /prisma generate/, 'falta o prisma generate no falha-antes');
+  assert.match(j, /if: steps\.[\w-]+\.outputs\.frontend == '1'\n\s+run: npm ci --prefix frontend/, 'o npm ci do frontend deve depender de ter teste do frontend');
+});

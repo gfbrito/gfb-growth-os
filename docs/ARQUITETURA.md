@@ -229,5 +229,10 @@ Frontend: `cd frontend && npm test` (`src/**/*.test.ts`, remoção de tipos nati
 CI (`.github/workflows/ci.yml`, Node 22, em push de qualquer branch e em todo PR): backend `npm ci`, `tsc` e `npm test` com `NODE_ENV=test`;
 frontend `npm ci`, `npm run build`, `npm test` e `npm run lint` (os dois últimos sem travar, por enquanto);
 scripts: testes `scripts/**/*.test.mjs` e `shellcheck scripts/*.sh` (sem travar); gitleaks no histórico inteiro com `.gitleaks.toml`. Pre-commit opcional: `.pre-commit-config.yaml`.
+Só em PR (scripts em `scripts/ci/`, leem o evento do PR, sem token; rodam a versão do commit-base quando ela existe):
+- `rastreio`: título `[<id>] ...`, branch `<tipo>/<id>--<descrição>` com o mesmo id e corpo com `Tarefa: <id>`; id reservado (HF, S, DEP, REV, DOC) pede `Origem:`. Regex em `scripts/rastreio.regex`.
+- `check-lane`: todo arquivo do diff casa com uma linha do bloco `escopo` do corpo; `.claude/` reprova; protegido (`.github/`, `scripts/deploy.sh`, `CLAUDE.md`, `schema.prisma`, migrações) pede `APROVADO <id> <patch-id>`.
+- `falha-antes`: volta o produto para a base e exige que um teste novo ou alterado falhe por asserção; o coordenador dispensa com `Falha-antes: isento <motivo>`.
+O modelo `.github/pull_request_template.md` já traz esses campos. Dependabot em `dependabot/**` só mexe em `package.json` e `package-lock.json`.
 
 <!-- [DOC.0] prova do caminho dos agentes: worktree, check-lane, teste como gfbagent, revisão, squash. -->

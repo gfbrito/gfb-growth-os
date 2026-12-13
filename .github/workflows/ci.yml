@@ -1,4 +1,5 @@
 # CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos.
+# Só em PR: rastreio, check-lane e falha-antes (scripts/ci; leem o evento do PR, sem token nem API).
 # Roda em push de qualquer branch e em todo PR (repositório público, minutos não pesam).
 # Sem banco e sem rede externa nos testes: npm test roda só os *.test.ts puros (ver backend/package.json).
 name: CI
@@ -89,3 +90,85 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
             detect --source /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+
+  # Jobs de PR: checkout do head do PR (não do merge) para o diff bater com o patch-id do coordenador.
+  # O script vem do commit-base quando existe lá, para o PR não afrouxar a própria checagem.
+  rastreio:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+      - run: |
+          git worktree add -q --detach "$RUNNER_TEMP/base" "origin/$BASE"
+          s="$RUNNER_TEMP/base/scripts/ci/rastreio.mjs"; [ -f "$s" ] || s=scripts/ci/rastreio.mjs
+          node "$s"
+
+  check-lane:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: git fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+      - run: |
+          git worktree add -q --detach "$RUNNER_TEMP/base" "origin/$BASE"
+          s="$RUNNER_TEMP/base/scripts/ci/check-lane.mjs"; [ -f "$s" ] || s=scripts/ci/check-lane.mjs
+          node "$s"
+
+  falha-antes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BASE: ${{ github.base_ref }}
+      NODE_ENV: test
+      # Mesmos valores falsos do job backend.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      JWT_ACCESS_SECRET: ci-access-secret-0000000000000000000000
+      JWT_REFRESH_SECRET: ci-refresh-secret-000000000000000000000
+      COOKIE_SECRET: ci-cookie-secret-0000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: git fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+      - id: alvo
+        run: |
+          if git diff --name-only --no-renames --diff-filter=d "origin/$BASE...HEAD" | grep -q '^frontend/src/.*\.test\.ts$'; then
+            echo "frontend=1" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm ci --prefix backend
+      - run: npx prisma generate
+        working-directory: backend
+      - if: steps.alvo.outputs.frontend == '1'
+        run: npm ci --prefix frontend
+      - run: |
+          git worktree add -q --detach "$RUNNER_TEMP/base" "origin/$BASE"
+          s="$RUNNER_TEMP/base/scripts/ci/falha-antes.mjs"; [ -f "$s" ] || s=scripts/ci/falha-antes.mjs
+          node "$s"

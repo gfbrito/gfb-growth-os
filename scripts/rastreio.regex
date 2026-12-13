@@ -1,0 +1,4 @@
+# Regex do rastreio: uma por linha, "nome<espaço>regex". Lido pelo job rastreio (scripts/ci/rastreio.mjs).
+titulo ^\[[A-Z0-9][A-Za-z0-9.\-]*(/[a-i])?\] .+
+branch ^(feat|fix|test|docs|chore|refactor|build|hotfix|revert)/[0-9a-z._-]+--[0-9a-z-]+$
+reservado ^(HF|S|DEP|REV|DOC)\.[0-9]+$
