@@ -8,6 +8,7 @@ import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from 
 import { leadRadarService } from "../../services/leadRadarService.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
+import { planToggle } from "./instanceToggle.js";
 
 /**
  * Chips visíveis ao usuário: irrestrito vê todos; restrito (cliente ou GESTOR) vê
@@ -112,12 +113,18 @@ export async function createInstance(req: Request, res: Response): Promise<void>
 export async function toggleInstanceStatus(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "alterar chips")) return;
   const instanceKey = String(req.params.instanceKey);
-  const { status } = req.body;
+  const { status } = req.body ?? {};
 
   const current = await prisma.whatsAppInstance.findUnique({ where: { instanceKey } });
   // Restrito só altera chips do próprio cliente (chip compartilhado é só leitura)
   if (!current || !canManageInstance(req, current)) {
     res.status(404).json({ error: "Instância não encontrada" });
+    return;
+  }
+
+  const plan = planToggle(current.status, status);
+  if ("erro" in plan) {
+    res.status(400).json({ error: "Status inválido", code: plan.erro });
     return;
   }
 
@@ -127,11 +134,15 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
     return;
   }
 
-  const nextStatus = status ? status : current.status === "CONNECTED" ? "DISCONNECTED" : "CONNECTED";
   const inst = await prisma.whatsAppInstance.update({
     where: { instanceKey },
-    data: { status: nextStatus },
+    data: { status: plan.status, ...(plan.zerarFalhas ? { consecutiveFailures: 0 } : {}) },
   });
+
+  // Liberou o chip da quarentena: fecha a tarefa aberta pelo executor
+  if (plan.fecharTarefa) {
+    await resolveSystemTask(`instance-quarantine:${instanceKey}`).catch(() => undefined);
+  }
 
   // Prevenção automática e tarefas de sistema (spec 10.1 & A5.1)
   if (inst.status === "DISCONNECTED") {
