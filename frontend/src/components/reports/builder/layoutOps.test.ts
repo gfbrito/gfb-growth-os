@@ -1,4 +1,4 @@
-// @ts-nocheck — teste node:test (rodar: cd backend && node --import tsx --test ../frontend/src/components/reports/builder/*.test.ts)
+// @ts-nocheck — teste node:test (rodar: cd backend && node --import tsx --test ../frontend/src/components/reports/builder/layoutOps.test.ts (fora do npm test do frontend: import sem extensão))
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

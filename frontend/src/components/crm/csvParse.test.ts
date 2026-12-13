@@ -1,4 +1,4 @@
-// @ts-nocheck — teste node:test (rodar: node --import tsx --test); o tsconfig do app não carrega os tipos do Node
+// @ts-nocheck — teste node:test (rodar: cd frontend && npm test); o tsconfig do app não carrega os tipos do Node
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCsv, parseCsvObjects, detectCsvDelimiter } from './csvParse.ts';

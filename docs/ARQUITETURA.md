@@ -225,7 +225,9 @@ Volume persistente: `/app/data/uploads` (uid 1001). O `docker-compose.yml` da ra
 ## Testes
 
 `cd backend && npm test` (todos os `src/**/*.test.ts` puros, sem banco e sem rede; só `conversion.test.ts` fica de fora). `npm run test:db` roda os de integração com `ALLOW_DB_TESTS=1` contra um banco de teste.
-CI (`.github/workflows/ci.yml`, Node 22): backend `npm ci`, `tsc` e `npm test`; frontend `npm ci` e `npm run build`;
-gitleaks no histórico inteiro com `.gitleaks.toml`. Pre-commit opcional: `.pre-commit-config.yaml`.
+Frontend: `cd frontend && npm test` (`src/**/*.test.ts`, remoção de tipos nativa do Node). Scripts: `node --test $(find scripts -name '*.test.mjs' | sort)` na raiz.
+CI (`.github/workflows/ci.yml`, Node 22, em push de qualquer branch e em todo PR): backend `npm ci`, `tsc` e `npm test` com `NODE_ENV=test`;
+frontend `npm ci`, `npm run build`, `npm test` e `npm run lint` (os dois últimos sem travar, por enquanto);
+scripts: testes `scripts/**/*.test.mjs` e `shellcheck scripts/*.sh` (sem travar); gitleaks no histórico inteiro com `.gitleaks.toml`. Pre-commit opcional: `.pre-commit-config.yaml`.
 
 <!-- [DOC.0] prova do caminho dos agentes: worktree, check-lane, teste como gfbagent, revisão, squash. -->

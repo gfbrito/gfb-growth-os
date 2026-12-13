@@ -1,10 +1,11 @@
-# CI do GFB Growth OS: backend (tipos + testes puros), frontend (build) e varredura de segredos.
+# CI do GFB Growth OS: backend, frontend, testes e shellcheck dos scripts, varredura de segredos.
+# Roda em push de qualquer branch e em todo PR (repositório público, minutos não pesam).
 # Sem banco e sem rede externa nos testes: npm test roda só os *.test.ts puros (ver backend/package.json).
 name: CI
 
 on:
   push:
-    branches: [main, master, "audit*/**"]
+    branches: ["**"]
   pull_request:
 
 permissions:
@@ -22,6 +23,7 @@ jobs:
       run:
         working-directory: backend
     env:
+      NODE_ENV: test
       # Os testes puros importam config/env.ts; valores falsos, nenhum serviço é contatado.
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
       JWT_ACCESS_SECRET: ci-access-secret-0000000000000000000000
@@ -38,6 +40,8 @@ jobs:
       - run: npx prisma generate
       - run: npx tsc --noEmit -p .
       - run: npm test
+      # layoutOps importa sem extensão; a remoção de tipos nativa não resolve, então roda com o tsx daqui.
+      - run: node --import tsx --test ../frontend/src/components/reports/builder/layoutOps.test.ts
 
   frontend:
     runs-on: ubuntu-latest
@@ -54,6 +58,24 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      # Viram obrigatórios depois de verdes em main.
+      - run: npm test
+        continue-on-error: true
+      - run: npm run lint
+        continue-on-error: true
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test $(find scripts -name '*.test.mjs' | sort)
+      # Vira obrigatório depois de verde em main.
+      - run: shellcheck scripts/*.sh
+        continue-on-error: true
 
   gitleaks:
     runs-on: ubuntu-latest
