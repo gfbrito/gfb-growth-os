@@ -21,7 +21,8 @@ import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
-import { ROTAS, abasVisiveis, abaDaUrl, urlDaAba } from './routes';
+import { ROTAS, abasVisiveis, urlDaAba } from './routes';
+import { type EstadoNav, lerNav, montarNav, aplicarNav } from './nav';
 import { readStored, writeStored } from './storage';
 import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
@@ -90,10 +91,10 @@ function ScreenFallback({ label = 'Carregando…' }: { label?: string }) {
 type AgencyView = 'clients' | 'users' | 'tasks' | 'report-templates' | 'lead-notify' | 'whatsapp-gateway' | 'new-client' | 'edit-client' | 'client-portal' | 'notifications' | 'push-campaigns';
 
 /**
- * Link de entrada (ex.: toque numa notificação): "/?view=notificacoes|tarefas|notificacoes-personalizadas",
- * "/notificacoes", "/?cliente=<id>&aba=<aba>[&sub=<subaba>]". Lido uma vez ao abrir o app e limpo da barra.
+ * Link de entrada, lido uma vez ao abrir o app: "/?view=notificacoes|tarefas|notificacoes-personalizadas",
+ * "/notificacoes" (limpos da barra) e "/?cliente=<id>&aba=<aba>[&sub=<subaba>][&conversa=<id>]" (fica na barra).
  */
-type EntryLink = { view?: 'notifications' | 'tasks' | 'push-campaigns'; clientId?: string; tab?: string; sub?: string };
+type EntryLink = { view?: 'notifications' | 'tasks' | 'push-campaigns'; clientId?: string; tab?: string; sub?: string; conversa?: string };
 let entryLinkCache: EntryLink | null = null;
 function readEntryLink(): EntryLink {
   if (entryLinkCache) return entryLinkCache;
@@ -107,15 +108,16 @@ function parseEntryLink(): EntryLink {
     const viewRaw = (q.get('view') || (url.pathname.replace(/\/+$/, '') === '/notificacoes' ? 'notificacoes' : '')).toLowerCase();
     const view =
       viewRaw === 'notificacoes' ? 'notifications' : viewRaw === 'tarefas' ? 'tasks' : viewRaw === 'notificacoes-personalizadas' ? 'push-campaigns' : undefined;
-    const clientId = q.get('cliente') || undefined;
-    const tab = q.get('aba') || undefined;
-    const sub = q.get('sub') || undefined;
-    if (view || clientId || tab) window.history.replaceState(null, '', '/');
-    return { view, clientId, tab, sub };
+    // Compatibilidade com ?view= e /notificacoes; sai depois de duas versões (L1028).
+    if (view) window.history.replaceState(null, '', '/');
+    const nav = lerNav(url.search);
+    return { view, clientId: nav.cliente, tab: nav.aba, sub: nav.sub, conversa: nav.conversa };
   } catch {
     return {};
   }
 }
+
+const SEM_WHATSAPP = 'Seu acesso não inclui a área de WhatsApp.';
 
 const AGENCY_TASK_SCOPE: TaskScope = { kind: 'agency' };
 
@@ -250,29 +252,6 @@ export function App({ user }: { user: AuthUser }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClient?.id, visibleTabsKey, clientTab]);
 
-  // Abas com histórico (?aba=): grava ao abrir e o Voltar do navegador volta à aba anterior
-  const prevTabRef = useRef<ClientNavTab | null>(null);
-  useEffect(() => {
-    if (!shownTab) return;
-    const query = urlDaAba(shownTab, ROTAS);
-    if (query) {
-      if (abaDaUrl(window.location.search, [shownTab], ROTAS) !== shownTab) window.history.pushState(null, '', query);
-    } else {
-      prevTabRef.current = shownTab;
-      if (new URLSearchParams(window.location.search).has('aba')) window.history.replaceState(null, '', '/');
-    }
-  }, [shownTab]);
-  useEffect(() => {
-    const onPop = () => {
-      const aba = abaDaUrl(window.location.search, visibleTabs, ROTAS);
-      if (aba) setClientTab(aba as ClientNavTab);
-      else if (urlDaAba(clientTab, ROTAS)) setClientTab(prevTabRef.current ?? pickTab(visibleTabs) ?? clientTab);
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleTabsKey, clientTab]);
-
   // Lembra a última aba usada em cada cliente
   useEffect(() => {
     if (activeClient?.id && shownTab) writeStored(lastTabKey(activeClient.id), shownTab);
@@ -312,7 +291,7 @@ export function App({ user }: { user: AuthUser }) {
     async (p: { leadId?: string; name: string; phone: string; prefillText?: string; returnTo?: { crmSubTab: CrmSubTab; leadId?: string } }) => {
       if (!activeClient?.id) return;
       if (!visibleTabs.includes('whatsapp')) {
-        toast.error('Seu acesso não inclui a área de WhatsApp.');
+        toast.error(SEM_WHATSAPP);
         return;
       }
       try {
@@ -449,7 +428,12 @@ export function App({ user }: { user: AuthUser }) {
       });
   };
 
+  // Abertura de cliente em andamento (id do pedido; 0 = nenhuma). Só a mais recente vale.
+  const abrirSeq = useRef(0);
+  const abrindo = useRef(0);
   const handleOpenClientPortal = (client: any, tab?: ClientNavTab) => {
+    const pedido = ++abrirSeq.current;
+    abrindo.current = pedido;
     // Equipe restrita: o backend usa o cookie como cliente padrão; mantém igual ao cliente aberto
     if (restricted) writeActiveClientCookie(client.id);
     const allowed = (allowedModules(user, client.id) ?? ALL_CLIENT_TABS).filter((t) => ALL_CLIENT_TABS.includes(t));
@@ -457,6 +441,8 @@ export function App({ user }: { user: AuthUser }) {
     const wanted: ClientNavTab = tab ?? readLastTab(client.id) ?? 'traffic';
     const firstTab = pickTab(allowed, wanted) ?? wanted;
     const open = (c: any) => {
+      if (abrirSeq.current !== pedido) return;
+      abrindo.current = 0;
       setActiveClient(c);
       setClientTab(firstTab);
       setAgencyView('client-portal');
@@ -479,6 +465,15 @@ export function App({ user }: { user: AuthUser }) {
     if (entry.sub && tab === 'crm' && (CRM_SUB_TABS as string[]).includes(entry.sub)) setCrmSubTab(entry.sub as CrmSubTab);
     if (entry.sub && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(entry.sub)) setWhatsappSubTab(entry.sub as WhatsAppSubTab);
     if (entry.sub && tab === 'traffic') setTrafficInitialTab(entry.sub);
+    const clienteId = clientUser ? user.clientId : entry.clientId;
+    if (entry.conversa && tab === 'whatsapp' && clienteId) {
+      if (abasVisiveis(ALL_CLIENT_TABS, allowedModules(user, clienteId), ROTAS).includes('whatsapp')) {
+        setWhatsappSubTab('chat');
+        setChatTarget({ conversationId: entry.conversa });
+      } else {
+        toast.error(SEM_WHATSAPP);
+      }
+    }
     if (clientUser) {
       // Usuário de cliente: só a aba (o cliente é sempre o dele)
       if (tab) setClientTab(tab);
@@ -486,6 +481,65 @@ export function App({ user }: { user: AuthUser }) {
     }
     if (entry.clientId) handleOpenClientPortal({ id: entry.clientId, name: '' }, tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Endereço ?cliente=&aba=&sub= (D71, D72). Usuário de cliente não leva cliente no endereço.
+  const semClienteSeFor = (n: EstadoNav): EstadoNav => (clientUser ? { ...n, cliente: undefined } : n);
+  const navGravado = useRef<EstadoNav | null>(null);
+  if (!navGravado.current) navGravado.current = semClienteSeFor(lerNav(window.location.search));
+  const navAtual: EstadoNav = inPortal
+    ? {
+        cliente: clientUser ? undefined : activeClient.id,
+        aba: shownTab ?? undefined,
+        sub: shownTab === 'crm' ? crmSubTab : shownTab === 'whatsapp' ? whatsappSubTab : undefined,
+      }
+    : {};
+  const navUrl = montarNav(navAtual);
+  // Esperando o cliente abrir ou a aba valer: não grava, senão o endereço do link se perde
+  const navEsperando = agencyView === 'client-portal' && (!activeClient || !shownTab);
+  useEffect(() => {
+    // abrindo é lido aqui: o link de entrada abre o cliente no mesmo ciclo de efeitos
+    if (navEsperando || abrindo.current !== 0) return;
+    const antes = navGravado.current ?? {};
+    // Aba de histórico (1.17/r): entrar nela grava entrada nova
+    aplicarNav(window.history, antes, navAtual, Boolean(navAtual.aba && urlDaAba(navAtual.aba, ROTAS)));
+    navGravado.current = navAtual;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navUrl, navEsperando]);
+
+  // Voltar e Avançar: aplica o que está no endereço. O endereço vira o gravado, então não há laço.
+  const onPopRef = useRef<() => void>(() => {});
+  onPopRef.current = () => {
+    const nav = semClienteSeFor(lerNav(window.location.search));
+    navGravado.current = nav;
+    const aba = nav.aba && (ALL_CLIENT_TABS as string[]).includes(nav.aba) ? (nav.aba as ClientNavTab) : undefined;
+    const aplicarAba = () => {
+      if (aba) goToTab(aba, nav.sub);
+    };
+    if (clientUser) {
+      if (activeClient) setAgencyView('client-portal');
+      aplicarAba();
+      return;
+    }
+    if (!nav.cliente) {
+      abrirSeq.current++;
+      abrindo.current = 0;
+      setAgencyView('clients');
+      return;
+    }
+    if (activeClient?.id === nav.cliente && abrindo.current === 0) {
+      setAgencyView('client-portal');
+      aplicarAba();
+      return;
+    }
+    if (nav.sub && aba === 'crm' && (CRM_SUB_TABS as string[]).includes(nav.sub)) setCrmSubTab(nav.sub as CrmSubTab);
+    if (nav.sub && aba === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(nav.sub)) setWhatsappSubTab(nav.sub as WhatsAppSubTab);
+    handleOpenClientPortal({ id: nav.cliente, name: '' }, aba);
+  };
+  useEffect(() => {
+    const onPop = () => onPopRef.current();
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   // Carteira (OWNER/ADMIN): indicadores na lista de clientes e badges de tarefas atrasadas
