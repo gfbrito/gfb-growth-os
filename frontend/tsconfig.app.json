@@ -17,6 +17,8 @@
     "jsx": "react-jsx",
 
     /* Linting */
+    // O TypeScript 6 já liga o strict por padrão; fica escrito para não depender do padrão.
+    "strict": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "erasableSyntaxOnly": true,
