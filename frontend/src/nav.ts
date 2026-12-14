@@ -53,3 +53,19 @@ export function aplicarNav(hist: HistoricoNav, antes: EstadoNav, depois: EstadoN
   if (modo === 'push') hist.pushState(null, '', url);
   else hist.replaceState(null, '', url);
 }
+
+export type VistaEntrada = 'notifications' | 'tasks' | 'push-campaigns';
+
+/** Link de entrada: ?view= (sem diferença de caixa) ou o caminho /notificacoes viram view; o resto é lerNav. */
+export function lerEntrada(pathname: string, search: string): { view?: VistaEntrada; nav: EstadoNav } {
+  const q = new URLSearchParams(search);
+  const viewRaw = (q.get('view') || (pathname.replace(/\/+$/, '') === '/notificacoes' ? 'notificacoes' : '')).toLowerCase();
+  const view =
+    viewRaw === 'notificacoes' ? 'notifications' : viewRaw === 'tarefas' ? 'tasks' : viewRaw === 'notificacoes-personalizadas' ? 'push-campaigns' : undefined;
+  return { view, nav: lerNav(search) };
+}
+
+/** Token do link público /r/<token>; null se o caminho não bate. */
+export function tokenPublico(pathname: string): string | null {
+  return /^\/r\/([A-Za-z0-9_-]{8,200})\/?$/.exec(pathname)?.[1] ?? null;
+}

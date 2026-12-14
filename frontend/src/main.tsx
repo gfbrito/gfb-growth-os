@@ -8,10 +8,11 @@ import { DialogHost } from './components/ui/ConfirmDialog.tsx'
 import { registerServiceWorker } from './pwa/serviceWorker.ts'
 import { listenForInstallPrompt } from './pwa/install.ts'
 import { UpdatePrompt } from './pwa/UpdatePrompt.tsx'
+import { tokenPublico } from './nav.ts'
 
 // Link público do relatório (/r/:token): só leitura, sem login e sem o interceptador de sessão.
 const PublicReport = lazy(() => import('./pages/PublicReport'))
-const publicToken = /^\/r\/([A-Za-z0-9_-]{8,200})\/?$/.exec(window.location.pathname)?.[1] ?? null
+const publicToken = tokenPublico(window.location.pathname)
 
 // Renova a sessão automaticamente e volta para o login quando ela expira
 if (!publicToken) installAuthFetch()

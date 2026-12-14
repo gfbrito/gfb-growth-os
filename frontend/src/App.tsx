@@ -22,7 +22,7 @@ import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
 import { ROTAS, abasVisiveis, urlDaAba } from './routes';
-import { type EstadoNav, lerNav, montarNav, aplicarNav } from './nav';
+import { type EstadoNav, lerNav, montarNav, aplicarNav, lerEntrada } from './nav';
 import { readStored, writeStored } from './storage';
 import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
@@ -104,13 +104,9 @@ function readEntryLink(): EntryLink {
 function parseEntryLink(): EntryLink {
   try {
     const url = new URL(window.location.href);
-    const q = url.searchParams;
-    const viewRaw = (q.get('view') || (url.pathname.replace(/\/+$/, '') === '/notificacoes' ? 'notificacoes' : '')).toLowerCase();
-    const view =
-      viewRaw === 'notificacoes' ? 'notifications' : viewRaw === 'tarefas' ? 'tasks' : viewRaw === 'notificacoes-personalizadas' ? 'push-campaigns' : undefined;
+    const { view, nav } = lerEntrada(url.pathname, url.search);
     // Compatibilidade com ?view= e /notificacoes; sai depois de duas versões (L1028).
     if (view) window.history.replaceState(null, '', '/');
-    const nav = lerNav(url.search);
     return { view, clientId: nav.cliente, tab: nav.aba, sub: nav.sub, conversa: nav.conversa };
   } catch {
     return {};
