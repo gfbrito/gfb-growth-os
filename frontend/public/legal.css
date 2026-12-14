@@ -1,0 +1,47 @@
+/* Páginas legais estáticas (1.22a). Cores de src/index.css; sem fonte de fora. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: #090D14;
+  color: #F8FAFC;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+main, footer {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left));
+}
+.aviso {
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #F8FAFC;
+  font-size: 14px;
+}
+.data { margin: 0 0 24px; color: #8494AB; font-size: 14px; }
+h1 { margin: 0 0 16px; font-size: 26px; line-height: 1.25; letter-spacing: -0.01em; }
+h2 { margin: 32px 0 8px; font-size: 18px; line-height: 1.35; }
+p { margin: 0 0 12px; }
+ul { margin: 0 0 12px; padding-left: 20px; }
+li { margin-bottom: 6px; }
+.marca {
+  padding: 1px 4px;
+  border-radius: 6px;
+  background: rgba(244, 63, 94, 0.12);
+  color: #FDA4AF;
+  font-weight: 700;
+}
+a { color: #34D399; text-underline-offset: 3px; }
+a:hover { color: #10B981; }
+a:focus-visible { outline: 2px solid #10B981; outline-offset: 3px; border-radius: 4px; }
+footer { border-top: 1px solid rgba(255, 255, 255, 0.07); padding-bottom: 40px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
+footer nav a { display: inline-block; padding: 6px 0; }
+footer nav a[aria-current="page"] { color: #F8FAFC; text-decoration: none; }
+footer p { margin-top: 12px; color: #8494AB; font-size: 13px; }
