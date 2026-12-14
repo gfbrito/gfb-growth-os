@@ -70,9 +70,14 @@ test("respostas de 13/12", () => {
     assert.equal(estado(id), "respondida", id);
   }
   assert.equal(estado("Q2"), "provisória");
-  for (const id of ["D71", "D72", "D73"]) assert.equal(estado(id), "aberta", id);
+  // 14/12: regra do dono "não para mais esperando" (APROVACOES.md); D73 segue aberta.
+  for (const id of ["D71", "D72", "D84"]) assert.equal(estado(id), "provisória", id);
+  assert.equal(estado("D73"), "aberta");
   for (const id of ["D19", "D44", "D62", "D63", "D64", "D65", "D66", "D75", "D85", "Q1"]) {
     assert.match(decisoes.find((c) => c[0] === id)![2], /13\/12|APROVACOES/, `${id} sem prova`);
+  }
+  for (const id of ["D71", "D72", "D84"]) {
+    assert.match(decisoes.find((c) => c[0] === id)![2], /^provisória 14\/12 \(regra do dono em APROVACOES\.md\):/, `${id} sem a marca provisória`);
   }
 });
 
