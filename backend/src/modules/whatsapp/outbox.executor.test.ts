@@ -562,3 +562,31 @@ test("0.8 sem chave: recordInstanceResult(true) lança: SENT_UNSAVED, sem settle
   assert.deepEqual(w.calls.slice(-2), ["gateway.sendText", "recordInstanceResult:true"]);
   assert.equal(w.outbox[0].status, "SENDING");
 });
+
+// 23:00 BRT
+const NIGHT = new Date("2026-12-14T02:00:00.000Z");
+const NEXT_WINDOW = new Date("2026-12-14T11:05:00.000Z"); // 08:05 BRT
+
+test("0.17-b tipo novo às 23h: HOLD até 08:05, sem chamar o gateway", async () => {
+  const w = world(outboxRow({ sourceType: "TIPO_NOVO", expiresAt: new Date(NIGHT.getTime() + 24 * 3600_000), nextAttemptAt: NIGHT }));
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NIGHT, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "PENDING");
+  assert.equal(r.statusReason, "fora da janela de envio (08h–21h)");
+  assert.equal((r.nextAttemptAt as Date).getTime(), NEXT_WINDOW.getTime());
+  assert.equal(s.sends.length, 0);
+});
+
+for (const [tipo, esperado] of [["CHAT", "SENT"], ["LAUNCH_INBOX", "SENT"], ["LAUNCH_MESSAGE", "HOLD"], ["CRM_BROADCAST", "HOLD"]] as const) {
+  test(`0.17-b ${tipo} às 23h: ${esperado}`, async () => {
+    const w = world(outboxRow({ sourceType: tipo, expiresAt: new Date(NIGHT.getTime() + 24 * 3600_000), nextAttemptAt: NIGHT }));
+    const s = setup(w);
+    assert.equal(await processOutboxRow(input(w), s.ctx, NIGHT, s.deps), esperado);
+    if (esperado === "HOLD") {
+      assert.equal(w.outbox[0].statusReason, "fora da janela de envio (08h–21h)");
+      assert.equal((w.outbox[0].nextAttemptAt as Date).getTime(), NEXT_WINDOW.getTime());
+      assert.equal(s.sends.length, 0);
+    } else assert.equal(s.sends.length, 1);
+  });
+}

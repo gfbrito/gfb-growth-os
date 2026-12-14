@@ -126,8 +126,20 @@ export interface GateContext {
   instance: { status: string } | null;
   instanceKey: string | null;
   optedOut: boolean;
-  /** Envio automático (mensagem de lançamento): respeita a janela 08h–21h. */
+  /** Respeita a janela 08h–21h (ver SENDING_HOURS_BY_SOURCE). */
   automatic: boolean;
+}
+
+/** Tabela única: quem tem janela de envio. Tipo fora da tabela respeita a janela. */
+export const SENDING_HOURS_BY_SOURCE: Record<string, "janela" | "sem_janela"> = {
+  CHAT: "sem_janela",
+  LAUNCH_INBOX: "sem_janela",
+  LAUNCH_MESSAGE: "janela",
+  CRM_BROADCAST: "janela",
+};
+
+export function respectsSendingHours(sourceType: string): boolean {
+  return SENDING_HOURS_BY_SOURCE[sourceType] !== "sem_janela";
 }
 
 const RECHECK_MS = 5 * 60_000;

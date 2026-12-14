@@ -12,7 +12,7 @@ process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const {
   gateDecision, isWithinSendingHours, nextSendingWindow, nextBrtMidnight, brtDayStart, jitterSeconds, renderText,
-  MIN_INTERVAL_S, NOT_CONFIGURED, NOT_SENT_WHY, notSentText,
+  MIN_INTERVAL_S, NOT_CONFIGURED, SENDING_HOURS_BY_SOURCE, respectsSendingHours, NOT_SENT_WHY, notSentText,
 } = await import("./sendGate.js");
 
 const { phoneVariants } = await import("../../utils/phone.js");
@@ -168,4 +168,38 @@ test("opt-out acha o lead gravado sem o 9 (e com o 9) pelo número escrito do ou
     if (antes) Object.defineProperty(prisma, "lead", antes);
     else delete (prisma as any).lead;
   }
+});
+
+test("respectsSendingHours: só CHAT e LAUNCH_INBOX ficam sem janela; tipo desconhecido tem janela", () => {
+  assert.equal(respectsSendingHours("CHAT"), false);
+  assert.equal(respectsSendingHours("LAUNCH_INBOX"), false);
+  assert.equal(respectsSendingHours("LAUNCH_MESSAGE"), true);
+  assert.equal(respectsSendingHours("CRM_BROADCAST"), true);
+  assert.equal(respectsSendingHours("TIPO_NOVO"), true);
+});
+
+test("varredura: todo sourceType gravado no código está na tabela, e a tabela não tem tipo que ninguém grava", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) files.push(p);
+    }
+  };
+  walk(srcDir);
+  const found = new Set<string>();
+  for (const f of files) {
+    const txt = readFileSync(f, "utf8");
+    for (const m of txt.matchAll(/sourceType:\s*"([A-Z_]+)"/g)) found.add(m[1]);
+  }
+  const bc = readFileSync(join(srcDir, "modules", "crm", "crm.broadcasts.ts"), "utf8").match(/BROADCAST_SOURCE\s*=\s*"([A-Z_]+)"/);
+  assert.ok(bc, "BROADCAST_SOURCE não encontrado");
+  found.add(bc[1]);
+  const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
+  assert.deepEqual([...found].sort(), table);
 });

@@ -25,7 +25,7 @@ import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
-import { gateDecision, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
+import { gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
 
@@ -179,8 +179,8 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     instance: usableInstance,
     instanceKey: row.instanceKey,
     optedOut,
-    // Mensagem em massa do CRM também respeita a janela 08h–21h
-    automatic: row.sourceType === "LAUNCH_MESSAGE" || row.sourceType === "CRM_BROADCAST",
+    // Janela 08h–21h por SENDING_HOURS_BY_SOURCE; tipo fora da tabela respeita
+    automatic: respectsSendingHours(row.sourceType),
   });
   if (verdict.action === "HOLD") {
     await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
