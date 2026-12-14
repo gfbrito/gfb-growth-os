@@ -170,6 +170,51 @@ test("opt-out acha o lead gravado sem o 9 (e com o 9) pelo número escrito do ou
   }
 });
 
+test("descadastro em contact_suppressions: chave desligada não consulta; ligada segura com e sem o 9", async () => {
+  const { contactHash } = await import("../channels/suppressions.js");
+  const antesKey = process.env.APP_ENCRYPTION_KEY;
+  const antesChave = process.env.WHATSAPP_SUPPRESSIONS_ENABLED;
+  process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
+  const suprimido = contactHash("whatsapp", "5511999998888");
+  let raw = 0;
+  const falsos: Record<string, unknown> = {
+    lead: { findFirst: async () => null, findMany: async () => [] },
+    $queryRaw: async (q: TemplateStringsArray, ...v: unknown[]) => {
+      raw++;
+      const sql = q.join("?");
+      if (sql.includes("FROM clients")) return [{ organization_id: "o1" }];
+      const hashes = v.find(Array.isArray) as string[];
+      return hashes.filter((h) => h === suprimido).map((contact_hash) => ({ contact_hash }));
+    },
+  };
+  const antes = Object.fromEntries(Object.keys(falsos).map((k) => [k, Object.getOwnPropertyDescriptor(prisma, k)]));
+  for (const [k, value] of Object.entries(falsos)) Object.defineProperty(prisma, k, { value, configurable: true });
+  try {
+    delete process.env.WHATSAPP_SUPPRESSIONS_ENABLED;
+    assert.equal(await isOptedOut("c1", "+55 11 99999-8888"), false);
+    assert.equal((await optedOutSet("c1", ["+55 11 99999-8888"])).size, 0);
+    assert.equal(raw, 0);
+
+    process.env.WHATSAPP_SUPPRESSIONS_ENABLED = "1";
+    assert.equal(await isOptedOut("c1", "+55 11 99999-8888"), true);
+    assert.equal(await isOptedOut("c1", "551199998888"), true);
+    assert.equal(await isOptedOut("c1", "+55 11 98888-0000"), false);
+    assert.deepEqual([...(await optedOutSet("c1", ["551199998888", "11 98888-0000"]))], ["551199998888"]);
+
+    delete process.env.APP_ENCRYPTION_KEY;
+    await assert.rejects(isOptedOut("c1", "+55 11 99999-8888"), /APP_ENCRYPTION_KEY ausente/);
+  } finally {
+    for (const [k, d] of Object.entries(antes)) {
+      if (d) Object.defineProperty(prisma, k, d);
+      else delete (prisma as any)[k];
+    }
+    if (antesKey === undefined) delete process.env.APP_ENCRYPTION_KEY;
+    else process.env.APP_ENCRYPTION_KEY = antesKey;
+    if (antesChave === undefined) delete process.env.WHATSAPP_SUPPRESSIONS_ENABLED;
+    else process.env.WHATSAPP_SUPPRESSIONS_ENABLED = antesChave;
+  }
+});
+
 test("respectsSendingHours: só CHAT e LAUNCH_INBOX ficam sem janela; tipo desconhecido tem janela", () => {
   assert.equal(respectsSendingHours("CHAT"), false);
   assert.equal(respectsSendingHours("LAUNCH_INBOX"), false);

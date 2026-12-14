@@ -32,7 +32,7 @@ after(async () => {
   await p.$disconnect();
 });
 
-const { recordSuppression, isSuppressed, contactHash } = await import("./suppressions.js");
+const { recordSuppression, isSuppressed, contactHash, suppressedKeys } = await import("./suppressions.js");
 
 test("grava pending_review com o hash, sem a chave em claro; repetida não cria outra", { skip }, async () => {
   const p = await db();
@@ -75,4 +75,23 @@ test("escopo organização vale para todos os clientes da organização, não pa
   assert.equal(await isSuppressed(p, { ...q, clientId: b.id }), true);
   assert.equal(await isSuppressed(p, { ...q, clientId: null }), true);
   assert.equal(await isSuppressed(p, { ...q, clientId: fora.id, organizationId: fora.organizationId }), false);
+});
+
+test("suppressedKeys: de 3 chaves (ativa, revogada, de outro cliente) devolve só a ativa", { skip }, async () => {
+  const p = await db();
+  const cli = await f!.cliente();
+  const outro = await f!.cliente({ id: cli.organizationId });
+  const base = { channel: "whatsapp" as const, scope: "client" as const, organizationId: cli.organizationId, origin: "mensagem" as const, sourceItemId: null };
+  await recordSuppression(p, { ...base, clientId: cli.id, contactKey: "5511900000201" });
+  await recordSuppression(p, { ...base, clientId: cli.id, contactKey: "5511900000202" });
+  await recordSuppression(p, { ...base, clientId: outro.id, contactKey: "5511900000203" });
+  await p.$executeRaw`UPDATE contact_suppressions SET revoked_at = now(), revoked_by_user_id = 'dono', revoked_reason = 'pedido do cliente', updated_at = now()
+    WHERE client_id = ${cli.id} AND contact_hash = ${contactHash("whatsapp", "5511900000202")}`;
+  const r = await suppressedKeys(p, {
+    channel: "whatsapp",
+    clientId: cli.id,
+    organizationId: cli.organizationId,
+    contactKeys: ["5511900000201", "5511900000202", "5511900000203"],
+  });
+  assert.deepEqual([...r], ["5511900000201"]);
 });

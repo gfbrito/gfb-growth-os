@@ -81,3 +81,23 @@ export async function isSuppressed(db: Pick<RawSql, "$queryRaw">, q: Suppression
     ) AS ok`;
   return r?.ok === true;
 }
+
+export interface SuppressionBatchQuery {
+  channel: SuppressionChannel;
+  clientId: string | null;
+  organizationId: string;
+  contactKeys: string[];
+}
+
+/** Versão em lote de isSuppressed, numa consulta: devolve as contactKeys suprimidas. */
+export async function suppressedKeys(db: Pick<RawSql, "$queryRaw">, q: SuppressionBatchQuery): Promise<Set<string>> {
+  const byHash = new Map<string, string>();
+  for (const k of q.contactKeys) if (k.trim()) byHash.set(contactHash(q.channel, k), k);
+  if (!byHash.size) return new Set();
+  const rows = await db.$queryRaw<Array<{ contact_hash: string }>>`
+    SELECT DISTINCT contact_hash FROM contact_suppressions
+    WHERE channel = ${q.channel} AND contact_hash = ANY(${[...byHash.keys()]}::text[]) AND revoked_at IS NULL
+      AND state IN ('pending_review', 'confirmed')
+      AND ((scope = 'client' AND client_id = ${q.clientId}) OR (scope = 'organization' AND organization_id = ${q.organizationId}))`;
+  return new Set(rows.map((r) => byHash.get(r.contact_hash)).filter((k): k is string => !!k));
+}

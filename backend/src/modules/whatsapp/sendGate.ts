@@ -5,7 +5,8 @@
  *   1. WHATSAPP_SENDS_DISABLED=1 (freio global) ou cliente pausado (clients.whatsapp_sends_paused_at) → segura;
  *   2. sem gateway configurado → NOT_SENT "não enviado: WhatsApp não configurado";
  *   3. chip ausente → NOT_SENT; chip desconectado ou em quarentena → segura;
- *   4. contato com opt-out (leads.whatsapp_opt_out do mesmo cliente) → SKIPPED;
+ *   4. contato com opt-out (leads.whatsapp_opt_out do mesmo cliente; com WHATSAPP_SUPPRESSIONS_ENABLED=1,
+ *      também contact_suppressions do cliente ou da organização) → SKIPPED;
  *   5. mensagem de lançamento fora da janela 08h–21h (BRT) → segura até 08:05;
  *   6. reserva atômica no chip: teto diário (daily_send_cap, zera na virada do dia BRT) e intervalo mínimo
  *      (next_send_at, ≥ 15 s com jitter); teto diário por cliente (WHATSAPP_CLIENT_DAILY_CAP).
@@ -13,7 +14,8 @@
  * Falhas seguidas do gateway no mesmo chip (QUARANTINE_AFTER) põem o chip em QUARANTINED.
  */
 import { prisma, todayDate } from "../../services/db.js";
-import { phoneVariants } from "../../utils/phone.js";
+import { contactKey, phoneVariants } from "../../utils/phone.js";
+import { chavesSuprimidasWhatsapp } from "./optout.js";
 
 const intEnv = (name: string, def: number, min: number) => {
   const n = Number(process.env[name]);
@@ -167,7 +169,7 @@ export function gateDecision(c: GateContext): GateVerdict {
 // Banco
 // ---------------------------------------------------------------------------
 
-/** O contato pediu para não receber WhatsApp deste cliente? */
+/** O contato pediu para não receber WhatsApp deste cliente? (lead e, com a chave, contact_suppressions) */
 export async function isOptedOut(clientId: string, phone: string): Promise<boolean> {
   const variants = phoneVariants(phone);
   if (!variants.length) return false;
@@ -175,7 +177,10 @@ export async function isOptedOut(clientId: string, phone: string): Promise<boole
     where: { clientId, phone: { in: variants }, whatsappOptOut: true },
     select: { id: true },
   });
-  return !!hit;
+  if (hit) return true;
+  // Sem APP_ENCRYPTION_KEY o hash lança e o erro sobe: falha fechada.
+  const key = contactKey(phone);
+  return !!key && (await chavesSuprimidasWhatsapp(prisma, clientId, [key])).has(key);
 }
 
 /** Telefones (só dígitos) com opt-out entre os informados, numa consulta. */
@@ -187,7 +192,16 @@ export async function optedOutSet(clientId: string, phones: string[]): Promise<S
     where: { clientId, phone: { in: [...byVariant.keys()] }, whatsappOptOut: true },
     select: { phone: true },
   });
-  return new Set(rows.map((r) => byVariant.get(r.phone)!).filter(Boolean));
+  const out = new Set(rows.map((r) => byVariant.get(r.phone)!).filter(Boolean));
+  const porChave = new Map<string, string[]>();
+  for (const p of phones) {
+    const k = contactKey(p);
+    if (k) porChave.set(k, [...(porChave.get(k) ?? []), p.replace(/\D/g, "")]);
+  }
+  for (const k of await chavesSuprimidasWhatsapp(prisma, clientId, [...porChave.keys()])) {
+    for (const d of porChave.get(k) ?? []) out.add(d);
+  }
+  return out;
 }
 
 export type Reservation = { ok: true } | { ok: false; reason: string; until: Date };

@@ -21,6 +21,7 @@ import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.type
 import { canAccessClient, isScopedUser } from "../../middlewares/access.js";
 import { identityService } from "../../services/identityService.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
+import { registrarSaidaWhatsapp } from "../whatsapp/optout.js";
 import { centsToBigInt } from "../../utils/money.js";
 import { recordSaleTx } from "../crm/sales.service.js";
 import { resolveMetaTarget, describeMetaTargets } from "../capi/metaTarget.js";
@@ -503,6 +504,18 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
       });
       return l.currentCycle ? l : tx.lead.update({ where: { id: l.id }, data: { currentCycle: 1 } });
     });
+
+    // Descadastro (1.10a): só a palavra de saída grava; erro vai para o log e não muda a resposta.
+    if (sender === "LEAD") {
+      try {
+        await registrarSaidaWhatsapp(prisma, { clientId, phone, texto: messageText });
+      } catch (err: any) {
+        logger.error(
+          { clientId, leadId: lead.id, code: err?.code, semChave: /APP_ENCRYPTION_KEY/.test(String(err?.message)) },
+          "[inbound-webhook] descadastro do WhatsApp não gravado"
+        );
+      }
+    }
 
     // 2. Captura e congela a origem na primeira mensagem (CTWA vs Clique no Site vs Sem Identificador)
     const origin = await leadOriginCaptureService.captureAndLockOrigin(lead, {
