@@ -7,9 +7,11 @@
  *   novos seriam gravados em texto puro sem ninguém perceber).
  * - Chave presente mas não decifra um valor do banco (chave trocada) → não sobe.
  * - Chave presente e ainda há texto puro → aviso para rodar scripts/encrypt-secrets.mjs.
+ * - V3.8-a: kid em formato errado, kid atual igual ao anterior ou chave anterior sem kid (e vice-versa)
+ *   → não sobe. A amostra é aberta com o chaveiro (atual e anterior).
  */
 import { prismaBase } from "../../services/prisma.js";
-import { decryptSecret, encryptionKey, ENC_ANY_PREFIX, SecretKeyError } from "../../utils/crypto.js";
+import { decryptSecret, encryptionKeyRing, ENC_ANY_PREFIX, parseKeyRing, SecretKeyError, type KeyRing, type KeyRingEnv } from "../../utils/crypto.js";
 import { logger } from "../../utils/logger.js";
 
 export interface SecretsInventory {
@@ -50,6 +52,17 @@ export function secretsBootDecision(p: {
   return { level: "ok", message: "Segredos cifrados em repouso" };
 }
 
+/** Erro de configuração das chaves (mensagem sem a chave) ou null se está tudo certo. */
+export function keyRingBootError(e: KeyRingEnv): string | null {
+  try {
+    parseKeyRing(e);
+    return null;
+  } catch (err) {
+    if (!(err instanceof SecretKeyError)) throw err;
+    return err.message;
+  }
+}
+
 /** Conta valores cifrados e em texto puro nas colunas de segredo (SQL cru: lê o que está gravado). */
 export async function secretsInventory(): Promise<SecretsInventory> {
   const like = `${ENC_ANY_PREFIX}%`;
@@ -77,12 +90,13 @@ export async function secretsInventory(): Promise<SecretsInventory> {
 /** Roda no boot (server.ts). Devolve false se o processo NÃO deve subir. */
 export async function checkSecretsAtBoot(): Promise<boolean> {
   let keyError: string | null = null;
-  let key: Buffer | null = null;
+  let ring: KeyRing | null = null;
   try {
-    key = encryptionKey();
+    ring = encryptionKeyRing();
   } catch (err) {
     keyError = (err as Error).message;
   }
+  const key = ring?.current?.key ?? null;
   let inv: SecretsInventory | null = null;
   if (!keyError) {
     try {
@@ -94,7 +108,7 @@ export async function checkSecretsAtBoot(): Promise<boolean> {
   let sampleOk: boolean | null = null;
   if (key && inv?.sample) {
     try {
-      decryptSecret(inv.sample, key);
+      decryptSecret(inv.sample, ring!);
       sampleOk = true;
     } catch (err) {
       if (!(err instanceof SecretKeyError)) throw err;

@@ -41,3 +41,34 @@ test("com chave: texto puro restante → aviso; tudo cifrado → ok; banco fora 
   assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: true, inv: inv(4, 0), sampleOk: true }).level, "ok");
   assert.equal(secretsBootDecision({ production: true, keyError: null, hasKey: true, inv: null, sampleOk: null }).level, "warn");
 });
+
+// V3.8-a: configuração das chaves novas.
+const bootMod = (await import("./secrets.boot.js")) as any;
+const { randomBytes } = await import("node:crypto");
+
+test("kid errado, kid atual igual ao anterior ou anterior pela metade → não sobe, sem mostrar a chave", () => {
+  assert.equal(typeof bootMod.keyRingBootError, "function");
+  const A = randomBytes(32).toString("base64");
+  const B = randomBytes(32).toString("base64");
+  const cases = [
+    { APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: "Kid Errado!" },
+    { APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: A },
+    { APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: "k1", APP_ENCRYPTION_KEY_PREVIOUS: B, APP_ENCRYPTION_KEY_PREVIOUS_ID: "k1" },
+    { APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: "k2", APP_ENCRYPTION_KEY_PREVIOUS: B },
+    { APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: "k2", APP_ENCRYPTION_KEY_PREVIOUS_ID: "k1" },
+  ];
+  for (const env of cases) {
+    const msg = bootMod.keyRingBootError(env);
+    assert.ok(msg, JSON.stringify(Object.keys(env)));
+    assert.ok(!msg.includes(A) && !msg.includes(B), "mensagem não mostra chave");
+    assert.equal(secretsBootDecision({ production: true, keyError: msg, hasKey: false, inv: null, sampleOk: null }).level, "fatal");
+  }
+});
+
+test("sem nenhuma variável nova o boot é o de hoje; com as quatro certas também sobe", () => {
+  const A = randomBytes(32).toString("base64");
+  assert.equal(bootMod.keyRingBootError({ APP_ENCRYPTION_KEY: A }), null);
+  assert.equal(bootMod.keyRingBootError({}), null);
+  const B = randomBytes(32).toString("base64");
+  assert.equal(bootMod.keyRingBootError({ APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: "k2", APP_ENCRYPTION_KEY_PREVIOUS: B, APP_ENCRYPTION_KEY_PREVIOUS_ID: "k1" }), null);
+});

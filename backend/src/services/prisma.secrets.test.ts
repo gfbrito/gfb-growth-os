@@ -131,3 +131,116 @@ test("segredos de webhook de venda (Client) vão cifrados e voltam em texto puro
   const cleared = encryptWriteArgs("Client", "update", { where: { id: "c1" }, data: { hotmartHottok: null } }) as any;
   assert.equal(cleared.data.hotmartHottok, null);
 });
+
+// V3.8-a: colunas presas à linha (modelo de teste registrado só aqui).
+import * as secretsMod from "./prisma.secrets.js";
+import * as cryptoMod from "../utils/crypto.js";
+const S = secretsMod as any;
+const withRowBound = (map: Record<string, string[]>, kid: string | null = "k1") => {
+  (cryptoMod as any).setEncryptionKeyForTests(randomBytes(32).toString("base64"), { kid });
+  S.setRowBoundColumnsForTests(map);
+};
+
+test("por linha: grava v3 com rótulo <Model>.<campo>#<id> e lê de volta na mesma linha", async () => {
+  assert.equal(typeof S.setRowBoundColumnsForTests, "function");
+  assert.deepEqual(S.ROW_BOUND_COLUMNS, {});
+  withRowBound({ ContaTeste: ["token"] });
+  try {
+    const c = encryptWriteArgs("ContaTeste", "create", { data: { id: "l1", token: "EAA-1" } }) as any;
+    assert.ok(c.data.token.startsWith("enc:v3:k1:"));
+    assert.equal(Buffer.from(c.data.token.split(":")[3], "base64url").toString(), "ContaTeste.token#l1");
+    const u = encryptWriteArgs("ContaTeste", "update", { where: { id: "l2" }, data: { token: { set: "EAA-2" } } }) as any;
+    assert.equal(Buffer.from(u.data.token.set.split(":")[3], "base64url").toString(), "ContaTeste.token#l2");
+    const out = (await secretsQueryHook({ model: "ContaTeste", operation: "findMany", args: {}, query: async () => [{ id: "l1", token: c.data.token }, { id: "l2", token: u.data.token.set }] })) as any[];
+    assert.deepEqual(out.map((r) => r.token), ["EAA-1", "EAA-2"]);
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
+
+test("por linha: valor da linha 1 colado na linha 2 é recusado; sem id no objeto também", async () => {
+  withRowBound({ ContaTeste: ["token"] });
+  try {
+    const c = encryptWriteArgs("ContaTeste", "create", { data: { id: "l1", token: "EAA-1" } }) as any;
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "findFirst", args: {}, query: async () => ({ id: "l2", token: c.data.token }) }));
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "findFirst", args: {}, query: async () => ({ token: c.data.token }) }));
+    // Colado em outra coluna ou em modelo sem registro: também recusa
+    assert.throws(() => decryptDeep({ id: "l1", outro: c.data.token }, "ContaTeste"));
+    assert.throws(() => decryptDeep({ id: "l1", metaToken: c.data.token }, "Client"));
+    assert.throws(() => decryptDeep({ id: "l1", token: c.data.token }, "OutroModelo"));
+    assert.throws(() => decryptDeep(c.data.token));
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
+
+test("por linha: texto puro, v1 e v2 nessa coluna são recusados na leitura", async () => {
+  withRowBound({ ContaTeste: ["token"] });
+  try {
+    const v3Col = encryptSecret("EAA", undefined, "ContaTeste.token");
+    const v2Row = cryptoMod.encryptSecret("EAA", cryptoMod.encryptionKey(), "ContaTeste.token#l1");
+    assert.ok(v2Row.startsWith("enc:v2:"));
+    for (const token of ["EAA-texto-puro", encryptSecret("EAA"), v3Col, v2Row]) {
+      await assert.rejects(
+        secretsQueryHook({ model: "ContaTeste", operation: "findFirst", args: {}, query: async () => ({ id: "l1", token }) }),
+        token,
+      );
+    }
+    // null e vazio passam (coluna sem valor)
+    const out = (await secretsQueryHook({ model: "ContaTeste", operation: "findMany", args: {}, query: async () => [{ id: "l1", token: null }, { id: "l2", token: "" }] })) as any[];
+    assert.deepEqual(out.map((r) => r.token), [null, ""]);
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
+
+test("por linha: create sem id, update sem id no where e escrita sem kid lançam antes do banco", async () => {
+  withRowBound({ ContaTeste: ["token"] });
+  try {
+    let called = false;
+    const query = async () => {
+      called = true;
+      return {};
+    };
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "create", args: { data: { token: "EAA" } }, query }));
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "update", args: { where: { accountId: "a" }, data: { token: "EAA" } }, query }));
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "updateMany", args: { where: { id: { in: ["a"] } }, data: { token: "EAA" } }, query }));
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "createMany", args: { data: [{ id: "a", token: "x" }, { token: "y" }] }, query }));
+    await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "upsert", args: { where: { id: "a" }, create: { token: "x" }, update: {} }, query }));
+    assert.equal(called, false);
+    // Sem APP_ENCRYPTION_KEY_ID não grava (nem v2 nem texto puro)
+    withRowBound({ ContaTeste: ["token"] }, null);
+    assert.throws(() => encryptWriteArgs("ContaTeste", "create", { data: { id: "a", token: "EAA" } }));
+    // null apaga sem cifrar
+    assert.equal((encryptWriteArgs("ContaTeste", "update", { where: { id: "a" }, data: { token: null } }) as any).data.token, null);
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
+
+test("por linha em relação aninhada: segue o modelo pelo DMMF (Client.pixels → ClientPixel)", async () => {
+  withRowBound({ ClientPixel: ["pixelId"] });
+  try {
+    const px = encryptWriteArgs("ClientPixel", "create", { data: { id: "p1", pixelId: "123" } }) as any;
+    const ok = (await secretsQueryHook({ model: "Client", operation: "findFirst", args: {}, query: async () => ({ id: "c1", pixels: [{ id: "p1", pixelId: px.data.pixelId }] }) })) as any;
+    assert.equal(ok.pixels[0].pixelId, "123");
+    await assert.rejects(secretsQueryHook({ model: "Client", operation: "findFirst", args: {}, query: async () => ({ id: "c1", pixels: [{ id: "p2", pixelId: px.data.pixelId }] }) }));
+    await assert.rejects(secretsQueryHook({ model: "Client", operation: "findFirst", args: {}, query: async () => ({ id: "c1", pixels: [{ id: "p1", pixelId: "texto-puro" }] }) }));
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
+
+test("colunas de hoje continuam com rótulo de coluna (v3 com kid, v2 sem)", async () => {
+  withRowBound({}, "k1");
+  try {
+    const a = encryptWriteArgs("Client", "create", { data: { metaToken: "tok" } }) as any;
+    assert.ok(a.data.metaToken.startsWith("enc:v3:k1:"));
+    assert.equal(Buffer.from(a.data.metaToken.split(":")[3], "base64url").toString(), "Client.metaToken");
+    assert.equal(decryptDeep({ metaToken: a.data.metaToken }, "Client").metaToken, "tok");
+    assert.equal(decryptDeep({ metaToken: a.data.metaToken }).metaToken, "tok");
+    assert.throws(() => decryptDeep({ secret: a.data.metaToken }, "LaunchWebhook"));
+  } finally {
+    S.setRowBoundColumnsForTests({});
+  }
+});
