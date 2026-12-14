@@ -39,6 +39,24 @@ Sobe uma cópia do banco de produção, com segredos zerados e tudo desligado, a
 | `STAGE_PRISMA` | `backend/node_modules/.bin/prisma` | modo `local`: prisma passado ao `migrate.sh` |
 | `STAGE_STAMP` | hora UTC | carimbo `AAAAMMDDHHMMSS` do banco e dos contêineres |
 | `STAGE_PRINT_ENV=1` | | só imprime o env do app e sai 0 |
+| `STAGE_ENV_EXTRA` | (sem) | arquivo com linhas `CHAVE=valor` da lista fechada abaixo, postas no fim do `app.env` e do `volta.env` |
+
+### `STAGE_ENV_EXTRA`: lista fechada
+
+Só estas chaves entram, cada uma com o formato de valor da tabela. Linha vazia e linha com `#` no começo são ignoradas.
+
+| Chave | Valor aceito |
+|---|---|
+| `PUBLIC_INGEST_ENABLED` | grupos em minúsculas separados por vírgula (ex.: `meta_webhooks`) |
+| `META_APP_SECRET_INSTAGRAM` | segredo de teste, 8 a 256 caracteres visíveis, sem espaço |
+| `META_APP_SECRET_LEADGEN` | segredo de teste, 8 a 256 caracteres visíveis, sem espaço |
+| `NODE_OPTIONS` | só `--max-old-space-size=<n>` e `--max-semi-space-size=<n>` |
+| `DB_CONNECTION_LIMIT` | número de 1 a 4 dígitos |
+| `DB_POOL_TIMEOUT` | número de 1 a 4 dígitos |
+
+`DB_CONNECTION_LIMIT` e `DB_POOL_TIMEOUT` só valem se a imagem do app já tiver a 0.18-a (o `prisma.ts` lê as duas e põe no pool). Imagem mais antiga ignora as duas e o pool fica no padrão do Prisma.
+
+Recusa com código 2, antes de criar qualquer coisa (vale também com `STAGE_PRINT_ENV=1`): chave fora da lista (inclusive flag `*_DISABLED`, `DATABASE_URL`, `APP_ENCRYPTION_KEY`, `*_URL`, `*_TOKEN`, `*_KEY`), linha sem `=`, valor fora do formato, chave repetida, arquivo ilegível. As flags continuam em `1` e o banco continua o do ensaio. O valor não vai para o log nem para a mensagem de recusa (a chave só aparece se tiver forma de nome de variável, `A-Z`, `0-9` e `_`; senão a recusa mostra só o número da linha); o log grava só os nomes em `env_extra`. Sem `STAGE_ENV_EXTRA`, o `app.env` e o `volta.env` saem iguais aos de antes.
 
 No modo `docker`, os contêineres saem com `--cpus 1 --memory 512m`, porta só em `127.0.0.1` e rótulo `growthos-stage=1`. Os comandos docker ficam juntos no `stage-up.sh` (bloco "docker").
 
@@ -60,6 +78,7 @@ migracao_s: <segundos>
 app: 200|<código>|nao_testado
 volta: OK <sha anterior>|FALHOU <motivo>|nao_feita
 volta_tabelas: <tabela>=ok|so_insercao,...|nenhuma
+env_extra: <chaves do STAGE_ENV_EXTRA separadas por vírgula>|nenhuma
 resultado: OK|FALHOU: <passo>
 ```
 

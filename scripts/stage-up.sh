@@ -17,6 +17,7 @@
 #   7. com --volta: sobe o app do sha anterior no banco migrado, espera /health 200 e faz
 #      um UPDATE sem efeito (BEGIN ... ROLLBACK) em cada tabela tocada pelas migrações novas;
 #   8. grava $STAGE_LOG_DIR/ensaio-<sha>.log e imprime o caminho no stdout.
+# STAGE_ENV_EXTRA=<arquivo>: linhas CHAVE=valor de uma lista fechada, no fim do app.env e do volta.env.
 # Falha no meio: grava "resultado: FALHOU: <passo>" e chama scripts/stage-down.sh.
 # Recusas (código 2) não criam nada. Formato do log e variáveis: docs/ENSAIO.md.
 # ==============================================================================
@@ -125,11 +126,49 @@ case "$STAGE_MODE" in
   *) recusa "STAGE_MODE inválido: ${STAGE_MODE} (docker ou local)" ;;
 esac
 
+# ---- STAGE_ENV_EXTRA: CHAVE=valor só de lista fechada ----
+# Nunca flag de desligamento, banco, URL ou token de provedor. Valor não vai para log nem recusa.
+extra_ok() {
+  local LC_ALL=C
+  case "$1" in
+    PUBLIC_INGEST_ENABLED) [[ "$2" =~ ^[a-z_]+(,[a-z_]+)*$ ]] ;;
+    META_APP_SECRET_INSTAGRAM|META_APP_SECRET_LEADGEN) [[ "$2" =~ ^[!-~]{8,256}$ ]] ;;
+    NODE_OPTIONS) [[ "$2" =~ ^--max-(old|semi)-space-size=[0-9]+(\ --max-(old|semi)-space-size=[0-9]+)?$ ]] ;;
+    DB_CONNECTION_LIMIT|DB_POOL_TIMEOUT) [[ "$2" =~ ^[0-9]{1,4}$ ]] ;;
+    *) return 2 ;;
+  esac
+}
+EXTRA_LINES=()
+ENV_EXTRA="nenhuma"
+if [ -n "${STAGE_ENV_EXTRA:-}" ]; then
+  [ -f "$STAGE_ENV_EXTRA" ] && [ -r "$STAGE_ENV_EXTRA" ] || recusa "STAGE_ENV_EXTRA ilegível: ${STAGE_ENV_EXTRA}"
+  extra_keys=()
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$(( n + 1 ))
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    [[ "$line" == *=* ]] || recusa "STAGE_ENV_EXTRA linha ${n} sem '='"
+    k="${line%%=*}" v="${line#*=}"
+    rc=0; extra_ok "$k" "$v" || rc=$?
+    if [ "$rc" -eq 2 ]; then
+      # Só mostra a chave se tiver cara de nome de variável: nada do valor vaza.
+      [[ "$k" =~ ^[A-Z][A-Z0-9_]*$ ]] || recusa "STAGE_ENV_EXTRA linha ${n}: chave fora da lista"
+      recusa "STAGE_ENV_EXTRA linha ${n}: chave fora da lista: ${k}"
+    fi
+    [ "$rc" -eq 0 ] || recusa "STAGE_ENV_EXTRA linha ${n}: valor inválido para ${k}"
+    [[ " ${extra_keys[*]} " != *" $k "* ]] || recusa "STAGE_ENV_EXTRA linha ${n}: chave repetida: ${k}"
+    extra_keys+=("$k")
+    EXTRA_LINES+=("${k}=${v}")
+  done < "$STAGE_ENV_EXTRA"
+  [ "${#extra_keys[@]}" -eq 0 ] || ENV_EXTRA="$(IFS=,; printf '%s' "${extra_keys[*]}")"
+  unset line k v n rc extra_keys
+fi
+
 # Chave de cifra descartável, nova a cada ensaio: o boot em produção recusa subir sem
 # APP_ENCRYPTION_KEY, e os segredos do dump já foram zerados (nada cifrado a ler).
 STAGE_ENC_KEY="${STAGE_ENC_KEY:-$(openssl rand -base64 32)}"
 
-# Env do app: só flags de desligamento, banco do ensaio e segredos falsos.
+# Env do app: só flags de desligamento, banco do ensaio e segredos falsos, mais o STAGE_ENV_EXTRA no fim.
 # $1 = nomes das flags, $2 = porta (padrão: os do <ref>).
 app_env() {
   local f
@@ -141,6 +180,7 @@ app_env() {
   printf 'COOKIE_SECRET=ensaio-cookie-nao-usar\n'
   printf 'APP_ENCRYPTION_KEY=%s\n' "$STAGE_ENC_KEY"
   printf 'PORT=%s\n' "${2:-$APP_PORT_ENV}"
+  [ "${#EXTRA_LINES[@]}" -eq 0 ] || printf '%s\n' "${EXTRA_LINES[@]}"
 }
 
 if [ "${STAGE_PRINT_ENV:-}" = 1 ]; then
@@ -308,6 +348,7 @@ write_log() {
     printf 'app: %s\n' "$APP"
     printf 'volta: %s\n' "$VOLTA_RES"
     printf 'volta_tabelas: %s\n' "$VOLTA_TABELAS"
+    printf 'env_extra: %s\n' "$ENV_EXTRA"
     printf 'resultado: %s\n' "$1"
   } > "$LOG_FILE"
 }
@@ -370,6 +411,7 @@ MIGRACOES="${novas:-nenhuma}"
 PASSO="app"
 app_env > "$STAGE_DIR/app.env"
 chmod 600 "$STAGE_DIR/app.env"
+[ "$ENV_EXTRA" = nenhuma ] || log "env extra: ${ENV_EXTRA}"
 HAS_APP=0
 if [ "$STAGE_MODE" = docker ] && [ -n "${STAGE_APP_IMAGE:-}" ]; then
   docker_app_up || falha app

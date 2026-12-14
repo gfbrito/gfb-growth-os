@@ -82,7 +82,7 @@ const refused = (r, re) => {
 };
 const ok = (r) => assert.equal(r.status, 0, `saída ${r.status}\n${r.stdout}\n${r.stderr}`);
 const LOG_KEYS = ["sha", "ref", "modo", "dump", "dump_sha256", "dump_em", "restaurado_s",
-  "segredos", "migracoes", "migracao_s", "app", "volta", "volta_tabelas", "resultado"];
+  "segredos", "migracoes", "migracao_s", "app", "volta", "volta_tabelas", "env_extra", "resultado"];
 const git = (...a) => execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8" }).trim();
 const logKV = (file) =>
   fs.readFileSync(file, "utf8").trim().split("\n").map((l) => {
@@ -90,12 +90,13 @@ const logKV = (file) =>
     return [l.slice(0, i), l.slice(i + 2)];
   });
 
-function flagNames() {
+function flagNamesInOrder() {
   const src = read("backend/src/config/flags.ts");
   const block = src.slice(src.indexOf("export const FLAGS"));
   const body = block.slice(block.indexOf("{") + 1, block.indexOf("\n}"));
-  return [...body.matchAll(/^\s+([A-Z][A-Z0-9_]*):/gm)].map((m) => m[1]).sort();
+  return [...body.matchAll(/^\s+([A-Z][A-Z0-9_]*):/gm)].map((m) => m[1]);
 }
+const flagNames = () => flagNamesInOrder().sort();
 
 // ---- puros ----
 
@@ -171,6 +172,121 @@ test("STAGE_PRINT_ENV=1: todas as FLAGS com =1 e nenhum provedor", (t) => {
   assert.doesNotMatch(rest.filter((l) => !l.startsWith("APP_ENCRYPTION_KEY=")).join("\n"), /EVOLUTION|SMTP|VAPID|META|ENCRYPTION|https?:\/\/(?!localhost)/);
 });
 
+// ---- STAGE_ENV_EXTRA (0.28-a) ----
+
+const SEGREDO_TESTE = "segredo-de-teste-do-webhook-123";
+const EXTRA_OK = `# webhook da Meta no ensaio
+
+PUBLIC_INGEST_ENABLED=meta_webhooks
+META_APP_SECRET_INSTAGRAM=${SEGREDO_TESTE}
+NODE_OPTIONS=--max-old-space-size=384
+`;
+const STAMP = "20261213030000";
+// Chave fixa só para comparar texto exato (sem ela, o script sorteia uma por ensaio).
+const ENC = "ZW5zYWlvLWNoYXZlLWZpeGEtZGUtMzItYnl0ZXMhISE=";
+// Texto do env sem STAGE_ENV_EXTRA, igual ao de antes da 0.28-a.
+const envFixo = (port) => [
+  ...flagNamesInOrder().map((f) => `${f}=1`),
+  "NODE_ENV=production",
+  `DATABASE_URL=postgresql://stage:stage@growthos-stage-db-${STAMP}:5432/stage_${STAMP}_test`,
+  "JWT_ACCESS_SECRET=ensaio-jwt-access-nao-usar-em-producao",
+  "JWT_REFRESH_SECRET=ensaio-jwt-refresh-nao-usar-em-producao",
+  "COOKIE_SECRET=ensaio-cookie-nao-usar",
+  `APP_ENCRYPTION_KEY=${ENC}`,
+  `PORT=${port}`,
+].join("\n") + "\n";
+const extraFile = (c, txt) => {
+  const f = path.join(c.tmp, "extra.env");
+  fs.writeFileSync(f, txt);
+  return f;
+};
+
+test("STAGE_ENV_EXTRA válido: linhas no fim do env, flags seguem =1", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(UP, ["HEAD"], { STAGE_PRINT_ENV: "1", STAGE_STAMP: STAMP, STAGE_ENC_KEY: ENC, STAGE_ENV_EXTRA: extraFile(c, EXTRA_OK) });
+  ok(r);
+  assert.equal(r.stdout, envFixo(3001) + [
+    "PUBLIC_INGEST_ENABLED=meta_webhooks",
+    `META_APP_SECRET_INSTAGRAM=${SEGREDO_TESTE}`,
+    "NODE_OPTIONS=--max-old-space-size=384",
+  ].join("\n") + "\n");
+  const on = r.stdout.trim().split("\n").filter((l) => l.endsWith("=1")).map((l) => l.slice(0, -2)).sort();
+  assert.deepEqual(on, flagNames());
+});
+
+test("STAGE_ENV_EXTRA no ensaio: app.env e volta.env com as linhas, log só com as chaves", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(UP, ["HEAD", "--volta", "HEAD~1"], {
+    STAGE_APP_IMAGE: "growthos-backend:ensaio", STAGE_APP_IMAGE_VOLTA: "growthos-backend:anterior",
+    STAGE_STAMP: STAMP, STAGE_ENC_KEY: ENC, STAGE_ENV_EXTRA: extraFile(c, EXTRA_OK),
+  });
+  ok(r);
+  const logFile = r.stdout.trim();
+  const v = Object.fromEntries(logKV(logFile));
+  assert.deepEqual(Object.keys(v), LOG_KEYS);
+  assert.equal(v.env_extra, "PUBLIC_INGEST_ENABLED,META_APP_SECRET_INSTAGRAM,NODE_OPTIONS");
+  assert.equal(v.resultado, "OK");
+  for (const out of [fs.readFileSync(logFile, "utf8"), r.stdout, r.stderr, c.fake()]) {
+    assert.ok(!out.includes(SEGREDO_TESTE), "o valor do segredo vazou");
+  }
+  for (const f of ["app.env", "volta.env"]) {
+    const env = fs.readFileSync(path.join(c.env.STAGE_DIR, f), "utf8");
+    assert.ok(env.endsWith(`PORT=3001\nPUBLIC_INGEST_ENABLED=meta_webhooks\nMETA_APP_SECRET_INSTAGRAM=${SEGREDO_TESTE}\nNODE_OPTIONS=--max-old-space-size=384\n`), f);
+    assert.match(env, /^WHATSAPP_SENDS_DISABLED=1$/m);
+    assert.equal(fs.statSync(path.join(c.env.STAGE_DIR, f)).mode & 0o777, 0o600);
+  }
+  ok(c.run(DOWN, []));
+});
+
+test("STAGE_ENV_EXTRA recusa com 2, sem criar nada: chave fora da lista, linha sem =, valor ruim, repetida", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const casos = [
+    ["WHATSAPP_SENDS_DISABLED=0", /chave fora da lista: WHATSAPP_SENDS_DISABLED/],
+    ["DATABASE_URL=postgresql://u:p@db.prod:5432/growthos", /chave fora da lista: DATABASE_URL/],
+    ["EMAIL_SENDS_DISABLED=", /chave fora da lista/],
+    ["EVOLUTION_API_URL=https://evo.exemplo.com", /chave fora da lista/],
+    ["TELEGRAM_BOT_TOKEN=123:abc", /chave fora da lista/],
+    ["ENCRYPTION_KEY=abcdefgh", /chave fora da lista/],
+    ["APP_ENCRYPTION_KEY=abcdefgh", /chave fora da lista: APP_ENCRYPTION_KEY/],
+    ["tokenSECRETO=abcdefgh", /linha 1: chave fora da lista$/m],
+    ["META_APP_SECRET_INSTAGRAM_PREV=abcdefgh", /chave fora da lista/],
+    [" PUBLIC_INGEST_ENABLED=meta_webhooks", /chave fora da lista/],
+    ["PUBLIC_INGEST_ENABLED", /linha 1 sem '='/],
+    ["PUBLIC_INGEST_ENABLED=meta_webhooks\r", /valor inválido para PUBLIC_INGEST_ENABLED/],
+    ["NODE_OPTIONS=--require /tmp/x.js", /valor inválido para NODE_OPTIONS/],
+    ["DB_CONNECTION_LIMIT=5; rm", /valor inválido para DB_CONNECTION_LIMIT/],
+    ["META_APP_SECRET_LEADGEN=com espaço no meio", /valor inválido para META_APP_SECRET_LEADGEN/],
+    ["META_APP_SECRET_LEADGEN=acentuação-só-ascii", /valor inválido para META_APP_SECRET_LEADGEN/],
+    ["DB_POOL_TIMEOUT=10\nDB_POOL_TIMEOUT=20", /linha 2: chave repetida: DB_POOL_TIMEOUT/],
+  ];
+  for (const [txt, re] of casos) {
+    const f = extraFile(c, `${txt}\n`);
+    const r = c.run(UP, ["HEAD"], { STAGE_ENV_EXTRA: f, STAGE_APP_IMAGE: "growthos-backend:ensaio" });
+    refused(r, re);
+    assert.doesNotMatch(r.stderr, /postgresql:\/\/u:p|123:abc|abcdefgh|tokenSECRETO|rm$/m, "valor apareceu na recusa");
+    // Recusa vem antes do STAGE_PRINT_ENV também.
+    refused(c.run(UP, ["HEAD"], { STAGE_ENV_EXTRA: f, STAGE_PRINT_ENV: "1" }), re);
+  }
+  refused(c.run(UP, ["HEAD"], { STAGE_ENV_EXTRA: path.join(c.tmp, "nao-existe.env") }), /STAGE_ENV_EXTRA ilegível/);
+  assert.equal(c.fake(), "", "não devia chamar nada");
+  assert.ok(!fs.existsSync(c.env.STAGE_DIR));
+  assert.ok(!fs.existsSync(c.env.STAGE_LOG_DIR));
+});
+
+test("sem STAGE_ENV_EXTRA: app.env e volta.env iguais ao texto de antes", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const p = c.run(UP, ["HEAD"], { STAGE_PRINT_ENV: "1", STAGE_STAMP: STAMP, STAGE_ENC_KEY: ENC });
+  ok(p);
+  assert.equal(p.stdout, envFixo(3001));
+  const r = c.run(UP, ["HEAD", "--volta", "HEAD"], {
+    STAGE_APP_IMAGE: "growthos-backend:ensaio", STAGE_APP_IMAGE_VOLTA: "growthos-backend:anterior", STAGE_STAMP: STAMP, STAGE_ENC_KEY: ENC,
+  });
+  ok(r);
+  assert.equal(fs.readFileSync(path.join(c.env.STAGE_DIR, "app.env"), "utf8"), envFixo(3001));
+  assert.equal(fs.readFileSync(path.join(c.env.STAGE_DIR, "volta.env"), "utf8"), envFixo(3001));
+  ok(c.run(DOWN, []));
+});
+
 // Lê SECRET_COLUMNS / SECRET_JSON_PROPS e o @@map/@map do schema.prisma.
 function secretTargets() {
   const src = read("backend/src/services/prisma.secrets.ts");
@@ -244,6 +360,7 @@ test("modo docker: limites, porta local e rótulo; log OK; stage-down remove os 
   assert.equal(v.migracoes, "nenhuma");
   assert.equal(v.app, "200");
   assert.equal(v.volta, "nao_feita");
+  assert.equal(v.env_extra, "nenhuma");
   assert.equal(v.resultado, "OK");
 
   const fake = c.fake();
