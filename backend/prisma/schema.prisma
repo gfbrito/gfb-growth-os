@@ -731,7 +731,7 @@ model WhatsAppOutbox {
   createdByUserId   String?   @map("created_by_user_id")
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
-  /// Conta do chip, tirada de instance_key. Preenche a V3.2-b; lê a V3.3. Índice vem na V3.2-i
+  /// Conta do chip, tirada de instance_key. Preenche a V3.2-b; lê a V3.3. Índice criado CONCURRENTLY na V3.2-i
   channelAccountId  String?   @map("channel_account_id")
 
   channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
@@ -739,6 +739,7 @@ model WhatsAppOutbox {
   @@unique([sourceType, sourceId, recipient])
   @@index([status, nextAttemptAt])
   @@index([clientId, sentAt])
+  @@index([channelAccountId], map: "whatsapp_outbox_channel_account_id_idx")
   @@map("whatsapp_outbox")
 }
 
