@@ -83,6 +83,9 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | contact_suppressions | contact_suppressions_no_delete | gatilho | linha nunca é apagada: recusa DELETE (função `contact_suppressions_nunca_apaga`) | 20261215130000_ig_4a_e_contact_suppressions |
 | contact_suppressions | contact_suppressions_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261215130000_ig_4a_e_contact_suppressions |
 | contact_suppressions | contact_suppressions_so_confirma_ou_revoga | gatilho | UPDATE só de `state` pending_review para confirmed e da revogação, uma vez; linha revogada não muda (função `contact_suppressions_so_confirma_ou_revoga`) | 20261215130000_ig_4a_e_contact_suppressions |
+| whatsapp_instances | whatsapp_instances_provider_chk | CHECK | `provider` é nulo, evogo ou evolution; nunca cloud_api, que vive em `whatsapp_cloud_accounts` (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261215140000_v3_2_canal_do_chip |
+| whatsapp_instances | whatsapp_instances_scope_chk | CHECK | `scope` é nulo, CLIENT ou AGENCY_SHARED (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261215140000_v3_2_canal_do_chip |
+| whatsapp_instances | whatsapp_instances_cliente_chk | CHECK | com `scope`, `client_id` preenchido se e só se `scope = 'CLIENT'` (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261215140000_v3_2_canal_do_chip |
 
 ## contact_suppressions: chave do hash
 
@@ -94,4 +97,4 @@ Feita nas 36 pastas (até `20261122180000_web_push`) com `grep -niE 'WHERE|CHECK
 
 - `WHERE` fora de índice: só em `UPDATE`/`DELETE` de correção de dado (`tasks_integrity`, `sales_order_currency`, `sales_capi_outbox`, `launches_whatsapp_outbox`, `tracking_ingest`, `sales_conversion_config_audit`) e nos blocos `DO` das `tstz_*`. Nenhum objeto fica no banco.
 - `TRIGGER`, `FUNCTION`, `CONCURRENTLY`, `EXTENSION`: nenhum (os acertos são nomes de coluna como `trigger_type`).
-- Fora da tabela: as FKs `leads_client_id_fkey` e `orders_client_id_fkey` (`20261120173400_sales_crm_lgpd`) entraram `NOT VALID`. Elas estão no `schema.prisma`; o que só o SQL sabe é que ainda falta o `VALIDATE CONSTRAINT`.
+- Fora da tabela: as FKs `leads_client_id_fkey` e `orders_client_id_fkey` (`20261120173400_sales_crm_lgpd`) entraram `NOT VALID`. Também `whatsapp_instances_organization_id_fkey`, `whatsapp_instances_channel_account_id_fkey` e `whatsapp_outbox_channel_account_id_fkey` (`20261215140000_v3_2_canal_do_chip`). Elas estão no `schema.prisma`; o que só o SQL sabe é que ainda falta o `VALIDATE CONSTRAINT`.

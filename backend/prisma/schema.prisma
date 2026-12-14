@@ -87,6 +87,7 @@ model Organization {
   usageTabDaily          UsageTabDaily[]
   privacyRequests        PrivacyRequest[]
   contactSuppressions    ContactSuppression[]
+  whatsappInstances      WhatsAppInstance[]
   automationFlows        AutomationFlow[]
   automationFlowVersions AutomationFlowVersion[]
   automationTriggers     AutomationTrigger[]
@@ -645,6 +646,17 @@ model WhatsAppInstance {
   nextSendAt     DateTime? @map("next_send_at") @db.Timestamptz(3)
   /// Falhas seguidas do gateway neste chip; ao chegar no limite o chip vai para QUARANTINED
   consecutiveFailures Int  @default(0) @map("consecutive_failures")
+  /// evogo | evolution (nunca cloud_api). Preenche a V3.2-b; lê a V3.3. CHECK em docs/SQL_MANUAL.md
+  provider         String?
+  /// CLIENT (com client_id) | AGENCY_SHARED (sem). Preenche a V3.2-b; lê a V3.3. CHECKs em docs/SQL_MANUAL.md
+  scope            String?
+  /// Preenche a V3.2-b; lê a V3.3
+  organizationId   String? @map("organization_id")
+  /// Um chip por conta. Preenche a V3.2-b; lê a V3.3
+  channelAccountId String? @unique @map("channel_account_id")
+
+  organization   Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
 
   @@map("whatsapp_instances")
 }
@@ -719,6 +731,10 @@ model WhatsAppOutbox {
   createdByUserId   String?   @map("created_by_user_id")
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
+  /// Conta do chip, tirada de instance_key. Preenche a V3.2-b; lê a V3.3. Índice vem na V3.2-i
+  channelAccountId  String?   @map("channel_account_id")
+
+  channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
 
   @@unique([sourceType, sourceId, recipient])
   @@index([status, nextAttemptAt])
@@ -2039,6 +2055,8 @@ model ChannelAccount {
   contacts     ChannelContact[]
   flows        AutomationFlow[]
   runs         AutomationRun[]
+  whatsappInstance WhatsAppInstance?
+  outboxRows       WhatsAppOutbox[]
 
   /// alvo da FK composta de channel_contacts: o contato herda o cliente da conta
   @@unique([id, clientId])
