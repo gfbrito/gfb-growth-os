@@ -9,6 +9,8 @@
  *      (OUTBOX_RESERVE_AFTER_CLAIM=1 troca a ordem: aluga e depois reserva):
  *        - gateway respondeu ok → SENT (sent_at, provider_message_id);
  *        - erro → RETRY em 1, 5 e 15 min; na 4ª falha, FAILED;
+ *        - PROVIDER_ERROR_CLASSES_ENABLED=1: número recusado (400/422) → NOT_SENT, sem falha no chip;
+ *        - envio aceito e erro ao gravar → log SENT_NAO_GRAVADO, linha fica em SENDING até o aluguel vencer;
  *        - gateway sem suporte / não configurado / opt-out / expirado → NOT_SENT ou SKIPPED (com o motivo).
  *      Reinício no meio do envio: o aluguel vence e a linha volta (pode repetir; é melhor que perder).
  *   3. o estado volta para a origem (mensagem de chat, resposta da inbox, mensagem do lançamento).
@@ -21,7 +23,7 @@ import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
-import { GatewayUnsupportedError, isMediaKind } from "./gateway.js";
+import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
 import { gateDecision, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
@@ -43,10 +45,23 @@ export type OutboxStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "FAILED" |
 export const OPEN_OUTBOX: OutboxStatus[] = ["PENDING", "SENDING", "RETRY"];
 export const TERMINAL_OUTBOX: OutboxStatus[] = ["SENT", "FAILED", "NOT_SENT", "SKIPPED", "CANCELED"];
 
+/**
+ * PROVIDER_ERROR_CLASSES_ENABLED=1: 400/422 do provedor viram NOT_SENT e não contam para o chip.
+ * Ligar só depois da 0.15 capturar a resposta real de número inválido: 400 de pedido mal montado perde a mensagem.
+ */
+export const providerErrorClassesEnabled = () => process.env.PROVIDER_ERROR_CLASSES_ENABLED === "1";
+
+const recipientRefused = (err: unknown): err is ProviderSendError =>
+  providerErrorClassesEnabled() && err instanceof ProviderSendError && err.kind === "RECIPIENT";
+
+/** O erro conta como falha do chip (quarentena)? */
+export const countsForChip = (err: unknown) => !(err instanceof GatewayUnsupportedError) && !recipientRefused(err);
+
 /** Estado depois de uma tentativa com erro do gateway. */
 export function failureOutcome(attempt: number, err: unknown): { status: OutboxStatus; reason: string; retryInMs: number | null } {
   const msg = String((err as Error)?.message ?? err).slice(0, 400);
   if (err instanceof GatewayUnsupportedError) return { status: "NOT_SENT", reason: `não enviado: ${msg}`, retryInMs: null };
+  if (recipientRefused(err)) return { status: "NOT_SENT", reason: `não enviado: o WhatsApp recusou o número (erro ${err.status})`, retryInMs: null };
   if (attempt < MAX_ATTEMPTS) {
     return { status: "RETRY", reason: `falhou (tentativa ${attempt}): ${msg}`, retryInMs: RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1] };
   }
@@ -201,19 +216,16 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
 
   if (!afterClaim && !(await claim()).count) return "SKIP_CLAIM";
 
+  let sent: { providerMessageId: string | null };
   try {
     const text = renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
-    const r =
+    sent =
       row.mediaUrl && isMediaKind(row.mediaType)
         ? await gateway!.sendMedia(row.instanceKey!, row.recipient, { kind: row.mediaType, url: row.mediaUrl, caption: text })
         : await gateway!.sendText(row.instanceKey!, row.recipient, text);
-    await gate.recordInstanceResult(row.instanceKey!, true);
-    await settle(db, row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: r.providerMessageId }, { nextAttemptAt: lease });
-    logger.info({ outboxId: row.id, clientId: row.clientId, source: row.sourceType, tentativa: attempt }, "WhatsApp: enviado");
-    return "SENT";
   } catch (err) {
     const o = failureOutcome(attempt, err);
-    if (!(err instanceof GatewayUnsupportedError)) {
+    if (countsForChip(err)) {
       const q = await gate.recordInstanceResult(row.instanceKey!, false).catch(() => ({ quarantined: false }));
       if (q.quarantined) {
         logger.error({ instanceKey: row.instanceKey }, "WhatsApp: chip em quarentena por falhas seguidas");
@@ -236,6 +248,20 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     logger.error({ outboxId: row.id, clientId: row.clientId, tentativa: attempt, status: o.status, err: o.reason }, "WhatsApp: falha no envio");
     return o.status;
   }
+
+  // O provedor aceitou: erro daqui em diante não é falha do chip. A linha fica em SENDING até o aluguel vencer (D22).
+  try {
+    await gate.recordInstanceResult(row.instanceKey!, true);
+    await settle(db, row, { status: "SENT", statusReason: null, sentAt: new Date(), providerMessageId: sent.providerMessageId }, { nextAttemptAt: lease });
+  } catch (err) {
+    logger.error(
+      { code: "SENT_NAO_GRAVADO", outboxId: row.id, providerMessageId: sent.providerMessageId, clientId: row.clientId, tentativa: attempt, err: String((err as Error)?.message ?? err).slice(0, 400) },
+      "WhatsApp: SENT_NAO_GRAVADO (enviado, mas o resultado não foi gravado)",
+    );
+    return "SENT_UNSAVED";
+  }
+  logger.info({ outboxId: row.id, clientId: row.clientId, source: row.sourceType, tentativa: attempt }, "WhatsApp: enviado");
+  return "SENT";
 }
 
 export async function runOutboxOnce(now = new Date()): Promise<Record<string, number>> {

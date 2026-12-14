@@ -69,6 +69,28 @@ export interface WhatsAppGateway {
 /** O gateway não faz esta operação: não é falha passageira (não adianta tentar de novo). */
 export class GatewayUnsupportedError extends Error {}
 
+/**
+ * Classe do erro do provedor (0.8). RECIPIENT: o número foi recusado (400 ou 422).
+ * TIMEOUT: tempo esgotado ou rede sem resposta. OTHER: status fora da tabela.
+ */
+export type ProviderErrorKind = "RECIPIENT" | "AUTH_OR_CONFIG" | "RATE" | "SERVER" | "TIMEOUT" | "OTHER";
+
+export function providerErrorKind(status: number): ProviderErrorKind {
+  if (status === 400 || status === 422) return "RECIPIENT";
+  if (status === 401 || status === 403 || status === 404) return "AUTH_OR_CONFIG";
+  if (status === 429) return "RATE";
+  if (status >= 500 && status <= 599) return "SERVER";
+  return "OTHER";
+}
+
+/** Erro de chamada ao provedor. A `message` é a mesma de antes (quem trata Error genérico não muda). */
+export class ProviderSendError extends Error {
+  constructor(message: string, readonly status: number | null, readonly kind: ProviderErrorKind, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ProviderSendError";
+  }
+}
+
 const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 export function parseGatewayConfig(v: unknown): GatewayConfig {
@@ -163,14 +185,20 @@ export function gatewayNumber(to: string): string {
 }
 
 async function call(fetchFn: typeof fetch, label: string, url: string, token: string, init: { method: string; body?: unknown }) {
-  const r = await fetchFn(url, {
-    method: init.method,
-    headers: { "Content-Type": "application/json", apikey: token },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-  });
+  let r: Response;
+  try {
+    r = await fetchFn(url, {
+      method: init.method,
+      headers: { "Content-Type": "application/json", apikey: token },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+    });
+  } catch (err) {
+    // Sem resposta (tempo esgotado ou rede): mesma mensagem de antes
+    throw new ProviderSendError(String((err as Error)?.message ?? err), null, "TIMEOUT", { cause: err });
+  }
   const text = await r.text().catch(() => "");
-  if (!r.ok) throw new Error(`${label} ${r.status}: ${text.slice(0, 200)}`);
+  if (!r.ok) throw new ProviderSendError(`${label} ${r.status}: ${text.slice(0, 200)}`, r.status, providerErrorKind(r.status));
   try {
     return text ? (JSON.parse(text) as Record<string, unknown>) : {};
   } catch {

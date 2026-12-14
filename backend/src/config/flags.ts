@@ -37,6 +37,7 @@ export const OTHER_ENV: Record<string, string> = {
   OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",
   OUTBOX_RESERVE_AFTER_CLAIM: "\"1\" faz o outbox de WhatsApp reservar a vaga do chip só depois de pegar a linha; lido em whatsapp/outbox.executor.ts.",
   PUBLIC_BASE_URL: "Domínio público dos links e do snippet; vazio cai no API_BASE_URL.",
+  PROVIDER_ERROR_CLASSES_ENABLED: "\"1\" faz o número recusado pelo WhatsApp (erro 400 ou 422) virar NOT_SENT sem contar falha no chip; lido em whatsapp/outbox.executor.ts. Ligar só depois da 0.15 capturar a resposta real de número inválido.",
   PUBLIC_INGEST_ENABLED: "Grupos de rotas públicas abertos; lido em middlewares/auth.ts.",
   SEND_SWITCHES_ENABLED: "\"1\" liga a leitura das chaves sem deploy (channels/sendAllowed.ts) no outbox e nos lançamentos.",
   TRACKING_HASH_KEY: "Chave do HMAC do IP; vazio deriva de APP_ENCRYPTION_KEY.",

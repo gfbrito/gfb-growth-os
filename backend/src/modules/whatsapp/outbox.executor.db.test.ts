@@ -2,7 +2,7 @@
  * Caracterização de processOutboxRow contra o banco de teste (0.26a).
  * Fixa o que o executor faz HOJE com SQL de verdade: reserveSlot, recordInstanceResult, updateMany com
  * filtro de estado e syncSource. Gateway e ctx são falsos; reserveSlot, recordInstanceResult e isOptedOut são os reais.
- * Linhas "// HOJE:" marcam comportamento que a 0.26b ou a 0.8 vão mudar.
+ * Linhas "// HOJE:" marcam comportamento que a 0.26b ou a 0.8 vão mudar; "// 0.8:" marca o que a 0.8 já mudou.
  * Sem ALLOW_DB_TESTS=1 pula; com ele, banco fora do padrão (_test, host local) fica vermelho.
  */
 import { test, after } from "node:test";
@@ -325,7 +325,7 @@ test("9. erro do gateway na 1ª tentativa: RETRY em 1 min, chip com 1 falha", { 
   assert.equal(c.status, "CONNECTED");
 });
 
-test("10. settle lança depois do envio ok: 1 chamada ao gateway, chip com 1 falha, linha em RETRY", { skip }, async () => {
+test("10. settle lança depois do envio ok: 1 chamada ao gateway, chip sem falha, linha em SENDING", { skip }, async () => {
   const { prisma, ex } = await carregar();
   const { f, cli, linha, chip } = await cenario();
   const msg = await mensagemDaLinha(f, cli, linha.id);
@@ -344,19 +344,53 @@ test("10. settle lança depois do envio ok: 1 chamada ao gateway, chip com 1 fal
 
   const r = await ex.processOutboxRow(linha as never, await ctxFalso(gw), new Date(), await depsReais(db));
 
-  // HOJE: o envio saiu, mas conta como falha do chip e a linha volta para a fila (a 0.8 inverte)
-  assert.equal(r, "RETRY");
+  // 0.8: envio aceito e não gravado não conta como falha do chip; a linha espera o aluguel vencer (D22)
+  assert.equal(r, "SENT_UNSAVED");
   assert.equal(gw.chamadas, 1);
   const l = await lerLinha(linha.id);
-  assert.equal(l.status, "RETRY");
+  assert.equal(l.status, "SENDING");
   assert.equal(l.attempts, 1);
-  assert.equal(l.statusReason, "falhou (tentativa 1): banco caiu no settle");
+  assert.equal(l.statusReason, null);
   assert.equal(l.sentAt, null);
   assert.equal(l.providerMessageId, null);
   const c = await lerChip(chip.instanceKey);
-  assert.equal(c.consecutiveFailures, 1);
+  assert.equal(c.consecutiveFailures, 0);
   assert.equal(c.sentTodayCount, 1);
   assert.equal((await prisma.chatMessage.findUniqueOrThrow({ where: { id: msg.id } })).status, "QUEUED");
+});
+
+test("10b. 0.8 chave ligada: RECIPIENT vira NOT_SENT, chip sem falha nova e vaga do dia gasta", { skip }, async () => {
+  const { prisma, ex } = await carregar();
+  const { ProviderSendError } = await import("./gateway.js");
+  const { f, cli, linha, chip } = await cenario();
+  const msg = await mensagemDaLinha(f, cli, linha.id);
+  await prisma.whatsAppInstance.update({ where: { instanceKey: chip.instanceKey }, data: { consecutiveFailures: 2 } });
+  const gw = gatewayFalso(async () => {
+    throw new ProviderSendError("EvoGo 400: numero invalido", 400, "RECIPIENT");
+  });
+
+  process.env.PROVIDER_ERROR_CLASSES_ENABLED = "1";
+  let r: string;
+  try {
+    r = await ex.processOutboxRow(linha as never, await ctxFalso(gw), new Date(), await depsReais());
+  } finally {
+    delete process.env.PROVIDER_ERROR_CLASSES_ENABLED;
+  }
+
+  assert.equal(r, "NOT_SENT");
+  assert.equal(gw.chamadas, 1);
+  const l = await lerLinha(linha.id);
+  assert.equal(l.status, "NOT_SENT");
+  assert.equal(l.attempts, 1);
+  assert.equal(l.statusReason, "não enviado: o WhatsApp recusou o número (erro 400)");
+  const c = await lerChip(chip.instanceKey);
+  assert.equal(c.consecutiveFailures, 2);
+  // A vaga reservada não volta (como no caso 8)
+  assert.equal(c.sentTodayCount, 1);
+  assert.equal(c.status, "CONNECTED");
+  const m = await prisma.chatMessage.findUniqueOrThrow({ where: { id: msg.id } });
+  assert.equal(m.status, "NOT_SENT");
+  assert.equal(m.statusReason, "não enviado: o WhatsApp recusou o número (erro 400)");
 });
 
 test("11. settle devolve false depois do envio ok (aluguel mudou): retorno SENT, linha fica em SENDING", { skip }, async () => {

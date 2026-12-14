@@ -6,7 +6,7 @@
  * O falso entende só updateMany/findUnique com os filtros que o executor usa. reserveSlot e
  * recordInstanceResult são falsos: a contagem de sent_today_count fica para o teste com banco (0.26a).
  */
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
 process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
@@ -16,7 +16,9 @@ process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const ex = await import("./outbox.executor.js");
 const { processOutboxRow, MAX_ATTEMPTS, LEASE_MS, RETRY_DELAYS_MS, GATEWAY_LOAD_HOLD } = ex;
-const { GatewayUnsupportedError } = await import("./gateway.js");
+const { GatewayUnsupportedError, ProviderSendError } = await import("./gateway.js");
+const { logger } = await import("../../utils/logger.js");
+const { QUARANTINE_AFTER } = await import("./sendGate.js");
 const { NOT_CONFIGURED } = await import("./sendGate.js");
 type OutboxDeps = import("./outbox.executor.js").OutboxDeps;
 type TickContext = import("./tickContext.js").TickContext;
@@ -150,6 +152,7 @@ beforeEach(() => {
   delete process.env.WHATSAPP_SENDS_DISABLED;
   delete process.env.SEND_SWITCHES_ENABLED;
   delete process.env.OUTBOX_RESERVE_AFTER_CLAIM;
+  delete process.env.PROVIDER_ERROR_CLASSES_ENABLED;
 });
 
 test("SENDING com attempts >= MAX_ATTEMPTS vira FAILED sem tocar portão nem envio", async () => {
@@ -438,4 +441,124 @@ test("OUTBOX_RESERVE_AFTER_CLAIM=1 e reserva recusada: linha volta como estava (
   assert.equal(w2.outbox[0].status, "NOT_SENT");
   assert.equal(w2.outbox[0].attempts, 0);
   assert.equal(w2.chats[0].status, "NOT_SENT");
+});
+
+// 0.8: classe do erro do provedor atrás de PROVIDER_ERROR_CLASSES_ENABLED
+type Kind = "RECIPIENT" | "AUTH_OR_CONFIG" | "RATE" | "SERVER" | "TIMEOUT";
+const CLASSES: Array<[Kind, number | null, string]> = [
+  ["RECIPIENT", 400, "EvoGo 400: numero invalido"],
+  ["AUTH_OR_CONFIG", 401, "EvoGo 401: sem permissao"],
+  ["RATE", 429, "EvoGo 429: devagar"],
+  ["SERVER", 503, "EvoGo 503: fora do ar"],
+  ["TIMEOUT", null, "fetch failed"],
+];
+const erroProvedor = (kind: Kind, status: number | null, msg: string) => new ProviderSendError(msg, status, kind);
+
+test("0.8 chave ligada: RECIPIENT vira NOT_SENT com motivo simples, sem somar falha no chip", async () => {
+  process.env.PROVIDER_ERROR_CLASSES_ENABLED = "1";
+  const w = world();
+  const s = setup(w, { gateway: erroProvedor("RECIPIENT", 400, "EvoGo 400: numero invalido") });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "NOT_SENT");
+  assert.equal(r.statusReason, "não enviado: o WhatsApp recusou o número (erro 400)");
+  assert.equal(r.attempts, 1);
+  assert.equal(s.results.length, 0);
+  assert.equal(s.sends.length, 1);
+  assert.equal(w.chats[0].status, "NOT_SENT");
+  assert.equal(w.chats[0].statusReason, "não enviado: o WhatsApp recusou o número (erro 400)");
+});
+
+for (const [kind, status, msg] of CLASSES.slice(1)) {
+  test(`0.8 chave ligada: ${kind} segue em RETRY e soma falha no chip`, async () => {
+    process.env.PROVIDER_ERROR_CLASSES_ENABLED = "1";
+    const w = world();
+    const s = setup(w, { gateway: erroProvedor(kind, status, msg) });
+    assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "RETRY");
+    assert.equal(w.outbox[0].statusReason, `falhou (tentativa 1): ${msg}`);
+    assert.deepEqual(s.results, [{ instanceKey: "chip1", ok: false }]);
+  });
+}
+
+for (const [kind, status, msg] of CLASSES) {
+  test(`0.8 chave desligada: ${kind} dá o resultado de hoje (RETRY, soma falha)`, async () => {
+    const w = world();
+    const s = setup(w, { gateway: erroProvedor(kind, status, msg) });
+    assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "RETRY");
+    assert.equal(w.outbox[0].statusReason, `falhou (tentativa 1): ${msg}`);
+    assert.deepEqual(s.results, [{ instanceKey: "chip1", ok: false }]);
+    assert.equal(w.chats[0].status, "PENDING");
+  });
+}
+
+/** Cinco linhas seguidas no mesmo chip, cada uma com 400; conta falhas como o recordInstanceResult real. */
+async function cincoNumerosInvalidos() {
+  let falhas = 0;
+  let quarentena = false;
+  for (let i = 0; i < 5; i++) {
+    const w = world(outboxRow({ id: `ob${i}` }));
+    const s = setup(w, { gateway: erroProvedor("RECIPIENT", 400, "EvoGo 400: numero invalido") });
+    s.deps.gate.recordInstanceResult = async (_k: string, ok: boolean) => {
+      falhas = ok ? 0 : falhas + 1;
+      quarentena ||= falhas >= QUARANTINE_AFTER;
+      return { quarantined: quarentena };
+    };
+    await processOutboxRow(input(w), s.ctx, NOW, s.deps);
+  }
+  return { falhas, quarentena };
+}
+
+test("0.8 chave ligada: cinco números inválidos seguidos não põem o chip em quarentena", async () => {
+  process.env.PROVIDER_ERROR_CLASSES_ENABLED = "1";
+  assert.deepEqual(await cincoNumerosInvalidos(), { falhas: 0, quarentena: false });
+});
+
+test("0.8 chave desligada: cinco números inválidos seguidos põem o chip em quarentena (como hoje)", async () => {
+  assert.deepEqual(await cincoNumerosInvalidos(), { falhas: 5, quarentena: true });
+});
+
+test("0.8 sem chave: settle(SENT) lança depois do envio ok: SENT_UNSAVED, sem falha no chip, linha em SENDING, log SENT_NAO_GRAVADO", async () => {
+  const w = world();
+  const s = setup(w);
+  const real = s.deps.db.whatsAppOutbox.updateMany;
+  s.deps.db.whatsAppOutbox.updateMany = async (a: { data: { status?: string } }) => {
+    if (a.data.status === "SENT") throw new Error("banco caiu");
+    return real(a);
+  };
+  const logs: unknown[][] = [];
+  const spy = mock.method(logger, "error", (...args: unknown[]) => void logs.push(args));
+  try {
+    assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT_UNSAVED");
+  } finally {
+    spy.mock.restore();
+  }
+  assert.equal(s.sends.length, 1);
+  assert.deepEqual(s.results, [{ instanceKey: "chip1", ok: true }]);
+  const r = w.outbox[0];
+  assert.equal(r.status, "SENDING");
+  assert.equal(r.attempts, 1);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + LEASE_MS);
+  assert.equal(w.chats[0].status, "PENDING");
+  assert.equal(logs.length, 1);
+  const [campos, texto] = logs[0] as [Record<string, unknown>, string];
+  assert.match(texto, /SENT_NAO_GRAVADO/);
+  assert.equal(campos.outboxId, "ob1");
+  assert.equal(campos.providerMessageId, "wamid-1");
+});
+
+test("0.8 sem chave: recordInstanceResult(true) lança: SENT_UNSAVED, sem settle nem falha no chip", async () => {
+  const w = world();
+  const s = setup(w);
+  s.deps.gate.recordInstanceResult = async (_k: string, ok: boolean) => {
+    w.calls.push(`recordInstanceResult:${ok}`);
+    throw new Error("banco caiu");
+  };
+  const spy = mock.method(logger, "error", () => undefined);
+  try {
+    assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT_UNSAVED");
+  } finally {
+    spy.mock.restore();
+  }
+  assert.deepEqual(w.calls.slice(-2), ["gateway.sendText", "recordInstanceResult:true"]);
+  assert.equal(w.outbox[0].status, "SENDING");
 });
