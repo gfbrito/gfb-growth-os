@@ -109,7 +109,9 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {visibleConversations.length === 0 && (
             <div style={{ padding: '20px 14px', fontSize: 'var(--fs-sm)', color: 'var(--text-dim)', textAlign: 'center' }}>
-              Nenhuma conversa encontrada.
+              {conversations.length === 0
+                ? 'Nenhuma conversa ainda. Elas aparecem quando um número conectado receber mensagem.'
+                : 'Nada encontrado com esse filtro.'}
             </div>
           )}
           {visibleConversations.map((conv) => {
@@ -150,7 +152,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
             <div>
               <div style={{ fontWeight: 800, fontSize: 'var(--fs-lg)' }}>{activeConversation.contactName}</div>
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
-                {activeConversation.contactPhone} • Chip ativo: <span style={{ color: 'var(--accent-green)' }}>{activeConversation.chipKey}</span>
+                {activeConversation.contactPhone} • Número ativo: <span style={{ color: 'var(--accent-green)' }}>{activeConversation.chipKey}</span>
               </div>
             </div>
             <Button onClick={handleSuggestAiReply} size="sm">

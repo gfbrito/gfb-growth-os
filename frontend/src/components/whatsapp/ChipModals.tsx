@@ -8,16 +8,15 @@ interface ChipModalsProps {
   activeInstanceKey: string;
 }
 
-// Modais da sub-aba Chips (QR Code e nova instância). Ficam montados no
-// contêiner, fora da sub-aba, como no componente original.
+// Modais da sub-aba Chips (QR Code e novo número). Ficam montados fora da sub-aba.
 export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
   return (
     <>
       {/* QR Code Reconnect Modal */}
-      <Modal open={chips.showQrModal} onClose={() => chips.setShowQrModal(false)} title="Conectar chip do WhatsApp" size="md">
+      <Modal open={chips.showQrModal} onClose={() => chips.setShowQrModal(false)} title="Conectar número do WhatsApp" size="md">
           <div style={{ textAlign: 'center' }}>
             <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Instância: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
+              Código: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
 
             <div style={{ background: 'var(--white)', padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', display: 'inline-block', marginBottom: 'var(--space-4)' }}>
@@ -25,7 +24,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
                 <img src={chips.qrCodeData} alt="QR Code para conectar o WhatsApp" style={{ width: '180px', height: '180px', display: 'block' }} />
               ) : (
                 <div role="alert" style={{ width: '180px', minHeight: '120px', color: '#7f1d1d', fontSize: 'var(--fs-sm)', display: 'flex', alignItems: 'center' }}>
-                  {chips.qrError || 'QR Code indisponível.'}
+                  {chips.qrError || 'O QR Code não carregou. Feche esta janela e tente conectar de novo. Se repetir, fale com a agência.'}
                 </div>
               )}
             </div>
@@ -46,13 +45,13 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
       <Modal
         open={chips.showAddInstanceModal}
         onClose={() => chips.setShowAddInstanceModal(false)}
-        title="Nova instância de WhatsApp"
-        description="Cadastre o chip; ele nasce desconectado até ser pareado no gateway."
+        title="Novo número de WhatsApp"
+        description="O número começa desconectado. Depois de criar, leia o QR Code para conectar."
         size="md"
       >
 
             <form onSubmit={chips.handleCreateInstance} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              <Field label="Nome do Chip / Instância">
+              <Field label="Nome do número">
                 <input
                   id="wa-new-instance-name"
                   type="text"
@@ -80,7 +79,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
                   Cancelar
                 </Button>
                 <Button type="submit" variant="primary" style={{ flex: 1 }}>
-                  Criar Instância
+                  Criar número
                 </Button>
               </div>
             </form>

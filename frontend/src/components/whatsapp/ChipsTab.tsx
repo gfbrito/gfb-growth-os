@@ -20,7 +20,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
       {/* Header Action Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800 }}>Multi-Instância WhatsApp & Reputação Anti-Ban</h3>
+          <h3 style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800 }}>Números do WhatsApp e reputação anti-ban</h3>
           <p style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>
             Controle o ciclo de vida dos seus números, conexão por QR Code e pausas preventivas automáticas.
           </p>
@@ -37,11 +37,11 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         <Button
           onClick={() => chips.setShowAddInstanceModal(true)}
           disabled={!canManage}
-          title={canManage ? undefined : `Cadastrar chips: ${ATTENDANT_HINT}`}
+          title={canManage ? undefined : `Conectar números: ${ATTENDANT_HINT}`}
           variant="primary"
           style={{ display: 'flex' }}
         >
-          <Plus size={16} /> Adicionar Nova Instância
+          <Plus size={16} /> Conectar número
         </Button>
         </div>
       </div>
@@ -70,7 +70,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
               </div>
               <h4 style={{ fontSize: 'var(--fs-xl)', fontWeight: 800 }}>{inst.name}</h4>
               <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: 'var(--space-4)' }}>
-                Instância: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
+                Código: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
@@ -91,7 +91,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                   <Button
                     onClick={() => chips.handleOpenQrModal(inst.instanceKey)}
                     disabled={!canManage}
-                    title={canManage ? undefined : `Conectar chips: ${ATTENDANT_HINT}`}
+                    title={canManage ? undefined : `Conectar números: ${ATTENDANT_HINT}`}
                     variant="primary"
                     style={{ flex: 1 }}
                   >
@@ -102,7 +102,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                   <Button
                     onClick={chips.handleRefreshStatus}
                     disabled={!canManage || chips.refreshingStatus}
-                    title={canManage ? 'O status deste chip vem do gateway' : `Atualizar status: ${ATTENDANT_HINT}`}
+                    title={canManage ? 'O status deste número vem do gateway' : `Atualizar status: ${ATTENDANT_HINT}`}
                     style={{ flex: 1 }}
                   >
                     <RefreshCw size={14} /> Atualizar status
@@ -111,7 +111,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
                 <Button
                   onClick={() => chips.handleToggleInstanceStatus(inst.instanceKey)}
                   disabled={!canManage}
-                  title={canManage ? 'O gateway não informa o status deste chip: marcação manual' : `Alterar chips: ${ATTENDANT_HINT}`}
+                  title={canManage ? 'O gateway não informa o status deste número: marcação manual' : `Alterar números: ${ATTENDANT_HINT}`}
                   style={{ flex: 1, color: isConnected ? 'var(--accent-amber)' : 'var(--accent-green)' }}
                 >
                   <Power size={14} /> {isConnected ? 'Marcar como desconectado' : 'Marcar como conectado'}
@@ -138,7 +138,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: '14px' }}>
           <label htmlFor="clientwhat-sim-chip" className="gfb-field__label">
-            Chip usado na simulação:
+            Número usado na simulação:
           </label>
           <select
             id="clientwhat-sim-chip"
@@ -146,7 +146,7 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
             onChange={(e) => spintax.setSimInstanceKey(e.target.value)}
             disabled={instances.length === 0}
           >
-            {instances.length === 0 && <option value="">Nenhum chip cadastrado</option>}
+            {instances.length === 0 && <option value="">Nenhum número. Use Conectar número.</option>}
             {instances.map((inst) => (
               <option key={inst.instanceKey} value={inst.instanceKey}>
                 {inst.name} ({inst.instanceKey})

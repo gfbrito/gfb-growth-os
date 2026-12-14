@@ -622,12 +622,6 @@ export function App({ user }: { user: AuthUser }) {
                 <span style={{ fontWeight: 800, fontSize: 'var(--fs-lg)', letterSpacing: '-0.02em', color: 'var(--white)' }}>
                   GFB <span style={{ color: 'var(--accent-green)' }}>GROWTH OS</span>
                 </span>
-                <span className="badge app-header__version" style={{ fontSize: 'var(--fs-xs)', padding: '1px 5px', color: 'var(--text-dim)', background: 'rgba(255,255,255,0.04)' }}>
-                  v2.4
-                </span>
-              </div>
-              <div className="app-header__tagline" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', letterSpacing: '0.04em', fontWeight: 500 }}>
-                TRAFFIC · CAPI GATEWAY · CRM · ORGANIC
               </div>
             </div>
           </div>
@@ -692,7 +686,7 @@ export function App({ user }: { user: AuthUser }) {
                   borderRadius: '4px',
                 }}
               >
-                {clientTab === 'organic' ? 'ORGÂNICO (INSTAGRAM)' : clientTab === 'traffic' ? 'TRÁFEGO PAGO' : clientTab === 'tasks' ? 'TAREFAS' : clientTab === 'reports' ? 'RELATÓRIOS' : clientTab === 'media' ? 'MÍDIA' : clientTab.toUpperCase()}
+                {clientTab === 'organic' ? 'Orgânico (Instagram)' : clientTab === 'traffic' ? 'Tráfego pago' : clientTab === 'tasks' ? 'Tarefas' : clientTab === 'reports' ? 'Relatórios' : clientTab === 'media' ? 'Mídia' : clientTab.charAt(0).toUpperCase() + clientTab.slice(1)}
               </span>
             </div>
           ) : !clientUser ? (
