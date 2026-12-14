@@ -1937,3 +1937,27 @@ model PushRule {
   @@index([enabled])
   @@map("push_rules")
 }
+
+/// Trilha de governança: só de inserção (gatilho recusa UPDATE, DELETE e TRUNCATE), sem dado do titular.
+/// client_id sem FK de propósito (L384). CHECKs e gatilhos em docs/SQL_MANUAL.md.
+model GovernanceEvent {
+  id             BigInt   @id @default(autoincrement())
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  organizationId String?  @map("organization_id")
+  clientId       String?  @map("client_id")
+  /// null = sistema
+  actorUserId    String?  @map("actor_user_id")
+  /// switch | teto | fluxo | pausa | aprovacao
+  kind           String
+  /// chave, teto ou id do fluxo (ex.: sends.all)
+  target         String?
+  before         Json?
+  after          Json?
+  motivo         String
+  /// cliente_na_tela | atestado_admin | autoaprovado_master
+  approvalVia    String?  @map("approval_via")
+
+  @@index([clientId, createdAt])
+  @@index([kind, createdAt])
+  @@map("governance_events")
+}

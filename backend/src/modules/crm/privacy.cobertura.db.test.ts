@@ -55,6 +55,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   conversion_config_audits: "auditoria de configuração feita pela equipe",
   conversion_rules: "configuração de regra de conversão",
   crm_settings: "configuração do CRM do cliente",
+  governance_events: "prova de quem mudou teto, chave e fluxo; sem dado do titular (L384)",
   launches: "configuração do lançamento; participantes e mensagens saem pelo launch_id",
   lead_notify_forms: "configuração de aviso por formulário, sem respostas",
   organic_daily_metrics: "métrica diária do Instagram do cliente, só números",

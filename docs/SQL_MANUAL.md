@@ -26,6 +26,11 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | tasks | tasks_checklists_array_chk | CHECK | `checklists` é sempre lista JSON | 20261119190340_tasks_integrity |
 | tasks | tasks_attachments_array_chk | CHECK | `attachments` é sempre lista JSON | 20261119190340_tasks_integrity |
 | client_routine_subscriptions | client_routine_subscriptions_schedule_overrides_obj_chk | CHECK | `schedule_overrides` é nulo ou objeto JSON | 20261122150000_routine_weekdays |
+| governance_events | governance_events_kind_chk | CHECK | `kind` só entre switch, teto, fluxo, pausa e aprovacao | 20261213130000_e_gov_governance_events |
+| governance_events | governance_events_motivo_chk | CHECK | `motivo` não pode ser vazio | 20261213130000_e_gov_governance_events |
+| governance_events | governance_events_approval_via_chk | CHECK | `approval_via` é nulo ou cliente_na_tela, atestado_admin, autoaprovado_master | 20261213130000_e_gov_governance_events |
+| governance_events | governance_events_no_update_delete | gatilho | tabela só de inserção: recusa UPDATE e DELETE (função `governance_events_somente_insercao`) | 20261213130000_e_gov_governance_events |
+| governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 
 ## Varredura
 
