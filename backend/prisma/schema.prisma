@@ -733,6 +733,8 @@ model WhatsAppOutbox {
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
   /// Conta do chip, tirada de instance_key. Preenche a V3.2-b; lê a V3.3. Índice criado CONCURRENTLY na V3.2-i
   channelAccountId  String?   @map("channel_account_id")
+  /// 0 resposta ao lead, 1 automação, 2 envio em massa (menor sai primeiro). Lê a V3.7-a
+  priority          Int?      @map("priority") @db.SmallInt
 
   channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
 
