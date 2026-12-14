@@ -32,6 +32,7 @@ import {
 import { ensureOrganicStore, patchOrganicData, type OrganicStoreData } from "./organic.store.js";
 import { brtDayStart, dateToDb, dateFromDb } from "./organic.repo.js";
 import { runOrganicBackfill } from "./organic.backfill.js";
+import { gravarComentariosDaConsulta } from "../instagram/commentPoll.js";
 import { classificarComentario, resolvePreferences } from "./organic.service.js";
 import { PERIOD_KEYS, addDays, resolvePeriod, todayBRT } from "./organic.metrics.js";
 import type {
@@ -510,7 +511,7 @@ async function stageStories(ctx: Ctx): Promise<{ ativos: number; comMetricas: nu
 // ---------------------------------------------------------------------------
 // Stage: comments (organic_comments)
 // ---------------------------------------------------------------------------
-interface FetchedComment {
+export interface FetchedComment {
   id: string;
   mediaId: string;
   parentId: string | null;
@@ -521,6 +522,76 @@ interface FetchedComment {
   likeCount: number;
   hidden: boolean;
   fromProfile: boolean;
+}
+
+export interface ExistingComment {
+  id: string;
+  text: string;
+  likeCount: number;
+  hidden: boolean;
+  category: string;
+  fromProfile: boolean;
+  replyStatus: string;
+  answeredSource: string | null;
+}
+
+export type NewComment = FetchedComment & {
+  category: CommentCategory;
+  replyStatus: "ANSWERED" | "PENDING";
+  answeredAt: Date | null;
+  answeredSource: "meta" | null;
+};
+
+/** Compara o que a Meta devolveu com o que já está gravado. Pura: quem chama escreve no banco. */
+export function diffComments(
+  rows: FetchedComment[],
+  existing: ExistingComment[],
+  classify: (t: string) => CommentCategory,
+  profileReplyAt: Map<string, Date>,
+): {
+  toCreate: NewComment[];
+  updated: Array<{ id: string; data: { text: string; likeCount: number; hidden: boolean; category: CommentCategory; fromProfile: boolean } }>;
+  answered: Array<{ id: string; answeredAt: Date }>;
+} {
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  const toCreate: NewComment[] = [];
+  const updated: Array<{ id: string; data: { text: string; likeCount: number; hidden: boolean; category: CommentCategory; fromProfile: boolean } }> = [];
+  const answered: Array<{ id: string; answeredAt: Date }> = [];
+  for (const r of rows) {
+    const category = classify(r.text);
+    const answeredAt = r.parentId === null ? profileReplyAt.get(r.id) : undefined;
+    const ex = byId.get(r.id);
+    if (!ex) {
+      toCreate.push({
+        ...r,
+        category,
+        replyStatus: answeredAt ? "ANSWERED" : "PENDING",
+        answeredAt: answeredAt ?? null,
+        answeredSource: answeredAt ? "meta" : null,
+      });
+      continue;
+    }
+    if (ex.text !== r.text || ex.likeCount !== r.likeCount || ex.hidden !== r.hidden || ex.category !== category || ex.fromProfile !== r.fromProfile) {
+      updated.push({ id: r.id, data: { text: r.text, likeCount: r.likeCount, hidden: r.hidden, category, fromProfile: r.fromProfile } });
+    }
+    if (answeredAt && ex.replyStatus !== "IGNORED" && (ex.replyStatus === "PENDING" || ex.answeredSource === "manual" || ex.answeredSource === "legacy")) {
+      answered.push({ id: r.id, answeredAt });
+    }
+  }
+  return { toCreate, updated, answered };
+}
+
+/** Passa os comentários lidos ao motor. Erro vira aviso no log e nunca conta como falha do Orgânico. */
+export async function avisarMotor(
+  args: { clientId: string; igUserId: string; mediaId: string; rows: FetchedComment[] },
+  gravar: typeof gravarComentariosDaConsulta = gravarComentariosDaConsulta,
+): Promise<void> {
+  try {
+    const r = await gravar(args);
+    if (r.gravados) logger.info({ clientId: args.clientId, mediaId: args.mediaId, gravados: r.gravados, jaExistiam: r.jaExistiam }, "Comentários enviados ao motor");
+  } catch (err) {
+    logger.warn({ clientId: args.clientId, mediaId: args.mediaId, lidos: args.rows.length, erro: err instanceof Error ? err.name : "erro" }, "Ponte de comentários para o motor falhou");
+  }
 }
 
 async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferences, recentDays: number): Promise<void> {
@@ -640,49 +711,39 @@ async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferen
         }
         if (!rows.length) continue;
 
+        await avisarMotor({ clientId: ctx.clientId, igUserId: ctx.igUserId, mediaId: m.id, rows });
+
         const existing = await prisma.organicComment.findMany({
           where: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: { in: rows.map((r) => r.id) } },
           select: { id: true, text: true, likeCount: true, hidden: true, category: true, fromProfile: true, replyStatus: true, answeredSource: true },
         });
         const byId = new Map(existing.map((e) => [e.id, e]));
-        const toCreate: Prisma.OrganicCommentCreateManyInput[] = [];
-        for (const r of rows) {
-          const category = classify(r.text);
-          const answeredAt = r.parentId === null ? profileReplyAt.get(r.id) : undefined;
-          const ex = byId.get(r.id);
-          if (!ex) {
-            toCreate.push({
+        const diff = diffComments(rows, existing, classify, profileReplyAt);
+        respondidosMeta += diff.toCreate.filter((c) => c.answeredAt).length;
+        for (const u of diff.updated) {
+          await prisma.organicComment.update({
+            where: { clientId_igUserId_id: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: u.id } },
+            data: u.data,
+          });
+        }
+        for (const a of diff.answered) {
+          // Conditional so a concurrent "ignore" from the panel always wins; sync never sets PENDING.
+          const res = await prisma.organicComment.updateMany({
+            where: {
               clientId: ctx.clientId,
               igUserId: ctx.igUserId,
-              ...r,
-              category,
-              replyStatus: answeredAt ? "ANSWERED" : "PENDING",
-              answeredAt: answeredAt ?? null,
-              answeredSource: answeredAt ? "meta" : null,
-            });
-            if (answeredAt) respondidosMeta++;
-            continue;
-          }
-          if (ex.text !== r.text || ex.likeCount !== r.likeCount || ex.hidden !== r.hidden || ex.category !== category || ex.fromProfile !== r.fromProfile) {
-            await prisma.organicComment.update({
-              where: { clientId_igUserId_id: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: r.id } },
-              data: { text: r.text, likeCount: r.likeCount, hidden: r.hidden, category, fromProfile: r.fromProfile },
-            });
-          }
-          if (answeredAt && ex.replyStatus !== "IGNORED" && (ex.replyStatus === "PENDING" || ex.answeredSource === "manual" || ex.answeredSource === "legacy")) {
-            // Conditional so a concurrent "ignore" from the panel always wins; sync never sets PENDING.
-            const res = await prisma.organicComment.updateMany({
-              where: {
-                clientId: ctx.clientId,
-                igUserId: ctx.igUserId,
-                id: r.id,
-                OR: [{ replyStatus: "PENDING" }, { replyStatus: "ANSWERED", answeredSource: { in: ["manual", "legacy"] } }],
-              },
-              data: { replyStatus: "ANSWERED", answeredSource: "meta", answeredAt, answeredBy: null, updatedAt: new Date() },
-            });
-            respondidosMeta += res.count;
-          }
+              id: a.id,
+              OR: [{ replyStatus: "PENDING" }, { replyStatus: "ANSWERED", answeredSource: { in: ["manual", "legacy"] } }],
+            },
+            data: { replyStatus: "ANSWERED", answeredSource: "meta", answeredAt: a.answeredAt, answeredBy: null, updatedAt: new Date() },
+          });
+          respondidosMeta += res.count;
         }
+        const toCreate: Prisma.OrganicCommentCreateManyInput[] = diff.toCreate.map((c) => ({
+          clientId: ctx.clientId,
+          igUserId: ctx.igUserId,
+          ...c,
+        }));
         if (toCreate.length) {
           const res = await prisma.organicComment.createMany({ data: toCreate, skipDuplicates: true });
           novos += res.count;

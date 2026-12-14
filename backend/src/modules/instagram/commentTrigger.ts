@@ -35,12 +35,15 @@ export interface GatilhoComentario {
   mediaIds: string[];
   keywords: string[];
   minIntervalSeconds: number;
+  criadoEm?: Date;
 }
 
 export interface ContextoComentario {
   /** external_id da conta que recebeu o comentário. */
   contaExternalId: string;
   agora: Date;
+  /** Vindo da consulta (via = 'poll'): só vale gatilho que já existia quando o comentário foi feito. */
+  viaConsulta?: boolean;
   /** Já em ordem: o mais antigo primeiro (created_at, depois id). */
   gatilhos: GatilhoComentario[];
   /** Última execução do fluxo para este contato, por flowId. */
@@ -115,7 +118,8 @@ export function decidirComentario(c: Comentario | null, ctx: ContextoComentario)
   if (!c.em || ctx.agora.getTime() - c.em.getTime() > MAX_IDADE_MS) return { disparar: false, motivo: "comentário antigo" };
   if (ctx.recentes >= LIMITE_ROBO) return { disparar: false, motivo: "possível robô" };
 
-  const comPalavra = ctx.gatilhos.filter((g) => casaPalavra(c.texto, g.keywords));
+  const vigentes = ctx.viaConsulta ? ctx.gatilhos.filter((g) => !g.criadoEm || g.criadoEm <= c.em!) : ctx.gatilhos;
+  const comPalavra = vigentes.filter((g) => casaPalavra(c.texto, g.keywords));
   if (comPalavra.length === 0) return { disparar: false, motivo: "sem palavra" };
   const gatilho = comPalavra.find((g) => g.allPosts || (c.mediaId !== null && g.mediaIds.includes(c.mediaId)));
   if (!gatilho) return { disparar: false, motivo: "post fora do gatilho" };
@@ -136,6 +140,7 @@ type ItemDb = {
   sender_external_id: string | null;
   dedupe_key: string;
   kind: string;
+  via: string;
   quando: Date;
   body: unknown;
 };
@@ -147,6 +152,7 @@ type GatilhoDb = {
   media_ids: string[];
   keywords: string[];
   min_interval_seconds: number;
+  created_at: Date;
 };
 
 export function criarProcessadorComentario(opts: { db?: Db; agora?: () => Date } = {}): InboundHandler {
@@ -166,7 +172,7 @@ export function criarProcessadorComentario(opts: { db?: Db; agora?: () => Date }
 
     const [it] = await db.$queryRaw<ItemDb[]>`
       SELECT i.channel_account_id, i.organization_id, i.client_id, i.external_account_id, i.sender_external_id,
-        i.dedupe_key, i.kind, coalesce(i.provider_at, i.created_at) AS quando, e.body
+        i.dedupe_key, i.kind, i.via, coalesce(i.provider_at, i.created_at) AS quando, e.body
       FROM inbound_items i LEFT JOIN inbound_events e ON e.id = i.event_id
       WHERE i.id = ${item.id}::bigint`;
     if (!it || it.kind !== "comment") return ignorar("não é comentário");
@@ -189,7 +195,7 @@ export function criarProcessadorComentario(opts: { db?: Db; agora?: () => Date }
     }
 
     const gatilhos = await db.$queryRaw<GatilhoDb[]>`
-      SELECT t.id, t.flow_id, t.all_posts, t.media_ids, t.keywords, t.min_interval_seconds
+      SELECT t.id, t.flow_id, t.all_posts, t.media_ids, t.keywords, t.min_interval_seconds, t.created_at
       FROM automation_triggers t
       JOIN automation_flows f ON f.id = t.flow_id AND f.client_id = t.client_id
       WHERE t.kind = 'comentario' AND t.enabled
@@ -221,8 +227,9 @@ export function criarProcessadorComentario(opts: { db?: Db; agora?: () => Date }
       contaExternalId: it.external_account_id,
       agora,
       gatilhos: gatilhos.map((g) => ({
-        id: g.id, flowId: g.flow_id, allPosts: g.all_posts, mediaIds: g.media_ids, keywords: g.keywords, minIntervalSeconds: g.min_interval_seconds,
+        id: g.id, flowId: g.flow_id, allPosts: g.all_posts, mediaIds: g.media_ids, keywords: g.keywords, minIntervalSeconds: g.min_interval_seconds, criadoEm: g.created_at,
       })),
+      viaConsulta: it.via === "poll",
       ultimaExecucao,
       recentes,
     });

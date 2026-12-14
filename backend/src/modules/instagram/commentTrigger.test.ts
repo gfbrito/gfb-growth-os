@@ -105,3 +105,12 @@ test("lerComentario: sem o comentário, outra conta, chave hash ou corpo torto d
   assert.equal(lerComentario(null, { dedupeKey: "comment:c2" }), null);
   assert.equal(lerComentario({ entry: "x" }, { dedupeKey: "comment:c2" }), null);
 });
+
+test("via consulta: gatilho criado depois do comentário não vale; webhook segue a regra de hoje", () => {
+  const depois = gat({ criadoEm: new Date(AGORA.getTime() + MIN) });
+  const antes = gat({ id: "tg2", criadoEm: new Date(AGORA.getTime() - MIN) });
+  assert.equal(motivo(com(), { gatilhos: [depois], viaConsulta: true }), "sem palavra");
+  assert.equal(motivo(com(), { gatilhos: [depois], viaConsulta: false }), "dispara tg1");
+  assert.equal(motivo(com(), { gatilhos: [antes], viaConsulta: true }), "dispara tg2");
+  assert.equal(motivo(com(), { gatilhos: [antes, depois], viaConsulta: true }), "dispara tg2");
+});

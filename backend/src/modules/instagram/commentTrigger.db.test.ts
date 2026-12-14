@@ -248,3 +248,22 @@ test("de ponta a ponta: ciclo de entrada deixa o item feito e a execução criad
   assert.equal(rs.length, 1);
   assert.equal(rs[0].trigger_key, await commentId(it));
 });
+
+test("item via poll de comentário feito antes do gatilho fica ignorado; via webhook segue a regra de hoje", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c = await cenario();
+  // Gatilho criado 1 h depois do comentário.
+  await p.$executeRaw`UPDATE automation_triggers SET created_at = ${at(H)} WHERE flow_id = ${c.flow}`;
+  const web = await comentario(c, { texto: "Quero!", em: T0 });
+  const poll = await comentario(c, { texto: "Quero!", de: "5550002", em: T0 });
+  await p.$executeRaw`UPDATE inbound_items SET via = 'poll' WHERE id = ${poll.id}::bigint`;
+
+  const rp = await processar(poll, at(2 * H));
+  assert.deepEqual([rp.r, rp.motivo], ["ignorado", "sem palavra"]);
+  assert.equal((await runs(c.flow)).length, 0);
+
+  const rw = await processar(web, at(2 * H));
+  assert.equal(rw.r, "feito");
+  assert.equal((await runs(c.flow)).length, 1);
+});

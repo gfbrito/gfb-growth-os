@@ -10,7 +10,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
 process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
-const { insightsDue, proximaTarefa } = await import("./organic.sync.js");
+const { insightsDue, proximaTarefa, diffComments, avisarMotor } = await import("./organic.sync.js");
 
 const H = 3_600_000;
 const D = 24 * H;
@@ -79,4 +79,94 @@ test("proximaTarefa: tarefa que falhou espera 30 min", () => {
   const e = { ...base, comentariosEm: null, falhaComentariosEm: NOW - 10 * 60_000 };
   assert.equal(proximaTarefa(e, NOW, HOJE, 720, 0), null);
   assert.equal(proximaTarefa({ ...e, falhaComentariosEm: NOW - 31 * 60_000 }, NOW, HOJE, 720, 0), "comentarios");
+});
+
+// Caracterização de diffComments (rede da extração de stageComments).
+const AT = new Date("2026-11-14T10:00:00Z");
+const linha = (o: Record<string, unknown> = {}) => ({
+  id: "c1", mediaId: "m1", parentId: null, text: "oi", username: "ana", userId: "u1", postedAt: AT,
+  likeCount: 0, hidden: false, fromProfile: false, ...o,
+}) as any;
+const gravado = (o: Record<string, unknown> = {}) => ({
+  id: "c1", text: "oi", likeCount: 0, hidden: false, category: "OUTROS", fromProfile: false,
+  replyStatus: "PENDING", answeredSource: null, ...o,
+}) as any;
+const cls = () => "OUTROS" as any;
+
+test("diffComments: comentário novo vai para criação como PENDING", () => {
+  const d = diffComments([linha()], [], cls, new Map());
+  assert.equal(d.toCreate.length, 1);
+  assert.equal(d.toCreate[0].replyStatus, "PENDING");
+  assert.equal(d.toCreate[0].answeredAt, null);
+  assert.equal(d.toCreate[0].answeredSource, null);
+  assert.deepEqual([d.updated, d.answered], [[], []]);
+});
+
+test("diffComments: repetido sem mudança não faz nada", () => {
+  const d = diffComments([linha()], [gravado()], cls, new Map());
+  assert.deepEqual(d, { toCreate: [], updated: [], answered: [] });
+});
+
+test("diffComments: texto mudado vira atualização", () => {
+  const d = diffComments([linha({ text: "novo", likeCount: 2 })], [gravado()], cls, new Map());
+  assert.equal(d.toCreate.length, 0);
+  assert.deepEqual(d.updated, [{ id: "c1", data: { text: "novo", likeCount: 2, hidden: false, category: "OUTROS", fromProfile: false } }]);
+});
+
+test("diffComments: resposta do próprio perfil marca ANSWERED com fonte meta", () => {
+  const resp = new Map([["c1", AT]]);
+  const novo = diffComments([linha()], [], cls, resp);
+  assert.equal(novo.toCreate[0].replyStatus, "ANSWERED");
+  assert.equal(novo.toCreate[0].answeredSource, "meta");
+  assert.equal(novo.toCreate[0].answeredAt, AT);
+  const velho = diffComments([linha()], [gravado()], cls, resp);
+  assert.deepEqual(velho.answered, [{ id: "c1", answeredAt: AT }]);
+  // Resposta manual antiga também passa para meta.
+  const manual = diffComments([linha()], [gravado({ replyStatus: "ANSWERED", answeredSource: "manual" })], cls, resp);
+  assert.equal(manual.answered.length, 1);
+  // Já respondido pela Meta não repete.
+  const meta = diffComments([linha()], [gravado({ replyStatus: "ANSWERED", answeredSource: "meta" })], cls, resp);
+  assert.equal(meta.answered.length, 0);
+});
+
+test("diffComments: parentId diferente de null nunca marca resposta", () => {
+  const resp = new Map([["c1", AT]]);
+  const d = diffComments([linha({ parentId: "p1" })], [], cls, resp);
+  assert.equal(d.toCreate[0].replyStatus, "PENDING");
+  assert.equal(d.toCreate[0].answeredAt, null);
+  assert.equal(diffComments([linha({ parentId: "p1" })], [gravado()], cls, resp).answered.length, 0);
+});
+
+test("diffComments: IGNORED nunca volta", () => {
+  const resp = new Map([["c1", AT]]);
+  const d = diffComments([linha()], [gravado({ replyStatus: "IGNORED" })], cls, resp);
+  assert.equal(d.answered.length, 0);
+});
+
+test("avisarMotor: gravar que lança não lança e não vira falha", async () => {
+  const { logger } = await import("../../utils/logger.js");
+  const avisos: any[] = [];
+  const orig = logger.warn.bind(logger);
+  (logger as any).warn = (o: any) => { avisos.push(o); };
+  try {
+    await assert.doesNotReject(avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "m1", rows: [linha()] }, async () => {
+      throw new Error("texto secreto do comentário");
+    }));
+  } finally {
+    (logger as any).warn = orig;
+  }
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0].lidos, 1);
+  assert.ok(!JSON.stringify(avisos).includes("secreto"));
+});
+
+test("avisarMotor: gravar recebe as linhas lidas, sem filtrar", async () => {
+  const ordem: string[] = [];
+  const rows = [linha({ id: "a" }), linha({ id: "b", parentId: "a" })];
+  await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "m1", rows }, async (a) => {
+    ordem.push(`gravar:${a.rows.length}`);
+    return { gravados: 0, jaExistiam: 0 };
+  });
+  ordem.push("createMany");
+  assert.deepEqual(ordem, ["gravar:2", "createMany"]);
 });
