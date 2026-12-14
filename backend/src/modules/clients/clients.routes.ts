@@ -57,17 +57,41 @@ async function findScopedClient(scope: ClientScope, id: string): Promise<Client 
 }
 
 /**
- * Remove chaves null (o arquivo JSON antigo simplesmente não tinha essas chaves).
- * O metaToken NUNCA sai na resposta: quando o objeto o contém, devolve só
- * hasMetaToken e metaTokenLast4. Os segredos de webhook de venda também não saem.
+ * Campos do Client que saem por /api/clients para usuário irrestrito. Lista branca:
+ * coluna nova não sai até entrar aqui. Os segredos (SECRET_COLUMNS.Client) ficam fora;
+ * do metaToken saem só hasMetaToken e metaTokenLast4.
  */
-export function serializeClient(client: Record<string, unknown>): Record<string, unknown> {
-  // Segredos de webhook de venda nunca saem por /api/clients (a tela do CRM mostra só mascarado)
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { metaToken, salesWebhookSecret: _s, kiwifyWebhookToken: _k, hotmartHottok: _h, eduzzWebhookKey: _e, ...rest } = client;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rest)) if (v !== null) out[k] = v;
+export const CLIENT_RESPONSE_FIELDS = [
+  "id", "organizationId",
+  "name", "tradeName", "slug", "documentType", "document", "contactName", "contactRole",
+  "whatsapp", "email", "phone",
+  "addressStreet", "addressNumber", "addressComplement", "addressNeighborhood", "addressCity", "addressState", "addressZip",
+  "segment", "website", "instagramHandle", "businessType", "status", "managerId", "origin", "relationshipStartDate",
+  "contractTotalCents", "billingType", "billingDueDay", "paymentMethod", "billingEmail", "billingNotes",
+  "contractStartDate", "contractEndDate", "contractDurationMonths", "autoRenew", "adjustmentIndex", "adjustmentDate",
+  "contractFileUrl", "contractSignatureStatus", "cancellationReason",
+  "adBudgetCents", "adBudgetPayer",
+  "metaTokenValid", "metaBusinessId", "metaPageId", "metaPageName", "metaIgAccountId",
+  "selectedAdAccountIds", "selectedAdAccounts", "selectedInstagramIds", "selectedInstagramAccounts", "leadsDatasetId",
+  "mainObjective", "monthlyLeadsGoal", "monthlyFollowersGoal", "targetCplCents", "mainResultType", "goalProducts",
+  "targetRoas", "monthlyRevenueGoalCents", "ltvCents", "reportFrequency", "reportChannel", "internalNotes",
+  "leadNotifyEnabled", "leadNotifyWhatsapp", "leadNotifyEmail", "whatsappSendsPausedAt", "whatsappSendsPausedBy", "services",
+  "revenueGoalCents", "currentRevenueCents", "todayRevenueCents", "assignedGestorId", "pixelKey", "pixelId",
+  "conversionTrackingEnabled", "simulationMode", "wabaAccountId", "wabaDatasetId", "stages",
+  "isActive", "createdAt", "updatedAt",
+] as const;
+
+/** Campos calculados da listagem GET /api/clients (não são colunas). */
+const CLIENT_LIST_EXTRA_FIELDS = ["selectedAdAccountsCount", "selectedInstagramCount"] as const;
+
+/**
+ * Copia só CLIENT_RESPONSE_FIELDS (e os extras pedidos), sem chaves null.
+ * Se o objeto traz metaToken, devolve hasMetaToken e metaTokenLast4 no lugar.
+ */
+export function serializeClient(client: Record<string, unknown>, extra: readonly string[] = []): Record<string, unknown> {
+  const out = pickFields(client, extra.length ? [...CLIENT_RESPONSE_FIELDS, ...extra] : CLIENT_RESPONSE_FIELDS);
   if ("metaToken" in client) {
+    const metaToken = client.metaToken;
     const hasMetaToken = typeof metaToken === "string" && metaToken.length > 0;
     out.hasMetaToken = hasMetaToken;
     out.metaTokenLast4 = hasMetaToken && metaToken.length >= 8 ? metaToken.slice(-4) : null;
@@ -77,7 +101,7 @@ export function serializeClient(client: Record<string, unknown>): Record<string,
 
 /** Item da listagem: completo para irrestrito, lista branca para restrito. */
 function serializeListItem(scope: ClientScope, item: Record<string, unknown>): Record<string, unknown> {
-  return scope.isClientUser ? pickFields(item, SCOPED_CLIENT_LIST_FIELDS) : serializeClient(item);
+  return scope.isClientUser ? pickFields(item, SCOPED_CLIENT_LIST_FIELDS) : serializeClient(item, CLIENT_LIST_EXTRA_FIELDS);
 }
 
 function forbidClientUser(res: Response): void {
