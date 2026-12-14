@@ -24,7 +24,7 @@ export const META_WEBHOOK_BODY_LIMIT = "2mb";
  * (HMAC do X-Hub-Signature-256), registrado antes do de 100 KB e do genérico.
  * Não entram em PUBLIC_INGEST_BODY_PATHS.
  */
-export const META_WEBHOOK_PATHS = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/:orgId"];
+export const META_WEBHOOK_PATHS = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/whatsapp", "/api/webhooks/meta/leadgen"];
 
 /** Webhooks de venda que podem chegar como formulário (application/x-www-form-urlencoded). */
 export const FORM_WEBHOOK_PATHS = ["/api/webhooks/kiwify", "/api/webhooks/hotmart", "/api/webhooks/eduzz"];

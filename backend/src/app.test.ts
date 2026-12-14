@@ -64,7 +64,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
   ["cookieParser", "/^\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/crm\\/import-csv\\/?(?=\\/|$)|^\\/api\\/crm\\/leads\\/import-csv\\/?(?=\\/|$)/i"],
-  ["jsonParser", "/^\\/api\\/webhooks\\/meta\\/instagram\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/leadgen\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/meta(?:\\/([^/]+?))\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/webhooks\\/meta\\/instagram\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/whatsapp\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/leadgen\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/webhook\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)|^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)|^\\/api\\/launches\\/participant-webhook\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/click-redirect\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/inbound-webhook\\/?(?=\\/|$)/i"],
   ["textParser", "/^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)/i"],
   ["urlencodedParser", "/^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)/i"],
@@ -72,6 +72,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["rejectFormBodies", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
+  ["bound dispatch", "/api/webhooks/whatsapp/meta/:orgId"],
   ["authUserMiddleware", "/^\\/?(?=\\/|$)/i"],
   ["router", "/^\\/?(?=\\/|$)/i"],
   ["requireApiAuth", "/^\\/?(?=\\/|$)/i"],
@@ -101,4 +102,21 @@ test("camadas de app._router.stack iguais às da montagem anterior", () => {
     .filter((l) => l.name !== "serveStatic" && l.route?.path !== "*")
     .map((l) => [l.name, l.route ? l.route.path : String(l.regexp)]);
   assert.deepEqual(stack, EXPECTED_STACK);
+});
+
+
+test("porta real respeita habilitação e rota antiga responde 404", async () => {
+  const { setPublicIngestForTests } = await import("./middlewares/auth.js");
+  setPublicIngestForTests("meta_webhooks");
+  process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP = "token-teste";
+  try {
+    await withServer(async url => {
+      delete process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED;
+      assert.equal((await fetch(url + "/api/webhooks/meta/whatsapp")).status, 404);
+      process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED = "1";
+      process.env.WHATSAPP_CLOUD_WEBHOOK_DISABLED = "1";
+      assert.equal((await fetch(url + "/api/webhooks/meta/whatsapp?hub.mode=subscribe&hub.verify_token=token-teste&hub.challenge=abc")).status, 200);
+      assert.equal((await fetch(url + "/api/webhooks/whatsapp/meta/org123", { method: "POST" })).status, 404);
+    });
+  } finally { delete process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED; delete process.env.WHATSAPP_CLOUD_WEBHOOK_DISABLED; setPublicIngestForTests(undefined); }
 });

@@ -19,6 +19,7 @@ export const FLAGS = {
   TRACKING_RETENTION_DISABLED: "Para a limpeza diária dos dados antigos de rastreamento.",
   TRAFFIC_DIGEST_DISABLED: "Para o resumo diário de tráfego enviado ao operador.",
   TRAFFIC_SYNC_DISABLED: "Para a sincronização periódica e ao vivo do Meta Ads.",
+  WHATSAPP_CLOUD_WEBHOOK_DISABLED: "Desliga o processamento do webhook oficial do WhatsApp.",
   WHATSAPP_EXECUTOR_DISABLED: "Para o executor que tira mensagens da fila de WhatsApp.",
   WHATSAPP_SENDS_DISABLED: "Segura todo envio de WhatsApp no portão (freio geral); a fila espera.",
 } as const;
@@ -37,6 +38,10 @@ export const OTHER_ENV: Record<string, string> = {
   LIVE_CACHE_MINUTES: "Ajuste fino do cache ao vivo do Meta Ads.",
   META_APP_SECRET_INSTAGRAM: "Segredo do app do Instagram da Meta para conferir o HMAC do webhook do Instagram; vazio (e sem o _PREV) recusa todo POST (401). Nome provisório (D92).",
   META_APP_SECRET_INSTAGRAM_PREV: "Segredo anterior do app do Instagram, aceito junto com o atual durante a troca; apagar até 24 h depois da troca. Nome provisório (D92).",
+  META_APP_SECRET_WHATSAPP: "Segredo do app do WhatsApp da Meta para conferir o HMAC do webhook; vazio (e sem o _PREV) recusa todo POST (401).",
+  META_APP_SECRET_WHATSAPP_PREV: "Segredo anterior do app do WhatsApp, aceito junto com o atual durante a troca; apagar até 24 h depois da troca.",
+  META_WEBHOOK_VERIFY_TOKEN_WHATSAPP: "Token da verificação (hub.verify_token) do webhook do WhatsApp; vazio recusa a verificação (403).",
+  WHATSAPP_CLOUD_WEBHOOK_ENABLED: "\"1\" habilita a porta oficial do WhatsApp; ausente mantém a porta fechada (404).",
   META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM: "Token da verificação (hub.verify_token) do webhook do Instagram; vazio recusa a verificação (403). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_LEADGEN: "Token da verificação (hub.verify_token) do webhook leadgen; vazio recusa a verificação (403). Nome provisório (D92).",

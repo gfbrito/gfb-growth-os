@@ -49,6 +49,7 @@ const S = {
 /** Valor de cada parâmetro de rota que o teste sabe montar. */
 const PARAMS: Record<string, string> = {
   clientId: S.cli,
+  orgId: S.org,
   id: S.cli,
   mes: "2026-12",
   pixel_key: S.pixelKey,

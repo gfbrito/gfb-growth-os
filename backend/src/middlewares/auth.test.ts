@@ -106,7 +106,7 @@ test("whatsapp_inbound é apelido de whatsapp_click e vai em deprecated", () => 
 });
 
 test("meta_webhooks: desligado dá 401, ligado abre GET e POST das rotas da Meta", () => {
-  const paths = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/org123"];
+  const paths = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen"];
   setPublicIngestForTests(undefined);
   for (const p of paths) {
     assert.equal(run("GET", p), 401, p);

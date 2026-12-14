@@ -132,7 +132,7 @@ test("webhooks da Meta: 150 KB assinado passa, rawBody guarda os bytes e o HMAC 
   const s = await startStack(true);
   try {
     const body = bodyOf(150 * 1024);
-    for (const path of ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/org123"]) {
+    for (const path of ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen"]) {
       const r = await post(s.url + path, body);
       assert.equal(r.status, 200, path);
       assert.deepEqual(r.json, { hasRaw: true, hmacOk: true, parsed: true }, path);
@@ -153,7 +153,6 @@ test("webhooks da Meta: corpo acima de 2 MB recebe 413; outras rotas seguem com 
   const s = await startStack(true);
   try {
     assert.equal((await post(s.url + "/api/webhooks/meta/instagram", bodyOf(2 * 1024 * 1024 + 1))).status, 413);
-    assert.equal((await post(s.url + "/api/webhooks/whatsapp/meta/org123", bodyOf(2 * 1024 * 1024 + 1))).status, 413);
     assert.equal((await post(s.url + "/api/webhooks/kiwify", bodyOf(150 * 1024))).status, 413);
     assert.equal((await post(s.url + "/api/admin/users", bodyOf(1024 * 1024 + 1))).status, 413);
   } finally {
@@ -182,7 +181,7 @@ test("app.ts registra o parser da Meta antes do de 100 KB e do genérico, com o 
 
 test("META_WEBHOOK_PATHS e limite de 2 MB", async () => {
   const { META_WEBHOOK_PATHS, META_WEBHOOK_BODY_LIMIT, PUBLIC_INGEST_BODY_PATHS } = await import("./bodyPolicy.js");
-  assert.deepEqual(META_WEBHOOK_PATHS, ["/api/webhooks/meta/instagram", "/api/webhooks/meta/leadgen", "/api/webhooks/whatsapp/meta/:orgId"]);
+  assert.deepEqual(META_WEBHOOK_PATHS, ["/api/webhooks/meta/instagram", "/api/webhooks/meta/whatsapp", "/api/webhooks/meta/leadgen"]);
   assert.equal(META_WEBHOOK_BODY_LIMIT, "2mb");
   // fora da lista de 100 KB, senão o limite dependeria só da ordem
   for (const p of META_WEBHOOK_PATHS) assert.ok(!PUBLIC_INGEST_BODY_PATHS.includes(p), p);

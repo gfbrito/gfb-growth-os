@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
+import { flag } from "./config/flags.js";
 import path from "node:path";
 import fs from "node:fs";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -119,6 +120,7 @@ export function buildApp(): express.Express {
     });
     next();
   });
+  app.all("/api/webhooks/whatsapp/meta/:orgId", (_req, res) => res.sendStatus(404));
   app.use(authUserMiddleware);
   // Link público do relatório (/api/public/reports/:token): sem login, mas depois do authUserMiddleware
   // para a visita da equipe logada não contar como visualização (report.public.ts).

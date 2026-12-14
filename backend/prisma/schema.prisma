@@ -2059,6 +2059,7 @@ model ChannelAccount {
   contacts     ChannelContact[]
   flows        AutomationFlow[]
   runs         AutomationRun[]
+  whatsappCloudAccount WhatsAppCloudAccount?
   whatsappInstance WhatsAppInstance?
   outboxRows       WhatsAppOutbox[]
 
@@ -2067,6 +2068,18 @@ model ChannelAccount {
   @@index([clientId])
   @@index([organizationId])
   @@map("channel_accounts")
+}
+
+/// Cadastro oficial 1:1 com a conta de canal; não armazena credenciais.
+model WhatsAppCloudAccount {
+  id               String @id @default(cuid())
+  channelAccountId String @unique @map("channel_account_id")
+  wabaId           String? @map("waba_id")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+
+  @@map("whatsapp_cloud_accounts")
 }
 
 /// POST recebido do provedor, como veio. Sem client_id: um POST pode ter contas de vários clientes.

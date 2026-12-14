@@ -254,11 +254,9 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   { method: "POST", pattern: /^\/api\/launches\/participant-webhook$/i, group: "launch_webhooks" },
   // WhatsApp: clique rastreado do site. /api/whatsapp/inbound-webhook fica fechada até a Fase 1 (autenticação própria).
   { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_click" },
-  // Webhooks da Meta: GET é a verificação do hub.challenge, POST são os eventos. Rotas ainda não existem.
-  { method: "GET", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen)$/i, group: "meta_webhooks" },
-  { method: "POST", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen)$/i, group: "meta_webhooks" },
-  { method: "GET", pattern: /^\/api\/webhooks\/whatsapp\/meta\/[^/]+$/i, group: "meta_webhooks" },
-  { method: "POST", pattern: /^\/api\/webhooks\/whatsapp\/meta\/[^/]+$/i, group: "meta_webhooks" },
+  // Webhooks da Meta: GET é a verificação do hub.challenge, POST são os eventos.
+  { method: "GET", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },
+  { method: "POST", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },
 ];
 
 function matchPublicRoute(method: string, path: string) {

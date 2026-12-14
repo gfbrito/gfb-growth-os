@@ -88,6 +88,7 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 | `TRAFFIC_DIGEST_DISABLED` | não | para o resumo diário de tráfego enviado ao operador |
 | `TRAFFIC_SYNC_DISABLED` | não | para a sincronização periódica e ao vivo do Meta Ads |
 | `WHATSAPP_EXECUTOR_DISABLED` | não | para o executor que tira mensagens da fila de WhatsApp |
+| `WHATSAPP_CLOUD_WEBHOOK_DISABLED` | não | interrompe o processamento do webhook oficial, mantendo a entrada |
 | `WHATSAPP_SENDS_DISABLED` | não | segura todo envio de WhatsApp no portão (freio geral) |
 
 Outras variáveis lidas direto do ambiente:
@@ -105,6 +106,10 @@ Outras variáveis lidas direto do ambiente:
 | `MEDIA_CLIENT_QUOTA_MB` | não | cota de mídia por cliente, em MB (padrão 10240) |
 | `MEDIA_MAX_UPLOAD_MB` | não | tamanho máximo de um arquivo de mídia, em MB (padrão 500, teto 4096) |
 | `MEDIA_TRANSCRIBE_PROVIDER` | não | provedor da transcrição de áudio e vídeo; sem ele não há transcrição |
+| `META_APP_SECRET_WHATSAPP` | não | segredo de assinatura do webhook oficial do WhatsApp |
+| `META_APP_SECRET_WHATSAPP_PREV` | não | segredo anterior durante a troca |
+| `META_WEBHOOK_VERIFY_TOKEN_WHATSAPP` | não | token de verificação do webhook oficial |
+| `WHATSAPP_CLOUD_WEBHOOK_ENABLED` | não | habilita a porta oficial do WhatsApp |
 | `META_APP_SECRET_INSTAGRAM` | não | segredo do app do Instagram da Meta para conferir o HMAC do webhook do Instagram |
 | `META_APP_SECRET_INSTAGRAM_PREV` | não | segredo anterior do app do Instagram, aceito junto com o atual durante a troca |
 | `META_APP_SECRET_LEADGEN` | não | segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen |

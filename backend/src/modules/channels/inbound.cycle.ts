@@ -6,6 +6,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
+import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 
@@ -126,10 +127,12 @@ function logFinalFailure(it: { id: bigint | string; channel: string; kind: strin
 /** Item preso há mais de 24 h, ou aluguel vencido na última tentativa, vira falhou. */
 async function expireStuck(db: Db, channels: string[], now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - MAX_AGE_MS);
+  const cloudDisabled = flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED");
   const rows = await db.$queryRaw<Array<{ id: bigint; channel: string; kind: string; optout_candidate: boolean }>>`
     UPDATE inbound_items SET state = 'falhou', locked_until = NULL, updated_at = ${now},
       last_error = CASE WHEN created_at < ${cutoff} THEN 'passou de 24 h' ELSE 'aluguel venceu na última tentativa' END
     WHERE channel = ANY(${channels})
+      AND NOT (${cloudDisabled} AND channel = 'whatsapp' AND coalesce(meta_app_key, '') = 'whatsapp_cloud')
       AND (state = 'recebido' OR (state = 'processando' AND locked_until <= ${now}))
       AND (created_at < ${cutoff} OR (state = 'processando' AND attempts >= ${MAX_ATTEMPTS}))
     RETURNING id, channel, kind, optout_candidate`;
@@ -144,6 +147,7 @@ const ELIGIBLE = (now: Date) => Prisma.sql`
 
 /** Transação curta, só banco: escolhe, trava a linha e o contato, marca processando. */
 async function claim(db: Db, channels: string[], now: Date, perAccount: number, batch: number) {
+  const cloudDisabled = flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED");
   return db.$transaction(async (tx) => {
     // Ordem por contato: (canal, conta externa, remetente), nunca channel_account_id (3.04).
     const pool = await tx.$queryRaw<Array<ItemRow & { rn: bigint }>>`
@@ -154,6 +158,7 @@ async function claim(db: Db, channels: string[], now: Date, perAccount: number, 
             ORDER BY i.optout_candidate DESC, coalesce(i.provider_at, i.created_at), i.id) AS rn
         FROM inbound_items i
         WHERE i.channel = ANY(${channels}) AND ${ELIGIBLE(now)}
+          AND NOT (${cloudDisabled} AND i.channel = 'whatsapp' AND coalesce(i.meta_app_key, '') = 'whatsapp_cloud')
           AND (i.optout_candidate OR NOT EXISTS (
             SELECT 1 FROM inbound_items o
             WHERE o.channel = i.channel AND o.external_account_id = i.external_account_id
