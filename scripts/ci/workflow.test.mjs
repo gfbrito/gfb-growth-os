@@ -41,10 +41,11 @@ test('job backend-db: Postgres 16, migrate deploy antes do test:db', () => {
   assert.doesNotMatch(job('backend'), /test:db/, 'o job backend não roda test:db');
 });
 
-test('job frontend roda npm test sem travar e o build continua obrigatório', () => {
+test('job frontend: build e npm test obrigatórios, lint ainda sem travar', () => {
   const f = job('frontend');
   assert.match(f, /- run: npm run build\n/, 'falta npm run build no job frontend');
-  assert.match(f, /- run: npm test\n\s+continue-on-error: true/, 'falta o passo npm test com continue-on-error no job frontend');
+  assert.match(f, /- run: npm test\n/, 'falta o passo npm test no job frontend');
+  assert.doesNotMatch(f, /- run: npm test\n\s+continue-on-error/, 'npm test do frontend é obrigatório desde 14/12 (CI-front)');
   assert.match(f, /- run: npm run lint\n\s+continue-on-error: true/, 'falta o passo npm run lint com continue-on-error no job frontend');
 });
 
