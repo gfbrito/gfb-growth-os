@@ -1634,6 +1634,12 @@ model AdsLead {
   notifyError    String?   @map("notify_error")
   /// Estado por destino: {"whatsapp": {"status": "SENT", "em": "<ISO>"}, "email": {...}}. null = ainda sem estado por destino.
   notifyChannels Json?     @map("notify_channels")
+  /// webhook | busca (CHECK NOT VALID). Gravado pela tarefa seguinte à V2a-b; null = antes disso.
+  receivedVia       String?   @map("received_via")
+  /// Hora do POST do webhook leadgen. Gravado pela tarefa seguinte à V2a-b.
+  webhookReceivedAt DateTime? @map("webhook_received_at") @db.Timestamptz(3)
+  /// Grupo do sorteio do aviso: A | B (CHECK NOT VALID). Gravado pela tarefa seguinte (leadNotify.ts).
+  kickArm           String?   @map("kick_arm")
 
   // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
   /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO
