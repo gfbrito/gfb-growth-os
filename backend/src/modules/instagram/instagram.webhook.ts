@@ -7,7 +7,9 @@
  *
  * Desligada por padrão: sem `meta_webhooks` em PUBLIC_INGEST_ENABLED o portão dá 401, e sem
  * META_APP_SECRET_INSTAGRAM (nem o _PREV) o guard dá 401. Nomes provisórios (D92).
- * Log: só contagens. Nunca corpo, texto, id de remetente, token ou segredo.
+ * SAIR (IG.4a-c): item novo com optout_candidate grava a supressão pending_review e cancela as
+ * execuções abertas do contato, na mesma transação. Sem confirmação para a pessoa (D27, L657).
+ * Log: só ids e contagens. Nunca corpo, texto, id de remetente, hash, token ou segredo.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
@@ -18,6 +20,8 @@ import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { metaSignatureGuard } from "../webhooks/metaSignature.js";
 import { dedupeKey } from "../channels/dedupeKey.js";
 import { pediuSaida } from "../automations/match.js";
+import { cancelOpenFor } from "../automations/cancel.js";
+import { recordSuppression } from "../channels/suppressions.js";
 
 export const INSTAGRAM_PATH = "/api/webhooks/meta/instagram";
 /** App da Meta desta rota. Provisório (D92). */
@@ -54,6 +58,18 @@ export interface InboundItemRow {
   providerAt: Date | null;
 }
 
+export interface Descadastro {
+  itemId: string;
+  supressaoNova: boolean;
+  execucoes: number;
+  passos: number;
+}
+
+export interface SaveResult {
+  novos: number;
+  descadastros?: Descadastro[];
+}
+
 type Parsed = Omit<InboundItemRow, "channelAccountId" | "clientId" | "organizationId" | "scope" | "state">;
 
 export interface InstagramDeps {
@@ -61,8 +77,8 @@ export interface InstagramDeps {
   getVerifyToken: () => string | null | undefined;
   /** Contas ativas do Instagram com external_id na lista. */
   findAccounts: (externalIds: string[]) => Promise<ChannelAccountRow[]>;
-  /** Evento e itens numa transação; devolve quantos itens eram novos. */
-  save: (ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }) => Promise<{ novos: number }>;
+  /** Evento, itens e descadastros numa transação; devolve quantos itens eram novos. */
+  save: (ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }) => Promise<SaveResult>;
   log: Pick<typeof logger, "info" | "warn" | "error">;
 }
 
@@ -203,6 +219,7 @@ export function createInstagramRouter(deps: InstagramDeps): Router {
 
     try {
       let novos = 0;
+      let descadastros: Descadastro[] = [];
       if (parsed.length) {
         const ids = [...new Set(parsed.map((i) => i.externalAccountId))];
         const byExt = new Map((await deps.findAccounts(ids)).map((a) => [a.external_id, a]));
@@ -211,7 +228,15 @@ export function createInstagramRouter(deps: InstagramDeps): Router {
           if (!it.channelAccountId) conta.sem_dono++;
           else if (it.state === "ignorado") conta.ignorados++;
         }
-        ({ novos } = await deps.save({ body: req.body, bodyBytes: rawLength(req), items }));
+        const r = await deps.save({ body: req.body, bodyBytes: rawLength(req), items });
+        novos = r.novos;
+        descadastros = r.descadastros ?? [];
+      }
+      for (const d of descadastros) {
+        deps.log.info(
+          { tipo: "instagram_descadastro", item_id: d.itemId, supressao_nova: d.supressaoNova, execucoes_canceladas: d.execucoes, passos_cancelados: d.passos },
+          "Entrada: descadastro gravado"
+        );
       }
       deps.log.info({ tipo: "instagram_webhook", ...conta, novos, repetidos: parsed.length - novos, ms: Date.now() - t0 }, "Webhook do Instagram gravado");
     } catch (err) {
@@ -253,28 +278,68 @@ export function cleanForPg(v: unknown): unknown {
 
 const jsonForPg = (body: unknown) => JSON.stringify(cleanForPg(body));
 
+type NovoItem = {
+  id: bigint;
+  channel_account_id: string | null;
+  sender_external_id: string | null;
+  client_id: string | null;
+  organization_id: string | null;
+  scope: string;
+  kind: string;
+  state: string;
+  optout_candidate: boolean;
+};
+
+/** SAIR vale em item recebido de conta conhecida (CLIENT ou MASTER); ignorado não grava. */
+function pedeDescadastro(it: NovoItem): boolean {
+  return it.optout_candidate && it.state === "recebido" && (it.scope === "CLIENT" || it.scope === "MASTER") &&
+    Boolean(it.channel_account_id && it.sender_external_id && it.organization_id);
+}
+
+/** Supressão e cancelamento dentro da transação do item; erro desfaz tudo e a Meta reenvia (L467). */
+async function descadastrar(tx: Prisma.TransactionClient, it: NovoItem, agora: Date): Promise<Descadastro> {
+  const { criada } = await recordSuppression(tx, {
+    channel: "instagram",
+    scope: it.scope === "MASTER" ? "organization" : "client",
+    clientId: it.scope === "MASTER" ? null : it.client_id,
+    organizationId: it.organization_id!,
+    contactKey: it.sender_external_id!,
+    origin: it.kind === "postback" ? "botao" : "mensagem",
+    sourceItemId: it.id,
+  });
+  const c = await cancelOpenFor(tx, { tipo: "contato", channelAccountId: it.channel_account_id!, externalId: it.sender_external_id! }, "descadastro", agora);
+  return { itemId: String(it.id), supressaoNova: criada, execucoes: c.execucoes, passos: c.passos };
+}
+
 /** Evento sem item novo é apagado na mesma transação (L898 rodada 3 (4)). */
-async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }): Promise<{ novos: number }> {
+async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }): Promise<SaveResult> {
   return prisma.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<Array<{ id: bigint }>>`
       INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes)
       VALUES ('instagram', ${META_APP_KEY_INSTAGRAM}, ${jsonForPg(ev.body)}::jsonb, ${ev.bodyBytes})
       RETURNING id`;
+    const agora = new Date();
     let novos = 0;
+    const descadastros: Descadastro[] = [];
     for (let i = 0; i < ev.items.length; i += INSERT_CHUNK) {
       const values = ev.items.slice(i, i + INSERT_CHUNK).map(
         (it) => Prisma.sql`(${row.id}, 'instagram', ${it.channelAccountId}, ${it.externalAccountId}, ${it.senderExternalId},
           ${it.clientId}, ${it.organizationId}, ${it.scope}, ${it.kind}, ${it.dedupeKey}, ${it.state},
           ${it.optoutCandidate}, ${META_APP_KEY_INSTAGRAM}, ${it.providerAt})`
       );
-      novos += await tx.$executeRaw`
+      const inseridos = await tx.$queryRaw<NovoItem[]>`
         INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id,
           client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, meta_app_key, provider_at)
         VALUES ${Prisma.join(values)}
-        ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
+        ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING
+        RETURNING id, channel_account_id, sender_external_id, client_id, organization_id, scope, kind, state, optout_candidate`;
+      novos += inseridos.length;
+      for (const it of inseridos) {
+        if (pedeDescadastro(it)) descadastros.push(await descadastrar(tx, it, agora));
+      }
     }
     if (novos === 0) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${row.id}`;
-    return { novos };
+    return { novos, descadastros };
   });
 }
 

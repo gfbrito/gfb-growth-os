@@ -44,10 +44,11 @@ interface Opts {
   verifyToken?: string;
   accounts?: any[];
   saveThrows?: boolean;
+  descadastros?: any[];
 }
 
 function fakeDeps(o: Opts = {}) {
-  const calls = { find: [] as string[][], saves: [] as any[], logs: [] as any[] };
+  const calls = { find: [] as string[][], saves: [] as any[], logs: [] as any[], msgs: [] as string[] };
   const deps = {
     getSecrets: () => o.secrets ?? [SECRET, PREV],
     getVerifyToken: () => o.verifyToken,
@@ -58,10 +59,10 @@ function fakeDeps(o: Opts = {}) {
     save: async (ev: any) => {
       calls.saves.push(ev);
       if (o.saveThrows) throw new Error("conexão caiu");
-      return { novos: ev.items.length };
+      return { novos: ev.items.length, descadastros: o.descadastros };
     },
     log: {
-      info: (x: any) => void calls.logs.push(x),
+      info: (x: any, m: string) => void (calls.logs.push(x), calls.msgs.push(m)),
       warn: (x: any) => void calls.logs.push(x),
       error: (x: any) => void calls.logs.push(x),
     },
@@ -304,4 +305,18 @@ test("cleanForPg: tira \\u0000 e troca surrogate solto em chave e valor, em arra
   const p = cleanForPg(JSON.parse('{"__proto__":{"x\\u0000":1}}')) as Record<string, unknown>;
   assert.equal(Object.getPrototypeOf(p), Object.prototype);
   assert.deepEqual(Object.getOwnPropertyDescriptor(p, "__proto__")?.value, { x: 1 });
+});
+
+test("descadastro gravado: um log por item, só id e contagens, sem IGSID nem hash", async () => {
+  const hash = "a".repeat(64);
+  const descadastros = [{ itemId: "42", supressaoNova: true, execucoes: 1, passos: 2 }];
+  await withApp({ descadastros }, async (base, calls) => {
+    const b = corpo([{ id: CONTA_A, time: TS, messaging: [dm("m1", "SAIR")] }]);
+    assert.equal((await post(base, b, sign(b))).status, 200);
+    const logs = calls.logs.filter((l) => l.tipo === "instagram_descadastro");
+    assert.ok(calls.msgs.includes("Entrada: descadastro gravado"));
+    assert.deepEqual(logs, [{ tipo: "instagram_descadastro", item_id: "42", supressao_nova: true, execucoes_canceladas: 1, passos_cancelados: 2 }]);
+    const flat = JSON.stringify(calls.logs);
+    assert.ok(!flat.includes("900001") && !flat.includes(hash) && !flat.includes("SAIR"));
+  });
 });
