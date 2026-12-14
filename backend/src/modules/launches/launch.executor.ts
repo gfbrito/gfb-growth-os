@@ -10,10 +10,12 @@
  *   intervalo mínimo do chip; resultado por grupo em `results`.
  * Pausa do cliente / WHATSAPP_SENDS_DISABLED seguram tudo (sem gastar); depois de MAX_HOLD_MS, NOT_SENT.
  * Com SEND_SWITCHES_ENABLED=1, sendAllowed (chaves sem deploy) também segura.
+ * Com SHUTDOWN_WAIT_TICKS=1, depois do sinal nenhum laço pega item novo; o já reservado termina.
  */
 import { Prisma } from "@prisma/client";
 import { prisma, genId, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { stopClaiming } from "../../utils/shutdown.js";
 import { refreshLaunchCounters } from "../../services/launchRouterService.js";
 import { EVOGO_NO_MEDIA, GatewayUnsupportedError, type GroupChange, type WhatsAppGateway } from "../whatsapp/gateway.js";
 import { parseLaunchMessageBody } from "./launch.media.js";
@@ -104,7 +106,11 @@ async function expandDueMessages(ctx: TickContext, now: Date, check: SwitchCheck
     orderBy: { createdAt: "asc" },
     take: MSG_BATCH,
   });
-  for (const m of due) {
+  for (const [i, m] of due.entries()) {
+    if (stopClaiming()) {
+      logger.info({ restantes: due.length - i }, "Desligando: lançamentos pararam de pegar mensagem nova");
+      break;
+    }
     const launch = await prisma.launch.findUnique({ where: { id: m.launchId }, select: { clientId: true, instanceKey: true } });
     const dueAt = dueTime(m.scheduledAt, m.createdAt);
     const expired = now.getTime() > dueAt + MAX_HOLD_MS;
@@ -243,7 +249,11 @@ async function processGroupQueue(ctx: TickContext, now: Date, check: SwitchCheck
     orderBy: { createdAt: "asc" },
     take: QUEUE_BATCH,
   });
-  for (const it of items) {
+  for (const [i, it] of items.entries()) {
+    if (stopClaiming()) {
+      logger.info({ restantes: items.length - i }, "Desligando: lançamentos pararam de pegar grupo novo");
+      break;
+    }
     const later = (why: string, ms = QUEUE_RECHECK_MS) =>
       prisma.launchQueueItem.updateMany({
         where: { id: it.id, status: it.status, attempts: it.attempts },
@@ -325,7 +335,11 @@ async function processActions(ctx: TickContext, now: Date, check: SwitchCheck): 
     orderBy: { scheduledAt: "asc" },
     take: ACTION_BATCH,
   });
-  for (const a of due) {
+  for (const [i, a] of due.entries()) {
+    if (stopClaiming()) {
+      logger.info({ restantes: due.length - i }, "Desligando: lançamentos pararam de pegar ação nova");
+      break;
+    }
     const stop = (reason: string) =>
       prisma.launchScheduledGroupAction.updateMany({ where: { id: a.id, status: "SCHEDULED" }, data: { status: "NOT_SENT", statusReason: reason } });
     const launch = await prisma.launch.findUnique({ where: { id: a.launchId }, select: { clientId: true, instanceKey: true } });
@@ -384,10 +398,11 @@ async function processActions(ctx: TickContext, now: Date, check: SwitchCheck): 
   }
 }
 
-/** Um ciclo do lado de lançamentos. Erro numa parte não impede as outras. */
+/** Um ciclo do lado de lançamentos. Erro numa parte não impede as outras; desligando, a parte seguinte não começa. */
 export async function runLaunchExecutorOnce(now = new Date(), check: SwitchCheck = defaultCheck): Promise<void> {
   const ctx = new TickContext();
   for (const [name, fn] of [["mensagens", expandDueMessages], ["grupos", processGroupQueue], ["ações", processActions]] as const) {
+    if (stopClaiming()) break;
     try {
       await fn(ctx, now, check);
     } catch (err) {
