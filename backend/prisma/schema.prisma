@@ -80,6 +80,7 @@ model Organization {
   clients  Client[]
   services ServiceCatalog[]
   reportTemplates ReportTemplate[]
+  channelAccounts ChannelAccount[]
 
   @@map("organizations")
 }
@@ -259,6 +260,8 @@ model Client {
   orders       Order[]
   reportConfig ClientReportConfig?
   reportLinks  ClientReportLink[]
+  channelAccounts ChannelAccount[]
+  inboundItems    InboundItem[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -1981,4 +1984,98 @@ model MigrationConflict {
 
   @@index([migracao, tabela])
   @@map("migration_conflicts")
+}
+
+/// Conta de canal (Instagram, depois WhatsApp) e seu dono. Troca de dono = marcar released e criar outra linha.
+/// Gatilho recusa UPDATE de client_id; único parcial por conta ativa e CHECKs em docs/SQL_MANUAL.md.
+/// Nada grava até a IG.2r; o preenchimento a partir de clients é tarefa própria, com conferência de conflitos.
+model ChannelAccount {
+  id             String    @id @default(cuid())
+  /// instagram | whatsapp
+  channel        String
+  /// no Instagram, o entry.id do webhook
+  externalId     String    @map("external_id")
+  /// nulo só com scope MASTER
+  clientId       String?   @map("client_id")
+  organizationId String    @map("organization_id")
+  /// CLIENT | AGENCY_SHARED | MASTER
+  scope          String
+  /// active | released
+  status         String    @default("active")
+  activeSince    DateTime  @default(now()) @map("active_since") @db.Timestamptz(3)
+  releasedAt     DateTime? @map("released_at") @db.Timestamptz(3)
+  metaAppKey     String    @map("meta_app_key")
+  loginType      String    @map("login_type")
+  pageId         String?   @map("page_id")
+  subscribedAt   DateTime? @map("subscribed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client       Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  items        InboundItem[]
+
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("channel_accounts")
+}
+
+/// POST recebido do provedor, como veio. Sem client_id: um POST pode ter contas de vários clientes.
+/// Grava a IG.2r; D90: body é apagado depois de processado (no máximo 7 dias) e fica body_purged_at.
+model InboundEvent {
+  id           BigInt    @id @default(autoincrement())
+  /// instagram | whatsapp
+  channel      String
+  metaAppKey   String?   @map("meta_app_key")
+  receivedAt   DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  body         Json?
+  bodyBytes    Int?      @map("body_bytes")
+  bodyPurgedAt DateTime? @map("body_purged_at") @db.Timestamptz(3)
+
+  items InboundItem[]
+
+  @@map("inbound_events")
+}
+
+/// Um item por (conta, evento) do POST: fila de entrada da IG.2q. Gatilho recusa UPDATE de client_id e
+/// channel_account_id; sem cliente só como MASTER ou ignorado. CHECKs e índice da fila em docs/SQL_MANUAL.md.
+model InboundItem {
+  id                BigInt    @id @default(autoincrement())
+  /// nulo quando a limpeza apaga o evento
+  eventId           BigInt?   @map("event_id")
+  /// instagram | whatsapp
+  channel           String
+  /// só informativo; a conta vem de external_account_id
+  channelAccountId  String?   @map("channel_account_id")
+  externalAccountId String    @map("external_account_id")
+  senderExternalId  String?   @map("sender_external_id")
+  clientId          String?   @map("client_id")
+  organizationId    String?   @map("organization_id")
+  /// CLIENT | MASTER | UNKNOWN
+  scope             String
+  kind              String
+  dedupeKey         String    @map("dedupe_key")
+  /// recebido | processando | feito | falhou | ignorado
+  state             String    @default("recebido")
+  /// webhook | poll
+  via               String    @default("webhook")
+  optoutCandidate   Boolean   @default(false) @map("optout_candidate")
+  metaAppKey        String?   @map("meta_app_key")
+  providerAt        DateTime? @map("provider_at") @db.Timestamptz(3)
+  attempts          Int       @default(0)
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastError         String?   @map("last_error")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event          InboundEvent?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  client         Client?         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@unique([channel, externalAccountId, dedupeKey], map: "inbound_items_dedupe_uniq")
+  @@index([channel, externalAccountId, senderExternalId, providerAt], map: "inbound_items_ordem_contato_idx")
+  @@index([eventId])
+  @@index([channelAccountId])
+  @@index([clientId])
+  @@map("inbound_items")
 }

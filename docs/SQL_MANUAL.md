@@ -33,6 +33,22 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
+| channel_accounts | channel_accounts_active_uniq | índice único parcial | uma conta ativa por `(channel, external_id)`; troca de dono = linha nova | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_scope_chk | CHECK | `scope` só CLIENT, AGENCY_SHARED ou MASTER | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_cliente_chk | CHECK | sem `client_id` só com `scope` MASTER | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_status_chk | CHECK | `status` só active ou released | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_released_chk | CHECK | `released_at` preenchido se e só se `status` = released | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_events | inbound_events_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_scope_chk | CHECK | `scope` só CLIENT, MASTER ou UNKNOWN | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_state_chk | CHECK | `state` só recebido, processando, feito, falhou ou ignorado | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_via_chk | CHECK | `via` só webhook ou poll | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_cliente_chk | CHECK | `scope` CLIENT exige `client_id` | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_sem_dono_chk | CHECK | sem `client_id` só como MASTER com `organization_id` ou `state` ignorado | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_fila_idx | índice parcial | fila: `(state, locked_until)` só de recebido e processando | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| inbound_items | inbound_items_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` e `channel_account_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |
 
 ## Varredura
 
