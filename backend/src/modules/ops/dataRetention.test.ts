@@ -101,6 +101,14 @@ test("com a chave ligada: para no teto de lotes por ciclo", async () => {
   assert.equal(s.webhookDeliveriesDeleted, B * dr.MAX_BATCHES);
 });
 
+test("batchSize e maxBatches mudam o lote e o teto sem mexer no padrão", async () => {
+  const f = fakeDb({ webhookOld: 500, deleteReturns: [100, 100, 100, 100] });
+  const s = await dr.runRetentionOnce({ db: f.db, now: NOW, deleteEnabled: true, batchSize: 100, maxBatches: 3 });
+  assert.equal(f.sql.length, 3);
+  assert.equal(s.webhookDeliveriesDeleted, 300);
+  assert.equal(s.webhookBatches, 3);
+});
+
 test("com a chave ligada e nada velho: nenhum DELETE", async () => {
   const f = fakeDb({ webhookOld: 0, outboxOld: 40 });
   await dr.runRetentionOnce({ db: f.db, now: NOW, deleteEnabled: true });

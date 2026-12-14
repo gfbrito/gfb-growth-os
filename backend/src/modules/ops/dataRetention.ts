@@ -52,6 +52,9 @@ export interface RetentionDeps {
   now?: Date;
   /** Padrão: DATA_RETENTION_DELETE === "1". */
   deleteEnabled?: boolean;
+  /** Só para o ensaio com banco provar o teto sem milhares de linhas. Padrão: DELETE_BATCH e MAX_BATCHES. */
+  batchSize?: number;
+  maxBatches?: number;
 }
 
 export interface RetentionStats {
@@ -65,6 +68,8 @@ export interface RetentionStats {
 export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<RetentionStats> {
   const db = deps.db ?? (prisma as unknown as RetentionDb);
   const deleteEnabled = deps.deleteEnabled ?? process.env.DATA_RETENTION_DELETE === "1";
+  const batchSize = deps.batchSize ?? DELETE_BATCH;
+  const maxBatches = deps.maxBatches ?? MAX_BATCHES;
   const plan = planRetention(deps.now ?? new Date());
 
   const webhookDeliveriesOld = await db.launchWebhookDelivery.count({
@@ -78,11 +83,11 @@ export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<Retent
   let webhookBatches = 0;
   if (deleteEnabled && webhookDeliveriesOld > 0) {
     const before = plan.webhookDeliveriesBefore;
-    while (webhookBatches < MAX_BATCHES) {
-      const n = await db.$executeRaw`DELETE FROM "launch_webhook_deliveries" WHERE "id" IN (SELECT "id" FROM "launch_webhook_deliveries" WHERE "occurred_at" < ${before} LIMIT ${DELETE_BATCH})`;
+    while (webhookBatches < maxBatches) {
+      const n = await db.$executeRaw`DELETE FROM "launch_webhook_deliveries" WHERE "id" IN (SELECT "id" FROM "launch_webhook_deliveries" WHERE "occurred_at" < ${before} LIMIT ${batchSize})`;
       webhookBatches++;
       webhookDeliveriesDeleted += n;
-      if (n < DELETE_BATCH) break;
+      if (n < batchSize) break;
     }
   }
   return { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld };
