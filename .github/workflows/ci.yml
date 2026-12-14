@@ -118,9 +118,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-      # Viram obrigatórios depois de verdes em main.
       - run: npm test
-        continue-on-error: true
+      # Vira obrigatório depois de verde em main.
       - run: npm run lint
         continue-on-error: true
 

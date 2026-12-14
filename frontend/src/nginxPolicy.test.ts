@@ -37,6 +37,8 @@ const KNOWN = new Map([
   ['~* \\.(png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$', { kind: 'panel', need: STATIC }],
   // Proxy para o backend: os cabeçalhos vêm do helmet, e não podem servir arquivo do painel.
   ['^~ /api/', { kind: 'proxy' }],
+  // SSE da caixa de entrada (3.2b): proxy sem buffer.
+  ['= /api/inbox/events', { kind: 'proxy' }],
   ['^~ /l/', { kind: 'proxy' }],
   ['^~ /s/', { kind: 'proxy' }],
   ['= /health', { kind: 'proxy' }],
