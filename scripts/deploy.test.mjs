@@ -57,8 +57,28 @@ esac
 
 const FAKE_CURL = `#!/bin/bash
 # curl falso: /health responde 200; chamada tRPC responde JSON vazio.
+# /health/ready devolve o buildSha do pacote do backend (ou FAKE_READY_SHA); com
+# FAKE_READY_TOKEN, cabeçalho -H @arquivo diferente ou sem modo 600 vira 401.
+# BUILD_SHA.txt devolve o sha do pacote do frontend (ou FAKE_LIVE_FRONT_SHA).
 echo "curl $*" >> "$FAKE_LOG"
 case "$*" in
+  *health/ready*)
+    hdr="" prev=""
+    for a in "$@"; do [ "$prev" = -H ] && [ "\${a#@}" != "$a" ] && hdr="\${a#@}"; prev="$a"; done
+    code="\${FAKE_READY_CODE:-200}"
+    if [ -n "\${FAKE_READY_TOKEN:-}" ]; then
+      if [ -z "$hdr" ] || [ "$(stat -c %a "$hdr")" != 600 ] || [ "$(cat "$hdr")" != "X-Health-Token: $FAKE_READY_TOKEN" ]; then code=401; fi
+    fi
+    if [ "$code" = 401 ]; then
+      printf '{"error":"Token inválido"}'
+    else
+      sha="\${FAKE_READY_SHA:-$(tar -xzOf "$UPLOADS_DIR/growthos-backend.tar.gz" scripts/BUILD_SHA | tr -d '\\n')}"
+      printf '{"ok":true,"buildSha":"%s"}' "$sha"
+    fi
+    printf '\\n%s' "$code" ;;
+  *BUILD_SHA.txt*)
+    if [ -n "\${FAKE_LIVE_FRONT_SHA+x}" ]; then printf '%s' "$FAKE_LIVE_FRONT_SHA"
+    else tar -xzOf "$UPLOADS_DIR/growthos-frontend.tar.gz" public/BUILD_SHA.txt; fi ;;
   *http_code*) printf 200 ;;
   *) echo '{"result":{}}' ;;
 esac
@@ -108,6 +128,8 @@ function setup() {
   fs.writeFileSync(path.join(bin, "curl"), FAKE_CURL, { mode: 0o755 });
   const token = path.join(tmp, "token");
   fs.writeFileSync(token, "tok\n");
+  const healthToken = path.join(tmp, "health-token");
+  fs.writeFileSync(healthToken, "tok-padrao\n");
   const loadavg = path.join(tmp, "loadavg");
   fs.writeFileSync(loadavg, "1.00 2.00 3.00 1/100 1\n");
 
@@ -123,6 +145,10 @@ function setup() {
     HEAVY_LOCK: path.join(tmp, "heavy.lock"),
     HEALTH_URL: "http://fake/health",
     HEALTH_WAIT_S: "5",
+    HEALTH_TOKEN_FILE: healthToken,
+    FAKE_READY_TOKEN: "tok-padrao",
+    FRONT_HEALTH_URL: "http://fake-front/",
+    LIVE_SHA_WAIT_S: "1",
     FAKE_LOG: path.join(tmp, "fake.log"),
     ENSAIO_LOG_DIR: path.join(tmp, "ensaios"),
   };
@@ -532,6 +558,92 @@ test("deploy.sh migrate <ref>: aplica com node:22-alpine e grava MIGRATE; sem pa
   ok(r2);
   assert.match(r2.stderr, /nada a migrar/);
   assert.doesNotMatch(fakeLog(c), /^docker (run|exec)/m);
+});
+
+// ---- 0.23-a: sha no ar conferido pela rede ----
+
+const ZERO = "0".repeat(40);
+// Sem tag nova no minuto e sem linha DEPLOY além das n que já havia.
+const semDeploy = (c, stamp, n = 0) => {
+  assert.equal(git(c.repo, "tag", "-l", `prod/${stamp}*`), "");
+  assert.equal(c.log().filter((l) => l[3] === "DEPLOY").length, n);
+};
+
+test("backend: /health/ready com sha velho falha mostrando esperado e recebido; 401 também falha", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(["backend", c.B, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400", FAKE_READY_SHA: c.A });
+  refused(r, new RegExp(`growthos-backend: .*esperado ${c.B}.*recebido ${c.A}`));
+  assert.match(r.stderr, /O contêiner novo tem o sha certo/);
+  semDeploy(c, "20261218-1400");
+
+  const r2 = c.run(["backend", c.B, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1500", FAKE_READY_CODE: "401" });
+  refused(r2, /recebido sem buildSha \(HTTP 401\)/);
+  semDeploy(c, "20261218-1500");
+});
+
+test("backend: token vai por arquivo 600 apagado no fim, nunca na linha do curl nem no stderr", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const segredo = "segredo-de-teste-123";
+  fs.writeFileSync(c.env.HEALTH_TOKEN_FILE, `${segredo}\n`);
+  const r = c.run(["backend", c.B, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400", FAKE_READY_TOKEN: segredo });
+  ok(r);
+  const fake = fakeLog(c);
+  const ready = fake.split("\n").filter((l) => l.includes("http://fake/health/ready"));
+  assert.equal(ready.length, 1, fake);
+  assert.ok(!fake.includes(segredo), "token no log do curl");
+  assert.ok(!r.stderr.includes(segredo), "token no stderr");
+  const hdr = ready[0].match(/-H @(\S+)/)[1];
+  assert.equal(fs.existsSync(hdr), false, "arquivo do cabeçalho ficou no disco");
+  assert.match(r.stderr, new RegExp(`backend no ar responde com o sha ${s7(c.B)}`));
+  assert.doesNotMatch(c.log().at(-1)[9], /READY-NAO-CONFERIDO/);
+});
+
+test("backend sem arquivo de token (ausente ou vazio): segue e marca READY-NAO-CONFERIDO no log e na tag", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(["backend", c.B, "--autorizou", "dono"], {
+    DEPLOY_STAMP: "20261218-1400", HEALTH_TOKEN_FILE: path.join(c.tmp, "nao-existe"),
+  });
+  ok(r);
+  assert.match(r.stderr, /sem HEALTH_TOKEN_FILE: sha do backend no ar não conferido pela rede/);
+  assert.doesNotMatch(fakeLog(c), /health\/ready/);
+  let last = c.log().at(-1);
+  assert.equal(last[3], "DEPLOY");
+  assert.equal(last[9], "READY-NAO-CONFERIDO");
+  assert.match(git(c.repo, "tag", "-l", "--format=%(contents)", last[8]), /^Motivo: READY-NAO-CONFERIDO$/m);
+
+  // vazio conta como ausente; junta com o motivo que já houver
+  fs.writeFileSync(c.env.HEALTH_TOKEN_FILE, " \n");
+  ok(c.run(["backend", c.A, "--autorizou", "dono", "--tarefa", "REV.1", "--motivo", "erro no login"], { DEPLOY_STAMP: "20261218-1500" }));
+  last = c.log().at(-1);
+  assert.equal(last[9], "erro no login; READY-NAO-CONFERIDO");
+  assert.match(git(c.repo, "tag", "-l", "--format=%(contents)", last[8]), /^Motivo: erro no login; READY-NAO-CONFERIDO$/m);
+});
+
+test("frontend: espera pelo FRONT_HEALTH_URL e confere /BUILD_SHA.txt; sha errado ou HTML falha", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(["frontend", c.D, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400", FAKE_LIVE_FRONT_SHA: `  ${c.D}\r\n` });
+  ok(r);
+  const fake = fakeLog(c);
+  assert.match(fake, /^curl .*http_code.* http:\/\/fake-front\/$/m);
+  assert.doesNotMatch(fake, /http:\/\/fake\/health/);
+  assert.match(fake, /^curl .*http:\/\/fake-front\/BUILD_SHA\.txt\?t=\d+$/m);
+  assert.match(r.stderr, new RegExp(`frontend no ar responde com o sha ${s7(c.D)}`));
+  assert.doesNotMatch(c.log().at(-1)[9], /READY-NAO-CONFERIDO/);
+
+  refused(c.run(["frontend", c.D, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1500", FAKE_LIVE_FRONT_SHA: c.B }),
+    new RegExp(`growthos-frontend: .*esperado ${c.D}.*recebido ${c.B}`));
+  semDeploy(c, "20261218-1500", 1);
+  refused(c.run(["frontend", c.D, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1500", FAKE_LIVE_FRONT_SHA: "<!doctype html><html></html>\n" }),
+    /growthos-frontend: .*recebido '<!doctypehtml>/);
+  semDeploy(c, "20261218-1500", 1);
+});
+
+test("all com frontend no ar errado: erro avisa que o backend já está no ar", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const r = c.run(["all", c.B, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400", FAKE_LIVE_FRONT_SHA: ZERO });
+  refused(r, new RegExp(`growthos-frontend: .*recebido ${ZERO}.*backend ${s7(c.B)} já está no ar`));
+  assert.match(fakeLog(c), /health\/ready/);
+  semDeploy(c, "20261218-1400");
 });
 
 // Com banco: o docker falso repassa o psql para o Postgres de teste (pronto da L433).

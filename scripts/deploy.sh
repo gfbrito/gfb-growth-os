@@ -29,7 +29,10 @@
 #   3. git archive <sha>:<pasta> com o sha em scripts/BUILD_SHA (backend) ou
 #      public/BUILD_SHA.txt (frontend) → $UPLOADS_DIR/<serviço>.tar.gz;
 #   4. POST /api/upload-code/<projeto>/<serviço> (multipart; o Easypanel já dispara o deploy);
-#   5. espera contêiner novo e /health 200; confere o BUILD_SHA dentro do contêiner novo;
+#   5. espera contêiner novo e /health 200 (frontend: FRONT_HEALTH_URL 200); confere o
+#      BUILD_SHA dentro do contêiner novo; depois, pela rede, até LIVE_SHA_WAIT_S: backend
+#      pelo buildSha do HEALTH_READY_URL (token de HEALTH_TOKEN_FILE; sem arquivo segue e
+#      marca READY-NAO-CONFERIDO), frontend pelo FRONT_HEALTH_URL/BUILD_SHA.txt;
 #   6. tag anotada prod/AAAAMMDD-HHMM-<sha7> em UTC (volta: rollback/...; "-2", "-3"...
 #      se já houver tag no mesmo minuto), empurrada para $TAG_REMOTE;
 #   7. uma linha em $DEPLOYS_LOG. Com o log vazio, antes ele é refeito a partir das tags
@@ -50,6 +53,11 @@
 #   UPLOADS_DIR        default /etc/easypanel/projects/grupos/.uploads
 #   HEALTH_URL         default https://cliente.gfbdigital.com.br/health
 #   HEALTH_WAIT_S      default 600
+#   HEALTH_READY_URL   default ${HEALTH_URL%/}/ready
+#   HEALTH_TOKEN_FILE  default /root/.growthos-health-token (X-Health-Token; vai ao curl por
+#                      arquivo temporário 600, nunca na linha de comando)
+#   FRONT_HEALTH_URL   default https://cliente.gfbdigital.com.br/ (espera e BUILD_SHA.txt do frontend)
+#   LIVE_SHA_WAIT_S    default 120 (quanto espera o endereço público mostrar o sha novo)
 #   DB_SERVICE         default grupos_growthos-db   (prefixo do container do Postgres)
 #   DB_USER / DB_NAME  default growthos / growthos
 #   BACKUP_DIR         default /root/backups
@@ -110,6 +118,10 @@ EASYPANEL_TOKEN_FILE="${EASYPANEL_TOKEN_FILE:-/root/.easypanel-token}"
 UPLOADS_DIR="${UPLOADS_DIR:-/etc/easypanel/projects/${PROJECT}/.uploads}"
 HEALTH_URL="${HEALTH_URL:-https://cliente.gfbdigital.com.br/health}"
 HEALTH_WAIT_S="${HEALTH_WAIT_S:-600}"
+HEALTH_READY_URL="${HEALTH_READY_URL:-${HEALTH_URL%/}/ready}"
+HEALTH_TOKEN_FILE="${HEALTH_TOKEN_FILE:-/root/.growthos-health-token}"
+FRONT_HEALTH_URL="${FRONT_HEALTH_URL:-https://cliente.gfbdigital.com.br/}"
+LIVE_SHA_WAIT_S="${LIVE_SHA_WAIT_S:-120}"
 DB_SERVICE="${DB_SERVICE:-grupos_growthos-db}"
 DB_USER="${DB_USER:-growthos}"
 DB_NAME="${DB_NAME:-growthos}"
@@ -135,6 +147,7 @@ die() { printf '[deploy] ERRO: %s\n' "$*${FAIL_HINT:+ ${FAIL_HINT}}" >&2; exit 1
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{4}$ ]] || die "DEPLOY_STAMP inválido: ${STAMP} (esperado AAAAMMDD-HHMM)"
 [[ "$ENSAIO_MAX_H" =~ ^[1-9][0-9]*$ ]] || die "ENSAIO_MAX_H inválido: ${ENSAIO_MAX_H} (horas, inteiro)"
 [[ "$PRECHECK_TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || die "PRECHECK_TIMEOUT_S inválido: ${PRECHECK_TIMEOUT_S}"
+[[ "$LIVE_SHA_WAIT_S" =~ ^[0-9]+$ ]] || die "LIVE_SHA_WAIT_S inválido: ${LIVE_SHA_WAIT_S} (segundos, inteiro)"
 
 take_locks() {
   mkdir -p "$(dirname "$DEPLOY_LOCK")" "$(dirname "$HEAVY_LOCK")"
@@ -437,23 +450,100 @@ new_container_id() {
   return 1
 }
 
-# Espera container novo e /health 200; depois confere o BUILD_SHA dentro dele. $2 = caminho no container.
+# Espera container novo e $3 com 200; depois confere o BUILD_SHA dentro dele. $2 = caminho no container.
 wait_and_verify() {
-  local svc="$1" shapath="$2" deadline=$(( $(date +%s) + HEALTH_WAIT_S )) code="" cid="" got
-  log "aguardando container novo de ${svc} e ${HEALTH_URL} (até ${HEALTH_WAIT_S}s)"
+  local svc="$1" shapath="$2" url="$3" deadline=$(( $(date +%s) + HEALTH_WAIT_S )) code="" cid="" got
+  log "aguardando container novo de ${svc} e ${url} (até ${HEALTH_WAIT_S}s)"
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if cid="$(new_container_id "$svc")"; then
-      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$HEALTH_URL" || true)"
+      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
       [ "$code" = "200" ] && break
     fi
     cid=""
     sleep 10
   done
-  [ -n "$cid" ] || die "${svc}: sem container novo com /health 200 em ${HEALTH_WAIT_S}s (último código: ${code:-n/d}). Ver logs no Easypanel; dump em ${BACKUP_DIR}."
+  [ -n "$cid" ] || die "${svc}: sem container novo com ${url} 200 em ${HEALTH_WAIT_S}s (último código: ${code:-n/d}). Ver logs no Easypanel; dump em ${BACKUP_DIR}."
   got="$(docker exec "$cid" cat "$shapath" 2>/dev/null | tr -d '[:space:]' || true)"
   [ "$got" = "$SHA" ] \
     || die "${svc}: BUILD_SHA no container novo (${cid}) é '${got:-vazio}', esperado ${SHA}. Deploy não registrado; confira no Easypanel."
-  log "${svc} novo no ar, /health 200 e BUILD_SHA ${SHORT} conferido"
+  log "${svc} novo no ar, ${url} 200 e BUILD_SHA ${SHORT} conferido"
+}
+
+# Sha para comparar: sem espaço nem quebra de linha; só 40 hexa, senão vazio.
+clean_sha() {
+  local s="${1//[[:space:]]/}"
+  s="${s,,}"
+  [[ "$s" =~ ^[0-9a-f]{40}$ ]] && printf '%s' "$s"
+  return 0
+}
+# Texto do que veio, para a mensagem de erro: sha, ou o começo entre aspas.
+shown() {
+  local s="${1//[[:space:]]/}"
+  if [ -n "$(clean_sha "$s")" ]; then printf '%s' "$(clean_sha "$s")"
+  elif [ -n "$s" ]; then printf "'%s'" "${s:0:40}"
+  else printf 'sem resposta'
+  fi
+}
+# Segundos de espera até a próxima volta (até 5); falha quando o prazo acabou.
+live_pause() {
+  local rest=$(( $1 - $(date +%s) ))
+  [ "$rest" -gt 0 ] || return 1
+  sleep $(( rest < 5 ? rest : 5 ))
+}
+
+READY_HDR=""
+drop_ready_hdr() { [ -z "$READY_HDR" ] || rm -f "$READY_HDR"; READY_HDR=""; }
+
+# buildSha do /health/ready pela rede. Token só em arquivo 600 (curl -H @arquivo).
+verify_backend_live() {
+  local tok out code body raw got deadline url="${HEALTH_READY_URL%%\?*}"
+  tok=""
+  [ ! -r "$HEALTH_TOKEN_FILE" ] || tok="$(tr -d '[:space:]' < "$HEALTH_TOKEN_FILE")"
+  if [ -z "$tok" ]; then
+    log "sem HEALTH_TOKEN_FILE: sha do backend no ar não conferido pela rede"
+    NOTE="${NOTE:+${NOTE}; }READY-NAO-CONFERIDO"
+    return 0
+  fi
+  trap drop_ready_hdr EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  READY_HDR="$(mktemp "${TMPDIR:-/tmp}/growthos-ready.XXXXXX")" || die "não deu para criar o arquivo temporário do token"
+  chmod 600 "$READY_HDR"
+  printf 'X-Health-Token: %s\n' "$tok" > "$READY_HDR"
+  tok=""
+  deadline=$(( $(date +%s) + LIVE_SHA_WAIT_S ))
+  log "conferindo o sha do backend em ${url} (até ${LIVE_SHA_WAIT_S}s)"
+  while :; do
+    out="$(curl -s --max-time 10 -H "@${READY_HDR}" -w '\n%{http_code}' "$HEALTH_READY_URL" || true)"
+    code="${out##*$'\n'}"
+    body="${out%$'\n'*}"
+    raw="$(printf '%s' "$body" | sed -n 's/.*"buildSha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+    got="$(clean_sha "$raw")"
+    [ "$got" != "$SHA" ] || break
+    live_pause "$deadline" && continue
+    drop_ready_hdr
+    if [ -n "$raw" ]; then raw="$(shown "$raw")"
+    elif [ "${code:-000}" = 000 ]; then raw="sem resposta"
+    else raw="sem buildSha"; fi
+    die "growthos-backend: ${url} não mostrou o sha novo em ${LIVE_SHA_WAIT_S}s: esperado ${SHA}, recebido ${raw} (HTTP ${code:-000}). O contêiner novo tem o sha certo, mas o endereço público ainda responde com outro. Deploy não registrado (sem tag e sem linha no ${DEPLOYS_LOG}); confira no Easypanel."
+  done
+  drop_ready_hdr
+  log "backend no ar responde com o sha ${SHORT}"
+}
+
+# BUILD_SHA.txt da página pública, sem token; ?t= fura cache de proxy.
+verify_frontend_live() {
+  local base="${FRONT_HEALTH_URL%/}" out="" got deadline
+  deadline=$(( $(date +%s) + LIVE_SHA_WAIT_S ))
+  log "conferindo o sha do frontend em ${base}/BUILD_SHA.txt (até ${LIVE_SHA_WAIT_S}s)"
+  while :; do
+    out="$(curl -s --max-time 10 "${base}/BUILD_SHA.txt?t=$(date +%s)" || true)"
+    got="$(clean_sha "$out")"
+    [ "$got" != "$SHA" ] || break
+    live_pause "$deadline" && continue
+    die "growthos-frontend: ${base}/BUILD_SHA.txt não mostrou o sha novo em ${LIVE_SHA_WAIT_S}s: esperado ${SHA}, recebido $(shown "$out"). O contêiner novo tem o sha certo, mas o endereço público ainda serve outro. Deploy não registrado; confira no Easypanel."
+  done
+  log "frontend no ar responde com o sha ${SHORT}"
 }
 
 DUMP_NAME="n/a"
@@ -478,11 +568,13 @@ if [ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ]; then
   deploy_service frontend growthos-frontend public/BUILD_SHA.txt
 fi
 if [ "$TARGET" = "backend" ] || [ "$TARGET" = "all" ]; then
-  wait_and_verify growthos-backend "$BACKEND_SHA_PATH"
+  wait_and_verify growthos-backend "$BACKEND_SHA_PATH" "$HEALTH_URL"
+  verify_backend_live
   [ "$TARGET" = "all" ] && FAIL_HINT="ATENÇÃO: o backend ${SHORT} já está no ar, mas sem tag e sem linha no ${DEPLOYS_LOG}."
 fi
 if [ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ]; then
-  wait_and_verify growthos-frontend "$FRONTEND_SHA_PATH"
+  wait_and_verify growthos-frontend "$FRONTEND_SHA_PATH" "$FRONT_HEALTH_URL"
+  verify_frontend_live
 fi
 
 if [ "$KIND" = "ROLLBACK" ]; then TAG="rollback/"; else TAG="prod/"; fi
