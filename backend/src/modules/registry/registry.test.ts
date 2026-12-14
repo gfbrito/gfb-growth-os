@@ -129,9 +129,9 @@ test("lista recusada não registra nada dela", () => {
   registerModules([{ name: "t5a" }]);
 });
 
-test("boot: lista vazia por ora e server.ts registra antes dos agendadores", async () => {
+test("boot: automations antes de channels e server.ts registra antes dos agendadores", async () => {
   const { MODULES } = await import("../../boot/modules.js");
-  assert.equal(MODULES.length, 0);
+  assert.deepEqual(MODULES.map((m) => m.name), ["automations", "channels"]);
   const server = fs.readFileSync(path.join(SRC, "server.ts"), "utf8");
   const call = server.indexOf("bootModules()");
   assert.ok(call > 0, "server.ts não chama bootModules()");

@@ -1,10 +1,12 @@
 /**
  * Módulos registrados no boot. Módulo novo entra nesta lista; o server.ts só chama bootModules().
- * Vazia por ora: nenhum módulo existente foi ligado ao registro.
+ * Ordem importa para a LGPD: automations antes de channels (execução tem FK RESTRICT para o contato).
  */
+import { channelsPrivacy } from "../modules/channels/privacy.js";
+import { automationsPrivacy } from "../modules/automations/privacy.js";
 import { registerModules, type ModuleDescriptor } from "../modules/registry/index.js";
 
-export const MODULES: readonly ModuleDescriptor[] = [];
+export const MODULES: readonly ModuleDescriptor[] = [automationsPrivacy, channelsPrivacy];
 
 export function bootModules(): void {
   registerModules(MODULES);

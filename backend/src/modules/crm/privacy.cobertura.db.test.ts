@@ -30,6 +30,10 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   conversion_audit_logs: "auditLogs",
   operational_notifications: "notifications",
   leads: "leads",
+  channel_contacts: "channels.contacts",
+  automation_runs: "automations.runs",
+  automation_run_steps: "automations.steps",
+  inbound_items: "channels.items",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -76,10 +80,6 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
-  inbound_items: "remetente externo e chave por contato; 0.1d apaga por contato, L898",
-  channel_contacts: "contato do canal; IG.4/d registra o handler privacy da I, L902",
-  automation_runs: "contato do canal; IG.4/d registra o handler privacy da I, L902",
-  automation_run_steps: "contato do canal; IG.4/d registra o handler privacy da I, L902",
   ads_lead_stage_events: "lead_id (id do lead na Meta), note, value e reason: o histórico de etapa do lead de anúncio fica sem o lead",
   organic_comments: "username, user_id e text de quem comentou no Instagram (fica para a 0.1d)",
   speakers: "name e voice_embedding (biometria de voz)",
@@ -102,12 +102,15 @@ const SB = `${RUN}-sb`;
 const CZ = `${RUN}-cz`;
 const CLIENTES = [CX, CY, SA, SB, CZ];
 
+const eventos: bigint[] = [];
+
 type Prisma = (typeof import("../../services/db.js"))["prisma"];
 let db: Prisma | null = null;
 async function getDb(): Promise<Prisma> {
   if (!db) {
     assertTestDatabase(process.env.DATABASE_URL);
     db = (await import("../../services/db.js")).prisma;
+    (await import("../../boot/modules.js")).bootModules();
   }
   return db;
 }
@@ -184,6 +187,29 @@ async function semearCliente(p: Prisma, cid: string) {
       data: { clientId: cid, leadId: lead.id, title: "t", message: "m", severity: "INFO", createdAt: agora },
     }),
     leads: async () => undefined,
+    channel_contacts: async () => {
+      await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+        VALUES (${`${cid}-ca`}, 'instagram', ${`${cid}-ext`}, ${cid}, ${ORG}, 'CLIENT', 'instagram', 'instagram')`;
+      await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at)
+        VALUES (${`${cid}-cc`}, ${`${cid}-ca`}, ${cid}, ${ORG}, 'instagram', '17841400000009', now())`;
+    },
+    automation_runs: async () => {
+      await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, name, status, updated_at)
+        VALUES (${`${cid}-fl`}, ${cid}, ${ORG}, 'Fluxo', 'no_ar', now())`;
+      await p.$executeRaw`INSERT INTO automation_flow_versions (id, flow_id, client_id, organization_id, version, schema_version, graph, graph_hash)
+        VALUES (${`${cid}-fv`}, ${`${cid}-fl`}, ${cid}, ${ORG}, 1, 1, '{"nodes":[]}'::jsonb, 'h')`;
+      await p.$executeRaw`INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, status, updated_at)
+        VALUES (${`${cid}-run`}, ${cid}, ${ORG}, ${`${cid}-fl`}, ${`${cid}-fv`}, ${`${cid}-ca`}, ${`${cid}-cc`}, 'esperando', now())`;
+    },
+    automation_run_steps: () => p.$executeRaw`INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, updated_at)
+      VALUES (${`${cid}-run`}, ${cid}, ${ORG}, 'n1', 1, ${`${cid}-k`}, now())`,
+    inbound_items: async () => {
+      const [ev] = await p.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes)
+        VALUES ('instagram', '{"texto":"oi"}'::jsonb, 14) RETURNING id`;
+      eventos.push(ev.id);
+      await p.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key)
+        VALUES (${ev.id}, 'instagram', ${`${cid}-ca`}, ${`${cid}-ext`}, '17841400000009', ${cid}, ${ORG}, 'CLIENT', 'dm', ${`${cid}-d`})`;
+    },
   };
   assert.deepEqual(Object.keys(semeadores).sort(), Object.keys(ERASE_COVERED).sort(), "tabela em ERASE_COVERED sem semeador no teste");
   for (const fn of Object.values(semeadores)) await fn();
@@ -209,6 +235,11 @@ async function limpar(p: Prisma): Promise<void> {
   await p.launchParticipant.deleteMany({ where: { launchId: { in: launches } } });
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
   await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
+  // Filhas antes das mães (FK RESTRICT): execução, fluxo, contato, item, conta.
+  for (const t of ["automation_runs", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
+    await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
+  }
+  await p.$executeRaw`DELETE FROM inbound_events WHERE id = ANY(${eventos}::bigint[])`;
   for (const t of await tabelasComClientId(p)) {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
