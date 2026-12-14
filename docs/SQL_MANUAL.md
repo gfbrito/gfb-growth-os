@@ -87,6 +87,12 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | whatsapp_instances | whatsapp_instances_scope_chk | CHECK | `scope` é nulo, CLIENT ou AGENCY_SHARED (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261215140000_v3_2_canal_do_chip |
 | whatsapp_instances | whatsapp_instances_cliente_chk | CHECK | com `scope`, `client_id` preenchido se e só se `scope = 'CLIENT'` (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261215140000_v3_2_canal_do_chip |
 | whatsapp_outbox | whatsapp_outbox_priority_chk | CHECK | `priority` é nulo, 0 (resposta ao lead), 1 (automação) ou 2 (envio em massa) (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261216100000_v3_7_outbox_prioridade |
+| cost_rates | cost_rates_provider_chk | CHECK | `provider` só meta_whatsapp | 20261216110000_v3_10_cost_rates |
+| cost_rates | cost_rates_category_chk | CHECK | `category` só marketing, utility, authentication ou service | 20261216110000_v3_10_cost_rates |
+| cost_rates | cost_rates_amount_chk | CHECK | `amount` não negativo | 20261216110000_v3_10_cost_rates |
+| cost_rates | cost_rates_country_chk | CHECK | `country` com duas letras maiúsculas | 20261216110000_v3_10_cost_rates |
+| cost_rates | cost_rates_currency_chk | CHECK | `currency` com três letras maiúsculas | 20261216110000_v3_10_cost_rates |
+| cost_rates | cost_rates_source_url_chk | CHECK | `source_url` começa com https:// | 20261216110000_v3_10_cost_rates |
 
 ## contact_suppressions: chave do hash
 

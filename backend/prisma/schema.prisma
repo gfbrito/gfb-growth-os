@@ -63,6 +63,7 @@ model User {
   assignedTasks  Task[]               @relation("TaskAssignee")
   pushSubscriptions PushSubscription[]
   pushPreference    PushPreference?
+  costRates         CostRate[]
 
   @@map("users")
 }
@@ -2430,4 +2431,31 @@ model ContactSuppression {
   @@index([organizationId])
   @@index([clientId])
   @@map("contact_suppressions")
+}
+
+/// Tarifa da Meta por categoria, com vigência. Quem grava: V3.10-imp (OWNER). Quem lê: V3.13b.
+/// Tarifa nova é linha nova; CHECKs em docs/SQL_MANUAL.md.
+model CostRate {
+  id              String   @id @default(cuid())
+  /// meta_whatsapp
+  provider        String
+  /// marketing | utility | authentication | service
+  category        String
+  /// duas letras maiúsculas
+  country         String
+  amount          Decimal  @db.Decimal(12, 6)
+  /// três letras maiúsculas
+  currency        String
+  /// vale a partir desta data
+  validFrom       DateTime @map("valid_from") @db.Date
+  /// data em que a tarifa foi lida na fonte
+  readAt          DateTime @map("read_at") @db.Date
+  sourceUrl       String   @map("source_url")
+  createdByUserId String?  @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  createdBy User? @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, category, country, currency, validFrom])
+  @@map("cost_rates")
 }
