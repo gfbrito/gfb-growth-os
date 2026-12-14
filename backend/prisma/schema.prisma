@@ -85,6 +85,7 @@ model Organization {
   channelAccounts ChannelAccount[]
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
+  privacyRequests        PrivacyRequest[]
   automationFlows        AutomationFlow[]
   automationFlowVersions AutomationFlowVersion[]
   automationTriggers     AutomationTrigger[]
@@ -273,6 +274,7 @@ model Client {
   inboundItems    InboundItem[]
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
+  privacyRequests        PrivacyRequest[]
   automationFlows        AutomationFlow[]
   automationFlowVersions AutomationFlowVersion[]
   automationTriggers     AutomationTrigger[]
@@ -1659,6 +1661,8 @@ model AdsLead {
   webhookReceivedAt DateTime? @map("webhook_received_at") @db.Timestamptz(3)
   /// Grupo do sorteio do aviso: A | B (CHECK NOT VALID). Gravado pela tarefa seguinte (leadNotify.ts).
   kickArm           String?   @map("kick_arm")
+  /// Lead apagado a pedido do titular. Quem grava: 0.29-c; a busca não regrava lead com a marca (L778).
+  erasedAt          DateTime? @map("erased_at") @db.Timestamptz(3)
 
   // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
   /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO
@@ -2330,4 +2334,35 @@ model UsageTabDaily {
 
   @@index([organizationId, day])
   @@map("usage_tab_daily")
+}
+
+/// Pedido do titular (apagar, exportar) e do cliente (apagar). Só ids e contagens, sem dado
+/// pessoal (L441). Quem grava: 0.29-c. CHECKs em docs/SQL_MANUAL.md.
+model PrivacyRequest {
+  id                String    @id @default(cuid())
+  organizationId    String    @map("organization_id")
+  /// nulo só em pedido da agência
+  clientId          String?   @map("client_id")
+  /// apagar_titular | exportar_titular | apagar_cliente
+  kind              String
+  requestedAt       DateTime  @default(now()) @map("requested_at") @db.Timestamptz(3)
+  /// prazo; o código grava requested_at + 15 dias (L809)
+  dueAt             DateTime  @map("due_at") @db.Timestamptz(3)
+  /// usuário interno que registrou; sem FK para sobreviver à saída dele
+  requestedByUserId String?   @map("requested_by_user_id")
+  /// id interno do lead ou contato, nunca telefone nem e-mail; sem FK
+  subjectRef        String?   @map("subject_ref")
+  /// aberto | concluido | recusado
+  status            String    @default("aberto")
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// só contagens por tabela
+  result            Json      @default("{}")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, dueAt])
+  @@map("privacy_requests")
 }

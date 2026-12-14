@@ -66,6 +66,10 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | usage_tab_daily | usage_tab_daily_role_chk | CHECK | `role` só SUPER_ADMIN, OWNER, ADMIN, GESTOR, COLLABORATOR ou CLIENT | 20261215110000_v0_e_uso_por_aba |
 | usage_tab_daily | usage_tab_daily_tab_chk | CHECK | `tab` só chave de aba (`^[a-z0-9_-]{1,40}$`), nunca texto livre | 20261215110000_v0_e_uso_por_aba |
 | usage_tab_daily | usage_tab_daily_opens_chk | CHECK | `opens` >= 0 | 20261215110000_v0_e_uso_por_aba |
+| privacy_requests | privacy_requests_kind_chk | CHECK | `kind` só apagar_titular, exportar_titular ou apagar_cliente | 20261215120000_0_29_e_privacy_requests |
+| privacy_requests | privacy_requests_status_chk | CHECK | `status` só aberto, concluido ou recusado | 20261215120000_0_29_e_privacy_requests |
+| privacy_requests | privacy_requests_completed_chk | CHECK | `completed_at` nulo se e só se `status = 'aberto'` | 20261215120000_0_29_e_privacy_requests |
+| privacy_requests | privacy_requests_due_chk | CHECK | `due_at` > `requested_at` | 20261215120000_0_29_e_privacy_requests |
 
 ## Varredura
 

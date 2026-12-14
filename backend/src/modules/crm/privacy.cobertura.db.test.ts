@@ -46,6 +46,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   ads_markers: "anotação da equipe no gráfico de anúncios",
   ads_sync_log: "registro técnico da sincronização, só contagens",
   usage_tab_daily: "contagem por aba e papel, sem dado de pessoa (V0, L996)",
+  privacy_requests: "registro do pedido do titular: só ids e contagens, fica como prova de atendimento (L809, L441)",
   automation_rules: "configuração da régua (modelo de texto), sem contato",
   automation_flows: "configuração do fluxo do cliente, sem contato",
   automation_flow_versions: "configuração do fluxo do cliente, sem contato",
