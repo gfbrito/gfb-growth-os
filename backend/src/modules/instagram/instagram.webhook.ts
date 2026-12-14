@@ -1,0 +1,273 @@
+/**
+ * Webhook do Instagram (IG.2r): grava o que a Meta avisa e responde 200. Nada é processado aqui (IG.2q).
+ *
+ * POST: HMAC com o segredo atual ou o `_PREV`, `object` igual a instagram, divide o corpo em itens,
+ * acha o dono em channel_accounts (a única consulta) e grava inbound_events e inbound_items numa
+ * transação. O 200 só sai depois do commit; falha de gravação dá 500 e a Meta reenvia. Sem rede.
+ *
+ * Desligada por padrão: sem `meta_webhooks` em PUBLIC_INGEST_ENABLED o portão dá 401, e sem
+ * META_APP_SECRET_INSTAGRAM (nem o _PREV) o guard dá 401. Nomes provisórios (D92).
+ * Log: só contagens. Nunca corpo, texto, id de remetente, token ou segredo.
+ */
+import { createHash, timingSafeEqual } from "node:crypto";
+import { Router, type Request, type Response } from "express";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../services/db.js";
+import { logger } from "../../utils/logger.js";
+import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { metaSignatureGuard } from "../webhooks/metaSignature.js";
+import { dedupeKey } from "../channels/dedupeKey.js";
+import { pediuSaida } from "../automations/match.js";
+
+export const INSTAGRAM_PATH = "/api/webhooks/meta/instagram";
+/** App da Meta desta rota. Provisório (D92). */
+export const META_APP_KEY_INSTAGRAM = "instagram";
+
+const CHALLENGE_RE = /^[\w.-]{1,256}$/;
+const NUM_ID_RE = /^\d{1,30}$/;
+/** mid e ids do provedor: texto imprimível sem espaço. */
+const PROVIDER_ID_RE = /^[\x21-\x7e]{1,512}$/;
+const FIELD_RE = /^[a-z_]{1,40}$/;
+/** Linhas por INSERT (14 parâmetros cada, abaixo do teto de 65535). */
+const INSERT_CHUNK = 500;
+
+export interface ChannelAccountRow {
+  id: string;
+  external_id: string;
+  client_id: string | null;
+  organization_id: string;
+  scope: string;
+  meta_app_key: string;
+}
+
+export interface InboundItemRow {
+  channelAccountId: string | null;
+  externalAccountId: string;
+  senderExternalId: string | null;
+  clientId: string | null;
+  organizationId: string | null;
+  scope: "CLIENT" | "MASTER" | "UNKNOWN";
+  kind: string;
+  dedupeKey: string;
+  state: "recebido" | "ignorado";
+  optoutCandidate: boolean;
+  providerAt: Date | null;
+}
+
+type Parsed = Omit<InboundItemRow, "channelAccountId" | "clientId" | "organizationId" | "scope" | "state">;
+
+export interface InstagramDeps {
+  getSecrets: () => Array<string | null | undefined>;
+  getVerifyToken: () => string | null | undefined;
+  /** Contas ativas do Instagram com external_id na lista. */
+  findAccounts: (externalIds: string[]) => Promise<ChannelAccountRow[]>;
+  /** Evento e itens numa transação; devolve quantos itens eram novos. */
+  save: (ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }) => Promise<{ novos: number }>;
+  log: Pick<typeof logger, "info" | "warn" | "error">;
+}
+
+const isObj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+const numId = (v: unknown) => (NUM_ID_RE.test(str(v)) ? str(v) : null);
+const providerId = (v: unknown) => (PROVIDER_ID_RE.test(str(v)) ? str(v) : null);
+
+/** Hora da Meta: messaging vem em ms, changes em segundos. */
+function toDate(v: unknown): Date | null {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
+  const d = new Date(v < 1e12 ? v * 1000 : v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+const MESSAGING_KINDS = ["message", "postback", "reaction", "read", "referral"] as const;
+
+function fromMessaging(account: string, entryTime: unknown, ev: unknown): Parsed | null {
+  if (!isObj(ev)) return null;
+  const type = MESSAGING_KINDS.find((k) => isObj(ev[k]));
+  if (!type) return null;
+  const v = ev[type];
+  const echo = type === "message" && v.is_echo === true;
+  const kind = echo ? "echo" : type;
+  // No eco quem manda é a própria conta; o contato é o destinatário.
+  const sender = numId(echo ? ev.recipient?.id : ev.sender?.id);
+  if (!sender) return null;
+  const providerAt = toDate(ev.timestamp) ?? toDate(entryTime);
+  const status = type === "reaction" ? (FIELD_RE.test(str(v.action)) ? str(v.action) : null) : null;
+  if (type === "reaction" && !status) return null;
+  const key = dedupeKey({ kind, providerId: type === "referral" ? null : providerId(v.mid), status, account, providerAt });
+  if (!key) return null;
+  // SAIR só vale no Direct, na resposta a Story e no botão (L383 (e)).
+  const texto = type === "message" && !echo ? str(v.text) : type === "postback" ? str(v.title) : "";
+  return { externalAccountId: account, senderExternalId: sender, kind, dedupeKey: key, optoutCandidate: texto ? pediuSaida(texto) : false, providerAt };
+}
+
+function fromChange(account: string, entryTime: unknown, ch: unknown): Parsed | null {
+  if (!isObj(ch) || !isObj(ch.value) || !FIELD_RE.test(str(ch.field))) return null;
+  const field = str(ch.field);
+  const v = ch.value;
+  const kind = field === "comments" ? "comment" : field === "live_comments" ? "live_comment" : field === "mentions" ? "mention" : field;
+  const id = field === "mentions" ? providerId(v.comment_id) ?? providerId(v.media_id) : providerId(v.id);
+  if ((kind === "comment" || kind === "live_comment") && !id) return null;
+  const providerAt = toDate(v.timestamp) ?? toDate(entryTime);
+  const key = dedupeKey({ kind, providerId: id, account, providerAt });
+  if (!key) return null;
+  return { externalAccountId: account, senderExternalId: numId(v.from?.id), kind, dedupeKey: key, optoutCandidate: false, providerAt };
+}
+
+/** Um item por messaging[] e por changes[]. Entrada malformada conta em `invalidos` e não derruba as outras. */
+export function splitInstagramBody(body: unknown): { items: Parsed[]; invalidos: number } {
+  const items: Parsed[] = [];
+  let invalidos = 0;
+  const entries = isObj(body) && Array.isArray(body.entry) ? body.entry : [];
+  for (const e of entries) {
+    const account = isObj(e) ? numId(e.id) : null;
+    if (!account) {
+      invalidos++;
+      continue;
+    }
+    const { messaging, changes } = e;
+    if ((messaging !== undefined && !Array.isArray(messaging)) || (changes !== undefined && !Array.isArray(changes)) || (!messaging && !changes)) {
+      invalidos++;
+      continue;
+    }
+    for (const ev of messaging ?? []) {
+      const it = fromMessaging(account, e.time, ev);
+      if (it) items.push(it);
+      else invalidos++;
+    }
+    for (const ch of changes ?? []) {
+      const it = fromChange(account, e.time, ch);
+      if (it) items.push(it);
+      else invalidos++;
+    }
+  }
+  return { items, invalidos };
+}
+
+/** Dono pelo channel_accounts. App diferente (L383 (c)) e AGENCY_SHARED ficam ignorados até a IG.2q. */
+function withOwner(it: Parsed, acc: ChannelAccountRow | undefined): InboundItemRow {
+  if (!acc) return { ...it, channelAccountId: null, clientId: null, organizationId: null, scope: "UNKNOWN", state: "ignorado" };
+  if (acc.scope === "AGENCY_SHARED") {
+    return { ...it, channelAccountId: acc.id, clientId: null, organizationId: acc.organization_id, scope: "UNKNOWN", state: "ignorado" };
+  }
+  const scope = acc.scope === "MASTER" ? "MASTER" : "CLIENT";
+  return {
+    ...it,
+    channelAccountId: acc.id,
+    clientId: scope === "CLIENT" ? acc.client_id : null,
+    organizationId: acc.organization_id,
+    scope,
+    state: acc.meta_app_key === META_APP_KEY_INSTAGRAM ? "recebido" : "ignorado",
+  };
+}
+
+function sameToken(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+function rawLength(req: Request): number {
+  const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+  return Buffer.isBuffer(raw) ? raw.length : 0;
+}
+
+export function createInstagramRouter(deps: InstagramDeps): Router {
+  const router = wrapAsyncRouter(Router());
+
+  router.get(INSTAGRAM_PATH, (req: Request, res: Response) => {
+    const expected = deps.getVerifyToken() ?? "";
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+    if (!expected || mode !== "subscribe" || typeof token !== "string" || !sameToken(token, expected)) {
+      deps.log.warn({ tipo: "instagram_verificacao_recusada" }, "Webhook do Instagram: verificação recusada");
+      res.sendStatus(403);
+      return;
+    }
+    if (typeof challenge !== "string" || !CHALLENGE_RE.test(challenge)) {
+      res.sendStatus(400);
+      return;
+    }
+    res.type("text/plain").send(challenge);
+  });
+
+  router.post(INSTAGRAM_PATH, metaSignatureGuard({ getSecrets: deps.getSecrets }), async (req: Request, res: Response) => {
+    if (req.body?.object !== "instagram") {
+      deps.log.warn({ tipo: "instagram_objeto_errado" }, "Webhook do Instagram: objeto diferente de instagram");
+      res.status(400).json({ error: "Objeto não aceito nesta rota.", code: "WRONG_OBJECT" });
+      return;
+    }
+    const t0 = Date.now();
+    const { items: parsed, invalidos } = splitInstagramBody(req.body);
+    const conta = { itens: parsed.length, sem_dono: 0, ignorados: 0, invalidos };
+
+    try {
+      let novos = 0;
+      if (parsed.length) {
+        const ids = [...new Set(parsed.map((i) => i.externalAccountId))];
+        const byExt = new Map((await deps.findAccounts(ids)).map((a) => [a.external_id, a]));
+        const items = parsed.map((it) => withOwner(it, byExt.get(it.externalAccountId)));
+        for (const it of items) {
+          if (!it.channelAccountId) conta.sem_dono++;
+          else if (it.state === "ignorado") conta.ignorados++;
+        }
+        ({ novos } = await deps.save({ body: req.body, bodyBytes: rawLength(req), items }));
+      }
+      deps.log.info({ tipo: "instagram_webhook", ...conta, novos, repetidos: parsed.length - novos, ms: Date.now() - t0 }, "Webhook do Instagram gravado");
+    } catch (err) {
+      const codigo = isObj(err) && typeof err.code === "string" ? err.code : undefined;
+      deps.log.error({ tipo: "instagram_webhook_falha_gravacao", ...conta, codigo, ms: Date.now() - t0 }, "Webhook do Instagram: falha ao gravar, a Meta reenvia");
+      res.status(500).json({ error: "Falha ao gravar. Tente de novo.", code: "STORE_FAILED" });
+      return;
+    }
+    res.status(200).json({ ok: true });
+  });
+
+  return router;
+}
+
+async function findAccounts(externalIds: string[]): Promise<ChannelAccountRow[]> {
+  return prisma.$queryRaw<ChannelAccountRow[]>(Prisma.sql`
+    SELECT id, external_id, client_id, organization_id, scope, meta_app_key
+    FROM channel_accounts
+    WHERE channel = 'instagram' AND status = 'active' AND external_id IN (${Prisma.join(externalIds)})`);
+}
+
+/** jsonb recusa \u0000; sem isso o POST daria 500 para sempre. */
+const jsonForPg = (body: unknown) => JSON.stringify(body, (_k, v) => (typeof v === "string" ? v.replace(/\u0000/g, "") : v));
+
+/** Evento sem item novo é apagado na mesma transação (L898 rodada 3 (4)). */
+async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }): Promise<{ novos: number }> {
+  return prisma.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<Array<{ id: bigint }>>`
+      INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes)
+      VALUES ('instagram', ${META_APP_KEY_INSTAGRAM}, ${jsonForPg(ev.body)}::jsonb, ${ev.bodyBytes})
+      RETURNING id`;
+    let novos = 0;
+    for (let i = 0; i < ev.items.length; i += INSERT_CHUNK) {
+      const values = ev.items.slice(i, i + INSERT_CHUNK).map(
+        (it) => Prisma.sql`(${row.id}, 'instagram', ${it.channelAccountId}, ${it.externalAccountId}, ${it.senderExternalId},
+          ${it.clientId}, ${it.organizationId}, ${it.scope}, ${it.kind}, ${it.dedupeKey}, ${it.state},
+          ${it.optoutCandidate}, ${META_APP_KEY_INSTAGRAM}, ${it.providerAt})`
+      );
+      novos += await tx.$executeRaw`
+        INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id,
+          client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, meta_app_key, provider_at)
+        VALUES ${Prisma.join(values)}
+        ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
+    }
+    if (novos === 0) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${row.id}`;
+    return { novos };
+  });
+}
+
+/** Deps reais: banco e variáveis de ambiente. */
+export function instagramDeps(): InstagramDeps {
+  return {
+    getSecrets: () => [process.env.META_APP_SECRET_INSTAGRAM, process.env.META_APP_SECRET_INSTAGRAM_PREV],
+    getVerifyToken: () => process.env.META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM,
+    findAccounts,
+    save,
+    log: logger,
+  };
+}

@@ -24,12 +24,22 @@ export function verifyMetaSignature(rawBody: Buffer | null | undefined, header: 
   return timingSafeEqual(expected, Buffer.from(m[1], "hex"));
 }
 
-export interface MetaSignatureGuardOptions {
-  /** Segredo do app da Meta. Vazio: toda requisição é recusada. */
-  getSecret: () => string | null | undefined;
+interface GuardLimits {
   abuseWindowMs?: number;
   /** Recusas por IP na janela antes do 429. */
   abuseMax?: number;
+}
+
+/** Um segredo (`getSecret`) ou vários (`getSecrets`, atual e `_PREV` na troca). Nenhum preenchido: tudo recusado. */
+export type MetaSignatureGuardOptions = GuardLimits &
+  (
+    | { getSecret: () => string | null | undefined; getSecrets?: never }
+    | { getSecrets: () => Array<string | null | undefined>; getSecret?: never }
+  );
+
+function secretsOf(opts: MetaSignatureGuardOptions): string[] {
+  const list = opts.getSecrets ? opts.getSecrets() : [opts.getSecret()];
+  return list.filter((s): s is string => typeof s === "string" && s.length > 0);
 }
 
 function rawBodyOf(req: Request): Buffer | undefined {
@@ -46,7 +56,8 @@ export function metaSignatureGuard(opts: MetaSignatureGuardOptions): RequestHand
     const tamanho = raw?.length ?? 0;
     const header = req.headers["x-hub-signature-256"];
 
-    if (!verifyMetaSignature(raw, header, opts.getSecret())) {
+    const secrets = secretsOf(opts);
+    if (!secrets.some((s) => verifyMetaSignature(raw, header, s))) {
       const { limited, retryAfterS } = abuse.hit(`ip:${req.ip ?? "unknown"}`);
       if (limited) {
         logger.debug({ tipo: "meta_webhook_limite", tamanho }, "Webhook da Meta: limite de recusas");
@@ -54,7 +65,7 @@ export function metaSignatureGuard(opts: MetaSignatureGuardOptions): RequestHand
         res.status(429).json({ error: "Muitas requisições. Tente novamente em instantes.", code: "RATE_LIMIT", retryAfterS });
         return;
       }
-      const tipo = !opts.getSecret() ? "meta_webhook_sem_segredo" : header ? "meta_webhook_assinatura_invalida" : "meta_webhook_sem_assinatura";
+      const tipo = !secrets.length ? "meta_webhook_sem_segredo" : header ? "meta_webhook_assinatura_invalida" : "meta_webhook_sem_assinatura";
       logger.warn({ tipo, tamanho }, "Webhook da Meta recusado");
       res.status(401).json({ error: "Assinatura inválida.", code: "INVALID_SIGNATURE" });
       return;

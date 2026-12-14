@@ -175,3 +175,39 @@ test("log do guarda não leva corpo, corpo cru nem texto da mensagem", async () 
     assert.ok(!flat.includes('"entry"'), "corpo no log");
   }
 });
+
+async function startSecretsApp(getSecrets: () => Array<string | null | undefined>) {
+  const app = express();
+  app.use(PATH, express.json({ limit: "2mb", verify: keepRawBodyForWebhooks }));
+  app.post(PATH, metaSignatureGuard({ getSecrets, abuseMax: 1000 }), (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
+  const server: Server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}${PATH}`;
+  return { base, close: () => new Promise<void>((r) => server.close(() => r())) };
+}
+
+test("getSecrets: vale o atual ou o anterior; nenhum preenchido dá 401 sem_segredo", async () => {
+  const PREV = "segredo-anterior";
+  const calls: unknown[] = [];
+  const spy = mock.method(logger, "warn", (o: unknown) => void calls.push(o));
+  const dois = await startSecretsApp(() => [SECRET, PREV]);
+  const soAnterior = await startSecretsApp(() => ["", PREV]);
+  const nenhum = await startSecretsApp(() => ["", null, undefined]);
+  try {
+    assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY) })).status, 200);
+    assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY, PREV) })).status, 200);
+    assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY, "outro") })).status, 401);
+    // vazio na lista é pulado, não vira segredo ""
+    assert.equal((await post(soAnterior.base, BODY, { "x-hub-signature-256": sign(BODY, PREV) })).status, 200);
+    assert.equal((await post(soAnterior.base, BODY, { "x-hub-signature-256": sign(BODY, "") })).status, 401);
+    calls.length = 0;
+    assert.equal((await post(nenhum.base, BODY, { "x-hub-signature-256": sign(BODY, "") })).status, 401);
+    assert.equal((calls[0] as { tipo: string }).tipo, "meta_webhook_sem_segredo");
+  } finally {
+    spy.mock.restore();
+    await Promise.all([dois.close(), soAnterior.close(), nenhum.close()]);
+  }
+});
