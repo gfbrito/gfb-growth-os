@@ -279,3 +279,72 @@ jobs:
           git worktree add -q --detach "$RUNNER_TEMP/base" "origin/$BASE"
           s="$RUNNER_TEMP/base/scripts/ci/falha-antes.mjs"; [ -f "$s" ] || s=scripts/ci/falha-antes.mjs
           node "$s"
+
+  # DECISAO PROVISÓRIA (D52): Playwright em Chromium apenas, 1 jornada, como aviso até 10 execuções verdes seguidas.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: growthos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d growthos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      # Valores falsos de CI; o banco é o serviço acima (guarda _test + host local).
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/growthos_test
+      JWT_ACCESS_SECRET: ci-access-secret-0000000000000000000000
+      JWT_REFRESH_SECRET: ci-refresh-secret-000000000000000000000
+      COOKIE_SECRET: ci-cookie-secret-0000
+      E2E_USER_EMAIL: e2e-owner@teste.local
+      E2E_USER_PASSWORD: teste-e2e-0000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Instalar backend e aplicar migrações
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+      - name: Instalar e compilar frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Instalar Chromium do Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Executar jornada E2E
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Anexar artefatos de falha (trace, captura, relatório)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-falha
+          path: |
+            frontend/test-results
+            frontend/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
