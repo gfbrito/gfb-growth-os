@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma, toJson, genId } from "../../services/db.js";
 import { evolutionClient } from "./evolutionClient.js";
 import { gatewayReportsStatusFor, loadGatewayConfig } from "./gateway.js";
-import { refreshChipStatuses } from "./chipStatus.job.js";
+import { refreshChipStatuses, type ChipResult } from "./chipStatus.job.js";
 import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from "./sendGate.js";
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
@@ -35,6 +35,12 @@ export function maskProxy(proxy: string | null, scoped: boolean): string | null 
   return proxy.replace(/\/\/[^/@\s]*@/, "//***@").replace(/^[^/@\s:]+:[^/@\s]+@/, "***@");
 }
 
+/** Organização do usuário logado, ou null se não houver. */
+export function orgDoUsuario(req: Request): string | null {
+  const org = req.user?.organizationId;
+  return typeof org === "string" && org.trim() ? org : null;
+}
+
 export async function listInstances(req: Request, res: Response): Promise<void> {
   const scoped = isScopedUser(req.user);
   // ?clientId= filtra pelos chips do cliente + os compartilhados da agência (restrito já é preso ao próprio cliente)
@@ -43,7 +49,8 @@ export async function listInstances(req: Request, res: Response): Promise<void> 
     ? { AND: [instanceScope(req), { OR: [{ clientId: wantedClientId }, { clientId: null }] }] }
     : instanceScope(req);
   const rows = await prisma.whatsAppInstance.findMany({ where, orderBy: { id: "asc" } });
-  const gwCfg = await loadGatewayConfig(req.user?.organizationId ?? "").catch(() => null);
+  const orgId = orgDoUsuario(req);
+  const gwCfg = orgId ? await loadGatewayConfig(orgId).catch(() => null) : null;
   // statusSource: "gateway" = o status vem da EvoGo/Evolution (atualiza sozinho); "manual" = só pelo botão
   const instances = rows.map((i) => ({
     ...i,
@@ -127,7 +134,8 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
     return;
   }
 
-  const gwCfg = await loadGatewayConfig(req.user?.organizationId ?? "").catch(() => null);
+  const orgId = orgDoUsuario(req);
+  const gwCfg = orgId ? await loadGatewayConfig(orgId).catch(() => null) : null;
   if (gatewayReportsStatusFor(gwCfg, instanceKey)) {
     res.status(409).json({ error: "O status deste chip vem do gateway do WhatsApp. Use \"Atualizar status\".", code: "STATUS_FROM_GATEWAY" });
     return;
@@ -165,8 +173,11 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
 /** POST /api/whatsapp/instances/refresh-status — consulta o gateway agora (o mesmo trabalho do job de 5 min). */
 export async function refreshInstancesStatus(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "atualizar o status dos chips")) return;
-  const visible = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), select: { instanceKey: true } });
-  const results = await refreshChipStatuses(req.user?.organizationId ?? "", { only: visible.map((v) => v.instanceKey) });
+  const visible = await prisma.whatsAppInstance.findMany({ where: instanceScope(req), select: { instanceKey: true, status: true } });
+  const orgId = orgDoUsuario(req);
+  const results: ChipResult[] = orgId
+    ? await refreshChipStatuses(orgId, { only: visible.map((v) => v.instanceKey) })
+    : visible.map((c) => ({ instanceKey: c.instanceKey, status: c.status, source: "manual", changed: false, detail: "WhatsApp não configurado" }));
   res.json({
     success: true,
     results,

@@ -153,7 +153,20 @@ export function resolveGatewayConfig(
   return gatewayConfigReady(c) ? c : null;
 }
 
+/** Gateway pedido sem organização: não há configuração a procurar. */
+export class GatewaySemOrganizacaoError extends Error {
+  constructor() {
+    super("gateway pedido sem organização");
+    this.name = "GatewaySemOrganizacaoError";
+  }
+}
+
+function exigeOrganizacao(organizationId: unknown): asserts organizationId is string {
+  if (typeof organizationId !== "string" || !organizationId.trim()) throw new GatewaySemOrganizacaoError();
+}
+
 export async function loadGatewayConfig(organizationId: string): Promise<GatewayConfig | null> {
+  exigeOrganizacao(organizationId);
   const row = await prisma.appSetting.findUnique({
     where: { organizationId_key: { organizationId, key: GATEWAY_KEY } },
   });
