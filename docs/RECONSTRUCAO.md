@@ -1,0 +1,233 @@
+# Reconstrução do Growth OS em servidor novo
+
+PROVISÓRIO: roteiro sem ensaio; o tempo de 2 h não foi medido (D86 aberta).
+
+Roteiro para quem não tem contexto subir o Growth OS do zero. Só texto: ninguém rodou este caminho num servidor novo. O ensaio cronometrado é a tarefa 0.39-b e espera a D86 (`docs/DECISOES.md`) e o P1 completo (D42). Este documento traz só os nomes das variáveis, nunca os valores.
+
+## O que precisa existir antes
+
+- Servidor com Docker e Easypanel, com o projeto `grupos`.
+- Domínio `cliente.gfbdigital.com.br`. O DNS é um registro A para o IP do servidor novo. Baixe o TTL para 300 segundos antes da troca; depois da troca pode voltar ao normal.
+- O dump mais novo do banco (`pg_dump -Fc`, o mesmo do `scripts/deploy.sh dump`).
+- A `APP_ENCRYPTION_KEY`. Sem ela, os segredos cifrados no banco não abrem e o backend não sobe.
+- O `HEALTH_TOKEN`, para a conferência do `/health/ready`.
+- Onde fica a cópia externa do backup: pendente (P1 completo, D42).
+- Onde fica a cópia da `APP_ENCRYPTION_KEY`: pendente (P1 completo, D42).
+- O código do `main` em tarball, como o `scripts/deploy.sh` envia (sem registry).
+
+## Serviços
+
+FATO (`docs/ARQUITETURA.md:209-212` e `scripts/deploy.sh`): três serviços no projeto `grupos` do Easypanel.
+
+| Serviço | O que é |
+|---|---|
+| `growthos-db` | Postgres 16 |
+| `growthos-backend` | API Node (Express e Prisma); porta 3001 |
+| `growthos-frontend` | nginx com o painel; repassa `/api`, `/l`, `/s`, `/health` e `/health/ready` ao backend |
+
+Ordem de subida:
+
+1. Banco: criar `growthos-db`, com volume, e esperar aceitar conexão.
+2. Restaurar o dump no banco novo (seção abaixo).
+3. Backend: criar `growthos-backend` com as variáveis da tabela, subir o código e esperar o `/health`.
+4. Frontend: criar `growthos-frontend` com `BACKEND_HOST` apontando para o backend e subir o código.
+5. DNS: apontar `cliente.gfbdigital.com.br` para o servidor novo e esperar o certificado.
+6. Vigia: instalar `scripts/vigia.sh`, `scripts/vigia-backup.sh` e `scripts/alerta.sh` no cron (`docs/VIGIA.md`).
+
+Deixe todas as chaves de envio do WhatsApp desligadas até o dono liberar (veja a Conferência).
+
+## Variáveis por serviço
+
+Só nomes. O valor de cada uma fica com o dono, fora deste repositório. O teste `backend/src/docs/reconstrucao.test.ts` reprova se o código passar a ler uma variável que não está aqui.
+
+### growthos-backend
+
+Esquema de `backend/src/config/env.ts`:
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `PORT` | não | porta do backend (padrão 3001) |
+| `NODE_ENV` | sim | use production no servidor |
+| `API_BASE_URL` | sim | endereço público do backend |
+| `FRONTEND_URL` | sim | endereço público do frontend (CORS e links) |
+| `DATABASE_URL` | sim | conexão com o `growthos-db` |
+| `JWT_ACCESS_SECRET` | sim | assina o token de acesso (mínimo 32 caracteres) |
+| `JWT_REFRESH_SECRET` | sim | assina o token de renovação (mínimo 32 caracteres) |
+| `COOKIE_SECRET` | sim | assina os cookies (mínimo 16 caracteres) |
+| `EVOLUTION_API_URL` | não | endereço do gateway de WhatsApp |
+| `EVOLUTION_API_KEY` | não | chave do gateway de WhatsApp |
+| `META_GRAPH_API_VERSION` | não | versão da API da Meta (padrão v22.0) |
+| `ORGANIC_SPLIT_PAID` | não | separa alcance pago do orgânico (padrão desligado) |
+| `ORGANIC_MAX_WINDOW_DAYS` | não | maior janela do alcance orgânico, em dias |
+| `STORAGE_LOCAL_PATH` | não | pasta dos uploads (precisa de volume) |
+| `LEAD_NOTIFY_HOURS_ENABLED` | não | aviso de lead só das 08h às 21h |
+| `SHUTDOWN_DRAIN_MS` | não | prazo para requisições em voo no desligamento |
+| `SHUTDOWN_TIMEOUT_MS` | não | prazo total do desligamento |
+| `SHUTDOWN_WAIT_TICKS` | não | espera os ciclos em andamento ao desligar |
+| `DB_CONNECTION_LIMIT` | não | teto de conexões do pool do Prisma |
+| `DB_POOL_TIMEOUT` | não | espera por conexão livre, em segundos |
+
+Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se faltarem):
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `CAPI_OUTBOX_DISABLED` | não | para o envio de conversões à Meta (CAPI) |
+| `CHIP_STATUS_JOB_DISABLED` | não | para a checagem periódica do status dos chips de WhatsApp |
+| `DATA_RETENTION_DISABLED` | não | para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp) |
+| `LEADS_META_SENDER_DISABLED` | não | para o envio dos leads de volta à Meta (Conversions API de leads) |
+| `LEAD_NOTIFY_DISABLED` | não | para os avisos de lead novo no WhatsApp |
+| `MEDIA_CLEANUP_DISABLED` | não | para a limpeza diária dos arquivos de mídia |
+| `OPS_MONITOR_DISABLED` | não | para o monitor de operação e as tarefas penduradas nele (resumo, relatórios, push de métrica) |
+| `ORGANIC_SYNC_DISABLED` | não | para a sincronização periódica do Instagram |
+| `PUSH_CAMPAIGNS_DISABLED` | não | para o disparo das mensagens de push agendadas |
+| `PUSH_DISABLED` | não | para todo envio de Web Push (freio geral) |
+| `PUSH_METRIC_DIGEST_DISABLED` | não | para o push diário de métrica ruim (a tarefa sobe, mas sai sem enviar) |
+| `PUSH_RULES_DISABLED` | não | para as regras automáticas de push |
+| `REPORTS_SEND_DISABLED` | não | para o envio automático mensal dos relatórios |
+| `TRACKING_RETENTION_DISABLED` | não | para a limpeza diária dos dados antigos de rastreamento |
+| `TRAFFIC_DIGEST_DISABLED` | não | para o resumo diário de tráfego enviado ao operador |
+| `TRAFFIC_SYNC_DISABLED` | não | para a sincronização periódica e ao vivo do Meta Ads |
+| `WHATSAPP_EXECUTOR_DISABLED` | não | para o executor que tira mensagens da fila de WhatsApp |
+| `WHATSAPP_SENDS_DISABLED` | não | segura todo envio de WhatsApp no portão (freio geral) |
+
+Outras variáveis lidas direto do ambiente:
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `ALERT_EMAIL_TO` | não | nome alternativo de OPS_ALERT_EMAIL (o mesmo do vigia externo) |
+| `APP_ENCRYPTION_KEY` | sim | chave dos segredos do banco |
+| `DATA_RETENTION_DELETE` | não | "1" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias |
+| `DIRECT_SEND_BRAKE_ENABLED` | não | "1" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste) |
+| `HEALTH_TOKEN` | sim | token do `/health/ready` (a conferência e o deploy usam) |
+| `LEAD_NOTIFY_KICK` | não | "1" manda o aviso de lead logo depois da busca de leads, sem esperar o ciclo de 1 min |
+| `LEAD_NOTIFY_TEXT_SEM_EMOJI` | não | formato do aviso de lead |
+| `LIVE_CACHE_MINUTES` | não | ajuste fino do cache ao vivo do Meta Ads |
+| `MEDIA_CLIENT_QUOTA_MB` | não | cota de mídia por cliente, em MB (padrão 10240) |
+| `MEDIA_MAX_UPLOAD_MB` | não | tamanho máximo de um arquivo de mídia, em MB (padrão 500, teto 4096) |
+| `MEDIA_TRANSCRIBE_PROVIDER` | não | provedor da transcrição de áudio e vídeo; sem ele não há transcrição |
+| `META_APP_SECRET_INSTAGRAM` | não | segredo do app do Instagram da Meta para conferir o HMAC do webhook do Instagram |
+| `META_APP_SECRET_INSTAGRAM_PREV` | não | segredo anterior do app do Instagram, aceito junto com o atual durante a troca |
+| `META_APP_SECRET_LEADGEN` | não | segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen |
+| `META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM` | não | token da verificação (hub.verify_token) do webhook do Instagram |
+| `META_WEBHOOK_VERIFY_TOKEN_LEADGEN` | não | token da verificação (hub.verify_token) do webhook leadgen |
+| `OPS_ALERT_EMAIL` | não | e-mails que recebem o alerta de operação (separados por vírgula); sem este nem `OPS_ALERT_WHATSAPP` o alerta cai em "sem destino", então defina ao menos um |
+| `OPS_ALERT_ORG_ID` | não | organização que recebe os alertas de operação |
+| `OPS_ALERT_WHATSAPP` | não | números que recebem o alerta de operação no WhatsApp (pela EvoGo da organização); veja `OPS_ALERT_EMAIL` |
+| `OUTBOX_RESERVE_AFTER_CLAIM` | não | "1" faz o outbox de WhatsApp reservar a vaga do chip só depois de pegar a linha |
+| `PROVIDER_ERROR_CLASSES_ENABLED` | não | "1" faz o número recusado pelo WhatsApp (erro 400 ou 422) virar NOT_SENT sem contar falha no chip |
+| `PUBLIC_BASE_URL` | não | domínio público dos links e do snippet |
+| `PUBLIC_INGEST_ENABLED` | não | grupos de rotas públicas abertos |
+| `PUSH_VAPID_SUBJECT` | não | contato do Web Push (`mailto:` ou `https://`) |
+| `SEND_SWITCHES_ENABLED` | não | "1" liga a leitura das chaves sem deploy (channels/sendAllowed.ts) no outbox e nos lançamentos |
+| `TELEGRAM_BOT_TOKEN` | não | token do bot do Telegram para o alerta ao operador (D43) |
+| `TELEGRAM_CHAT_ID` | não | conversa que recebe o alerta ao operador pelo Telegram |
+| `TRACKING_HASH_KEY` | não | chave do HMAC do IP |
+| `TRACKING_RATE_IP_PER_MIN` | não | limite de coleta do site por IP |
+| `TRACKING_RATE_PIXEL_PER_MIN` | não | limite de coleta do site por pixel |
+| `TRAFFIC_LEADS_BUSINESS_DAYS` | não | dias do horário comercial da busca de leads, de 0 (domingo) a 6 (padrão 1-6) |
+| `TRAFFIC_LEADS_BUSINESS_HOURS` | não | horas do horário comercial da busca de leads, o fim não entra (padrão 7-20) |
+| `TRAFFIC_LEADS_EVERY_MIN` | não | minutos entre buscas de leads no horário comercial, para os clientes de `TRAFFIC_LEADS_FAST_CLIENTS` (1 a 15, padrão 5) |
+| `TRAFFIC_LEADS_FAST_CLIENTS` | não | ids de cliente, separados por vírgula, que usam TRAFFIC_LEADS_EVERY_MIN |
+| `TRAFFIC_SOFT_TIMEOUT_MS` | não | prazo curto das consultas de tráfego antes de cair no cache |
+| `TRUST_PROXY` | não | saltos de proxy |
+| `WEBHOOK_PATH_KEY` | não | chave que assina o caminho do webhook; a função ainda não é chamada, mas a chave já existe |
+| `WEBHOOK_PATH_KEY_PREV` | não | chave anterior do caminho do webhook, aceita durante a troca |
+| `WHATSAPP_CLIENT_DAILY_CAP` | não | teto diário de envios por cliente (sendGate) |
+| `WHATSAPP_MAX_HOLD_HOURS` | não | quanto um envio pode ficar segurado (sendGate) |
+| `WHATSAPP_MAX_INTERVAL_SECONDS` | não | teto do intervalo entre envios no mesmo chip (sendGate) |
+| `WHATSAPP_MAX_RECIPIENTS_PER_ACTION` | não | teto de destinatários por ação (sendGate) |
+| `WHATSAPP_MIN_INTERVAL_SECONDS` | não | intervalo mínimo entre envios no mesmo chip (sendGate) |
+| `WHATSAPP_SUPPRESSIONS_ENABLED` | não | "1" faz o portão do WhatsApp respeitar o descadastro (contato que manda só SAIR, PARAR ou CANCELAR) |
+
+Também lida no start (`backend/scripts/start.sh`), não pelo código TypeScript:
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `MIGRATE_ON_START` | não | sem valor ou 1 migra no start; 0 exige migrar antes por `scripts/migrate.sh` |
+| `ADMIN_EMAIL` | não | e-mail do primeiro usuário; só para banco sem usuários (com o dump restaurado não é usada) |
+| `ADMIN_PASSWORD` | não | senha do primeiro usuário (mínimo 10 caracteres); só para banco sem usuários |
+| `ADMIN_NAME` | não | nome do primeiro usuário; só para banco sem usuários |
+| `ORG_NAME` | não | nome da organização criada junto; só para banco sem usuários |
+| `ORG_SLUG` | não | apelido (slug) da organização criada junto; só para banco sem usuários |
+
+Nomes que as tarefas em andamento criam (ainda podem não existir no código; entram aqui para não faltar):
+
+| Nome | Obrigatória | Tarefa | Para que serve |
+|---|---|---|---|
+| `OPS_ALERT_LEVELS_ENABLED` | não | 0.20a | níveis do alerta de operação |
+| `HEALTH_READY_METAS_503` | não | 0.19b | `/health/ready` responde 503 quando as metas falham |
+| `WHATSAPP_SHARED_CHIP_CLIENTS` | não | 1.3-x | clientes que dividem um chip |
+| `WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED` | não | 1.3-x | chip dividido só para os clientes listados |
+| `WHATSAPP_GATEWAY_BY_CHIP_ENABLED` | não | V3.3-b | gateway de WhatsApp escolhido por chip |
+| `APP_ENCRYPTION_KEY_ID` | não | V3.8-a | identificador da chave de cifra atual |
+| `APP_ENCRYPTION_KEY_PREVIOUS` | não | V3.8-a | chave anterior, aceita durante a troca |
+| `APP_ENCRYPTION_KEY_PREVIOUS_ID` | não | V3.8-a | identificador da chave anterior |
+
+### growthos-frontend
+
+FATO (`frontend/Dockerfile:14-28`):
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `VITE_ENABLED_TABS` | não | abas do painel; argumento de build, vale só na hora do build |
+| `BACKEND_HOST` | não | nome do serviço do backend para o nginx (padrão `backend`; no Easypanel, o nome do serviço) |
+| `NGINX_ENVSUBST_FILTER` | não | já vem `BACKEND_HOST` no Dockerfile; não mexer |
+
+### Vigia e backup (no servidor, não em serviço do Easypanel)
+
+Arquivo `/etc/growthos-vigia.env`, como em `docs/VIGIA.md`:
+
+| Nome | Obrigatória | Para que serve |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN_FILE` | não | arquivo com o token do bot (ou `TELEGRAM_BOT_TOKEN` direto) |
+| `ALERT_EMAIL_FROM` | não | remetente do e-mail de alerta |
+| `ALERT_SMTP_URL` | não | servidor SMTP com TLS |
+| `ALERT_SMTP_USER` | não | usuário do SMTP |
+| `ALERT_SMTP_PASS_FILE` | não | arquivo com a senha do SMTP (ou `ALERT_SMTP_PASS` direto) |
+| `VIGIA_URL` | não | endereço checado (padrão o `/health` público) |
+| `VIGIA_FALHAS` | não | falhas seguidas antes do alerta |
+| `VIGIA_REPETIR_MIN` | não | minutos entre avisos |
+| `VIGIA_TIMEOUT_S` | não | espera pela resposta, em segundos |
+| `VIGIA_ESTADO_DIR` | não | pasta do estado e do lock |
+| `BACKUP_LOG` | não | log do backup diário |
+| `BACKUP_LATEST_JSON` | não | resumo do último backup |
+| `BACKUP_MAX_H` | não | idade máxima do último backup, em horas |
+| `NODE_BIN` | não | caminho do node para o cron |
+
+`TELEGRAM_CHAT_ID` e `ALERT_EMAIL_TO` são as mesmas do backend (tabela acima).
+
+## Restaurar o banco
+
+Siga `docs/RESTAURACAO.md` e confira o dump antes com `scripts/restore-test.sh`. Depois de restaurar no `growthos-db`, o `prisma migrate deploy` roda no start do backend (`backend/scripts/start.sh`): FATO do deploy de 14/12 em `ESTADO.md`, as migrações foram aplicadas no start. Se o dump for mais velho que o código, as migrações novas entram sozinhas nesse start.
+
+## Conferência
+
+Só depois de tudo no ar:
+
+1. `/health` responde 200.
+2. `/health/ready` responde 200 com o `buildSha` esperado. O token vai por arquivo, como o `scripts/deploy.sh` faz (`HEALTH_TOKEN_FILE`), nunca na linha de comando.
+3. `BUILD_SHA.txt` do frontend mostra o mesmo sha.
+4. As páginas públicas `/privacidade`, `/termos` e `/exclusao-de-dados` respondem 200.
+5. Um usuário consegue entrar.
+6. A fila do WhatsApp existe e as chaves de envio seguem desligadas (`WHATSAPP_SENDS_DISABLED` ligada e `WHATSAPP_EXECUTOR_DISABLED` ligada) até o dono liberar.
+
+## Cronômetro
+
+Para o ensaio da 0.39-b. Preencher na hora; hoje está vazio.
+
+| Passo | Início | Fim | Minutos |
+|---|---|---|---|
+| Servidor, Docker e Easypanel | | | |
+| Banco no ar | | | |
+| Dump restaurado | | | |
+| Backend no ar | | | |
+| Frontend no ar | | | |
+| DNS e certificado | | | |
+| Vigia instalado | | | |
+| Conferência | | | |
+| Total | | | |
+
+## O que este roteiro não cobre
+
+- Grupos, Mautic e os outros sistemas da mesma VPS.
+- Os chips do WhatsApp: reconectar é ação do dono.
