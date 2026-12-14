@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { logger } from "../utils/logger.js";
 import { env } from "../config/env.js";
+import { poolUrl } from "./dbPool.js";
 import { secretsQueryHook } from "./prisma.secrets.js";
 
 declare global {
@@ -15,6 +16,15 @@ declare global {
 export const prismaBase =
   globalThis.prismaGlobal ??
   new PrismaClient({
+    // Só troca a URL quando alguma variável do pool veio; sem elas fica como antes.
+    ...(env.DB_CONNECTION_LIMIT !== undefined || env.DB_POOL_TIMEOUT !== undefined
+      ? {
+          datasourceUrl: poolUrl(env.DATABASE_URL, {
+            connectionLimit: env.DB_CONNECTION_LIMIT,
+            poolTimeout: env.DB_POOL_TIMEOUT,
+          }),
+        }
+      : {}),
     log:
       env.NODE_ENV === "development"
         ? [

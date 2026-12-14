@@ -3,6 +3,13 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const optInt = (min: number, max: number) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === "" ? undefined : Number(v)))
+    .pipe(z.number().int().min(min).max(max).optional());
+
 const envSchema = z.object({
   PORT: z.string().default("3001").transform(Number),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
@@ -28,6 +35,9 @@ const envSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.string().default("9000").transform(Number).pipe(z.number().int().positive()),
   // "1": no desligamento, espera os ciclos de runTick em andamento (dentro da drenagem) antes de fechar o banco.
   SHUTDOWN_WAIT_TICKS: z.string().optional(),
+  // Pool do Prisma: teto de conexões e espera (s) por uma livre. Sem valor, vale o padrão do Prisma.
+  DB_CONNECTION_LIMIT: optInt(1, 100),
+  DB_POOL_TIMEOUT: optInt(1, 120),
 });
 
 const checkedSchema = envSchema.refine((e) => e.SHUTDOWN_DRAIN_MS < e.SHUTDOWN_TIMEOUT_MS, {
