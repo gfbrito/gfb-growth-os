@@ -1,0 +1,324 @@
+/**
+ * Ciclo único de entrada (IG.2q): aluga itens de inbound_items, chama o processador do canal
+ * fora da transação, grava o resultado e limpa o corpo dos eventos (D90 provisória).
+ * Nada chama este ciclo em produção e nenhum processador é registrado aqui.
+ * SQL cru: o cliente Prisma gerado pode não ter as tabelas inbound_*.
+ */
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../services/db.js";
+import { logger } from "../../utils/logger.js";
+import { stopClaiming } from "../../utils/shutdown.js";
+
+export type InboundChannel = "instagram" | "whatsapp";
+
+export interface InboundItem {
+  id: string;
+  channel: InboundChannel;
+  externalAccountId: string;
+  senderExternalId: string | null;
+  clientId: string | null;
+  kind: string;
+  optoutCandidate: boolean;
+  eventId: string | null;
+}
+
+export type InboundResult = "feito" | "ignorado";
+export type InboundHandler = (item: InboundItem) => Promise<InboundResult>;
+
+export interface InboundCycleCounts {
+  alugados: number;
+  feitos: number;
+  ignorados: number;
+  falhas: number;
+  falhouDeVez: number;
+  pulados: number;
+  corposLimpos: number;
+  eventosApagados: number;
+}
+
+/** Itens por (canal, conta externa) por ciclo; INFERÊNCIA, L383 (b). */
+export const PER_ACCOUNT = 20;
+/** Itens por ciclo no total; INFERÊNCIA. */
+export const BATCH = 100;
+export const MAX_ATTEMPTS = 5;
+export const LEASE_MS = 10 * 60_000;
+export const RETRY_BASE_MS = 60_000;
+export const MAX_AGE_MS = 24 * 3600_000;
+/** D90 provisória: corpo some no máximo 7 dias depois da chegada. */
+export const BODY_MAX_AGE_MS = 7 * 24 * 3600_000;
+const PURGE_CHUNK = 500;
+const PURGE_MAX_ROUNDS = 10;
+
+type Db = typeof prisma;
+
+const handlers = new Map<InboundChannel, InboundHandler>();
+
+export function registerInboundHandler(channel: InboundChannel, fn: InboundHandler): void {
+  handlers.set(channel, fn);
+}
+
+export function resetInboundHandlersForTest(): void {
+  handlers.clear();
+}
+
+/** Espera depois da falha número `attempts` (1, 2, 4, 8... vezes a base). */
+export function retryDelayMs(attempts: number, baseMs = RETRY_BASE_MS): number {
+  return baseMs * 2 ** Math.max(0, attempts - 1);
+}
+
+export interface Candidate {
+  id: string;
+  channel: string;
+  externalAccountId: string;
+  optoutCandidate: boolean;
+  /** provider_at, ou created_at quando o provedor não mandou hora. */
+  orderAt: Date;
+}
+
+/**
+ * Escolhe o lote: descadastro primeiro, depois rodízio entre contas (o 1º de cada conta,
+ * depois o 2º...), no máximo perAccount por conta e batch no total.
+ */
+export function pickFair<T extends Candidate>(cands: T[], perAccount = PER_ACCOUNT, batch = BATCH): T[] {
+  const byTime = (a: T, b: T) => a.orderAt.getTime() - b.orderAt.getTime() || cmpId(a.id, b.id);
+  const sorted = [...cands].sort((a, b) => Number(b.optoutCandidate) - Number(a.optoutCandidate) || byTime(a, b));
+  const rank = new Map<T, number>();
+  const seen = new Map<string, number>();
+  for (const c of sorted) {
+    const k = `${c.channel}:${c.externalAccountId}`;
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    rank.set(c, n);
+  }
+  return sorted
+    .filter((c) => rank.get(c)! <= perAccount)
+    .sort((a, b) => Number(b.optoutCandidate) - Number(a.optoutCandidate) || rank.get(a)! - rank.get(b)! || byTime(a, b))
+    .slice(0, batch);
+}
+
+function cmpId(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+type ItemRow = {
+  id: bigint;
+  channel: InboundChannel;
+  external_account_id: string;
+  sender_external_id: string | null;
+  client_id: string | null;
+  kind: string;
+  optout_candidate: boolean;
+  event_id: bigint | null;
+  attempts: number;
+  order_at: Date;
+};
+
+const zero = (): InboundCycleCounts => ({
+  alugados: 0, feitos: 0, ignorados: 0, falhas: 0, falhouDeVez: 0, pulados: 0, corposLimpos: 0, eventosApagados: 0,
+});
+
+function logFinalFailure(it: { id: bigint | string; channel: string; kind: string; optout_candidate: boolean }): void {
+  const ctx = { itemId: String(it.id), canal: it.channel, tipo: it.kind };
+  if (it.optout_candidate) logger.error(ctx, "Entrada: descadastro falhou de vez");
+  else logger.warn(ctx, "Entrada: item falhou de vez");
+}
+
+/** Item preso há mais de 24 h, ou aluguel vencido na última tentativa, vira falhou. */
+async function expireStuck(db: Db, channels: string[], now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - MAX_AGE_MS);
+  const rows = await db.$queryRaw<Array<{ id: bigint; channel: string; kind: string; optout_candidate: boolean }>>`
+    UPDATE inbound_items SET state = 'falhou', locked_until = NULL, updated_at = ${now},
+      last_error = CASE WHEN created_at < ${cutoff} THEN 'passou de 24 h' ELSE 'aluguel venceu na última tentativa' END
+    WHERE channel = ANY(${channels})
+      AND (state = 'recebido' OR (state = 'processando' AND locked_until <= ${now}))
+      AND (created_at < ${cutoff} OR (state = 'processando' AND attempts >= ${MAX_ATTEMPTS}))
+    RETURNING id, channel, kind, optout_candidate`;
+  rows.forEach(logFinalFailure);
+  return rows.length;
+}
+
+const ELIGIBLE = (now: Date) => Prisma.sql`
+  i.attempts < ${MAX_ATTEMPTS}
+  AND ((i.state = 'recebido' AND (i.locked_until IS NULL OR i.locked_until <= ${now}))
+    OR (i.state = 'processando' AND i.locked_until <= ${now}))`;
+
+/** Transação curta, só banco: escolhe, trava a linha e o contato, marca processando. */
+async function claim(db: Db, channels: string[], now: Date, perAccount: number, batch: number) {
+  return db.$transaction(async (tx) => {
+    // Ordem por contato: (canal, conta externa, remetente), nunca channel_account_id (3.04).
+    const pool = await tx.$queryRaw<Array<ItemRow & { rn: bigint }>>`
+      WITH c AS (
+        SELECT i.id, i.channel, i.external_account_id, i.optout_candidate,
+          coalesce(i.provider_at, i.created_at) AS order_at,
+          row_number() OVER (PARTITION BY i.channel, i.external_account_id
+            ORDER BY i.optout_candidate DESC, coalesce(i.provider_at, i.created_at), i.id) AS rn
+        FROM inbound_items i
+        WHERE i.channel = ANY(${channels}) AND ${ELIGIBLE(now)}
+          AND (i.optout_candidate OR NOT EXISTS (
+            SELECT 1 FROM inbound_items o
+            WHERE o.channel = i.channel AND o.external_account_id = i.external_account_id
+              AND o.sender_external_id IS NOT DISTINCT FROM i.sender_external_id
+              AND o.state IN ('recebido', 'processando') AND o.id <> i.id
+              AND (coalesce(o.provider_at, o.created_at), o.id) < (coalesce(i.provider_at, i.created_at), i.id)))
+      )
+      SELECT * FROM c WHERE rn <= ${perAccount}
+      ORDER BY optout_candidate DESC, rn, order_at, id
+      LIMIT ${batch * 2}`;
+    if (pool.length === 0) return { items: [] as ItemRow[], pulados: 0 };
+
+    const locked = await tx.$queryRaw<ItemRow[]>`
+      SELECT i.id, i.channel, i.external_account_id, i.sender_external_id, i.client_id, i.kind,
+        i.optout_candidate, i.event_id, i.attempts, coalesce(i.provider_at, i.created_at) AS order_at
+      FROM inbound_items i
+      WHERE i.id = ANY(${pool.map((r) => r.id.toString())}::bigint[]) AND ${ELIGIBLE(now)}
+      FOR UPDATE SKIP LOCKED`;
+    const picked = pickFair(
+      locked.map((r) => ({ row: r, id: r.id.toString(), channel: r.channel, externalAccountId: r.external_account_id, optoutCandidate: r.optout_candidate, orderAt: r.order_at })),
+      perAccount,
+      batch,
+    );
+
+    const ids: string[] = [];
+    let pulados = 0;
+    for (const c of picked) {
+      if (stopClaiming()) break;
+      const r = c.row;
+      const [lk] = await tx.$queryRaw<Array<{ ok: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(
+          ${r.channel} || ':' || ${r.external_account_id} || ':' || ${r.sender_external_id ?? ""}, 0)) AS ok`;
+      if (lk?.ok) ids.push(c.id);
+      else pulados++;
+    }
+    if (ids.length === 0) return { items: [] as ItemRow[], pulados };
+
+    const leaseUntil = new Date(now.getTime() + LEASE_MS);
+    const items = await tx.$queryRaw<ItemRow[]>`
+      UPDATE inbound_items SET state = 'processando', attempts = attempts + 1,
+        locked_until = ${leaseUntil}, updated_at = ${now}
+      WHERE id = ANY(${ids}::bigint[])
+      RETURNING id, channel, external_account_id, sender_external_id, client_id, kind,
+        optout_candidate, event_id, attempts, coalesce(provider_at, created_at) AS order_at`;
+    const order = new Map(ids.map((id, n) => [id, n]));
+    items.sort((a, b) => order.get(a.id.toString())! - order.get(b.id.toString())!);
+    return { items, pulados };
+  }, { timeout: 15_000 });
+}
+
+/** Grava o fim do item; o filtro por attempts ignora um aluguel que já foi tomado por outro ciclo. */
+async function finish(db: Db, it: ItemRow, outcome: InboundResult | { error: string }, now: Date, out: InboundCycleCounts) {
+  if (typeof outcome === "string") {
+    await db.$executeRaw`
+      UPDATE inbound_items SET state = ${outcome}, locked_until = NULL, last_error = NULL, updated_at = ${now}
+      WHERE id = ${it.id} AND state = 'processando' AND attempts = ${it.attempts}`;
+    if (outcome === "feito") out.feitos++;
+    else out.ignorados++;
+    return;
+  }
+  out.falhas++;
+  if (it.attempts >= MAX_ATTEMPTS) {
+    const n = await db.$executeRaw`
+      UPDATE inbound_items SET state = 'falhou', locked_until = NULL, last_error = ${outcome.error}, updated_at = ${now}
+      WHERE id = ${it.id} AND state = 'processando' AND attempts = ${it.attempts}`;
+    if (n > 0) {
+      out.falhouDeVez++;
+      logFinalFailure(it);
+    }
+    return;
+  }
+  const retryAt = new Date(now.getTime() + retryDelayMs(it.attempts));
+  await db.$executeRaw`
+    UPDATE inbound_items SET state = 'recebido', locked_until = ${retryAt}, last_error = ${outcome.error}, updated_at = ${now}
+    WHERE id = ${it.id} AND state = 'processando' AND attempts = ${it.attempts}`;
+}
+
+function toItem(r: ItemRow): InboundItem {
+  return {
+    id: r.id.toString(),
+    channel: r.channel,
+    externalAccountId: r.external_account_id,
+    senderExternalId: r.sender_external_id,
+    clientId: r.client_id,
+    kind: r.kind,
+    optoutCandidate: r.optout_candidate,
+    eventId: r.event_id === null ? null : r.event_id.toString(),
+  };
+}
+
+/**
+ * Apaga o corpo do evento sem item pendente ou com mais de 7 dias (D90 provisória)
+ * e apaga o evento sem item com mais de 24 h. Lotes de PURGE_CHUNK, até PURGE_MAX_ROUNDS.
+ */
+export async function cleanupInboundBodies(now: Date = new Date(), db: Db = prisma): Promise<{ corposLimpos: number; eventosApagados: number }> {
+  const bodyCutoff = new Date(now.getTime() - BODY_MAX_AGE_MS);
+  const eventCutoff = new Date(now.getTime() - MAX_AGE_MS);
+  let corposLimpos = 0;
+  let eventosApagados = 0;
+  for (let round = 0; round < PURGE_MAX_ROUNDS; round++) {
+    const n = await db.$executeRaw`
+      UPDATE inbound_events SET body = NULL, body_purged_at = ${now}
+      WHERE id IN (
+        SELECT e.id FROM inbound_events e
+        WHERE e.body IS NOT NULL
+          AND (e.received_at < ${bodyCutoff} OR NOT EXISTS (
+            SELECT 1 FROM inbound_items i WHERE i.event_id = e.id AND i.state IN ('recebido', 'processando')))
+        LIMIT ${PURGE_CHUNK} FOR UPDATE SKIP LOCKED)`;
+    corposLimpos += n;
+    if (n < PURGE_CHUNK) break;
+  }
+  for (let round = 0; round < PURGE_MAX_ROUNDS; round++) {
+    const n = await db.$executeRaw`
+      DELETE FROM inbound_events WHERE id IN (
+        SELECT e.id FROM inbound_events e
+        WHERE e.received_at < ${eventCutoff}
+          AND NOT EXISTS (SELECT 1 FROM inbound_items i WHERE i.event_id = e.id)
+        LIMIT ${PURGE_CHUNK} FOR UPDATE SKIP LOCKED)`;
+    eventosApagados += n;
+    if (n < PURGE_CHUNK) break;
+  }
+  return { corposLimpos, eventosApagados };
+}
+
+export interface InboundCycleOptions {
+  now?: Date;
+  perAccount?: number;
+  batch?: number;
+  db?: Db;
+}
+
+/** Uma rodada: teto de 24 h, aluguel, processadores um a um, limpeza do corpo. */
+export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promise<InboundCycleCounts> {
+  const now = opts.now ?? new Date();
+  const db = opts.db ?? prisma;
+  const out = zero();
+  const channels = [...handlers.keys()];
+
+  if (channels.length > 0) {
+    out.falhouDeVez += await expireStuck(db, channels, now);
+    if (!stopClaiming()) {
+      const { items, pulados } = await claim(db, channels, now, opts.perAccount ?? PER_ACCOUNT, opts.batch ?? BATCH);
+      out.alugados = items.length;
+      out.pulados = pulados;
+      for (const it of items) {
+        const fn = handlers.get(it.channel);
+        let outcome: InboundResult | { error: string };
+        try {
+          if (!fn) throw new Error("sem processador");
+          const r = await fn(toItem(it));
+          outcome = r === "feito" || r === "ignorado" ? r : { error: "resposta inválida do processador" };
+        } catch (err) {
+          // Só o tipo do erro: a mensagem pode trazer dado pessoal.
+          outcome = { error: `falha no processador (${String((err as Error)?.name ?? "Error").slice(0, 40)})` };
+        }
+        await finish(db, it, outcome, now, out);
+      }
+    }
+  }
+
+  const cl = await cleanupInboundBodies(now, db);
+  out.corposLimpos = cl.corposLimpos;
+  out.eventosApagados = cl.eventosApagados;
+  if (out.alugados + out.falhouDeVez + out.corposLimpos + out.eventosApagados > 0) {
+    logger.info({ ...out }, "Entrada: ciclo concluído");
+  }
+  return out;
+}
