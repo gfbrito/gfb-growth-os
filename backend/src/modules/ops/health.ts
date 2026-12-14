@@ -6,6 +6,7 @@
  * Responde 503 se o banco falhar ou algum agendador estiver parado, preso ou falhando.
  * Também traz `fila.whatsapp` (idade da linha mais velha vencida em PENDING/RETRY, SENDING, FAILED 24 h),
  * `sync.leadsPiorCliente` (cliente com a busca de leads mais atrasada, 0.19c), `schedulers[].lastDurationMs` e `buildSha`. Esses números não mudam o 200/503.
+ * 0.19b: `recursos` (memória, loop, pool, disco) e `metas`. Meta estourada só dá 503 com HEALTH_READY_METAS_503=1.
  * Token: ?key=..., cabeçalho X-Health-Token ou Authorization: Bearer. Sem HEALTH_TOKEN → 404.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -15,6 +16,8 @@ import type { Request, Response } from "express";
 import { prisma } from "../../services/db.js";
 import { loadLeadsSyncRows, staleLeadsSync, type LeadsSyncDb } from "./leadsSyncAlarm.js";
 import { heartbeatSnapshot, schedulerProblems, type SchedulerState } from "./heartbeat.js";
+import { avaliarMetas, lerRecursos, type Recursos } from "./resources.js";
+import { env } from "../../config/env.js";
 
 const DB_TIMEOUT_MS = 3_000;
 
@@ -84,6 +87,10 @@ export interface ReadyDeps {
   readSha: () => string | null;
   beats: SchedulerState[];
   now: number;
+  /** Leitor de memória, loop, pool e disco. Sem ele, `recursos` vai nulo. */
+  recursos?: () => Promise<Recursos>;
+  /** HEALTH_READY_METAS_503: meta estourada vira 503. */
+  metas503?: boolean;
 }
 
 /**
@@ -165,8 +172,24 @@ export async function buildReadyBody(deps: ReadyDeps): Promise<{ status: number;
     fila = { error: db.error ?? "banco fora" };
   }
 
+  let recursos: Recursos = { memoria: null, loop: null, pool: null, disco: null };
+  try {
+    if (deps.recursos) recursos = await deps.recursos();
+  } catch {
+    // recursos ficam nulos; o resto do corpo e o status não mudam
+  }
+  const filaIdade = ((fila?.whatsapp as { oldestQueuedAgeS?: number | null } | undefined)?.oldestQueuedAgeS) ?? null;
+  const metas = avaliarMetas({
+    filaIdadeS: filaIdade,
+    heapPct: recursos.memoria?.heapPct ?? null,
+    loopP99Ms: recursos.loop?.p99Ms ?? null,
+    discoUsadoPct: recursos.disco?.usadoPct ?? null,
+    poolConexoes: recursos.pool?.conexoes ?? null,
+  });
+  const metasDerrubam = deps.metas503 === true && metas.some((m) => m.estourada);
+
   const problems = schedulerProblems(beats, now);
-  const ok = db.ok && problems.length === 0;
+  const ok = db.ok && problems.length === 0 && !metasDerrubam;
   return {
     status: ok ? 200 : 503,
     body: {
@@ -188,6 +211,9 @@ export async function buildReadyBody(deps: ReadyDeps): Promise<{ status: number;
       problems,
       sync,
       fila,
+      recursos,
+      metas,
+      metasDerrubam,
       buildSha: deps.readSha(),
     },
   };
@@ -203,6 +229,14 @@ export async function healthReady(req: Request, res: Response): Promise<void> {
     res.status(401).json({ error: "Token inválido" });
     return;
   }
-  const { status, body } = await buildReadyBody({ db: prisma as unknown as HealthDb, readSha: defaultShaReader, beats: heartbeatSnapshot(), now: Date.now() });
+  const db = prisma as unknown as HealthDb;
+  const { status, body } = await buildReadyBody({
+    db,
+    readSha: defaultShaReader,
+    beats: heartbeatSnapshot(),
+    now: Date.now(),
+    recursos: () => lerRecursos(db, (p) => withTimeout(p, DB_TIMEOUT_MS)),
+    metas503: env.HEALTH_READY_METAS_503 === "1",
+  });
   res.status(status).json(body);
 }

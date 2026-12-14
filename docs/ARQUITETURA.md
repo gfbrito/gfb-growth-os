@@ -88,6 +88,7 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `META_GRAPH_API_VERSION` | backend | **Versão única da Graph API** (default `v22.0`), usada por tráfego e orgânico. Não fixe versão no código |
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
 | `HEALTH_TOKEN` | backend | Libera `/health/ready` para o monitor externo |
+| `HEALTH_READY_METAS_503` | backend | `1` = meta estourada em `/health/ready` responde 503. Desligada por padrão |
 | `OPS_ALERT_EMAIL` (ou `ALERT_EMAIL_TO`), `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | backend | Telegram como destino do alerta ao operador (não do resumo); sem as duas, nada sai por ele |
 | Flags `*_DISABLED` (17): `CAPI_OUTBOX_DISABLED`, `CHIP_STATUS_JOB_DISABLED`, `LEADS_META_SENDER_DISABLED`, `LEAD_NOTIFY_DISABLED`, `MEDIA_CLEANUP_DISABLED`, `OPS_MONITOR_DISABLED`, `ORGANIC_SYNC_DISABLED`, `PUSH_CAMPAIGNS_DISABLED`, `PUSH_DISABLED`, `PUSH_METRIC_DIGEST_DISABLED`, `PUSH_RULES_DISABLED`, `REPORTS_SEND_DISABLED`, `TRACKING_RETENTION_DISABLED`, `TRAFFIC_DIGEST_DISABLED`, `TRAFFIC_SYNC_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED`, `WHATSAPP_SENDS_DISABLED` | backend | `1` desliga. A fonte é `backend/src/config/flags.ts` (lista fechada, uma frase por flag); os agendadores e a flag de cada um estão em `backend/src/boot/schedulers.ts` |
@@ -205,6 +206,19 @@ comparados só depois de decifrados, em tempo constante (`webhookAuth.safeEqual`
 - `GET /health`: público, só `{ok:true}` (liveness; é o HEALTHCHECK do Docker).
 - `GET /health/ready?key=<HEALTH_TOKEN>`: banco, heartbeat de cada agendador, última sync e contadores;
   503 se algo está errado. Aponte o monitor externo (UptimeRobot ou similar) para ele.
+  Também traz `recursos` (`memoria`: rss, heap usado, teto e `heapPct`; `loop`: `p99Ms` e `maxMs` desde a leitura anterior;
+  `pool`: conexões abertas no banco pelo usuário atual, que é um teto porque conta outras conexões do mesmo usuário, e `limite`;
+  `disco`: `usadoPct` e `livreMb` da pasta de mídia), `metas` e `metasDerrubam`. Leitura que falha vira `null` e não muda o status.
+
+  | Meta | Estoura quando | Origem |
+  |---|---|---|
+  | `fila` | linha mais velha da fila do WhatsApp espera 1800 s ou mais | plano, seção 3.0 |
+  | `heap` | `heapPct` 80 ou mais | plano, seção 3.0 |
+  | `loop` | `p99Ms` 200 ou mais | plano, seção 3.0 |
+  | `disco` | `usadoPct` 80 ou mais | plano, seção 3.0 |
+  | `pool` | 25 conexões ou mais | plano, seção 3.0 |
+
+  As metas só informam. Com `HEALTH_READY_METAS_503=1`, meta estourada também dá 503 (o `buildSha` segue no corpo).
 
 ## Deploy (produção)
 

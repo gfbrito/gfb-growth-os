@@ -130,3 +130,39 @@ test("leadsPiorCliente: null quando todos estão em dia", async () => {
   assert.equal(status, 200);
   assert.equal((body.sync as any).leadsPiorCliente, null);
 });
+
+const recursosFalsos = (discoPct: number) => async () => ({
+  memoria: { rssMb: 200, heapUsedMb: 100, heapLimitMb: 400, heapPct: 25 },
+  loop: { p99Ms: 10, maxMs: 30 },
+  pool: { conexoes: 4, limite: 10 },
+  disco: { usadoPct: discoPct, livreMb: 1000 },
+});
+
+test("recursos: meta de disco estourada com chave desligada segue 200", async () => {
+  const { status, body } = await buildReadyBody({ db: fakeDb(), readSha: () => "abc", beats: [beat()], now: NOW, recursos: recursosFalsos(85), metas503: false });
+  assert.equal(status, 200);
+  assert.equal((body.recursos as any).disco.usadoPct, 85);
+  const m = (body.metas as any[]).find((x) => x.nome === "disco");
+  assert.equal(m.estourada, true);
+  assert.equal(body.metasDerrubam, false);
+});
+
+test("recursos: meta estourada com chave ligada dá 503 e mantém buildSha", async () => {
+  const { status, body } = await buildReadyBody({ db: fakeDb(), readSha: () => "abc", beats: [beat()], now: NOW, recursos: recursosFalsos(85), metas503: true });
+  assert.equal(status, 503);
+  assert.equal(body.metasDerrubam, true);
+  assert.equal(body.buildSha, "abc");
+});
+
+test("recursos: chave ligada sem meta estourada segue 200", async () => {
+  const { status } = await buildReadyBody({ db: fakeDb(), readSha: () => null, beats: [beat()], now: NOW, recursos: recursosFalsos(50), metas503: true });
+  assert.equal(status, 200);
+});
+
+test("recursos: leitura que lança deixa recursos nulos e status 200", async () => {
+  const { status, body } = await buildReadyBody({ db: fakeDb(), readSha: () => null, beats: [beat()], now: NOW, recursos: async () => { throw new Error("quebrou"); }, metas503: true });
+  assert.equal(status, 200);
+  assert.deepEqual(body.recursos, { memoria: null, loop: null, pool: null, disco: null });
+  assert.ok(Array.isArray(body.metas));
+  assert.ok(body.fila);
+});
