@@ -34,6 +34,8 @@ export const OTHER_ENV: Record<string, string> = {
   LEAD_NOTIFY_KICK: "\"1\" manda o aviso de lead logo depois da busca de leads, sem esperar o ciclo de 1 min.",
   LEAD_NOTIFY_TEXT_SEM_EMOJI: "Formato do aviso de lead; \"0\" volta o texto com emoji.",
   LIVE_CACHE_MINUTES: "Ajuste fino do cache ao vivo do Meta Ads.",
+  META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",
+  META_WEBHOOK_VERIFY_TOKEN_LEADGEN: "Token da verificação (hub.verify_token) do webhook leadgen; vazio recusa a verificação (403). Nome provisório (D92).",
   OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",
   OUTBOX_RESERVE_AFTER_CLAIM: "\"1\" faz o outbox de WhatsApp reservar a vaga do chip só depois de pegar a linha; lido em whatsapp/outbox.executor.ts.",
   PUBLIC_BASE_URL: "Domínio público dos links e do snippet; vazio cai no API_BASE_URL.",

@@ -933,7 +933,7 @@ async function jobCriativos(clientId: string, adAccountId: string): Promise<{ ro
 // ===========================================================================
 // Job: leads
 // ===========================================================================
-const LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,platform,field_data";
+export const LEAD_FIELDS = "id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,platform,field_data";
 const LEADS_FIRST_DAYS = 90;
 
 /** Pages used by the account's ads (adset promoted_object + creative story spec). */
@@ -958,6 +958,34 @@ export function canSkipLeadForm(
 ): boolean {
   if (full) return false;
   return !!prev?.lastFetchedAt && leadsCount !== null && prev.leadsCount === leadsCount;
+}
+
+/** Colunas gravadas em ads_leads pela busca e pelo webhook. Sem colunas do funil nem do aviso. */
+export const LEAD_COLS: Col[] = [
+  { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "form_id" }, { name: "page_id" }, { name: "created_time", cast: "timestamptz" },
+  { name: "ad_id" }, { name: "adset_id" }, { name: "campaign_id" }, { name: "ad_name" }, { name: "adset_name" }, { name: "campaign_name" },
+  { name: "is_organic", cast: "boolean" }, { name: "platform" }, { name: "field_data", cast: "jsonb" }, { name: "name" }, { name: "email" }, { name: "phone" }, { name: "synced_at", cast: "timestamptz" },
+];
+
+export interface LeadRowCtx {
+  clientId: string;
+  adAccountId: string;
+  pageId: string;
+  formId: string;
+  now: Date;
+  /** Conta do anúncio já conhecida na base; sem ela vale adAccountId. */
+  adAccountOf?: (adId: string) => string | null | undefined;
+}
+
+/** Linha de ads_leads (ordem de LEAD_COLS) a partir do lead da Graph. Sem id ou data: null. */
+export function leadRowFromGraph(l: any, ctx: LeadRowCtx): unknown[] | null {
+  if (!l?.id || !toDate(l.created_time)) return null;
+  const fd = (Array.isArray(l.field_data) ? l.field_data : []).map((x: any) => ({ name: String(x?.name ?? ""), values: Array.isArray(x?.values) ? x.values.map(String) : [] }));
+  const c = extractLeadContact(fd);
+  const adId = S(l.ad_id);
+  const acc = (adId && ctx.adAccountOf?.(adId)) || ctx.adAccountId;
+  return [ctx.clientId, String(l.id), acc, String(l.form_id ?? ctx.formId), ctx.pageId, toDate(l.created_time), adId, S(l.adset_id), S(l.campaign_id), S(l.ad_name), S(l.adset_name), S(l.campaign_name),
+    l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, ctx.now];
 }
 
 /** Único caminho de gravação em ads_leads (a busca de 5 min e, depois, a rota leadgen da V2a/b). */
@@ -1040,19 +1068,9 @@ export async function jobLeads(clientId: string, adAccountId: string, full = fal
         continue;
       }
       const now = new Date();
-      const cols: Col[] = [
-        { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "form_id" }, { name: "page_id" }, { name: "created_time", cast: "timestamptz" },
-        { name: "ad_id" }, { name: "adset_id" }, { name: "campaign_id" }, { name: "ad_name" }, { name: "adset_name" }, { name: "campaign_name" },
-        { name: "is_organic", cast: "boolean" }, { name: "platform" }, { name: "field_data", cast: "jsonb" }, { name: "name" }, { name: "email" }, { name: "phone" }, { name: "synced_at", cast: "timestamptz" },
-      ];
-      const data = leads.filter((l) => l?.id && toDate(l.created_time)).map((l) => {
-        const fd = (Array.isArray(l.field_data) ? l.field_data : []).map((x: any) => ({ name: String(x?.name ?? ""), values: Array.isArray(x?.values) ? x.values.map(String) : [] }));
-        const c = extractLeadContact(fd);
-        const adId = S(l.ad_id);
-        const acc = (adId && adAcc.get(adId)) || adAccountId;
-        return [clientId, String(l.id), acc, String(l.form_id ?? formId), pageId, toDate(l.created_time), adId, S(l.adset_id), S(l.campaign_id), S(l.ad_name), S(l.adset_name), S(l.campaign_name),
-          l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, now];
-      });
+      const cols = LEAD_COLS;
+      const ctx: LeadRowCtx = { clientId, adAccountId, pageId, formId, now, adAccountOf: (id) => adAcc.get(id) };
+      const data = leads.map((l) => leadRowFromGraph(l, ctx)).filter((r): r is unknown[] => r !== null);
       rows += await deps.upsertRows(clientId, cols, data);
       await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
     }

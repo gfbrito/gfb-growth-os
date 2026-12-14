@@ -204,7 +204,14 @@ test("jobLeads: upsert de ads_leads não toca etapa, motivo nem valor", () => {
   // nenhuma escrita direta em adsLead dentro do job (só leitura)
   assert.doesNotMatch(body, /\b(prisma|db)\.adsLead\.(update|upsert|updateMany|create|createMany)\b/);
   // colunas do INSERT/UPDATE
-  const colsSrc = body.slice(body.indexOf("const cols: Col[] = ["), body.indexOf("];", body.indexOf("const cols: Col[] = [")));
+  // colunas e linha saíram para LEAD_COLS e leadRowFromGraph (V2a/b), usadas também pelo webhook
+  assert.match(body, /const cols = LEAD_COLS;/);
+  const colsStart = src.indexOf("export const LEAD_COLS: Col[] = [");
+  assert.ok(colsStart > 0, "LEAD_COLS não encontrado");
+  const colsSrc = src.slice(colsStart, src.indexOf("];", colsStart));
+  const rowStart = src.indexOf("export function leadRowFromGraph(");
+  const rowSrc = src.slice(rowStart, src.indexOf("\n}\n", rowStart));
+  for (const c of ["stage", "disqualify_reason", "sale_value"]) assert.ok(!rowSrc.includes(`"${c}"`), `leadRowFromGraph cita ${c}`);
   const names = [...colsSrc.matchAll(/name: "([a-z_]+)"/g)].map((m) => m[1]);
   assert.ok(names.includes("field_data") && names.includes("synced_at"), "lista de colunas não reconhecida");
   const STAGE_COLS = ["stage", "stage_changed_at", "stage_changed_by", "disqualify_reason", "disqualify_note", "sale_value", "sale_currency"];
