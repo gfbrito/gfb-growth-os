@@ -233,8 +233,25 @@ async function findAccounts(externalIds: string[]): Promise<ChannelAccountRow[]>
     WHERE channel = 'instagram' AND status = 'active' AND external_id IN (${Prisma.join(externalIds)})`);
 }
 
-/** jsonb recusa \u0000; sem isso o POST daria 500 para sempre. */
-const jsonForPg = (body: unknown) => JSON.stringify(body, (_k, v) => (typeof v === "string" ? v.replace(/\u0000/g, "") : v));
+const NUL_RE = /\u0000/g;
+const LONE_SURROGATE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const cleanStr = (s: string) => s.replace(NUL_RE, "").replace(LONE_SURROGATE_RE, "�");
+
+/**
+ * jsonb recusa \u0000 e surrogate solto, em chave ou valor; sem isso o POST daria 500 e a Meta
+ * reenviaria para sempre. Tira o \u0000 e troca o surrogate solto por U+FFFD. Par válido fica.
+ */
+export function cleanForPg(v: unknown): unknown {
+  if (typeof v === "string") return cleanStr(v);
+  if (Array.isArray(v)) return v.map(cleanForPg);
+  if (typeof v === "object" && v !== null) {
+    // fromEntries cria chave própria: "__proto__" vindo do JSON.parse não vira protótipo.
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [cleanStr(k), cleanForPg(x)]));
+  }
+  return v;
+}
+
+const jsonForPg = (body: unknown) => JSON.stringify(cleanForPg(body));
 
 /** Evento sem item novo é apagado na mesma transação (L898 rodada 3 (4)). */
 async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }): Promise<{ novos: number }> {

@@ -172,6 +172,26 @@ test("texto com \\u0000 grava (jsonb recusa o caractere)", { skip }, async () =>
   assert.equal(await eventos(ext), 1);
 });
 
+test("chave com \\u0000 e surrogate solto em chave e valor: 200 e evento gravado limpo", { skip }, async () => {
+  const ext = novaConta();
+  const app = await startApp();
+  const msg = dm(ext, "veneno", "oi\ud800");
+  Object.assign(msg.message, { "x\u0000y": 1, ["k\ud800"]: "v\udc00" });
+  try {
+    const r = await post(app.base, [{ id: ext, time: TS, messaging: [msg], "e\u0000": "\udbff" }]);
+    assert.equal(r.status, 200);
+  } finally {
+    await app.close();
+  }
+  assert.equal((await itens(ext)).length, 1);
+  assert.equal(await eventos(ext), 1);
+  const p = await db();
+  const [ev] = await p.$queryRaw<Array<{ body: any }>>`SELECT body FROM inbound_events WHERE body->'entry'->0->>'id' = ${ext}`;
+  const e = ev.body.entry[0];
+  assert.equal(e.e, "\ufffd");
+  assert.deepEqual(e.messaging[0].message, { mid: "veneno", text: "oi\ufffd", xy: 1, "k\ufffd": "v\ufffd" });
+});
+
 test("p95 de 200 POSTs com fixture (medida, não trava)", { skip }, async () => {
   const cli = await f!.cliente();
   const ext = novaConta();

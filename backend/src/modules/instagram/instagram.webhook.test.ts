@@ -15,7 +15,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
 process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
-const { createInstagramRouter, splitInstagramBody, INSTAGRAM_PATH } = await import("./instagram.webhook.js");
+const { createInstagramRouter, splitInstagramBody, cleanForPg, INSTAGRAM_PATH } = await import("./instagram.webhook.js");
 const { keepRawBodyForWebhooks } = await import("../../middlewares/bodyPolicy.js");
 
 const SECRET = "segredo-de-teste-instagram";
@@ -282,4 +282,26 @@ test("log por POST: só contagens, sem texto nem remetente", async () => {
     assert.equal(log.repetidos, 0);
     assert.ok(!JSON.stringify(calls.logs).includes("texto secreto"));
   });
+});
+
+test("cleanForPg: tira \\u0000 e troca surrogate solto em chave e valor, em array e objeto aninhado", () => {
+  const par = "\ud83d\ude00";
+  const out = cleanForPg({
+    "a\u0000b": "x\u0000y",
+    ["k\ud800"]: ["v\udc00", 1, null, true, { ["\udfff" + "z"]: "fim\ud83d" }],
+    ok: par,
+    n: 2,
+  });
+  assert.deepEqual(out, {
+    ab: "xy",
+    "k\ufffd": ["v\ufffd", 1, null, true, { "\ufffdz": "fim\ufffd" }],
+    ok: par,
+    n: 2,
+  });
+  assert.equal(cleanForPg("a\ud800\ud800\udc00"), "a\ufffd" + "\ud800\udc00");
+  assert.equal(cleanForPg(null), null);
+  // __proto__ do JSON.parse segue como chave própria, sem mexer no protótipo.
+  const p = cleanForPg(JSON.parse('{"__proto__":{"x\\u0000":1}}')) as Record<string, unknown>;
+  assert.equal(Object.getPrototypeOf(p), Object.prototype);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(p, "__proto__")?.value, { x: 1 });
 });
