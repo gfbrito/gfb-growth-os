@@ -61,6 +61,11 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | automation_runs | automation_runs_fila_idx | índice parcial | fila: `next_run_at` só das execuções abertas | 20261215100000_ig_3a_e_motor_contato |
 | automation_run_steps | automation_run_steps_passagem_chk | CHECK | `passagem` de 1 a 3 (`MAX_PASSAGENS` de `stepKey.ts`) | 20261215100000_ig_3a_e_motor_contato |
 | automation_run_steps | automation_run_steps_state_chk | CHECK | `state` só pendente, aguardando, feito, falhou ou cancelado | 20261215100000_ig_3a_e_motor_contato |
+| usage_tab_daily | usage_tab_daily_cliente_uniq | índice único parcial | um contador por `(day, organization_id, client_id, role, tab)` quando há cliente | 20261215110000_v0_e_uso_por_aba |
+| usage_tab_daily | usage_tab_daily_agencia_uniq | índice único parcial | um contador por `(day, organization_id, role, tab)` quando `client_id` é nulo (tela da agência) | 20261215110000_v0_e_uso_por_aba |
+| usage_tab_daily | usage_tab_daily_role_chk | CHECK | `role` só SUPER_ADMIN, OWNER, ADMIN, GESTOR, COLLABORATOR ou CLIENT | 20261215110000_v0_e_uso_por_aba |
+| usage_tab_daily | usage_tab_daily_tab_chk | CHECK | `tab` só chave de aba (`^[a-z0-9_-]{1,40}$`), nunca texto livre | 20261215110000_v0_e_uso_por_aba |
+| usage_tab_daily | usage_tab_daily_opens_chk | CHECK | `opens` >= 0 | 20261215110000_v0_e_uso_por_aba |
 
 ## Varredura
 
