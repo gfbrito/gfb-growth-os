@@ -58,6 +58,7 @@
 #                      arquivo temporário 600, nunca na linha de comando)
 #   FRONT_HEALTH_URL   default https://cliente.gfbdigital.com.br/ (espera e BUILD_SHA.txt do frontend)
 #   LIVE_SHA_WAIT_S    default 120 (quanto espera o endereço público mostrar o sha novo)
+#   UPLOAD_TIMEOUT_S   default 900 (o upload-code espera o build da imagem; o backend passou de 300 s em 14/12)
 #   DB_SERVICE         default grupos_growthos-db   (prefixo do container do Postgres)
 #   DB_USER / DB_NAME  default growthos / growthos
 #   BACKUP_DIR         default /root/backups
@@ -432,7 +433,7 @@ deploy_service() {
   # Easypanel 11/12/2026: a rota tRPC uploadCodeArchive saiu. Agora o pacote vai por
   # POST /api/upload-code/<projeto>/<serviço> (multipart), que já dispara o deploy.
   log "upload-code ${svc} (o Easypanel já dispara o deploy)"
-  curl -sS --fail-with-body --max-time 300 \
+  curl -sS --fail-with-body --max-time "${UPLOAD_TIMEOUT_S:-900}" \
     -X POST "${EASYPANEL_URL}/api/upload-code/${PROJECT}/${svc}" \
     -H "Authorization: Bearer ${EASYPANEL_TOKEN}" \
     -F "file=@${archive};type=application/gzip" >/dev/null \
