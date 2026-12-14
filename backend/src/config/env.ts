@@ -20,6 +20,8 @@ const envSchema = z.object({
   // Orgânico: maior janela (dias) pedida à Meta para alcance único. A Meta recusa mais de 30.
   ORGANIC_MAX_WINDOW_DAYS: z.string().default("30").transform(Number).pipe(z.number().int().min(1).max(366)),
   STORAGE_LOCAL_PATH: z.string().default("./data/uploads"),
+  // "1": aviso de lead (WhatsApp e e-mail) só sai das 08h às 21h (BRT); lido em leadNotify.ts.
+  LEAD_NOTIFY_HOURS_ENABLED: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

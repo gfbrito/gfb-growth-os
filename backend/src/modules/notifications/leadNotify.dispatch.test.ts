@@ -507,3 +507,75 @@ test("freio: cliente pausado com mais de BATCH leads não trava o lead de outro 
   assert.deepEqual(sent, ["C2"]);
   assert.ok(leads.slice(0, -1).every((l) => l.notifyStatus !== "SENT" && l.notifyAttempts === 0));
 });
+
+// ---------------------------------------------------------------------------
+// Horário 08h-21h (LEAD_NOTIFY_HOURS_ENABLED)
+// ---------------------------------------------------------------------------
+
+const BRT_23H = Date.parse("2026-11-21T02:00:00Z");
+const BRT_0805 = Date.parse("2026-11-21T11:05:00Z");
+
+test("horário ligado às 23h: nada sai, lead volta às 08:05 sem gastar tentativa; às 08:05 sai e o push não repete", async () => {
+  const clock = { t: BRT_23H };
+  const leads = [lead("H1", clock.t)];
+  const { db } = fakeDb(leads);
+  const sent: string[] = [];
+  const pushes: string[] = [];
+  const send = async (_c: unknown, l: { id: string }) => (sent.push(l.id), ok());
+  const d = () => deps(db, clock, send as never, { hours: () => true, push: async (p) => void pushes.push(p.leadId) });
+
+  const s1 = await runLeadNotifyOnce(d());
+  assert.equal(s1.held, 1);
+  assert.deepEqual(sent, []);
+  assert.equal(pushes.length, 1);
+  assert.equal(leads[0].notifyStatus, "RETRY");
+  assert.equal(leads[0].notifyAttempts, 0);
+  assert.equal(leads[0].notifyError, "Aguardando o horário de envio (08h às 21h)");
+  assert.equal((leads[0].notifyNextAt as Date).getTime(), BRT_0805);
+  assert.equal(leads[0].notifiedAt, null);
+
+  // De madrugada não pega o lead
+  clock.t = BRT_0805 - 60_000;
+  await runLeadNotifyOnce(d());
+  assert.deepEqual(sent, []);
+
+  clock.t = BRT_0805;
+  const s2 = await runLeadNotifyOnce(d());
+  assert.equal(s2.sent, 1);
+  assert.deepEqual(sent, ["H1"]);
+  assert.equal(pushes.length, 1);
+  assert.equal(leads[0].notifyStatus, "SENT");
+  assert.equal(leads[0].notifyAttempts, 1);
+});
+
+test("horário desligado às 23h: sai como hoje", async () => {
+  const clock = { t: BRT_23H };
+  const leads = [lead("H2", clock.t)];
+  const { db } = fakeDb(leads);
+  const s = await runLeadNotifyOnce(deps(db, clock, async () => ok(), { hours: () => false }));
+  assert.equal(s.sent, 1);
+  assert.equal(leads[0].notifyStatus, "SENT");
+});
+
+test("horário ligado: lead que chegou às 21:30 sai às 08:05 e não é descartado pelo limite de 6 h", async () => {
+  const clock = { t: BRT_0805 };
+  const synced = Date.parse("2026-11-21T00:30:00Z"); // 21:30 BRT
+  const leads = [lead("H3", synced, { syncedAt: new Date(synced), notifyStatus: "RETRY", notifyNextAt: new Date(BRT_0805) })];
+  const { db } = fakeDb(leads);
+  const s = await runLeadNotifyOnce(deps(db, clock, async () => ok(), { hours: () => true }));
+  assert.equal(s.skipped, 0);
+  assert.equal(leads[0].notifyStatus, "SENT");
+});
+
+test("horário e freio juntos às 23h: vale o texto do freio, sem gastar tentativa", async () => {
+  const clock = { t: BRT_23H };
+  const leads = [lead("H4", clock.t)];
+  const { db } = fakeDb(leads);
+  const sent: string[] = [];
+  const s = await runLeadNotifyOnce(deps(db, clock, async () => (sent.push("x"), ok()), { hours: () => true, hold: async () => "cliente pausado" }));
+  assert.equal(s.held, 1);
+  assert.deepEqual(sent, []);
+  assert.equal(leads[0].notifyError, "segurado pelo freio");
+  assert.equal(leads[0].notifyAttempts, 0);
+  assert.equal(leads[0].notifyStatus, "RETRY");
+});

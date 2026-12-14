@@ -12,7 +12,7 @@ process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const {
   questionLines, normalizePhone, formatPhone, formatBrt, humanizeAnswer, humanizeKey, buildWhatsappText, buildEmail, splitList, parseFieldCfg,
-  smtpReady, mailFrom, createPacer, notifySkip, notifyOutcome, MAX_AGE_MS, MAX_LAG_MS,
+  smtpReady, mailFrom, createPacer, notifySkip, notifyOutcome, MAX_AGE_MS, MAX_LAG_MS, leadNotifyHoursEnabled,
 } = await import("./leadNotify.js");
 
 // Lead no formato real do ads_leads (MP Incorporadora)
@@ -148,6 +148,40 @@ test("idade do lead contada pelo synced_at; histórico e fila parada são regist
   // aviso desligado: pula sem motivo registrado
   assert.deepEqual(notifySkip({ ...on, clientEnabled: false, createdTime: new Date(now), syncedAt: new Date(now) }, now), { error: null });
   assert.deepEqual(notifySkip({ ...on, formEnabled: false, createdTime: new Date(now), syncedAt: new Date(now) }, now), { error: null });
+});
+
+test("limite de 6 h com o horário 08h-21h: a noite não conta; desligado, igual a hoje", () => {
+  const on = { clientEnabled: true, formEnabled: true };
+  const synced = new Date("2026-11-21T01:00:00Z"); // 22:00 BRT
+  const at = (iso: string) => Date.parse(iso);
+  const p = { ...on, createdTime: synced, syncedAt: synced };
+  // 08:05 BRT: 10 h desde o sync, mas só 5 min desde a abertura
+  assert.match(notifySkip(p, at("2026-11-21T11:05:00Z"))?.error ?? "", /na fila/);
+  assert.equal(notifySkip(p, at("2026-11-21T11:05:00Z"), true), null);
+  // de madrugada não descarta
+  assert.equal(notifySkip(p, at("2026-11-21T09:00:00Z"), true), null);
+  // 14:01 BRT: 6 h desde as 08:00 → descarta
+  assert.match(notifySkip(p, at("2026-11-21T17:01:00Z"), true)?.error ?? "", /na fila/);
+  // lead do meio do dia: conta desde o sync, como hoje
+  const noon = new Date("2026-11-21T15:00:00Z");
+  const q = { ...on, createdTime: noon, syncedAt: noon };
+  assert.equal(notifySkip(q, noon.getTime() + MAX_AGE_MS - 60_000, true), null);
+  assert.equal(notifySkip(q, noon.getTime() + MAX_AGE_MS - 60_000), null);
+});
+
+test("LEAD_NOTIFY_HOURS_ENABLED: só \"1\" liga", () => {
+  const saved = process.env.LEAD_NOTIFY_HOURS_ENABLED;
+  try {
+    delete process.env.LEAD_NOTIFY_HOURS_ENABLED;
+    assert.equal(leadNotifyHoursEnabled(), false);
+    process.env.LEAD_NOTIFY_HOURS_ENABLED = "true";
+    assert.equal(leadNotifyHoursEnabled(), false);
+    process.env.LEAD_NOTIFY_HOURS_ENABLED = "1";
+    assert.equal(leadNotifyHoursEnabled(), true);
+  } finally {
+    if (saved === undefined) delete process.env.LEAD_NOTIFY_HOURS_ENABLED;
+    else process.env.LEAD_NOTIFY_HOURS_ENABLED = saved;
+  }
 });
 
 test("resultado: falha total reagenda em 1, 5 e 15 min e para na 4ª; parcial e pulado não reenviam", () => {

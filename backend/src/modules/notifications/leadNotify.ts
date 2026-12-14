@@ -12,6 +12,8 @@
  * - Com DIRECT_SEND_BRAKE_ENABLED=1 e o freio ligado (WHATSAPP_SENDS_DISABLED, sends.all ou cliente pausado), o lead
  *   inteiro fica segurado: nenhum canal sai, volta a RETRY em 1 min sem gastar tentativa (vale o limite de 6 h).
  *   O alerta de operação (ops) fica fora do freio (Q1, 13/12).
+ * - Com LEAD_NOTIFY_HOURS_ENABLED=1, fora de 08h-21h (BRT) o lead fica segurado do mesmo jeito até as 08:05;
+ *   o push no app sai na hora. A noite não conta no limite de 6 h.
  * - Lead pulado por regra (notified_at + SKIPPED, sem envio):
  *     - cliente com aviso desligado ou formulário desativado (ligar depois não dispara o histórico);
  *     - lead que chegou ao sistema mais de MAX_LAG_MS depois de criado (1ª carga de 90 dias de um cliente novo);
@@ -35,6 +37,7 @@ import { alertOps } from "../ops/alertOps.js";
 import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
 import { sendAllowed, switchHoldText, type SwitchDb } from "../channels/sendAllowed.js";
 import { flag } from "../../config/flags.js";
+import { isWithinSendingHours, nextSendingWindow } from "../whatsapp/sendGate.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
@@ -333,6 +336,14 @@ export const waPace = createPacer(WA_GAP_MS);
 // Canais
 // ---------------------------------------------------------------------------
 
+/** "1" segura o aviso de lead (WhatsApp e e-mail) fora de 08h-21h (BRT). */
+export function leadNotifyHoursEnabled(): boolean {
+  return process.env.LEAD_NOTIFY_HOURS_ENABLED === "1";
+}
+
+/** notify_error do lead segurado pelo horário. */
+export const HOURS_TEXT = "Aguardando o horário de envio (08h às 21h)";
+
 /** Quem manda o envio direto; obrigatório em toda chamada (sendInventory.test.ts confere). */
 export type DirectSendKind = "lead" | "report" | "test" | "ops";
 
@@ -579,17 +590,32 @@ const QUIET_SKIPS = new Set<string>([SKIP.CHANNEL_OFF, SKIP.NO_PHONE, SKIP.NO_EM
 const hours = (ms: number) => Math.round(ms / 3600_000);
 
 /**
+ * Início da contagem do limite de 6 h. Com o horário ligado a noite não conta: fora da janela não há
+ * início (null) e dentro dela a contagem começa no maior entre o sync e as 08:00 do dia.
+ */
+function waitStart(syncedAt: Date, now: number, hoursOn: boolean): number | null {
+  if (!hoursOn) return syncedAt.getTime();
+  if (!isWithinSendingHours(new Date(now))) return null;
+  let open = nextSendingWindow(new Date(now)).getTime() - 5 * 60_000;
+  if (open > now) open -= 24 * 3600_000;
+  return Math.max(syncedAt.getTime(), open);
+}
+
+/**
  * Motivo para NÃO avisar o lead (marca como SKIPPED). null = avisar.
  * `error` vai para notify_error e para o log; null nos casos de aviso desligado (silencioso, como antes).
+ * `hoursOn`: LEAD_NOTIFY_HOURS_ENABLED (a espera da noite não descarta o lead).
  */
 export function notifySkip(
   p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date },
-  now: number
+  now: number,
+  hoursOn = false
 ): { error: string | null } | null {
   if (!p.clientEnabled || !p.formEnabled) return { error: null };
   const lag = p.syncedAt.getTime() - p.createdTime.getTime();
   if (lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
-  const wait = now - p.syncedAt.getTime();
+  const start = waitStart(p.syncedAt, now, hoursOn);
+  const wait = start == null ? 0 : now - start;
   if (wait > MAX_AGE_MS) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio` };
   return null;
 }
@@ -661,8 +687,10 @@ export interface DispatchDeps {
   push?: (p: LeadPushInput) => Promise<void>;
   /** Freio do cliente (padrão: leadNotifyHold). */
   hold?: (clientId: string) => Promise<string | null>;
+  /** Horário 08h-21h ligado (padrão: leadNotifyHoursEnabled). */
+  hours?: () => boolean;
 }
-const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead, hold: leadNotifyHold });
+const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead, hold: leadNotifyHold, hours: leadNotifyHoursEnabled });
 
 /** Espera do lead segurado pelo freio até o próximo ciclo. */
 export const HELD_RETRY_MS = 60_000;
@@ -759,6 +787,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     return holds.get(id)!;
   };
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
+  const hoursOn = (deps.hours ?? leadNotifyHoursEnabled)();
   for (const l of pending) {
     const now = deps.now();
     const c = clients.get(l.clientId);
@@ -768,7 +797,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     // Mesma condição da busca + tentativas iguais às lidas: outra réplica que já pegou → count 0 → pula
     const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)) };
 
-    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now);
+    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now, hoursOn);
     if (skip || !c) {
       const r = await db.adsLead.updateMany({
         where: mine,
@@ -812,9 +841,16 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     // Freio: segura o lead inteiro (nenhum canal), sem gastar tentativa
     const why = await holdOf(c.id);
     if (why) {
-      await holdLead(db, l, lease, deps.now());
+      await holdLead(db, l, lease, new Date(deps.now() + HELD_RETRY_MS), HELD_TEXT);
       stats.held++;
       logger.warn({ clientId: c.id, leadId: l.id, why }, "Aviso de lead segurado pelo freio");
+      continue;
+    }
+    // Fora de 08h-21h: volta às 08:05, sem gastar tentativa
+    if (hoursOn && !isWithinSendingHours(new Date(now))) {
+      await holdLead(db, l, lease, nextSendingWindow(new Date(now)), HOURS_TEXT);
+      stats.held++;
+      logger.info({ clientId: c.id, leadId: l.id }, "Aviso de lead segurado até o horário de envio");
       continue;
     }
 
@@ -832,7 +868,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       );
       // Freio ligou no meio do envio e nada saiu: segura o lead inteiro (com algo enviado, fecha com a nota)
       if (r.whatsapp.held && !r.whatsapp.sent && !r.whatsapp.failed && !r.email.sent && !r.email.failed) {
-        await holdLead(db, l, lease, deps.now());
+        await holdLead(db, l, lease, new Date(deps.now() + HELD_RETRY_MS), HELD_TEXT);
         stats.held++;
         logger.warn({ clientId: c.id, leadId: l.id }, "Aviso de lead segurado pelo freio no envio");
         continue;
@@ -857,10 +893,10 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
 }
 
 /** Devolve o lead alugado à fila sem gastar a tentativa do aluguel. Só se o aluguel ainda for deste ciclo. */
-async function holdLead(db: DispatchDb, l: PendingLead, lease: Date, now: number): Promise<void> {
+async function holdLead(db: DispatchDb, l: PendingLead, lease: Date, nextAt: Date, error: string): Promise<void> {
   await db.adsLead.updateMany({
     where: { clientId: l.clientId, id: l.id, notifyNextAt: lease },
-    data: { notifyStatus: "RETRY", notifyAttempts: l.notifyAttempts, notifyNextAt: new Date(now + HELD_RETRY_MS), notifyError: HELD_TEXT },
+    data: { notifyStatus: "RETRY", notifyAttempts: l.notifyAttempts, notifyNextAt: nextAt, notifyError: error },
   });
 }
 
