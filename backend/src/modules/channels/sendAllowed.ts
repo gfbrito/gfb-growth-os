@@ -66,6 +66,19 @@ export async function sendAllowed(
   return { ok: true };
 }
 
+/**
+ * Chave do motor (L580): só linha com `desligado === false` libera. Ausente, torta ou
+ * `desligado: true` = bloqueado (o contrário de sendAllowed, que trata ausente como liberado).
+ */
+export async function automationsRunOn(db: Pick<SwitchDb, "appSetting"> = prisma): Promise<boolean> {
+  const rows: Array<{ key: string; value: unknown }> = await db.appSetting.findMany({
+    where: { organizationId: SYSTEM_ORG, key: { in: ["automations.run"] } },
+    select: { key: true, value: true },
+  });
+  const v = rows.find((r) => r.key === "automations.run")?.value;
+  return !!v && typeof v === "object" && !Array.isArray(v) && (v as { desligado?: unknown }).desligado === false;
+}
+
 /** Motivo solto de quem segura por causa de sendAllowed (o executor põe o prefixo). */
 export function switchHoldText(motivo: Exclude<SendVerdict, { ok: true }>["motivo"]): string {
   switch (motivo) {

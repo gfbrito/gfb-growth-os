@@ -1,0 +1,64 @@
+/**
+ * Porta única do módulo de automações (L901 rodada 4 (c)). Quem está fora do módulo importa daqui.
+ * Pendência: a webhook do Instagram ainda importa automations/match.js direto.
+ */
+import { genId } from "../../services/db.js";
+import type { Evento } from "./engine.js";
+import { gravarEvento, type EstadoGravado, type Sql } from "./executor.js";
+
+export { runAutomationsOnce, type Contagens, type ResultadoCiclo } from "./executor.js";
+
+export interface EntradaGatilho {
+  clientId: string;
+  organizationId: string;
+  flowId: string;
+  channelAccountId: string;
+  channelContactId: string;
+  evento: Evento;
+  /** Única por fluxo: o mesmo item reprocessado não cria outra execução. */
+  triggerKey: string;
+  agora: Date;
+}
+
+/**
+ * Cria a execução na versão no ar do fluxo. Rascunho, fluxo de outro cliente, `trigger_key`
+ * repetida ou execução já aberta para o contato: não cria. Quem chama marca o item como feito
+ * na mesma transação `tx` (L901 rodada 4 (a)).
+ */
+export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada: boolean; runId?: string }> {
+  const estado: EstadoGravado = { evento: gravarEvento(g.evento) };
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id,
+      channel_contact_id, trigger_key, status, state, next_run_at, created_at, updated_at)
+    SELECT ${genId("arun")}, f.client_id, f.organization_id, f.id, f.current_version_id, ${g.channelAccountId},
+      ${g.channelContactId}, ${g.triggerKey}, 'nova', ${JSON.stringify(estado)}::jsonb, ${g.agora}, ${g.agora}, ${g.agora}
+    FROM automation_flows f
+    WHERE f.id = ${g.flowId} AND f.client_id = ${g.clientId} AND f.organization_id = ${g.organizationId}
+      AND f.status = 'no_ar' AND f.current_version_id IS NOT NULL
+      AND (f.channel_account_id IS NULL OR f.channel_account_id = ${g.channelAccountId})
+    ON CONFLICT DO NOTHING
+    RETURNING id`;
+  return rows[0] ? { criada: true, runId: rows[0].id } : { criada: false };
+}
+
+/**
+ * Resultado de um passo que ficou aguardando (ex.: envio da fila da IG.6). Só grava, sem rede
+ * (L901 rodada 4 (b)). Chave desconhecida ou passo já final: devolve false.
+ */
+export async function reportStepOutcome(tx: Sql, idempotencyKey: string, outcome: "feito" | "falhou", agora: Date): Promise<boolean> {
+  const [p] = await tx.$queryRaw<Array<{ run_id: string }>>`
+    UPDATE automation_run_steps SET state = ${outcome}, outcome = ${outcome}, done_at = ${agora}, updated_at = ${agora}
+    WHERE idempotency_key = ${idempotencyKey} AND state IN ('pendente', 'aguardando')
+    RETURNING run_id`;
+  if (!p) return false;
+  if (outcome === "feito") {
+    await tx.$executeRaw`
+      UPDATE automation_runs SET status = 'esperando', next_run_at = ${agora}, reason = NULL, updated_at = ${agora}
+      WHERE id = ${p.run_id} AND status = 'aguardando'`;
+  } else {
+    await tx.$executeRaw`
+      UPDATE automation_runs SET status = 'parada', reason = 'envio falhou', next_run_at = NULL, finished_at = ${agora}, updated_at = ${agora}
+      WHERE id = ${p.run_id} AND status = 'aguardando'`;
+  }
+  return true;
+}

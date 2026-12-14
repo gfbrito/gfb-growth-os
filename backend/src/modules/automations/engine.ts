@@ -16,6 +16,7 @@ export const MOTIVO = {
   limite: `limite de ${MAX_PASSAGENS} passagens`,
   humano: "passado para humano",
   semSaida: "grafo sem saída",
+  tetoPassos: "passos seguidos demais",
 } as const;
 
 export type StatusExecucao = "nova" | "esperando" | "concluida" | "parada" | "humano";
@@ -70,6 +71,14 @@ export interface Decisao {
 // Trava contra laço sem espera dentro de uma única chamada.
 const MAX_NOS_POR_CHAMADA = 50;
 
+/** Opções do executor; sem elas o comportamento é o do simulador. */
+export interface OpcoesDecisao {
+  /** Para logo depois do primeiro `enviar` (a execução espera o envio sair). */
+  pararNoEnvio?: boolean;
+  /** Teto de nós seguidos nesta chamada; ao passar, para com MOTIVO.tetoPassos. */
+  maxNos?: number;
+}
+
 export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo; conta: ContaCanal }): Execucao {
   return {
     clientId: p.clientId,
@@ -86,7 +95,7 @@ export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo;
   };
 }
 
-export function decideNext(entrada: EntradaDecisao): Decisao {
+export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}): Decisao {
   const { grafo, evento, politica, agora } = entrada;
   const erros = validarGrafo(grafo);
   if (erros.length) throw new Error(`grafo inválido: ${erros.join("; ")}`);
@@ -131,10 +140,11 @@ export function decideNext(entrada: EntradaDecisao): Decisao {
     proximo = destino(grafo, no.id, rotulo);
   }
 
+  const maxNos = opcoes.maxNos ?? MAX_NOS_POR_CHAMADA;
   for (let n = 0; ; n++) {
-    if (proximo === null || n >= MAX_NOS_POR_CHAMADA) {
+    if (proximo === null || n >= maxNos) {
       est.status = "parada";
-      est.motivo = MOTIVO.semSaida;
+      est.motivo = proximo !== null && opcoes.maxNos !== undefined ? MOTIVO.tetoPassos : MOTIVO.semSaida;
       return saida();
     }
     const no = acharNo(grafo, proximo);
@@ -162,6 +172,7 @@ export function decideNext(entrada: EntradaDecisao): Decisao {
     switch (no.tipo) {
       case "mensagem":
         efeitos.push({ ...comum, tipo: "enviar", texto: no.texto });
+        if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
         proximo = destino(grafo, no.id, "proximo");
         continue;
       case "botoes":
@@ -224,6 +235,9 @@ function acharNo(grafo: Grafo, id: string | null): No {
 /** Rótulo da aresta para sair do nó em espera, ou null para continuar esperando. */
 function retomar(grafo: Grafo, no: No, est: Execucao, evento: Evento | undefined, agora: Date): string | null {
   switch (no.tipo) {
+    // Só com pararNoEnvio: a mensagem já saiu, segue para o próximo.
+    case "mensagem":
+      return "proximo";
     case "espera": {
       const desde = Date.parse(est.esperandoDesde ?? "");
       if (Number.isNaN(desde)) throw new Error(`execução ${est.runId} esperando sem data`);
