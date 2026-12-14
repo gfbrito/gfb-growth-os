@@ -23,6 +23,8 @@ test("sends.all desligada no meio de 300 linhas: nada sai depois do UPDATE e nad
   const { TickContext } = await import("../whatsapp/tickContext.js");
 
   const tag = `v31db${Date.now().toString(36)}`;
+  // Dentro da janela 08h-21h (0.17-b: tipo fora da tabela respeita a janela); sem isso o teste falha de noite.
+  const MEIO_DIA_BRT = new Date(`${new Date().toISOString().slice(0, 10)}T15:00:00.000Z`);
   const orgId = `${tag}-org`;
   const clientId = `${tag}-cli`;
   const who = { userId: `${tag}-teste`, motivo: "prova do freio" };
@@ -46,7 +48,7 @@ test("sends.all desligada no meio de 300 linhas: nada sai depois do UPDATE e nad
   const run = async (rows: Awaited<ReturnType<typeof loadRows>>) => {
     const out: string[] = [];
     for (let i = 0; i < rows.length; i += BATCH) {
-      for (const row of rows.slice(i, i + BATCH)) out.push(await processOutboxRow(row, ctx, new Date(), deps));
+      for (const row of rows.slice(i, i + BATCH)) out.push(await processOutboxRow(row, ctx, MEIO_DIA_BRT, deps));
     }
     return out;
   };
