@@ -49,6 +49,18 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | inbound_items | inbound_items_sem_dono_chk | CHECK | sem `client_id` só como MASTER com `organization_id` ou `state` ignorado | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | inbound_items | inbound_items_fila_idx | índice parcial | fila: `(state, locked_until)` só de recebido e processando | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | inbound_items | inbound_items_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` e `channel_account_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_contacts | channel_contacts_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261215100000_ig_3a_e_motor_contato |
+| channel_contacts | channel_contacts_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` e `channel_account_id` (função `recusa_troca_de_dono_contato`) | 20261215100000_ig_3a_e_motor_contato |
+| automation_flows | automation_flows_status_chk | CHECK | `status` só rascunho, em_teste, no_ar, pausada ou pausado_por_sinal | 20261215100000_ig_3a_e_motor_contato |
+| automation_flow_versions | automation_flow_versions_schema_version_chk | CHECK | `schema_version` >= 1 | 20261215100000_ig_3a_e_motor_contato |
+| automation_triggers | automation_triggers_kind_chk | CHECK | `kind` só comentario, mensagem, resposta_story, mencao_story, link_ref ou botao | 20261215100000_ig_3a_e_motor_contato |
+| automation_triggers | automation_triggers_valid_for_chk | CHECK | `valid_for_seconds` nulo ou de 1 a 604800 (7 dias, L664) | 20261215100000_ig_3a_e_motor_contato |
+| automation_triggers | automation_triggers_min_interval_chk | CHECK | `min_interval_seconds` >= 0 | 20261215100000_ig_3a_e_motor_contato |
+| automation_runs | automation_runs_status_chk | CHECK | `status` só nova, esperando, aguardando, concluida, parada, humano ou cancelada | 20261215100000_ig_3a_e_motor_contato |
+| automation_runs | automation_runs_aberta_uniq | índice único parcial | uma execução aberta (nova, esperando, aguardando) por `(flow_id, channel_contact_id)` | 20261215100000_ig_3a_e_motor_contato |
+| automation_runs | automation_runs_fila_idx | índice parcial | fila: `next_run_at` só das execuções abertas | 20261215100000_ig_3a_e_motor_contato |
+| automation_run_steps | automation_run_steps_passagem_chk | CHECK | `passagem` de 1 a 3 (`MAX_PASSAGENS` de `stepKey.ts`) | 20261215100000_ig_3a_e_motor_contato |
+| automation_run_steps | automation_run_steps_state_chk | CHECK | `state` só pendente, aguardando, feito, falhou ou cancelado | 20261215100000_ig_3a_e_motor_contato |
 
 ## Varredura
 

@@ -81,6 +81,12 @@ model Organization {
   services ServiceCatalog[]
   reportTemplates ReportTemplate[]
   channelAccounts ChannelAccount[]
+  channelContacts        ChannelContact[]
+  automationFlows        AutomationFlow[]
+  automationFlowVersions AutomationFlowVersion[]
+  automationTriggers     AutomationTrigger[]
+  automationRuns         AutomationRun[]
+  automationRunSteps     AutomationRunStep[]
 
   @@map("organizations")
 }
@@ -262,6 +268,12 @@ model Client {
   reportLinks  ClientReportLink[]
   channelAccounts ChannelAccount[]
   inboundItems    InboundItem[]
+  channelContacts        ChannelContact[]
+  automationFlows        AutomationFlow[]
+  automationFlowVersions AutomationFlowVersion[]
+  automationTriggers     AutomationTrigger[]
+  automationRuns         AutomationRun[]
+  automationRunSteps     AutomationRunStep[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -2014,7 +2026,12 @@ model ChannelAccount {
   client       Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
   organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   items        InboundItem[]
+  contacts     ChannelContact[]
+  flows        AutomationFlow[]
+  runs         AutomationRun[]
 
+  /// alvo da FK composta de channel_contacts: o contato herda o cliente da conta
+  @@unique([id, clientId])
   @@index([clientId])
   @@index([organizationId])
   @@map("channel_accounts")
@@ -2078,4 +2095,211 @@ model InboundItem {
   @@index([channelAccountId])
   @@index([clientId])
   @@map("inbound_items")
+}
+
+// ---- IG.3a-e: motor de automações e contato por canal (D88 provisória; nada grava até a IG.3b) ----
+
+/// Contato de uma conta de canal. Grava a IG.3b (executor), atrás de automations.run.
+model ChannelContact {
+  id                 String    @id @default(cuid())
+  channelAccountId   String    @map("channel_account_id")
+  /// sempre o cliente da conta (FK composta)
+  clientId           String    @map("client_id")
+  organizationId     String    @map("organization_id")
+  /// instagram | whatsapp
+  channel            String
+  /// IGSID no Instagram; contactKey (1.7a) no WhatsApp
+  externalId         String    @map("external_id")
+  username           String?
+  displayName        String?   @map("display_name")
+  lastInboundAt      DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  humanTakeoverUntil DateTime? @map("human_takeover_until") @db.Timestamptz(3)
+  /// sem FK até a leadIntake escolher o alvo (L461)
+  leadRef            String?   @map("lead_ref")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  channelAccount ChannelAccount  @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
+  client         Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  runs           AutomationRun[]
+
+  @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
+  @@unique([id, clientId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("channel_contacts")
+}
+
+/// Fluxo de automação do cliente. Grava o editor (IG.3/IG.5); o executor só lê.
+model AutomationFlow {
+  id               String   @id @default(cuid())
+  clientId         String   @map("client_id")
+  organizationId   String   @map("organization_id")
+  /// conta que o fluxo publicado usa
+  channelAccountId String?  @map("channel_account_id")
+  name             String
+  /// rascunho | em_teste | no_ar | pausada | pausado_por_sinal
+  status           String   @default("rascunho")
+  draftVersionId   String?  @map("draft_version_id")
+  currentVersionId String?  @map("current_version_id")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client         Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  channelAccount ChannelAccount?         @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  draftVersion   AutomationFlowVersion?  @relation("FluxoRascunho", fields: [draftVersionId], references: [id], onDelete: Restrict)
+  currentVersion AutomationFlowVersion?  @relation("FluxoPublicado", fields: [currentVersionId], references: [id], onDelete: Restrict)
+  versions       AutomationFlowVersion[] @relation("FluxoVersoes")
+  triggers       AutomationTrigger[]
+  runs           AutomationRun[]
+
+  @@unique([id, clientId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@index([channelAccountId])
+  @@index([draftVersionId])
+  @@index([currentVersionId])
+  @@map("automation_flows")
+}
+
+/// Versão imutável do grafo de um fluxo. Grava o editor ao salvar e publicar.
+model AutomationFlowVersion {
+  id                String    @id @default(cuid())
+  flowId            String    @map("flow_id")
+  clientId          String    @map("client_id")
+  organizationId    String    @map("organization_id")
+  version           Int
+  /// formato de automations/graph.ts
+  schemaVersion     Int       @map("schema_version")
+  graph             Json
+  graphHash         String    @map("graph_hash")
+  publishedAt       DateTime? @map("published_at") @db.Timestamptz(3)
+  /// id do usuário, sem FK
+  publishedByUserId String?   @map("published_by_user_id")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  flow         AutomationFlow   @relation("FluxoVersoes", fields: [flowId, clientId], references: [id, clientId], onDelete: Restrict)
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  draftOf      AutomationFlow[] @relation("FluxoRascunho")
+  currentOf    AutomationFlow[] @relation("FluxoPublicado")
+  runs         AutomationRun[]
+
+  @@unique([flowId, version])
+  @@unique([id, clientId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("automation_flow_versions")
+}
+
+/// Gatilho de um fluxo (IG.5). Grava o editor; a entrada (IG.2r) só lê.
+model AutomationTrigger {
+  id                 String   @id @default(cuid())
+  flowId             String   @map("flow_id")
+  clientId           String   @map("client_id")
+  organizationId     String   @map("organization_id")
+  /// comentario | mensagem | resposta_story | mencao_story | link_ref | botao
+  kind               String
+  allPosts           Boolean  @default(false) @map("all_posts")
+  mediaIds           String[] @default([]) @map("media_ids")
+  keywords           String[] @default([])
+  ref                String?
+  /// nulo ou 1 a 604800 s (nunca mais de 7 dias, L664); padrão na D93
+  validForSeconds    Int?     @map("valid_for_seconds")
+  /// intervalo mínimo entre disparos por contato
+  minIntervalSeconds Int      @default(86400) @map("min_interval_seconds")
+  enabled            Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  flow         AutomationFlow @relation(fields: [flowId, clientId], references: [id, clientId], onDelete: Restrict)
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([clientId, kind])
+  @@index([flowId])
+  @@index([organizationId])
+  @@map("automation_triggers")
+}
+
+/// Execução de um fluxo para um contato. Grava a IG.3b (executor, com aluguel).
+model AutomationRun {
+  id               String    @id @default(cuid())
+  clientId         String    @map("client_id")
+  organizationId   String    @map("organization_id")
+  flowId           String    @map("flow_id")
+  flowVersionId    String    @map("flow_version_id")
+  /// nunca troca de conta
+  channelAccountId String    @map("channel_account_id")
+  channelContactId String    @map("channel_contact_id")
+  /// item de entrada que abriu a execução; reprocessar não abre outra
+  triggerKey       String?   @map("trigger_key")
+  /// nova | esperando | aguardando | concluida | parada | humano | cancelada
+  status           String    @default("nova")
+  currentNodeId    String?   @map("current_node_id")
+  /// visitas, etiquetas e campos do Execucao de engine.ts
+  state            Json      @default("{}")
+  nextRunAt        DateTime? @map("next_run_at") @db.Timestamptz(3)
+  handoffAt        DateTime? @map("handoff_at") @db.Timestamptz(3)
+  reason           String?
+  /// sem FK (L461)
+  leadRef          String?   @map("lead_ref")
+  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(3)
+  lockOwner        String?   @map("lock_owner")
+  attempts         Int       @default(0)
+  lastError        String?   @map("last_error")
+  finishedAt       DateTime? @map("finished_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client         Client                @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  flow           AutomationFlow        @relation(fields: [flowId, clientId], references: [id, clientId], onDelete: Restrict)
+  flowVersion    AutomationFlowVersion @relation(fields: [flowVersionId, clientId], references: [id, clientId], onDelete: Restrict)
+  channelAccount ChannelAccount        @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  channelContact ChannelContact        @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+  steps          AutomationRunStep[]
+
+  @@unique([flowId, triggerKey])
+  @@unique([id, clientId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@index([flowVersionId])
+  @@index([channelAccountId])
+  @@index([channelContactId])
+  @@map("automation_runs")
+}
+
+/// Passo de uma execução, um por (nó, passagem). Grava a IG.3b; intenções pós-commit saem daqui (L662).
+model AutomationRunStep {
+  id             BigInt    @id @default(autoincrement())
+  runId          String    @map("run_id")
+  clientId       String    @map("client_id")
+  organizationId String    @map("organization_id")
+  nodeId         String    @map("node_id")
+  /// 1 a 3 (MAX_PASSAGENS de stepKey.ts)
+  passagem       Int       @db.SmallInt
+  /// valor de stepKey; ninguém monta à mão
+  idempotencyKey String    @unique @map("idempotency_key")
+  /// pendente | aguardando | feito | falhou | cancelado
+  state          String    @default("pendente")
+  /// efeito pedido e intenção de push, webhook ou CAPI
+  effect         Json      @default("{}")
+  /// intenção pós-commit já saiu
+  afterCommitAt  DateTime? @map("after_commit_at") @db.Timestamptz(3)
+  outcome        String?
+  doneAt         DateTime? @map("done_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  run          AutomationRun @relation(fields: [runId, clientId], references: [id, clientId], onDelete: Cascade)
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, nodeId, passagem])
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("automation_run_steps")
 }
