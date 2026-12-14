@@ -1632,6 +1632,8 @@ model AdsLead {
   notifyNextAt   DateTime? @map("notify_next_at") @db.Timestamptz(3)
   /// Último erro ou motivo legível ("WhatsApp falhou: ...", "Não avisado: lead antigo ...").
   notifyError    String?   @map("notify_error")
+  /// Estado por destino: {"whatsapp": {"status": "SENT", "em": "<ISO>"}, "email": {...}}. null = ainda sem estado por destino.
+  notifyChannels Json?     @map("notify_channels")
 
   // ---- Funil (traffic.pipeline.ts). A sincronização de leads NUNCA escreve nestes campos. ----
   /// NOVO | CONTATO | QUALIFICADO | VENDA | DESQUALIFICADO
