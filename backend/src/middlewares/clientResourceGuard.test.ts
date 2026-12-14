@@ -74,6 +74,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "POST /api/clients/:id/pixels": ACC(SEM_MODULO),
   "PATCH /api/clients/:id/pixels/:pixelRowId": ACC(SEM_MODULO),
   "PATCH /api/admin/users/:id": ACC(ADMIN),
+  "POST /api/admin/users/:id/access-link": ACC(ADMIN),
   "PUT /api/admin/lead-notify/clients/:id": ACC(ADMIN),
   "GET /api/admin/lead-notify/clients/:id/forms/:formId/questions": ACC(ADMIN),
   "PUT /api/admin/lead-notify/clients/:id/forms/:formId": ACC(ADMIN),

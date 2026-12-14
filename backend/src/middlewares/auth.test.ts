@@ -130,3 +130,17 @@ test("meta_webhooks: desligado dá 401, ligado abre GET e POST das rotas da Meta
   assert.equal(run("POST", "/api/webhooks/kiwify"), 401);
   setPublicIngestForTests(undefined);
 });
+
+test("link de definir senha: check e use são públicos; me e change-password não", () => {
+  setPublicIngestForTests(undefined);
+  assert.equal(isPublicRoute("POST", "/api/auth/access-link/check"), true);
+  assert.equal(isPublicRoute("POST", "/api/auth/access-link/use"), true);
+  assert.equal(run("POST", "/api/auth/access-link/use"), "next");
+  assert.equal(isPublicRoute("GET", "/api/auth/access-link/check"), false);
+  assert.equal(isPublicRoute("POST", "/api/auth/access-link/other"), false);
+  assert.equal(isPublicRoute("POST", "/api/auth/access-link/check/x"), false);
+  assert.equal(isPublicRoute("GET", "/api/auth/me"), false);
+  assert.equal(isPublicRoute("POST", "/api/auth/change-password"), false);
+  assert.equal(run("GET", "/api/auth/me"), 401);
+  assert.equal(run("POST", "/api/auth/change-password"), 401);
+});

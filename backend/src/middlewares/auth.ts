@@ -236,6 +236,8 @@ export function setPublicIngestForTests(raw: string | undefined): void {
 const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicIngestGroup }> = [
   { method: "GET", pattern: /^\/health$/i },
   { method: "POST", pattern: /^\/api\/auth\/(login|logout|refresh)$/i },
+  // Link de definir senha (token no corpo; limite por IP na própria rota)
+  { method: "POST", pattern: /^\/api\/auth\/access-link\/(check|use)$/i },
   // Lançamentos: redirect do lead (página escapada; ver launch.controller)
   { method: "GET", pattern: /^\/l\/[^/]+$/i },
   // Relatório público por link (token revogável; rate limit na própria rota). A página /r/:token é do SPA.

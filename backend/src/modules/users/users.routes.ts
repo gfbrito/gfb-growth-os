@@ -12,12 +12,15 @@
  *  - Não há exclusão definitiva: usuário é desativado (preserva histórico de tarefas/comentários).
  */
 import { Router, Request, Response, NextFunction } from "express";
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { issueSession } from "../auth/session.js";
+import { accessLinkUrl, signAccessLink } from "../auth/accessLink.js";
+import { publicBaseUrl } from "../reports/report.links.js";
 import { audit } from "../../utils/audit.js";
 import { MODULE_KEYS, MODULE_LABELS, MODULE_TABS, TAB_LABELS, isAccessKey, isTabModule, isUnrestrictedRole, sanitizeModules, type AccessKey } from "../../middlewares/access.js";
 
@@ -165,7 +168,8 @@ const createSchema = z.object({
   name: z.string().trim().min(2, "Informe o nome"),
   email: z.string().trim().toLowerCase().email("E-mail inválido"),
   phone: z.string().trim().optional().nullable(),
-  password: z.string().min(10, "A senha precisa ter pelo menos 10 caracteres"),
+  // Opcional só para CLIENT e COLLABORATOR: sem senha, a pessoa define a dela pelo link
+  password: z.string().min(10, "A senha precisa ter pelo menos 10 caracteres").optional(),
   role: z.enum(ASSIGNABLE_ROLES),
   clientId: z.string().optional().nullable(),
   access: accessSchema.optional(),
@@ -180,6 +184,11 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
   const data = parsed.data;
   const orgId = req.user!.organizationId!;
   const role = data.role as UserRole;
+  const needsAccessLink = data.password === undefined;
+  if (needsAccessLink && !CLIENT_ROLES.includes(role)) {
+    res.status(400).json({ error: "A senha precisa ter pelo menos 10 caracteres" });
+    return;
+  }
 
   if (!rolesAllowedFor(req.user!.role).includes(role)) {
     res.status(403).json({ error: "Você não pode criar usuários com esse perfil" });
@@ -197,7 +206,8 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     return;
   }
 
-  const passwordHash = await bcrypt.hash(data.password, 12);
+  // Sem senha: hash de 32 bytes aleatórios que ninguém conhece
+  const passwordHash = await bcrypt.hash(data.password ?? randomBytes(32).toString("base64url"), 12);
   const user = await prisma.$transaction(async (tx) => {
     const u = await tx.user.create({
       data: { name: data.name, email: data.email, phone: data.phone || null, passwordHash },
@@ -217,9 +227,10 @@ router.post("/api/admin/users", async (req: Request, res: Response) => {
     organizationId: orgId,
     role,
     access: resolved.access.map((a) => ({ clientId: a.clientId, modules: a.modules })),
+    ...(needsAccessLink ? { needsAccessLink: true } : {}),
   });
   const [serialized] = await serializeUsers(orgId, [user.id]);
-  res.status(201).json({ user: serialized });
+  res.status(201).json({ user: serialized, ...(needsAccessLink ? { needsAccessLink: true } : {}) });
 });
 
 const updateSchema = z.object({
@@ -346,6 +357,55 @@ router.patch("/api/admin/users/:id", async (req: Request, res: Response) => {
   });
   const [serialized] = await serializeUsers(orgId, [targetId]);
   res.json({ user: serialized });
+});
+
+const accessLinkSchema = z.object({ kind: z.enum(["invite", "reset"]) });
+
+/**
+ * Gera o link para a pessoa definir a própria senha (D77: nada é enviado; o link volta só
+ * para o admin). Soma 1 em sessionVersion: anula links anteriores e derruba as sessões dela.
+ */
+router.post("/api/admin/users/:id/access-link", async (req: Request, res: Response) => {
+  const parsed = accessLinkSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Escolha o tipo do link: convite ou nova senha" });
+    return;
+  }
+  const kind = parsed.data.kind;
+  const orgId = req.user!.organizationId!;
+  const targetId = String(req.params.id);
+
+  const membership = await prisma.organizationMember.findUnique({
+    where: { organizationId_userId: { organizationId: orgId, userId: targetId } },
+    include: { user: { select: { isActive: true } } },
+  });
+  if (!membership) {
+    res.status(404).json({ error: "Usuário não encontrado" });
+    return;
+  }
+  if (targetId === req.user!.id) {
+    res.status(400).json({ error: "Para trocar a sua senha, use \"Alterar senha\"" });
+    return;
+  }
+  if (!CLIENT_ROLES.includes(membership.role)) {
+    res.status(400).json({ error: "Link de senha só para usuários de cliente" });
+    return;
+  }
+  if (!membership.user.isActive) {
+    res.status(400).json({ error: "Usuário desativado. Ative antes de gerar o link" });
+    return;
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: targetId },
+    data: { sessionVersion: { increment: 1 } },
+    select: { id: true, sessionVersion: true, passwordHash: true },
+  });
+  const { token, expiresAt } = signAccessLink(updated, kind);
+
+  audit("auth.link.created", { actorId: req.user!.id, userId: targetId, organizationId: orgId, kind });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ url: accessLinkUrl(publicBaseUrl(), token), expiresAt: expiresAt.toISOString(), kind });
 });
 
 // Troca da própria senha (qualquer usuário logado)
