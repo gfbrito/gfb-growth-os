@@ -15,7 +15,7 @@ Escuro. Não há tema claro.
 - Texto: `--text-main`, `--text-muted`, `--text-dim`, `--text-inverse`.
 - Destaques, cada um com `-bg` e `-border`: `--accent-green`, `-cyan`, `-amber`, `-rose`, `-purple`, `-blue`, `-indigo`. Verde é ação e sucesso, âmbar é atenção, rosa é erro.
 - Fontes: `--font-sans` (Plus Jakarta Sans), `--font-mono` (JetBrains Mono).
-- Escala de texto: `--fs-xs` 11, `--fs-sm` 12, `--fs-md` 13, `--fs-base` 14, `--fs-lg` 16, `--fs-xl` 18, `--fs-2xl` 22, `--fs-3xl` 28 (px).
+- Escala de texto: `--fs-xs` 12, `--fs-sm` 12, `--fs-md` 13, `--fs-base` 14, `--fs-lg` 16, `--fs-xl` 18, `--fs-2xl` 22, `--fs-3xl` 28 (px).
 - Espaço: `--space-1` a `--space-8` (4, 8, 12, 16, 20, 24, 32, 40 px).
 - Raios: `--radius-sm` 6, `--radius-md` 10, `--radius-lg` 14, `--radius-xl` 18 (px).
 - Ícones: `--icon-sm` 14, `--icon-md` 16, `--icon-lg` 20 (px).
@@ -25,7 +25,7 @@ Escuro. Não há tema claro.
 
 1. Quatro estados em toda tela com dados: carregando, vazio, erro e com dados. Cada um tem texto próprio.
 2. Alvo de toque de 44 px no mínimo, no celular (360 px) também.
-3. Fonte mínima de 12 px. `--fs-xs` (11 px) fica abaixo disso: não usar em tela nova; a correção entra na 0.30.
+3. Fonte mínima de 12 px. O piso está cumprido no token: `--fs-xs` vale 12 px (feito na 0.30). Tamanho fixo em px abaixo de 12 nas telas antigas sai quando a tela for tocada.
 4. Sem emoji em texto de tela.
 5. Sem travessão em texto de tela.
 6. Texto em português simples, frase curta, sem jargão.
@@ -139,6 +139,6 @@ Aprovadas em 13/12/2026 pelo coordenador, por delegação do dono ("o que for me
 - D62, mapa do menu: aprovado como está neste documento. O item só aparece quando a tela existe. "Recuperação" fica onde está até haver tela nova. O LeadRadar já saiu (3L-b). Link sem acesso mostra "Sem permissão". Rótulo novo na tela só com OK-DO-TEXTO.
 - D63, tema: só o escuro. Um tema só evita o dobro de teste e de manutenção.
 - D64, ícones: lucide mantida, nos tamanhos 14, 16 e 20 (`--icon-sm`, `--icon-md`, `--icon-lg`). O ícone do Instagram desenhado à mão fica, porque a lucide não tem a marca.
-- D65, fundo: tirar a grade de pontos e o gradiente. Fundo liso `--bg-canvas`. A troca no CSS é da 0.30.
+- D65, fundo: tirar a grade de pontos e o gradiente. Fundo liso `--bg-canvas`. Feito na 0.30.
 - D66, cor de ação: o verde #10B981 continua. O texto do botão principal continua #02180C. Nenhuma cor nova.
 - Regra nova: toda tela nova ou mudada passa por antislop-ui (`/root/estudos/anti-slop/skills/antislop-ui`) e cita este `DESIGN.md`.

@@ -93,8 +93,11 @@ test('direção visual: aceito e não adotado marcados', () => {
   assert.match(s, /não adotado/i);
 });
 
-test('regra 3 da 9.3 aponta a 0.30', () => {
-  assert.match(secao('Regras da 9.3'), /correção entra na 0\.30/);
+test('regra 3 da 9.3: piso de 12 px cumprido no token', () => {
+  assert.match(secao('Regras da 9.3'), /`--fs-xs` vale 12 px \(feito na 0\.30\)/);
+  assert.match(DOC, /`--fs-xs` 12,/);
+  assert.doesNotMatch(DOC, /`--fs-xs` 11/);
+  assert.match(secao('Decisões'), /D65[^\n]*Feito na 0\.30/);
 });
 
 test('sem travessão e sem emoji', () => {

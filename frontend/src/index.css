@@ -62,8 +62,8 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Escala tipográfica única (UI-6): piso de 11px. Usada em todo o app; o .organic aponta para ela. */
-  --fs-xs: 11px;   /* legendas, badges, metadados */
+  /* Escala tipográfica única (UI-6): piso de 12px. Usada em todo o app; o .organic aponta para ela. */
+  --fs-xs: 12px;   /* legendas, badges, metadados */
   --fs-sm: 12px;   /* botões, labels, texto secundário */
   --fs-md: 13px;   /* texto de interface e campos */
   --fs-base: 14px; /* texto corrido */
@@ -116,12 +116,6 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* Micro-mesh grid pattern (Linear / Datadog aesthetic) */
-  background-image: 
-    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(14, 19, 31, 0.7) 0%, #090D14 100%);
-  background-size: 32px 32px, 100% 100%;
-  background-attachment: fixed;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
@@ -448,7 +442,7 @@ textarea::placeholder {
   --o-warn-bg: var(--accent-amber-bg);
   --o-info: #38BDF8;
   --o-info-bg: var(--accent-cyan-bg);
-  /* type scale (min 11px) */
+  /* type scale (min 12px) */
   --o-fs-xs: var(--fs-xs);
   --o-fs-sm: var(--fs-sm);
   --o-fs-md: var(--fs-md);
