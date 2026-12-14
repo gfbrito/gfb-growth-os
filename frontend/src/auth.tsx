@@ -182,6 +182,7 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [esqueci, setEsqueci] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -247,6 +248,20 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (u: AuthUser) => void }) {
           {loading ? <Loader2 size={16} className="animate-spin" /> : <LogIn size={16} />}
           {loading ? 'Entrando…' : 'Entrar'}
         </Button>
+
+        <button
+          type="button"
+          aria-expanded={esqueci}
+          onClick={() => setEsqueci((v) => !v)}
+          style={{ alignSelf: 'center', background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 4px', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', textDecoration: 'underline' }}
+        >
+          Esqueci a senha
+        </button>
+        {esqueci && (
+          <div role="status" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', padding: '8px 10px' }}>
+            Peça um link novo a quem cuida da sua conta na agência.
+          </div>
+        )}
       </form>
     </div>
   );

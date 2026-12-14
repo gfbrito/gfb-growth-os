@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, X, Loader2, KeyRound, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
+import { Plus, Pencil, X, Loader2, KeyRound, Link2, RefreshCw, Copy, Check, UserX, UserCheck, Trash2 } from 'lucide-react';
 import { MODULE_KEYS, MODULE_TABS, grantsModule, isTabModule, type AccessKey, type ModuleKey, type TabModule } from '../auth';
 import { toast } from './ui/Toast';
 import { Modal as SharedModal } from './organic/ui/Modal';
@@ -346,6 +346,26 @@ function generatePassword(): string {
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
 }
 
+interface AccessLink {
+  url: string;
+  expiresAt: string;
+  kind: 'invite' | 'reset';
+}
+
+/** Pede ao servidor um link novo de acesso (cancela o anterior). */
+async function requestAccessLink(userId: string, kind: AccessLink['kind']): Promise<AccessLink> {
+  const r = await fetch(`/api/admin/users/${userId}/access-link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind }),
+  });
+  if (!r.ok) throw new Error(await readError(r));
+  return r.json();
+}
+
+const horaDeBrasilia = (iso: string) =>
+  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
 async function readError(r: Response): Promise<string> {
   const data = await r.json().catch(() => ({}));
   return data.error || 'Não foi possível salvar. Tente novamente.';
@@ -415,7 +435,7 @@ function UserFormModal({
   modules: ModuleOption[];
   isSelf: boolean;
   onClose: () => void;
-  onSaved: (u: UserRow, password?: string) => void;
+  onSaved: (u: UserRow, password?: string, needsAccessLink?: boolean) => void;
 }) {
   const editing = Boolean(user);
   const [name, setName] = useState(user?.name ?? '');
@@ -424,6 +444,7 @@ function UserFormModal({
   const [role, setRole] = useState<Role>(user?.role ?? 'GESTOR');
   const [access, setAccess] = useState<AccessRow[]>(() => (user ? accessOf(user) : []));
   const [password, setPassword] = useState(editing ? '' : generatePassword());
+  const [byLink, setByLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -434,6 +455,7 @@ function UserFormModal({
   }, [assignableRoles, user]);
   const needsClient = CLIENT_ROLES.includes(role);
   const unrestricted = UNRESTRICTED_ROLES.includes(role);
+  const linkMode = !editing && needsClient && byLink;
   const roleLocked = isSelf || (user ? !assignableRoles.includes(user.role) : false);
 
   const submit = async (e: React.FormEvent) => {
@@ -455,7 +477,7 @@ function UserFormModal({
       const body: Record<string, unknown> = { name, phone: phone || null };
       if (!roleLocked) body.role = role;
       if (!unrestricted) body.access = access.map((a) => ({ clientId: a.clientId, modules: a.modules }));
-      if (password) body.password = password;
+      if (password && !linkMode) body.password = password;
       if (!editing) body.email = email;
       const r = await fetch(editing ? `/api/admin/users/${user!.id}` : '/api/admin/users', {
         method: editing ? 'PATCH' : 'POST',
@@ -467,7 +489,8 @@ function UserFormModal({
         return;
       }
       const data = await r.json();
-      onSaved(data.user, password || undefined);
+      if (linkMode || data.needsAccessLink) onSaved(data.user, undefined, true);
+      else onSaved(data.user, password || undefined);
     } catch {
       setError('Sem conexão com o servidor. Tente novamente.');
     } finally {
@@ -513,12 +536,25 @@ function UserFormModal({
         ) : (
           <AccessEditor value={access} onChange={setAccess} clients={clients} modules={modules} role={role} />
         )}
-        <PasswordField
-          label={editing ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial'}
-          value={password}
-          onChange={setPassword}
-          required={!editing}
-        />
+        {!editing && needsClient && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--fs-md)', color: '#E2E8F0', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={byLink}
+              onChange={(e) => setByLink(e.target.checked)}
+              style={{ width: '16px', height: '16px', accentColor: 'var(--accent-green)', flex: '0 0 auto', margin: 0 }}
+            />
+            Mandar link em vez de senha
+          </label>
+        )}
+        {!linkMode && (
+          <PasswordField
+            label={editing ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial'}
+            value={password}
+            onChange={setPassword}
+            required={!editing}
+          />
+        )}
         <ErrorBox message={error} />
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-1)' }}>
           <Button type="button" onClick={onClose}>Cancelar</Button>
@@ -558,6 +594,38 @@ function CredentialsModal({ email, password, onClose }: { email: string; passwor
   );
 }
 
+/** Link de acesso para o admin repassar. Só aparece uma vez; gerar outro cancela este. */
+function AccessLinkModal({ name, link, onClose }: { name: string; link: AccessLink; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Modal title="Link de acesso" onClose={onClose}>
+      <p style={{ fontSize: 'var(--fs-base)', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
+        Envie este link para {name}. Ele vale até {horaDeBrasilia(link.expiresAt)} (Brasília) e só funciona uma vez.
+        Gerar outro link cancela este e desconecta a pessoa.
+      </p>
+      <textarea
+        readOnly
+        rows={4}
+        aria-label="Link de acesso"
+        value={link.url}
+        onFocus={(e) => e.currentTarget.select()}
+        className="gfb-input"
+        style={{ width: '100%', fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-sm)', wordBreak: 'break-all', resize: 'none' }}
+      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: '14px' }}>
+        <Button
+          type="button"
+          onClick={() => navigator.clipboard?.writeText(link.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? 'Copiado' : 'Copiar'}
+        </Button>
+        <Button type="button" variant="primary" onClick={onClose}>Concluir</Button>
+      </div>
+    </Modal>
+  );
+}
+
 export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [assignableRoles, setAssignableRoles] = useState<Role[]>([]);
@@ -568,6 +636,19 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
   const [filter, setFilter] = useState<'all' | 'agency' | 'client'>('all');
   const [editing, setEditing] = useState<UserRow | null | 'new'>(null);
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
+  const [accessLink, setAccessLink] = useState<{ name: string; link: AccessLink } | null>(null);
+  const [linkBusy, setLinkBusy] = useState<string | null>(null);
+
+  const gerarLink = async (u: Pick<UserRow, 'id' | 'name'>, kind: AccessLink['kind']) => {
+    setLinkBusy(u.id);
+    try {
+      setAccessLink({ name: u.name, link: await requestAccessLink(u.id, kind) });
+    } catch (e: any) {
+      toast.error(e.message || 'Não foi possível gerar o link. Tente novamente.');
+    } finally {
+      setLinkBusy(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -716,6 +797,20 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
                           <Pencil size={14} />
                         </Button>
                       )}
+                      {canEdit && !isSelf && u.isActive && CLIENT_ROLES.includes(u.role) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => gerarLink(u, 'reset')}
+                          disabled={linkBusy === u.id}
+                          title="Gerar link de acesso"
+                          aria-label={`Gerar link de acesso para ${u.name}`}
+                          style={{ marginLeft: '6px' }}
+                        >
+                          {linkBusy === u.id ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
+                          Gerar link de acesso
+                        </Button>
+                      )}
                       {canEdit && !isSelf && (
                         <Button
                           type="button"
@@ -745,13 +840,15 @@ export function UsersAdmin({ currentUserId }: { currentUserId: string }) {
           modules={modules}
           isSelf={editing !== 'new' && editing.id === currentUserId}
           onClose={() => setEditing(null)}
-          onSaved={(saved, password) => {
+          onSaved={(saved, password, needsAccessLink) => {
             setUsers((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]));
             setEditing(null);
             if (password) setCredentials({ email: saved.email, password });
+            if (needsAccessLink) gerarLink(saved, 'invite');
           }}
         />
       )}
+      {accessLink && <AccessLinkModal {...accessLink} onClose={() => setAccessLink(null)} />}
       {credentials && <CredentialsModal {...credentials} onClose={() => setCredentials(null)} />}
     </div>
   );

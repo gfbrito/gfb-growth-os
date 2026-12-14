@@ -14,8 +14,12 @@ import { tokenPublico } from './nav.ts'
 const PublicReport = lazy(() => import('./pages/PublicReport'))
 const publicToken = tokenPublico(window.location.pathname)
 
+// Página pública de definir senha (/definir-senha#t=<token>): sem login e sem o interceptador de sessão.
+const DefinirSenha = lazy(() => import('./pages/DefinirSenha'))
+const definirSenha = /^\/definir-senha\/?$/.test(window.location.pathname)
+
 // Renova a sessão automaticamente e volta para o login quando ela expira
-if (!publicToken) installAuthFetch()
+if (!publicToken && !definirSenha) installAuthFetch()
 
 // App instalável (PWA): service worker (offline + notificações) e botão "Instalar app"
 registerServiceWorker()
@@ -23,7 +27,11 @@ listenForInstallPrompt()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {publicToken ? (
+    {definirSenha ? (
+      <Suspense fallback={null}>
+        <DefinirSenha />
+      </Suspense>
+    ) : publicToken ? (
       <Suspense fallback={null}>
         <PublicReport token={publicToken} />
       </Suspense>
