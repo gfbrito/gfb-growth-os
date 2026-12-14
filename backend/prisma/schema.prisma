@@ -2134,6 +2134,8 @@ model ChannelContact {
 
   @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
   @@unique([id, clientId])
+  /// alvo da FK da execução: a conta da execução é a do contato
+  @@unique([id, channelAccountId])
   @@index([clientId])
   @@index([organizationId])
   @@map("channel_contacts")
@@ -2156,9 +2158,10 @@ model AutomationFlow {
 
   client         Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict)
   organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  channelAccount ChannelAccount?         @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
-  draftVersion   AutomationFlowVersion?  @relation("FluxoRascunho", fields: [draftVersionId], references: [id], onDelete: Restrict)
-  currentVersion AutomationFlowVersion?  @relation("FluxoPublicado", fields: [currentVersionId], references: [id], onDelete: Restrict)
+  channelAccount ChannelAccount?         @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
+  /// versões sempre do próprio fluxo
+  draftVersion   AutomationFlowVersion?  @relation("FluxoRascunho", fields: [draftVersionId, id], references: [id, flowId], onDelete: Restrict)
+  currentVersion AutomationFlowVersion?  @relation("FluxoPublicado", fields: [currentVersionId, id], references: [id, flowId], onDelete: Restrict)
   versions       AutomationFlowVersion[] @relation("FluxoVersoes")
   triggers       AutomationTrigger[]
   runs           AutomationRun[]
@@ -2197,6 +2200,8 @@ model AutomationFlowVersion {
 
   @@unique([flowId, version])
   @@unique([id, clientId])
+  /// alvo das FKs de fluxo e execução: versão do mesmo fluxo
+  @@unique([id, flowId])
   @@index([clientId])
   @@index([organizationId])
   @@map("automation_flow_versions")
@@ -2265,9 +2270,11 @@ model AutomationRun {
   client         Client                @relation(fields: [clientId], references: [id], onDelete: Restrict)
   organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   flow           AutomationFlow        @relation(fields: [flowId, clientId], references: [id, clientId], onDelete: Restrict)
-  flowVersion    AutomationFlowVersion @relation(fields: [flowVersionId, clientId], references: [id, clientId], onDelete: Restrict)
-  channelAccount ChannelAccount        @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
-  channelContact ChannelContact        @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+  /// versão do mesmo fluxo; o cliente vem pelo fluxo
+  flowVersion    AutomationFlowVersion @relation(fields: [flowVersionId, flowId], references: [id, flowId], onDelete: Restrict)
+  channelAccount ChannelAccount        @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
+  /// contato da mesma conta; o cliente vem pela conta
+  channelContact ChannelContact        @relation(fields: [channelContactId, channelAccountId], references: [id, channelAccountId], onDelete: Restrict)
   steps          AutomationRunStep[]
 
   @@unique([flowId, triggerKey])

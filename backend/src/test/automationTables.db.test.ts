@@ -1,5 +1,5 @@
 /**
- * IG.3a-e: channel_contacts e tabelas do motor (só schema; nada grava até a IG.3b).
+ * IG.3a-e e IG.3a-e2: channel_contacts e tabelas do motor (só schema; nada grava até a IG.3b).
  * Só SQL cru: o cliente Prisma gerado é compartilhado e pode não ter as tabelas.
  */
 import { test, after } from "node:test";
@@ -44,27 +44,27 @@ async function cliente(org?: string): Promise<Cli> {
   return { id: c.id, org: c.organizationId };
 }
 
-async function conta(c: Cli): Promise<string> {
+async function conta(c: Cli, canal = "instagram"): Promise<string> {
   const p = await db();
   const id = novoId("ca");
   await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
-    VALUES (${id}, 'instagram', ${id}, ${c.id}, ${c.org}, 'CLIENT', 'gfb', 'facebook')`;
+    VALUES (${id}, ${canal}, ${id}, ${c.id}, ${c.org}, 'CLIENT', 'gfb', 'facebook')`;
   return id;
 }
 
-async function contato(c: Cli, contaId: string, ext = novoId("igsid")): Promise<string> {
+async function contato(c: Cli, contaId: string, ext = novoId("igsid"), canal = "instagram"): Promise<string> {
   const p = await db();
   const id = novoId("cc");
   await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at)
-    VALUES (${id}, ${contaId}, ${c.id}, ${c.org}, 'instagram', ${ext}, now())`;
+    VALUES (${id}, ${contaId}, ${c.id}, ${c.org}, ${canal}, ${ext}, now())`;
   return id;
 }
 
-async function fluxo(c: Cli, status = "rascunho"): Promise<string> {
+async function fluxo(c: Cli, status = "rascunho", contaId: string | null = null): Promise<string> {
   const p = await db();
   const id = novoId("fl");
-  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, name, status, updated_at)
-    VALUES (${id}, ${c.id}, ${c.org}, 'Fluxo', ${status}, now())`;
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status, updated_at)
+    VALUES (${id}, ${c.id}, ${c.org}, ${contaId}, 'Fluxo', ${status}, now())`;
   return id;
 }
 
@@ -92,11 +92,11 @@ async function base(): Promise<Base> {
   return { c, contaId, contatoId, flowId, versionId };
 }
 
-async function execucao(b: Base, o: { status?: string; triggerKey?: string | null; contatoId?: string } = {}): Promise<string> {
+async function execucao(b: Base, o: { status?: string; triggerKey?: string | null; contatoId?: string; contaId?: string } = {}): Promise<string> {
   const p = await db();
   const id = novoId("run");
   await p.$executeRaw`INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, trigger_key, status, updated_at)
-    VALUES (${id}, ${b.c.id}, ${b.c.org}, ${b.flowId}, ${b.versionId}, ${b.contaId}, ${o.contatoId ?? b.contatoId}, ${o.triggerKey ?? null}, ${o.status ?? "nova"}, now())`;
+    VALUES (${id}, ${b.c.id}, ${b.c.org}, ${b.flowId}, ${b.versionId}, ${o.contaId ?? b.contaId}, ${o.contatoId ?? b.contatoId}, ${o.triggerKey ?? null}, ${o.status ?? "nova"}, now())`;
   return id;
 }
 
@@ -163,7 +163,7 @@ test("fluxo e versão: versão de outro cliente falha; (flow_id, version) único
   );
 
   await p.$executeRaw`UPDATE automation_flows SET draft_version_id = ${v1}, current_version_id = ${v1} WHERE id = ${fl}`;
-  await assert.rejects(p.$executeRaw`DELETE FROM automation_flow_versions WHERE id = ${v1}`, /automation_flows_(draft|current)_version_id_fkey/);
+  await assert.rejects(p.$executeRaw`DELETE FROM automation_flow_versions WHERE id = ${v1}`, /automation_flows_(draft|current)_version_id_id_fkey/);
 });
 
 test("gatilho: valid_for_seconds até 7 dias ou nulo; kind fora da lista falha; padrões", { skip }, async () => {
@@ -210,10 +210,74 @@ test("execução: contato, fluxo e versão de outro cliente falham", { skip }, a
   const b = await base();
   const outro = await cliente(b.c.org);
   const contatoOutro = await contato(outro, await conta(outro));
-  await assert.rejects(execucao(b, { contatoId: contatoOutro }), /automation_runs_channel_contact_id_client_id_fkey/);
+  await assert.rejects(execucao(b, { contatoId: contatoOutro }), /automation_runs_channel_contact_id_channel_account_id_fkey/);
   const bOutro = await base();
   await assert.rejects(execucao({ ...b, flowId: bOutro.flowId }), /automation_runs_flow_id_client_id_fkey/);
-  await assert.rejects(execucao({ ...b, versionId: bOutro.versionId }), /automation_runs_flow_version_id_client_id_fkey/);
+  await assert.rejects(execucao({ ...b, versionId: bOutro.versionId }), /automation_runs_flow_version_id_flow_id_fkey/);
+});
+
+// IG.3a-e2: conta e versão presas ao mesmo cliente e ao mesmo fluxo.
+test("fluxo: conta de outro cliente falha; conta do próprio cliente e conta nula passam", { skip }, async () => {
+  const p = await db();
+  const c = await cliente();
+  const outro = await cliente(c.org);
+  const contaOutro = await conta(outro);
+  await assert.rejects(fluxo(c, "rascunho", contaOutro), /automation_flows_channel_account_id_client_id_fkey/);
+  const fl = await fluxo(c, "rascunho", await conta(c));
+  await fluxo(c);
+  await assert.rejects(
+    p.$executeRaw`UPDATE automation_flows SET channel_account_id = ${contaOutro} WHERE id = ${fl}`,
+    /automation_flows_channel_account_id_client_id_fkey/,
+  );
+});
+
+test("execução: conta de outro cliente falha, mesmo com contato dessa conta", { skip }, async () => {
+  const b = await base();
+  const outro = await cliente(b.c.org);
+  const contaOutro = await conta(outro);
+  const contatoOutro = await contato(outro, contaOutro);
+  await assert.rejects(
+    execucao(b, { contaId: contaOutro, contatoId: contatoOutro }),
+    /automation_runs_channel_account_id_client_id_fkey/,
+  );
+});
+
+test("execução: conta diferente da conta do contato falha; a mesma conta passa", { skip }, async () => {
+  const b = await base();
+  const outraConta = await conta(b.c);
+  await assert.rejects(execucao(b, { contaId: outraConta }), /automation_runs_channel_contact_id_channel_account_id_fkey/);
+  await execucao(b, { contatoId: await contato(b.c, outraConta), contaId: outraConta });
+});
+
+test("versão de outro fluxo do mesmo cliente falha no fluxo e na execução", { skip }, async () => {
+  const p = await db();
+  const b = await base();
+  const fl2 = await fluxo(b.c);
+  const v2 = await versao(b.c, fl2);
+  await assert.rejects(
+    p.$executeRaw`UPDATE automation_flows SET current_version_id = ${v2} WHERE id = ${b.flowId}`,
+    /automation_flows_current_version_id_id_fkey/,
+  );
+  await assert.rejects(
+    p.$executeRaw`UPDATE automation_flows SET draft_version_id = ${v2} WHERE id = ${b.flowId}`,
+    /automation_flows_draft_version_id_id_fkey/,
+  );
+  await assert.rejects(execucao({ ...b, versionId: v2 }), /automation_runs_flow_version_id_flow_id_fkey/);
+
+  await p.$executeRaw`UPDATE automation_flows SET draft_version_id = ${b.versionId}, current_version_id = ${b.versionId} WHERE id = ${b.flowId}`;
+  await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL WHERE id = ${b.flowId}`;
+  await execucao(b);
+});
+
+test("contato: canal diferente do canal da conta falha", { skip }, async () => {
+  const p = await db();
+  const c = await cliente();
+  const ig = await conta(c);
+  const wa = await conta(c, "whatsapp");
+  const MESMO_CANAL = /canal do contato diferente do canal da conta/;
+  await assert.rejects(contato(c, ig, novoId("x"), "whatsapp"), MESMO_CANAL);
+  const id = await contato(c, wa, novoId("x"), "whatsapp");
+  await assert.rejects(p.$executeRaw`UPDATE channel_contacts SET channel = 'instagram' WHERE id = ${id}`, MESMO_CANAL);
 });
 
 test("passo: a chave do stepKey não grava duas vezes; passagem 1 e 2 do mesmo nó entram", { skip }, async () => {

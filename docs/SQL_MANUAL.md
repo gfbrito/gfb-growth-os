@@ -51,6 +51,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | inbound_items | inbound_items_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` e `channel_account_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_contacts | channel_contacts_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261215100000_ig_3a_e_motor_contato |
 | channel_contacts | channel_contacts_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` e `channel_account_id` (função `recusa_troca_de_dono_contato`) | 20261215100000_ig_3a_e_motor_contato |
+| channel_contacts | channel_contacts_mesmo_canal_da_conta | gatilho | recusa INSERT ou UPDATE com `channel` diferente do `channel` da conta (função `contato_mesmo_canal_da_conta`) | 20261215100000_ig_3a_e_motor_contato |
 | automation_flows | automation_flows_status_chk | CHECK | `status` só rascunho, em_teste, no_ar, pausada ou pausado_por_sinal | 20261215100000_ig_3a_e_motor_contato |
 | automation_flow_versions | automation_flow_versions_schema_version_chk | CHECK | `schema_version` >= 1 | 20261215100000_ig_3a_e_motor_contato |
 | automation_triggers | automation_triggers_kind_chk | CHECK | `kind` só comentario, mensagem, resposta_story, mencao_story, link_ref ou botao | 20261215100000_ig_3a_e_motor_contato |

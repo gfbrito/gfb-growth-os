@@ -3,13 +3,16 @@ SET lock_timeout = '3s';
 -- IG.3a-e: tabelas do motor e do contato por canal (só schema; nada grava até a IG.3b, atrás de automations.run).
 -- DECISAO PROVISÓRIA D88: Instagram em paralelo com a V3, motor único. Tabelas novas e vazias: CHECKs entram validados.
 -- channel_accounts ganha só o único (id, client_id): tabela vazia em produção até a IG.2r.
+-- IG.3a-e2 (editada no lugar, nunca aplicada em produção): conta presa ao cliente, contato à conta, versão ao fluxo.
 -- Volta, nesta ordem:
+--   DROP TRIGGER "channel_contacts_mesmo_canal_da_conta" ON "channel_contacts";
+--   DROP FUNCTION "contato_mesmo_canal_da_conta"();
 --   DROP TRIGGER "channel_contacts_recusa_troca_de_dono" ON "channel_contacts";
 --   DROP FUNCTION "recusa_troca_de_dono_contato"();
 --   DROP TABLE "automation_run_steps";
 --   DROP TABLE "automation_runs";
 --   DROP TABLE "automation_triggers";
---   ALTER TABLE "automation_flows" DROP CONSTRAINT "automation_flows_draft_version_id_fkey", DROP CONSTRAINT "automation_flows_current_version_id_fkey";
+--   ALTER TABLE "automation_flows" DROP CONSTRAINT "automation_flows_draft_version_id_id_fkey", DROP CONSTRAINT "automation_flows_current_version_id_id_fkey";
 --   DROP TABLE "automation_flow_versions";
 --   DROP TABLE "automation_flows";
 --   DROP TABLE "channel_contacts";
@@ -148,6 +151,9 @@ CREATE UNIQUE INDEX "channel_contacts_conta_externo_uniq" ON "channel_contacts"(
 CREATE UNIQUE INDEX "channel_contacts_id_client_id_key" ON "channel_contacts"("id", "client_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "channel_contacts_id_channel_account_id_key" ON "channel_contacts"("id", "channel_account_id");
+
+-- CreateIndex
 CREATE INDEX "automation_flows_client_id_idx" ON "automation_flows"("client_id");
 
 -- CreateIndex
@@ -176,6 +182,9 @@ CREATE UNIQUE INDEX "automation_flow_versions_flow_id_version_key" ON "automatio
 
 -- CreateIndex
 CREATE UNIQUE INDEX "automation_flow_versions_id_client_id_key" ON "automation_flow_versions"("id", "client_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "automation_flow_versions_id_flow_id_key" ON "automation_flow_versions"("id", "flow_id");
 
 -- CreateIndex
 CREATE INDEX "automation_triggers_client_id_kind_idx" ON "automation_triggers"("client_id", "kind");
@@ -238,13 +247,13 @@ ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_client_id_fkey" 
 ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_channel_account_id_fkey" FOREIGN KEY ("channel_account_id") REFERENCES "channel_accounts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_channel_account_id_client_id_fkey" FOREIGN KEY ("channel_account_id", "client_id") REFERENCES "channel_accounts"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_draft_version_id_fkey" FOREIGN KEY ("draft_version_id") REFERENCES "automation_flow_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_draft_version_id_id_fkey" FOREIGN KEY ("draft_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_current_version_id_fkey" FOREIGN KEY ("current_version_id") REFERENCES "automation_flow_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_current_version_id_id_fkey" FOREIGN KEY ("current_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "automation_flow_versions" ADD CONSTRAINT "automation_flow_versions_flow_id_client_id_fkey" FOREIGN KEY ("flow_id", "client_id") REFERENCES "automation_flows"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -274,13 +283,13 @@ ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_organization_id_fk
 ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_flow_id_client_id_fkey" FOREIGN KEY ("flow_id", "client_id") REFERENCES "automation_flows"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_flow_version_id_client_id_fkey" FOREIGN KEY ("flow_version_id", "client_id") REFERENCES "automation_flow_versions"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_flow_version_id_flow_id_fkey" FOREIGN KEY ("flow_version_id", "flow_id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_channel_account_id_fkey" FOREIGN KEY ("channel_account_id") REFERENCES "channel_accounts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_channel_account_id_client_id_fkey" FOREIGN KEY ("channel_account_id", "client_id") REFERENCES "channel_accounts"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_channel_contact_id_client_id_fkey" FOREIGN KEY ("channel_contact_id", "client_id") REFERENCES "channel_contacts"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_runs" ADD CONSTRAINT "automation_runs_channel_contact_id_channel_account_id_fkey" FOREIGN KEY ("channel_contact_id", "channel_account_id") REFERENCES "channel_contacts"("id", "channel_account_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "automation_run_steps" ADD CONSTRAINT "automation_run_steps_run_id_client_id_fkey" FOREIGN KEY ("run_id", "client_id") REFERENCES "automation_runs"("id", "client_id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -340,3 +349,21 @@ $$;
 CREATE TRIGGER "channel_contacts_recusa_troca_de_dono"
     BEFORE UPDATE ON "channel_contacts"
     FOR EACH ROW EXECUTE FUNCTION "recusa_troca_de_dono_contato"();
+
+-- Canal do contato igual ao da conta (CHECK não cruza tabela). AFTER: os CHECKs da linha respondem antes.
+CREATE FUNCTION "contato_mesmo_canal_da_conta"() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+DECLARE
+    canal TEXT;
+BEGIN
+    SELECT "channel" INTO canal FROM "channel_accounts" WHERE "id" = NEW.channel_account_id;
+    IF FOUND AND canal IS DISTINCT FROM NEW.channel THEN
+        RAISE EXCEPTION 'canal do contato diferente do canal da conta';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER "channel_contacts_mesmo_canal_da_conta"
+    AFTER INSERT OR UPDATE OF "channel", "channel_account_id" ON "channel_contacts"
+    FOR EACH ROW EXECUTE FUNCTION "contato_mesmo_canal_da_conta"();
