@@ -35,15 +35,34 @@ O CI confere nome e data (`scripts/ci/migracoes.mjs`, job `migracoes`) e, no job
   Se `indisvalid` for falso: `DROP INDEX CONCURRENTLY "<nome>";` e criar de novo.
 - Toda migração tem o script de volta escrito junto, no PR (o SQL que desfaz, em ordem inversa).
 
-## Migração fora do start
+## Antes do deploy com migração
 
-Vale só para migração "acrescentar e depois limpar" (compatível com N-1, seção abaixo). Ordem:
+Vale quando o deploy do backend traz pasta nova em `backend/prisma/migrations` (comparada com o sha no ar do backend). Só para migração "acrescentar e depois limpar" (compatível com N-1, seção abaixo). Ordem:
 
-1. Ensaio com volta: `scripts/stage-up.sh <ref> --volta <sha de produção>` e log com `resultado: OK` e `volta: OK` (`docs/ENSAIO.md`).
-2. `scripts/deploy.sh migrate <ref>`: roda `scripts/migrate.sh` contra o banco de produção, com o app antigo no ar. Se falhar, o app antigo continua de pé e o deploy não acontece.
-3. O deploy do app.
+1. Ensaio com volta, de madrugada: `scripts/stage-up.sh <SHA> --volta <sha no ar>` num dump de até 24 h. O log `ensaio-<SHA>.log` precisa ter `resultado: OK` e `volta: OK <sha no ar>` (`docs/ENSAIO.md`).
+2. `scripts/deploy.sh migrate <SHA> --autorizou <nome>`: confere o ensaio, roda os prechecks no banco real, faz o dump de volta e roda `scripts/migrate.sh` com o app antigo no ar. Grava uma linha `MIGRATE` no `deploys.log`. Se falhar, o app antigo continua de pé.
+3. O deploy do app (`scripts/deploy.sh backend <SHA> ...`), até 30 min depois do dump de volta.
 
-Com `MIGRATE_ON_START=0` no serviço, o app novo não migra no start e recusa subir se faltar migração.
+O `deploy.sh` recusa, antes do dump e antes de chamar o Easypanel: `SKIP_DUMP=1`; falta do log de ensaio do mesmo commit; log sem `resultado: OK`, sem `volta: OK` para o sha no ar ou com `dump_em` de mais de `ENSAIO_MAX_H` horas (padrão 24); precheck que devolve linha ou dá erro.
+
+Com `DEPLOY_MIGRATE_ANTES=1` (padrão desligado), o próprio deploy roda o `scripts/migrate.sh` depois do dump e antes do upload; se falhar, para ali. Desligada, a migração roda no start do contêiner. Com `MIGRATE_ON_START=0` no serviço, o app novo não migra no start e recusa subir se faltar migração.
+
+## Índice único sobre dado existente
+
+Índice único numa tabela que já tem linhas pode falhar no meio do deploy se houver duplicata. São 3 passos, em PRs separados:
+
+1. Criar a tabela ou coluna, preencher o que não colide e gravar cada colisão em `migration_conflicts(migracao, tabela, chave, ids)`.
+2. Escrever `scripts/precheck/<pasta da migração do índice>.sql`: uma consulta que devolve linha quando há colisão. O `deploy.sh` roda esse arquivo no banco real, dentro de `BEGIN READ ONLY; ... ROLLBACK;`, logo antes do deploy, e recusa se vier linha. Exemplo:
+   ```sql
+   SELECT numero, count(*)
+   FROM channel_accounts
+   GROUP BY numero
+   HAVING count(*) > 1
+   LIMIT 20;
+   ```
+3. Criar o índice em migração própria (`CREATE UNIQUE INDEX CONCURRENTLY`, sozinho no arquivo).
+
+O precheck só lê e termina com `;`. Sem `INSERT`, `UPDATE`, `COMMIT`, `SET` fora de `SET LOCAL` nem comando do `psql` (linha com `\`, que o `deploy.sh` recusa).
 
 ## Dado existente
 

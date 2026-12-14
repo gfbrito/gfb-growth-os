@@ -63,11 +63,11 @@ volta_tabelas: <tabela>=ok|so_insercao,...|nenhuma
 resultado: OK|FALHOU: <passo>
 ```
 
-Campo não alcançado por causa de falha fica `-`. A P4c lê `resultado`, `dump_em` e `volta`: migração nova com `volta: nao_feita` não vai para produção. Motivos de `FALHOU`: `subir`, `health <código>`, `gravacao <tabela>`.
+Campo não alcançado por causa de falha fica `-`. O `scripts/deploy.sh` lê este log em `ENSAIO_LOG_DIR` (padrão `/root/backups/ensaios`, o mesmo do `STAGE_LOG_DIR`) quando o backend traz migração nova: exige `resultado: OK`, `volta: OK <sha no ar>` e `dump_em` de até `ENSAIO_MAX_H` horas (padrão 24). Migração nova com `volta: nao_feita` não vai para produção. Motivos de `FALHOU`: `subir`, `health <código>`, `gravacao <tabela>`.
 
 ## `scripts/migrate.sh <ref>`
 
-Aplica as migrações de um `<ref>` fora do app e confere o banco. Usado pelo ensaio e pelo `deploy.sh migrate <ref>` (P4c).
+Aplica as migrações de um `<ref>` fora do app e confere o banco. Usado pelo ensaio, pelo `deploy.sh migrate <ref>` e pelo deploy com `DEPLOY_MIGRATE_ANTES=1` (sempre com `MIGRATE_RUNNER=docker`; passe `MIGRATE_DATABASE_URL_FILE` e `MIGRATE_NETWORK`).
 
 1. Tira `backend/prisma` e `backend/package-lock.json` do `<ref>` (`git archive`) para um diretório temporário. A versão do `prisma` vem do lock (`packages["node_modules/prisma"].version`).
 2. Roda `prisma migrate deploy`:

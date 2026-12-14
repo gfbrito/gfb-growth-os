@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./deploy.sh", import.meta.url));
+const MIGRATE = fileURLToPath(new URL("./migrate.sh", import.meta.url));
 
 const GIT_ENV = {
   GIT_AUTHOR_NAME: "teste",
@@ -28,7 +29,15 @@ case "$1" in
     name=""; while [ $# -gt 0 ]; do case "$1" in --filter) name="\${2#name=}"; shift;; esac; shift; done
     echo "cid-\${name#grupos_}" ;;
   inspect) date -u +%Y-%m-%dT%H:%M:%SZ ;;
+  run) exit "\${FAKE_RUN_RC:-0}" ;;
   exec)
+    if [ "$2" = -i ] && [ "$4" = psql ]; then
+      shift 4
+      if [ "\${FAKE_PSQL_REAL:-}" = 1 ]; then tee -a "$FAKE_LOG.sql" | psql "$@"; exit; fi
+      cat >> "$FAKE_LOG.sql"
+      printf '%s' "\${FAKE_PRECHECK_OUT:-}"
+      exit "\${FAKE_PRECHECK_RC:-0}"
+    fi
     cid="$2"; shift 2
     case "$1" in
       pg_dump) echo "DUMP-FALSO" ;;
@@ -83,6 +92,7 @@ function setup() {
   git(repo, "remote", "add", "origin", remote);
   fs.mkdirSync(path.join(repo, "scripts"));
   fs.copyFileSync(SCRIPT, path.join(repo, "scripts/deploy.sh"));
+  fs.copyFileSync(MIGRATE, path.join(repo, "scripts/migrate.sh"));
   fs.mkdirSync(path.join(repo, "frontend/public"), { recursive: true });
   fs.writeFileSync(path.join(repo, "frontend/public/favicon.svg"), "<svg/>");
   const A = commit(repo, "backend/package.json", "{}\n", "base");
@@ -114,6 +124,7 @@ function setup() {
     HEALTH_URL: "http://fake/health",
     HEALTH_WAIT_S: "5",
     FAKE_LOG: path.join(tmp, "fake.log"),
+    ENSAIO_LOG_DIR: path.join(tmp, "ensaios"),
   };
   const ctx = { tmp, repo, remote, backups, uploads, env, A, B, C, D };
   ctx.run = (args, extra = {}) =>
@@ -356,4 +367,209 @@ test("deploy.sh dump só gera o dump e imprime o nome", (t) => {
   assert.doesNotMatch(fake, /^curl/m);
   assert.equal(c.log().length, 0);
   assert.equal(git(c.repo, "tag", "-l", "prod/2026121[3-9]*"), "");
+});
+
+// ---- P4c: migração nova (pasta em backend/prisma/migrations) ----
+
+const PASTA = "20261220000000_p4c_teste";
+const MIG_URL = { MIGRATE_DATABASE_URL: "postgresql://u:p@db:5432/x" };
+
+// Commit em cima de D com pasta nova de migração (e o que o migrate.sh lê). precheck: SQL opcional.
+function withMigration(c, precheck) {
+  fs.mkdirSync(path.join(c.repo, "backend/prisma/migrations", PASTA), { recursive: true });
+  fs.writeFileSync(path.join(c.repo, "backend/prisma/schema.prisma"), "// teste\n");
+  fs.writeFileSync(path.join(c.repo, "backend/prisma/migrations/migration_lock.toml"), 'provider = "postgresql"\n');
+  fs.writeFileSync(path.join(c.repo, "backend/package-lock.json"),
+    JSON.stringify({ packages: { "node_modules/prisma": { version: "5.22.0" } } }, null, 2) + "\n");
+  if (precheck) {
+    fs.mkdirSync(path.join(c.repo, "scripts/precheck"), { recursive: true });
+    fs.writeFileSync(path.join(c.repo, "scripts/precheck", `${PASTA}.sql`), precheck);
+  }
+  return commit(c.repo, `backend/prisma/migrations/${PASTA}/migration.sql`, "SELECT 1;\n", "[P4c.t] migração de teste (#3)");
+}
+
+const horasAtras = (h) => new Date(Date.now() - h * 3600e3).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+function writeEnsaio(c, sha, over = {}) {
+  const v = { resultado: "OK", volta: `OK ${c.A}`, dump_em: horasAtras(2), ...over };
+  const linhas = [`sha: ${sha}`, `dump_em: ${v.dump_em}`, `migracoes: ${PASTA}`, `volta: ${v.volta}`, `resultado: ${v.resultado}`]
+    .filter((l) => !l.endsWith(": undefined"));
+  fs.mkdirSync(c.env.ENSAIO_LOG_DIR, { recursive: true });
+  fs.writeFileSync(path.join(c.env.ENSAIO_LOG_DIR, `ensaio-${sha}.log`), linhas.join("\n") + "\n");
+}
+
+const fakeLog = (c) => (fs.existsSync(c.env.FAKE_LOG) ? fs.readFileSync(c.env.FAKE_LOG, "utf8") : "");
+const sentSql = (c) => (fs.existsSync(`${c.env.FAKE_LOG}.sql`) ? fs.readFileSync(`${c.env.FAKE_LOG}.sql`, "utf8") : "");
+const nadaSaiu = (c) => {
+  const f = fakeLog(c);
+  assert.doesNotMatch(f, /^curl/m, "não pode chamar o Easypanel");
+  assert.doesNotMatch(f, /pg_dump/, "não pode fazer dump");
+};
+
+test("migração nova: sem ensaio certo ou com SKIP_DUMP=1 recusa antes do dump e do Easypanel", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const M = withMigration(c);
+  const args = ["backend", M, "--autorizou", "dono"];
+  const env = { DEPLOY_STAMP: "20261218-1400" };
+
+  refused(c.run(args, env), new RegExp(`sem log de ensaio do commit ${s7(M)}`));
+  writeEnsaio(c, M, { volta: undefined });
+  refused(c.run(args, env), /sem a linha 'volta: OK/);
+  writeEnsaio(c, M, { volta: "nao_feita" });
+  refused(c.run(args, env), /sem a linha 'volta: OK/);
+  writeEnsaio(c, M, { volta: `OK ${c.B}` });
+  refused(c.run(args, env), /a volta do ensaio foi para/);
+  writeEnsaio(c, M, { resultado: "FALHOU: migracao" });
+  refused(c.run(args, env), /sem a linha 'resultado: OK'/);
+  writeEnsaio(c, M, { dump_em: undefined });
+  refused(c.run(args, env), /sem a linha 'dump_em'/);
+  writeEnsaio(c, M, { dump_em: horasAtras(25) });
+  refused(c.run(args, env), /mais de 24 h atrás/);
+  writeEnsaio(c, M);
+  refused(c.run(args, { ...env, SKIP_DUMP: "1" }), new RegExp(`SKIP_DUMP=1 recusado.*${PASTA}`));
+  nadaSaiu(c);
+  assert.equal(c.log().filter((l) => l[3] === "DEPLOY").length, 0);
+
+  // log certo e sem precheck: segue; migração fica para o start do contêiner
+  const r = c.run(args, env);
+  ok(r);
+  assert.match(r.stderr, /a migração roda no start do contêiner \(MIGRATE_ON_START\)/);
+  assert.doesNotMatch(fakeLog(c), /^docker run/m);
+  const tag = c.log().at(-1)[8];
+  assert.match(git(c.repo, "tag", "-l", "--format=%(contents)", tag), new RegExp(`^Migracoes: ${PASTA}$`, "m"));
+});
+
+test("sem pasta nova de migração nada muda: sem ensaio, tag com Migracoes: nenhuma; frontend não olha migração", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  ok(c.run(["backend", c.B, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400", SKIP_DUMP: "1" }));
+  const tag = c.log().at(-1)[8];
+  assert.match(git(c.repo, "tag", "-l", "--format=%(contents)", tag), /^Migracoes: nenhuma$/m);
+  const M = withMigration(c);
+  ok(c.run(["frontend", M, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1500" }));
+  assert.match(git(c.repo, "tag", "-l", "--format=%(contents)", c.log().at(-1)[8]), /^Migracoes: nenhuma$/m);
+});
+
+test("precheck: roda no banco em BEGIN READ ONLY ... ROLLBACK; linha ou erro do psql recusa, vazio segue", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const M = withMigration(c, "SELECT numero FROM contas GROUP BY numero HAVING count(*) > 1;\n");
+  writeEnsaio(c, M);
+  const args = ["backend", M, "--autorizou", "dono"];
+  const env = { DEPLOY_STAMP: "20261218-1400" };
+
+  const r = c.run(args, { ...env, FAKE_PRECHECK_OUT: "5511999990000\n" });
+  refused(r, new RegExp(`precheck ${PASTA} achou 1 linha`));
+  assert.match(r.stderr, /^5511999990000$/m);
+  refused(c.run(args, { ...env, FAKE_PRECHECK_RC: "3" }), /falhou no psql \(código 3\)/);
+  nadaSaiu(c);
+  assert.match(fakeLog(c), /^docker exec -i cid-growthos-db psql -X -q -At -v ON_ERROR_STOP=1 -U growthos -d growthos$/m);
+  const sql = sentSql(c);
+  assert.ok(sql.startsWith("BEGIN READ ONLY;\n"), sql);
+  assert.match(sql, /HAVING count\(\*\) > 1;\nROLLBACK;\n$/);
+
+  // comando do psql no precheck não chega ao banco
+  const N = commit(c.repo, `scripts/precheck/${PASTA}.sql`, "\\! id\nSELECT 1;\n", "[P4c.t] precheck com meta-comando");
+  writeEnsaio(c, N);
+  fs.rmSync(`${c.env.FAKE_LOG}.sql`);
+  refused(c.run(["backend", N, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1400" }), /tem comando do psql/);
+  assert.equal(sentSql(c), "");
+
+  ok(c.run(args, env));
+  assert.equal(c.log().at(-1)[3], "DEPLOY");
+});
+
+test("DEPLOY_MIGRATE_ANTES=1: migrate.sh roda depois do dump e antes do upload; falha para o deploy", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const M = withMigration(c);
+  writeEnsaio(c, M);
+  const args = ["backend", M, "--autorizou", "dono"];
+
+  refused(c.run(args, { DEPLOY_STAMP: "20261218-1400", DEPLOY_MIGRATE_ANTES: "1" }), /MIGRATE_DATABASE_URL_FILE/);
+  nadaSaiu(c);
+
+  const r = c.run(args, { DEPLOY_STAMP: "20261218-1400", DEPLOY_MIGRATE_ANTES: "1", FAKE_RUN_RC: "1", ...MIG_URL });
+  refused(r, /migrate.sh falhou: nada foi enviado ao Easypanel/);
+  assert.match(fakeLog(c), /^docker run/m);
+  assert.doesNotMatch(fakeLog(c), /upload-code/);
+  assert.equal(c.log().filter((l) => l[3] === "DEPLOY").length, 0);
+
+  ok(c.run(args, { DEPLOY_STAMP: "20261218-1500", DEPLOY_MIGRATE_ANTES: "1", ...MIG_URL }));
+  const f = fakeLog(c).split("\n");
+  const dump = f.findLastIndex((l) => /pg_dump/.test(l));
+  const mig = f.findLastIndex((l) => /^docker run .*node:22-alpine/.test(l));
+  const up = f.findIndex((l) => /upload-code/.test(l));
+  assert.ok(dump >= 0 && mig > dump && up > mig, `ordem errada: dump ${dump}, migrate ${mig}, upload ${up}`);
+});
+
+test("deploy.sh migrate <ref>: aplica com node:22-alpine e grava MIGRATE; sem pasta nova sai 0 sem docker run", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const M = withMigration(c);
+  const args = ["migrate", M, "--autorizou", "dono"];
+  const env = { DEPLOY_STAMP: "20261218-1400", ...MIG_URL };
+
+  refused(c.run(args, env), /sem log de ensaio/);
+  writeEnsaio(c, M);
+  refused(c.run(args, { ...env, SKIP_DUMP: "1" }), /SKIP_DUMP=1 recusado/);
+  fs.writeFileSync(path.join(c.repo, "sujo.txt"), "x");
+  refused(c.run(args, env), /árvore git suja/);
+  fs.rmSync(path.join(c.repo, "sujo.txt"));
+  refused(c.run(args, { ...env, DEPLOY_CLONE: path.join(c.tmp, "outro") }), /clone de deploy/);
+  refused(c.run(args, { ...env, LOAD_MAX: "1.5" }), /carga/);
+  assert.doesNotMatch(fakeLog(c), /^docker run/m);
+
+  const r = c.run(args, env);
+  ok(r);
+  assert.match(fakeLog(c), /^docker run .*node:22-alpine/m);
+  assert.doesNotMatch(fakeLog(c), /^curl/m);
+  const last = c.log().at(-1);
+  assert.equal(last[1], M);
+  assert.equal(last[3], "MIGRATE");
+  assert.match(last[7], new RegExp(`^growthos-20261218-1400-pre-migrate-${s7(M)}\\.dump$`));
+  assert.equal(last[9], `Migracoes: ${PASTA}`);
+  assert.equal(git(c.repo, "tag", "-l", "prod/20261218-1400*"), "");
+
+  fs.rmSync(c.env.FAKE_LOG);
+  const r2 = c.run(["migrate", c.A, "--autorizou", "dono"], { DEPLOY_STAMP: "20261218-1500" });
+  ok(r2);
+  assert.match(r2.stderr, /nada a migrar/);
+  assert.doesNotMatch(fakeLog(c), /^docker (run|exec)/m);
+});
+
+// Com banco: o docker falso repassa o psql para o Postgres de teste (pronto da L433).
+const PG = process.env.ALLOW_DB_TESTS === "1" && process.env.PRECHECK_PG_URL ? new URL(process.env.PRECHECK_PG_URL) : null;
+const DB = "growthos_p4c_test";
+
+test("com banco: 2 contas com o mesmo número recusam o deploy; sem a duplicata segue; precheck não escreve",
+  { skip: !PG && "sem ALLOW_DB_TESTS=1 e PRECHECK_PG_URL" }, (t) => {
+  assert.ok(["127.0.0.1", "localhost"].includes(PG.hostname), "PRECHECK_PG_URL só local");
+  const pgEnv = { ...process.env, PGHOST: PG.hostname, PGPORT: PG.port || "5432", PGUSER: decodeURIComponent(PG.username), PGPASSWORD: decodeURIComponent(PG.password) };
+  const psql = (db, sql) => execFileSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", db, "-c", sql], { env: pgEnv, encoding: "utf8" });
+  psql("postgres", `DROP DATABASE IF EXISTS ${DB}`);
+  psql("postgres", `CREATE DATABASE ${DB}`);
+  t.after(() => psql("postgres", `DROP DATABASE IF EXISTS ${DB}`));
+  psql(DB, "CREATE TABLE p4c_contas (id serial PRIMARY KEY, numero text NOT NULL); INSERT INTO p4c_contas (numero) VALUES ('5511999990000'), ('5511999990000'), ('5511888880000')");
+
+  const c = setup(); t.after(c.cleanup);
+  const M = withMigration(c, "SELECT numero, count(*) FROM p4c_contas GROUP BY numero HAVING count(*) > 1;\n");
+  writeEnsaio(c, M);
+  const env = {
+    DEPLOY_STAMP: "20261218-1400", FAKE_PSQL_REAL: "1", DB_USER: pgEnv.PGUSER, DB_NAME: DB,
+    PGHOST: pgEnv.PGHOST, PGPORT: pgEnv.PGPORT, PGPASSWORD: pgEnv.PGPASSWORD,
+  };
+  const args = ["backend", M, "--autorizou", "dono"];
+
+  const r = c.run(args, env);
+  refused(r, /achou 1 linha/);
+  assert.match(r.stderr, /^5511999990000\|2$/m);
+  nadaSaiu(c);
+
+  psql(DB, "DELETE FROM p4c_contas WHERE id = 2");
+  ok(c.run(args, env));
+  assert.equal(c.log().at(-1)[3], "DEPLOY");
+
+  // precheck que tenta escrever falha no READ ONLY e o deploy é recusado
+  const c2 = setup(); t.after(c2.cleanup);
+  const M2 = withMigration(c2, "INSERT INTO p4c_contas (numero) VALUES ('1') RETURNING id;\n");
+  writeEnsaio(c2, M2);
+  refused(c2.run(["backend", M2, "--autorizou", "dono"], env), /falhou no psql/);
+  assert.equal(psql(DB, "SELECT count(*) FROM p4c_contas").trim(), "2");
 });

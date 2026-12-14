@@ -4,6 +4,7 @@
 #
 # Uso (só no clone de deploy, /root/gfb-wt/deploy):
 #   scripts/deploy.sh backend|frontend|all <ref> --autorizou <nome> [--tarefa <id> --motivo <texto>]
+#   scripts/deploy.sh migrate <ref> --autorizou <nome>  # só aplica as migrações novas do <ref>
 #   scripts/deploy.sh dump                # só gera o dump do banco e imprime o caminho
 #
 # <ref> é commit ou tag (ex.: origin/main depois de git fetch). O sha no ar de cada
@@ -17,7 +18,14 @@
 #
 # Passos:
 #   1. recusa fora do clone de deploy, árvore suja, trava ocupada e carga acima de LOAD_MAX;
+#   1b. backend com pasta nova em backend/prisma/migrations (git diff --diff-filter=A do sha
+#      no ar do backend até o <ref>), antes do dump e do Easypanel: recusa SKIP_DUMP=1; exige
+#      $ENSAIO_LOG_DIR/ensaio-<sha>.log com "resultado: OK", "volta: OK <sha no ar>" e
+#      dump_em de até ENSAIO_MAX_H horas; roda cada scripts/precheck/<pasta>.sql do <ref> no
+#      banco real (docker exec psql, BEGIN READ ONLY ... ROLLBACK) e recusa se vier linha;
 #   2. backend: pg_dump -Fc em $BACKUP_DIR/growthos-AAAAMMDD-HHMM-pre-<sha>.dump;
+#   2b. com migração nova e DEPLOY_MIGRATE_ANTES=1: scripts/migrate.sh <sha> (MIGRATE_RUNNER=docker);
+#      se falhar, para antes do upload. Desligada, a migração roda no start do contêiner;
 #   3. git archive <sha>:<pasta> com o sha em scripts/BUILD_SHA (backend) ou
 #      public/BUILD_SHA.txt (frontend) → $UPLOADS_DIR/<serviço>.tar.gz;
 #   4. POST /api/upload-code/<projeto>/<serviço> (multipart; o Easypanel já dispara o deploy);
@@ -27,8 +35,11 @@
 #   7. uma linha em $DEPLOYS_LOG. Com o log vazio, antes ele é refeito a partir das tags
 #      (com só a tag-base, sai uma linha BASE).
 #
+# migrate <ref>: passo 1 e 1b, dump pre-migrate-<sha>, scripts/migrate.sh <ref> e linha MIGRATE
+# no $DEPLOYS_LOG. Sem pasta nova sai 0 com "nada a migrar".
+#
 # deploys.log, uma linha por deploy, campos separados por TAB:
-#   data  sha  alvo  tipo(BASE|DEPLOY|ROLLBACK)  ids  desfeitos  autorizou  dump  tag  obs
+#   data  sha  alvo  tipo(BASE|DEPLOY|ROLLBACK|MIGRATE)  ids  desfeitos  autorizou  dump  tag  obs
 # ids vêm do título do squash "[<id>] ..." em git log --first-parent <anterior>..<sha>,
 # com <anterior> do mesmo serviço; na volta, ids = --tarefa e desfeitos = ids de <sha>..<anterior>.
 #
@@ -50,13 +61,19 @@
 #   LOADAVG_FILE       default /proc/loadavg
 #   TAG_REMOTE         default origin
 #   DEPLOY_STAMP       default $(date -u +%Y%m%d-%H%M), usado na tag e no nome do dump
-#   SKIP_DUMP=1        pula o dump (só para deploy de frontend; não use com migration)
+#   SKIP_DUMP=1        pula o dump; com pasta nova de migração o script recusa
 #   FORCE=1            aceita ref divergente e carga acima de LOAD_MAX
+#   ENSAIO_LOG_DIR     default /root/backups/ensaios
+#   ENSAIO_MAX_H       default 24 (idade máxima do dump do ensaio, em horas)
+#   PRECHECK_TIMEOUT_S default 60 (statement_timeout do precheck)
+#   DEPLOY_MIGRATE_ANTES=1  roda scripts/migrate.sh antes do upload (default desligado)
+#   MIGRATE_DATABASE_URL_FILE, MIGRATE_NETWORK  repassadas ao scripts/migrate.sh (docs/ENSAIO.md)
 # ==============================================================================
 set -euo pipefail
 
 usage() {
   echo "uso: $0 backend|frontend|all <ref> --autorizou <nome> [--tarefa <id> --motivo <texto>]" >&2
+  echo "     $0 migrate <ref> --autorizou <nome>" >&2
   echo "     $0 dump" >&2
   exit 2
 }
@@ -66,7 +83,7 @@ TARGET="${1:-}"
 REF="" AUTORIZOU="" TAREFA="" MOTIVO=""
 case "$TARGET" in
   dump) [ $# -eq 0 ] || usage ;;
-  backend|frontend|all)
+  backend|frontend|all|migrate)
     REF="${1:-}"
     [ -n "$REF" ] || usage
     shift
@@ -103,6 +120,9 @@ HEAVY_LOCK="${HEAVY_LOCK:-/tmp/growthos-heavy.lock}"
 LOADAVG_FILE="${LOADAVG_FILE:-/proc/loadavg}"
 TAG_REMOTE="${TAG_REMOTE:-origin}"
 STAMP="${DEPLOY_STAMP:-$(date -u +%Y%m%d-%H%M)}"
+ENSAIO_LOG_DIR="${ENSAIO_LOG_DIR:-/root/backups/ensaios}"
+ENSAIO_MAX_H="${ENSAIO_MAX_H:-24}"
+PRECHECK_TIMEOUT_S="${PRECHECK_TIMEOUT_S:-60}"
 BACKEND_SHA_PATH="/app/scripts/BUILD_SHA"
 FRONTEND_SHA_PATH="/usr/share/nginx/html/BUILD_SHA.txt"
 
@@ -113,6 +133,8 @@ FAIL_HINT=""
 die() { printf '[deploy] ERRO: %s\n' "$*${FAIL_HINT:+ ${FAIL_HINT}}" >&2; exit 1; }
 
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{4}$ ]] || die "DEPLOY_STAMP inválido: ${STAMP} (esperado AAAAMMDD-HHMM)"
+[[ "$ENSAIO_MAX_H" =~ ^[1-9][0-9]*$ ]] || die "ENSAIO_MAX_H inválido: ${ENSAIO_MAX_H} (horas, inteiro)"
+[[ "$PRECHECK_TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || die "PRECHECK_TIMEOUT_S inválido: ${PRECHECK_TIMEOUT_S}"
 
 take_locks() {
   mkdir -p "$(dirname "$DEPLOY_LOCK")" "$(dirname "$HEAVY_LOCK")"
@@ -122,10 +144,12 @@ take_locks() {
   flock -n 9 || die "trava ocupada: ${HEAVY_LOCK} (comando pesado rodando; tente depois)"
 }
 
+db_cid() { docker ps --filter "name=${DB_SERVICE}" --format '{{.ID}}' | head -n1; }
+
 # Gera o dump e imprime o caminho. $1 = sufixo do nome.
 make_dump() {
   local cid out
-  cid="$(docker ps --filter "name=${DB_SERVICE}" --format '{{.ID}}' | head -n1)"
+  cid="$(db_cid)"
   [ -n "$cid" ] || die "container do Postgres (${DB_SERVICE}) não encontrado"
   mkdir -p "$BACKUP_DIR"
   out="${BACKUP_DIR}/growthos-${STAMP}-$1.dump"
@@ -225,6 +249,7 @@ fi
 
 case "$TARGET" in
   all) SERVICES=(backend frontend) ;;
+  migrate) SERVICES=(backend) ;;
   *) SERVICES=("$TARGET") ;;
 esac
 # Compara a ref com o sha no ar de cada serviço do alvo.
@@ -259,6 +284,8 @@ if [ -n "$NONE" ] || [ -n "$ODD" ]; then
   IDS="$( { [ -z "$NONE" ] || task_ids -1 "$SHA"
             for p in $ALL_PREV; do task_ids "${p}..${SHA}"; done; } | join_ids)"
   NOTE="FORCE=1 (no ar: ${ON_AIR})"
+elif [ "$TARGET" = migrate ]; then
+  IDS="$(for p in $FWD; do task_ids "${p}..${SHA}"; done | join_ids)"
 elif [ -n "$BACK" ] && [ -n "$FWD" ]; then
   die "a ref ${SHORT} avança um serviço e volta o outro (no ar: ${ON_AIR}); faça o deploy de cada alvo separado"
 elif [ -n "$BACK" ]; then
@@ -271,7 +298,101 @@ elif [ -n "$BACK" ]; then
 else
   IDS="$(for p in $FWD; do task_ids "${p}..${SHA}"; done | join_ids)"
 fi
+[ "$TARGET" != migrate ] || KIND=MIGRATE
 log "${KIND} ${SHA} (${TARGET}); no ar: ${ON_AIR}; ids: ${IDS}"
+
+# Pastas de backend/prisma/migrations que o SHA traz e o $1 (sha no ar) não tem.
+# Sem sha no ar (FORCE=1 sem tag), todas contam como novas.
+new_migrations() {
+  if [ -n "$1" ]; then
+    git diff --name-only --diff-filter=A "${1}..${SHA}" -- backend/prisma/migrations
+  else
+    git ls-tree -r --name-only "$SHA" -- backend/prisma/migrations
+  fi | awk -F/ 'NF >= 5 && !seen[$4]++ { print $4 }'
+}
+
+# Log do ensaio do mesmo commit (scripts/stage-up.sh, docs/ENSAIO.md). $1 = sha no ar.
+check_ensaio() {
+  local f="${ENSAIO_LOG_DIR}/ensaio-${SHA}.log" vsha dump_em t
+  [ -r "$f" ] || die "migração nova (${MIG_CSV}) sem log de ensaio do commit ${SHORT}: falta ${f}. Rode scripts/stage-up.sh ${SHA} --volta <sha no ar>"
+  grep -qx 'resultado: OK' "$f" || die "log de ensaio ${f} sem a linha 'resultado: OK'"
+  grep -Eq '^volta: OK( |$)' "$f" || die "log de ensaio ${f} sem a linha 'volta: OK <sha anterior>' (ensaio sem volta não vale)"
+  if [ -n "$1" ]; then
+    vsha="$(sed -n 's/^volta: OK //p' "$f" | head -n1)"
+    [ "$vsha" = "$1" ] || die "a volta do ensaio foi para '${vsha:-nenhum}', mas o backend no ar é ${1}: ensaie de novo com --volta ${1}"
+  fi
+  dump_em="$(sed -n 's/^dump_em: //p' "$f" | head -n1)"
+  [[ "$dump_em" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && t="$(date -u -d "$dump_em" +%s 2>/dev/null)" \
+    || die "log de ensaio ${f} sem a linha 'dump_em' com data válida"
+  [ $(( $(date +%s) - t )) -le $(( ENSAIO_MAX_H * 3600 )) ] \
+    || die "o dump do ensaio é de ${dump_em}, mais de ${ENSAIO_MAX_H} h atrás: ensaie de novo num dump novo"
+  log "ensaio ok: ${f} (dump_em ${dump_em})"
+}
+
+# Roda scripts/precheck/<pasta>.sql do SHA no banco real, só leitura. Linha na saída recusa.
+run_prechecks() {
+  local m sql cid="" out rc
+  while IFS= read -r m; do
+    git cat-file -e "${SHA}:scripts/precheck/${m}.sql" 2>/dev/null || continue
+    sql="$(git show "${SHA}:scripts/precheck/${m}.sql")"
+    ! grep -q '^[[:space:]]*\\' <<< "$sql" || die "precheck ${m} tem comando do psql (linha com \\): só SQL"
+    [ -n "$cid" ] || cid="$(db_cid)"
+    [ -n "$cid" ] || die "contêiner do Postgres (${DB_SERVICE}) não encontrado para o precheck"
+    log "precheck ${m} no banco real (só leitura)"
+    rc=0
+    # -q: sem BEGIN/SET/ROLLBACK na saída; só as linhas da consulta contam.
+    out="$(printf "BEGIN READ ONLY;\nSET LOCAL statement_timeout = '%ss';\n%s\nROLLBACK;\n" "$PRECHECK_TIMEOUT_S" "$sql" \
+      | docker exec -i "$cid" psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME")" || rc=$?
+    [ "$rc" -eq 0 ] || die "precheck ${m} falhou no psql (código ${rc}): deploy recusado"
+    if [ -n "$out" ]; then
+      head -n 20 <<< "$out" >&2
+      die "precheck ${m} achou $(wc -l <<< "$out") linha(s) (acima, até 20): resolva antes (docs/MIGRACOES.md)"
+    fi
+    log "precheck ${m} sem linha"
+  done <<< "$MIGRACOES"
+}
+
+MIGRACOES="" MIG_CSV=""
+if [ "$TARGET" != frontend ]; then
+  BTAG="$(last_tag_for backend)" BPREV=""
+  [ -z "$BTAG" ] || BPREV="$(git rev-parse "${BTAG}^{commit}")"
+  MIGRACOES="$(new_migrations "$BPREV")"
+fi
+MIG_CSV="$(printf '%s' "$MIGRACOES" | paste -sd, -)"
+MIGRATE_NOW=0
+if [ "$TARGET" = migrate ] || { [ -n "$MIGRACOES" ] && [ "${DEPLOY_MIGRATE_ANTES:-0}" = "1" ]; }; then MIGRATE_NOW=1; fi
+
+if [ -n "$MIGRACOES" ]; then
+  log "migrações novas: ${MIG_CSV}"
+  [ "${SKIP_DUMP:-0}" != "1" ] || die "SKIP_DUMP=1 recusado: há migração nova (${MIG_CSV}); o dump é obrigatório"
+  check_ensaio "$BPREV"
+  run_prechecks
+  if [ "$MIGRATE_NOW" = 1 ]; then
+    [ -n "${MIGRATE_DATABASE_URL_FILE:-}${MIGRATE_DATABASE_URL:-}" ] \
+      || die "informe MIGRATE_DATABASE_URL_FILE para o scripts/migrate.sh"
+    [ -f "${REPO_ROOT}/scripts/migrate.sh" ] || die "scripts/migrate.sh não encontrado no clone"
+  fi
+fi
+
+# Aplica as migrações do SHA antes de trocar o serviço. Falha para tudo antes do upload.
+run_migrate() {
+  log "scripts/migrate.sh ${SHORT} (MIGRATE_RUNNER=docker)"
+  MIGRATE_RUNNER=docker bash "${REPO_ROOT}/scripts/migrate.sh" "$SHA" >&2 \
+    || die "scripts/migrate.sh falhou: nada foi enviado ao Easypanel e o contêiner antigo segue no ar (dump em ${DUMP_PATH:-n/a})"
+}
+
+if [ "$TARGET" = migrate ]; then
+  if [ -z "$MIGRACOES" ]; then
+    log "nada a migrar: ${SHORT} não traz pasta nova em backend/prisma/migrations"
+    exit 0
+  fi
+  DUMP_PATH="$(make_dump "pre-migrate-${SHORT}")"
+  run_migrate
+  write_line "$(date -Iseconds)" "$SHA" backend MIGRATE "$IDS" nenhum \
+    "$AUTORIZOU" "$(basename "$DUMP_PATH")" "-" "Migracoes: ${MIG_CSV}${NOTE:+; ${NOTE}}"
+  log "migração de ${SHORT} concluída (${MIG_CSV}); linha MIGRATE gravada em ${DEPLOYS_LOG}"
+  exit 0
+fi
 
 [ -r "$EASYPANEL_TOKEN_FILE" ] || die "token do Easypanel não encontrado em ${EASYPANEL_TOKEN_FILE}"
 EASYPANEL_TOKEN="$(tr -d '[:space:]' < "$EASYPANEL_TOKEN_FILE")"
@@ -344,6 +465,13 @@ if [ "$TARGET" = "backend" ] || [ "$TARGET" = "all" ]; then
     DUMP_PATH="$(make_dump "pre-${SHORT}")"
     DUMP_NAME="$(basename "$DUMP_PATH")"
   fi
+  if [ -n "$MIGRACOES" ]; then
+    if [ "$MIGRATE_NOW" = 1 ]; then
+      run_migrate
+    else
+      log "DEPLOY_MIGRATE_ANTES desligada: a migração roda no start do contêiner (MIGRATE_ON_START)"
+    fi
+  fi
   deploy_service backend growthos-backend scripts/BUILD_SHA
 fi
 if [ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ]; then
@@ -370,6 +498,7 @@ Ids: ${IDS}
 Desfeitos: ${UNDONE:-nenhum}
 Autorizou: ${AUTORIZOU}
 Dump: ${DUMP_NAME}
+Migracoes: ${MIG_CSV:-nenhuma}
 Motivo: ${NOTE:--}"
 TAG_GIT=(git)
 [ -n "$(git config user.email || true)" ] || TAG_GIT=(git -c user.name=deploy -c user.email=deploy@localhost)
