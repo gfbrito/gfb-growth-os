@@ -1,0 +1,365 @@
+/**
+ * Exclusão LGPD contra o Postgres (0.1-db, L696).
+ * 1. Toda tabela com client_id está em ERASE_COVERED, ERASE_EXEMPT ou ERASE_PENDENTE.
+ * 2. eraseClientData zera o cliente X nas tabelas cobertas e não toca no cliente Y.
+ * 3. eraseSubject apaga conversa, mensagens e fila do titular; o mesmo telefone em outro cliente fica.
+ * 4. Carga: 50.000 mensagens em 50 conversas saem dentro do prazo da transação (120 s).
+ * Sem ALLOW_DB_TESTS=1 pula; com ele, banco fora do padrão (_test, host local) fica vermelho.
+ */
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { assertTestDatabase } from "../../test/dbGuard.js";
+
+const enabled = process.env.ALLOW_DB_TESTS === "1";
+const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
+
+/** Apagada por eraseClientData; valor = chave da contagem no retorno. */
+export const ERASE_COVERED: Readonly<Record<string, string>> = {
+  capi_outbox: "capiOutbox",
+  orders: "orders",
+  recovery_items: "recoveryItems",
+  subscriptions: "subscriptions",
+  chat_conversations: "chats",
+  whatsapp_outbox: "outboxItems",
+  ads_leads: "adsLeads",
+  media_assets: "mediaAssets",
+  media_uploads: "mediaUploads",
+  crm_broadcasts: "broadcasts",
+  conversion_review_queue: "reviewQueue",
+  conversion_audit_logs: "auditLogs",
+  operational_notifications: "notifications",
+  leads: "leads",
+};
+
+/** Fica de propósito: sem dado de titular (contato do cliente). */
+export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
+  ads_accounts: "conta de anúncio do cliente, sem dado de pessoa",
+  ads_campaigns: "estrutura de campanha, sem dado de pessoa",
+  ads_adsets: "estrutura de conjunto de anúncios, sem dado de pessoa",
+  ads_ads: "estrutura de anúncio, sem dado de pessoa",
+  ads_creatives: "texto e mídia do anúncio do próprio cliente",
+  ads_creative_unique: "criativo do próprio cliente agrupado, sem dado de pessoa",
+  ads_insights_daily: "métrica de anúncio por dia, só números",
+  ads_insight_cache: "INFERÊNCIA: cache de métricas agregadas da Meta, sem dado de pessoa",
+  ads_lead_forms: "configuração do formulário de anúncio (nome e página), sem respostas",
+  ads_markers: "anotação da equipe no gráfico de anúncios",
+  ads_sync_log: "registro técnico da sincronização, só contagens",
+  automation_rules: "configuração da régua (modelo de texto), sem contato",
+  client_members: "vínculo de usuário da agência com o cliente, não é titular do CRM",
+  client_pixels: "configuração do pixel do cliente; capi_token é segredo do cliente, não dado de pessoa",
+  client_report_configs: "INFERÊNCIA: configuração do relatório mensal; envio aponta para contatos do cliente, não do CRM",
+  client_report_links: "link do relatório (hash do token) e contagem de visitas",
+  client_report_notes: "INFERÊNCIA: nota da equipe no relatório mensal, sem contato do CRM",
+  client_routine_subscriptions: "configuração de rotina da agência",
+  conversion_config_audits: "auditoria de configuração feita pela equipe",
+  conversion_rules: "configuração de regra de conversão",
+  crm_settings: "configuração do CRM do cliente",
+  launches: "configuração do lançamento; participantes e mensagens saem pelo launch_id",
+  lead_notify_forms: "configuração de aviso por formulário, sem respostas",
+  organic_daily_metrics: "métrica diária do Instagram do cliente, só números",
+  organic_stores: "INFERÊNCIA: perfil e estado de sincronização do Instagram do próprio cliente",
+  organic_stories: "story do próprio cliente e métricas",
+  products: "catálogo de produtos do cliente",
+  push_rules: "INFERÊNCIA: regra de alerta; destinatários são usuários da agência",
+  tasks: "INFERÊNCIA: tarefa interna da agência, sem contato do CRM",
+  whatsapp_instances: "INFERÊNCIA: chip do próprio cliente (nome e número do cliente, não de contato)",
+};
+
+/** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
+export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
+  ads_lead_stage_events: "lead_id (id do lead na Meta), note, value e reason: o histórico de etapa do lead de anúncio fica sem o lead",
+  organic_comments: "username, user_id e text de quem comentou no Instagram (fica para a 0.1d)",
+  speakers: "name e voice_embedding (biometria de voz)",
+  media_jobs: "INFERÊNCIA: title e transcript_sample podem ter fala de pessoa",
+};
+
+/** Mensagem de reprovação de cada tabela com client_id fora das três listas. */
+export function tabelasForaDasListas(tabelas: readonly string[]): string[] {
+  return tabelas
+    .filter((t) => !(t in ERASE_COVERED) && !(t in ERASE_EXEMPT) && !(t in ERASE_PENDENTE))
+    .map((t) => `tabela ${t} tem client_id e não está em ERASE_COVERED, ERASE_EXEMPT nem ERASE_PENDENTE`);
+}
+
+const RUN = `t01db${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+const ORG = `${RUN}-org`;
+const CX = `${RUN}-cx`;
+const CY = `${RUN}-cy`;
+const SA = `${RUN}-sa`;
+const SB = `${RUN}-sb`;
+const CZ = `${RUN}-cz`;
+const CLIENTES = [CX, CY, SA, SB, CZ];
+
+type Prisma = (typeof import("../../services/db.js"))["prisma"];
+let db: Prisma | null = null;
+async function getDb(): Promise<Prisma> {
+  if (!db) {
+    assertTestDatabase(process.env.DATABASE_URL);
+    db = (await import("../../services/db.js")).prisma;
+  }
+  return db;
+}
+
+async function tabelasComClientId(p: Prisma): Promise<string[]> {
+  const rows = await p.$queryRaw<{ table_name: string }[]>`SELECT DISTINCT table_name::text AS table_name FROM information_schema.columns
+    WHERE column_name = 'client_id' AND table_schema = 'public' ORDER BY 1`;
+  return rows.map((r) => r.table_name);
+}
+
+async function contar(p: Prisma, tabela: string, coluna: string, valor: string): Promise<number> {
+  const [r] = await p.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${tabela}" WHERE "${coluna}" = $1`, valor);
+  return r.n;
+}
+
+async function criarClientes(p: Prisma, ids: string[]): Promise<void> {
+  await p.organization.upsert({ where: { id: ORG }, create: { id: ORG, name: `Org ${RUN}`, slug: ORG }, update: {} });
+  const agora = new Date();
+  await p.client.createMany({
+    data: ids.map((id) => ({
+      id, organizationId: ORG, name: `Cliente ${id}`, slug: id, createdAt: agora, updatedAt: agora,
+      salesWebhookSecret: `seg-${id}`, metaToken: `tok-${id}`, kiwifyWebhookToken: `kw-${id}`,
+    })),
+  });
+}
+
+/** Uma linha por tabela coberta (e as que saem pelo lançamento ou pelo lead). Devolve ids das linhas sem client_id. */
+async function semearCliente(p: Prisma, cid: string) {
+  const agora = new Date();
+  const lead = await p.lead.create({ data: { id: `${cid}-lead`, clientId: cid, name: "Ana Teste", email: `${cid}@ex.com`, phone: "+5564999990001", lastSeen: agora } });
+  const conv = await p.chatConversation.create({
+    data: { id: `${cid}-conv`, clientId: cid, leadId: lead.id, phone: "5564999990001", contactName: "Ana", contactPhone: "5564999990001", chipKey: "chip", stage: "NOVO" },
+  });
+  await p.chatMessage.create({ data: { id: `${cid}-msg`, conversationId: conv.id, sender: "CONTACT", text: "oi", status: "RECEIVED" } });
+  const launch = await p.launch.create({ data: { id: `${cid}-launch`, clientId: cid, name: "L", slug: `${cid}-launch`, groupNamePattern: "G", createdAt: agora } });
+  await p.launchParticipant.create({ data: { id: `${cid}-part`, launchId: launch.id, phone: "5564999990001", joinedAt: agora } });
+  await p.launchInboxMessage.create({
+    data: { id: `${cid}-inbox`, launchId: launch.id, participantPhone: "5564999990001", origin: "PRIVATE", messageText: "oi", receivedAt: agora },
+  });
+  await p.dispatchedRule.create({ data: { leadId: lead.id, ruleId: `${cid}-rule` } });
+
+  const semeadores: Record<string, () => Promise<unknown>> = {
+    capi_outbox: () => p.capiOutbox.create({
+      data: { clientId: cid, kind: "PURCHASE", source: "ORDER", sourceId: `${cid}-o`, eventId: `${cid}-ev`, eventName: "Purchase", payload: {}, eventTime: agora },
+    }),
+    orders: () => p.order.create({
+      data: { clientId: cid, leadId: lead.id, leadName: "Ana", leadEmail: lead.email, productName: "P", grossAmountCents: 100n, status: "CONFIRMED", platform: "GENERIC", createdAt: agora, platformOrderId: `${cid}-po` },
+    }),
+    recovery_items: () => p.recoveryItem.create({
+      data: { clientId: cid, customerName: "Ana", customerPhone: "5564999990001", customerEmail: lead.email, productName: "P", amountCents: 100n, type: "ABANDONED_CART", platform: "GENERIC", createdAt: agora },
+    }),
+    subscriptions: () => p.subscriptionItem.create({
+      data: { clientId: cid, customerName: "Ana", customerPhone: "5564999990001", customerEmail: lead.email, planName: "P", amountCents: 100n, status: "ACTIVE", currentPeriodEnd: "2027-01-01" },
+    }),
+    chat_conversations: async () => undefined,
+    whatsapp_outbox: () => p.whatsAppOutbox.create({
+      data: { clientId: cid, sourceType: "CHAT", sourceId: `${cid}-w`, recipient: "5564999990001", recipientKind: "CONTACT", text: "oi", expiresAt: agora },
+    }),
+    ads_leads: () => p.adsLead.create({ data: { clientId: cid, id: `${cid}-al`, formId: "f", createdTime: agora, name: "Ana", email: lead.email, phone: "5564999990001" } }),
+    media_assets: () => p.mediaAsset.create({
+      data: { id: `${cid}-ma`, clientId: cid, originalName: "a.png", storagePath: `${cid}/a.png`, mimeType: "image/png", kind: "IMAGE", sizeBytes: 1n },
+    }),
+    media_uploads: () => p.mediaUpload.create({
+      data: { clientId: cid, userId: "u", originalName: "a.mp4", totalBytes: 1n, chunkBytes: 1, totalChunks: 1, expiresAt: agora },
+    }),
+    crm_broadcasts: () => p.crmBroadcast.create({ data: { clientId: cid, message: "oi", filters: {}, totalRecipients: 1, matchedCount: 1 } }),
+    conversion_review_queue: () => p.conversionReviewQueueItem.create({
+      data: { clientId: cid, leadId: lead.id, leadName: "Ana", ruleId: "r", ruleName: "r", detectedText: "comprei", proposedEvent: "Purchase", confidenceScore: 0.9, createdAt: agora },
+    }),
+    conversion_audit_logs: () => p.conversionAuditLog.create({
+      data: { clientId: cid, leadId: lead.id, timestamp: agora, event: "Purchase", rail: "UNTRACKED", status: "NOT_SENT", eventId: `${cid}-ae` },
+    }),
+    operational_notifications: () => p.operationalNotification.create({
+      data: { clientId: cid, leadId: lead.id, title: "t", message: "m", severity: "INFO", createdAt: agora },
+    }),
+    leads: async () => undefined,
+  };
+  assert.deepEqual(Object.keys(semeadores).sort(), Object.keys(ERASE_COVERED).sort(), "tabela em ERASE_COVERED sem semeador no teste");
+  for (const fn of Object.values(semeadores)) await fn();
+  return { leadId: lead.id, convId: conv.id, launchId: launch.id };
+}
+
+/** Linhas por client_id em cada tabela coberta, mais as que saem pelo lançamento ou pelo lead. */
+async function retrato(p: Prisma, cid: string, ids: { leadId: string; convId: string; launchId: string }) {
+  const r: Record<string, number> = {};
+  for (const t of Object.keys(ERASE_COVERED)) r[t] = await contar(p, t, "client_id", cid);
+  r.chat_messages = await contar(p, "chat_messages", "conversation_id", ids.convId);
+  r.launch_participants = await contar(p, "launch_participants", "launch_id", ids.launchId);
+  r.launch_inbox_messages = await contar(p, "launch_inbox_messages", "launch_id", ids.launchId);
+  r.dispatched_rules = await contar(p, "dispatched_rules", "lead_id", ids.leadId);
+  return r;
+}
+
+async function limpar(p: Prisma): Promise<void> {
+  const convs = (await p.chatConversation.findMany({ where: { clientId: { in: CLIENTES } }, select: { id: true } })).map((c) => c.id);
+  for (let i = 0; i < convs.length; i += 1000) await p.chatMessage.deleteMany({ where: { conversationId: { in: convs.slice(i, i + 1000) } } });
+  await p.chatMessage.deleteMany({ where: { id: { startsWith: RUN } } });
+  const launches = (await p.launch.findMany({ where: { clientId: { in: CLIENTES } }, select: { id: true } })).map((l) => l.id);
+  await p.launchParticipant.deleteMany({ where: { launchId: { in: launches } } });
+  await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
+  await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
+  for (const t of await tabelasComClientId(p)) {
+    await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
+  }
+  await p.client.deleteMany({ where: { id: { in: CLIENTES } } });
+  await p.organization.deleteMany({ where: { id: ORG } });
+}
+
+after(async () => {
+  if (!db) return;
+  await limpar(db);
+  await db.$disconnect();
+});
+
+test("item 1: toda tabela com client_id está numa das três listas", { skip }, async () => {
+  const p = await getDb();
+  const tabelas = await tabelasComClientId(p);
+  assert.ok(tabelas.length > 0, "information_schema sem tabela com client_id: banco sem migração?");
+  const listas = [ERASE_COVERED, ERASE_EXEMPT, ERASE_PENDENTE].flatMap((l) => Object.keys(l));
+  assert.deepEqual(listas.filter((t, i) => listas.indexOf(t) !== i), [], "tabela em mais de uma lista");
+  assert.deepEqual(listas.filter((t) => !tabelas.includes(t)), [], "tabela listada que não existe mais com client_id: tire da lista");
+  const fora = tabelasForaDasListas(tabelas);
+  assert.deepEqual(fora, [], fora.join("\n"));
+  console.log(`client_id em ${tabelas.length} tabelas: ${Object.keys(ERASE_COVERED).length} cobertas, ${Object.keys(ERASE_EXEMPT).length} isentas, ${Object.keys(ERASE_PENDENTE).length} pendentes`);
+});
+
+test("item 1: tabela nova com client_id fora das listas reprova", { skip }, async () => {
+  const p = await getDb();
+  const tmp = `tmp_${RUN}`;
+  await p.$executeRawUnsafe(`CREATE TABLE "${tmp}" (client_id text)`);
+  try {
+    assert.deepEqual(tabelasForaDasListas(await tabelasComClientId(p)), [
+      `tabela ${tmp} tem client_id e não está em ERASE_COVERED, ERASE_EXEMPT nem ERASE_PENDENTE`,
+    ]);
+  } finally {
+    await p.$executeRawUnsafe(`DROP TABLE IF EXISTS "${tmp}"`);
+  }
+});
+
+test("item 2: eraseClientData zera o cliente X em cada tabela coberta e não toca no Y", { skip }, async () => {
+  const p = await getDb();
+  const { eraseClientData } = await import("./privacy.service.js");
+  await criarClientes(p, [CX, CY]);
+  const ix = await semearCliente(p, CX);
+  const iy = await semearCliente(p, CY);
+  const antesX = await retrato(p, CX, ix);
+  const antesY = await retrato(p, CY, iy);
+  for (const [t, n] of Object.entries(antesX)) assert.ok(n >= 1, `semeadura sem linha de X em ${t}`);
+
+  const c = await eraseClientData(CX);
+
+  const depoisX = await retrato(p, CX, ix);
+  const sobrou = Object.entries(depoisX).filter(([, n]) => n !== 0).map(([t, n]) => `${t}: ${n}`);
+  assert.deepEqual(sobrou, [], `linhas do cliente X que ficaram: ${sobrou.join(", ")}`);
+  for (const [t, chave] of Object.entries(ERASE_COVERED)) assert.ok((c[chave] ?? 0) >= 1, `contagem ${chave} (${t}) não veio no retorno`);
+  assert.ok(c.chatMessages >= 1 && c.launchParticipants >= 1 && c.launchInbox >= 1 && c.dispatchedRules >= 1, "contagens das tabelas sem client_id");
+  assert.deepEqual(await retrato(p, CY, iy), antesY, "cliente Y mudou");
+
+  const x = await p.client.findUniqueOrThrow({ where: { id: CX } });
+  assert.equal(x.salesWebhookSecret, null);
+  assert.equal(x.kiwifyWebhookToken, null);
+  assert.equal(x.metaToken, null);
+  const y = await p.client.findUniqueOrThrow({ where: { id: CY } });
+  assert.equal(y.salesWebhookSecret, `seg-${CY}`);
+});
+
+test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo telefone em outro cliente fica", { skip }, async () => {
+  const p = await getDb();
+  const { eraseSubject } = await import("./privacy.service.js");
+  const { phoneVariants } = await import("../../utils/phone.js");
+  const PHONE = "+5564999990001";
+  const DIG = PHONE.replace(/\D/g, "");
+  const SEM55 = DIG.slice(2);
+  assert.ok(phoneVariants(PHONE).includes(SEM55), "variantes do telefone sem a forma sem o 55");
+  await criarClientes(p, [SA, SB]);
+  const agora = new Date();
+  for (const cid of [SA, SB]) {
+    await p.lead.create({ data: { id: `${cid}-lead`, clientId: cid, name: "Ana", email: `${cid}@ex.com`, phone: PHONE, lastSeen: agora } });
+    await p.lead.create({ data: { id: `${cid}-outro`, clientId: cid, name: "Beto", email: `${cid}-b@ex.com`, phone: "+5511988887777", lastSeen: agora } });
+    const convs = [
+      { id: `${cid}-cv1`, leadId: `${cid}-lead`, phone: DIG },
+      { id: `${cid}-cv2`, leadId: null, phone: SEM55 },
+      { id: `${cid}-cv3`, leadId: `${cid}-outro`, phone: "5511988887777" },
+    ];
+    for (const cv of convs) {
+      await p.chatConversation.create({ data: { ...cv, clientId: cid, contactName: "x", contactPhone: cv.phone, chipKey: "chip", stage: "NOVO" } });
+      await p.chatMessage.createMany({ data: [1, 2].map((i) => ({ id: `${cv.id}-m${i}`, conversationId: cv.id, sender: "CONTACT", text: `oi ${i}`, status: "RECEIVED" })) });
+    }
+    const fila = [
+      { sourceType: "CHAT", recipient: DIG },
+      { sourceType: "CRM_BROADCAST", recipient: DIG },
+      { sourceType: "LAUNCH_INBOX", recipient: SEM55 },
+      { sourceType: "CHAT", recipient: "5511988887777" },
+    ];
+    await p.whatsAppOutbox.createMany({
+      data: fila.map((f, i) => ({ ...f, clientId: cid, sourceId: `${cid}-w${i}`, recipientKind: "CONTACT", text: "oi", expiresAt: agora })),
+    });
+  }
+  const contarTitular = async (cid: string) => ({
+    msgs: await p.chatMessage.count({ where: { conversationId: { in: [`${cid}-cv1`, `${cid}-cv2`] } } }),
+    convs: await p.chatConversation.count({ where: { id: { in: [`${cid}-cv1`, `${cid}-cv2`] } } }),
+    fila: await p.whatsAppOutbox.count({ where: { clientId: cid, recipient: { in: [DIG, SEM55] } } }),
+  });
+  assert.deepEqual(await contarTitular(SA), { msgs: 4, convs: 2, fila: 3 });
+
+  const c = await eraseSubject(SA, `${SA}-lead`);
+  assert.ok(c);
+
+  assert.deepEqual(await contarTitular(SA), { msgs: 0, convs: 0, fila: 0 });
+  assert.equal(await p.lead.count({ where: { id: `${SA}-lead` } }), 0);
+  assert.deepEqual(await contarTitular(SB), { msgs: 4, convs: 2, fila: 3 }, "o mesmo telefone no outro cliente foi apagado");
+  assert.equal(await p.lead.count({ where: { id: `${SB}-lead` } }), 1);
+  assert.equal(await p.chatMessage.count({ where: { conversationId: `${SA}-cv3` } }), 2, "conversa de outro contato foi apagada");
+  assert.equal(await p.whatsAppOutbox.count({ where: { clientId: SA, recipient: "5511988887777" } }), 1, "fila de outro contato foi apagada");
+});
+
+const CARGA_MSGS = 50_000;
+const CARGA_CONVS = 50;
+const LOTE = 5_000;
+const PRAZO_TX_MS = 120_000;
+
+test(`item 4: eraseClientData com ${CARGA_MSGS} mensagens termina em menos de 120 s`, { skip, timeout: 600_000 }, async () => {
+  const p = await getDb();
+  const { eraseClientData } = await import("./privacy.service.js");
+  await criarClientes(p, [CZ]);
+  const t0 = Date.now();
+  const convs = Array.from({ length: CARGA_CONVS }, (_, i) => `${CZ}-cv${i}`);
+  await p.chatConversation.createMany({
+    data: convs.map((id, i) => ({ id, clientId: CZ, phone: `55640000${String(i).padStart(4, "0")}`, contactName: "x", contactPhone: "x", chipKey: "chip", stage: "NOVO" })),
+  });
+  const porConv = CARGA_MSGS / CARGA_CONVS;
+  for (let i = 0; i < CARGA_MSGS; i += LOTE) {
+    await p.chatMessage.createMany({
+      data: Array.from({ length: Math.min(LOTE, CARGA_MSGS - i) }, (_, j) => {
+        const n = i + j;
+        return { id: `${CZ}-m${n}`, conversationId: convs[Math.floor(n / porConv)], sender: "CONTACT", text: `mensagem ${n}`, status: "RECEIVED" };
+      }),
+    });
+  }
+  const semeadura = Date.now() - t0;
+  assert.equal(await p.chatMessage.count({ where: { conversationId: { in: convs } } }), CARGA_MSGS);
+
+  const t1 = Date.now();
+  const c = await eraseClientData(CZ);
+  const exclusao = Date.now() - t1;
+  console.log(`carga: semeadura ${CARGA_MSGS} mensagens em ${semeadura} ms; eraseClientData em ${exclusao} ms`);
+
+  assert.equal(c.chatMessages, CARGA_MSGS);
+  assert.equal(c.chats, CARGA_CONVS);
+  assert.equal(await p.chatMessage.count({ where: { conversationId: { in: convs } } }), 0);
+  assert.ok(exclusao < PRAZO_TX_MS, `eraseClientData levou ${exclusao} ms (prazo da transação: ${PRAZO_TX_MS} ms)`);
+});
+
+test("item 5: limpeza não deixa linha com o prefixo do teste", { skip }, async () => {
+  const p = await getDb();
+  await limpar(p);
+  const restos: string[] = [];
+  for (const t of await tabelasComClientId(p)) {
+    const [r] = await p.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${t}" WHERE client_id LIKE $1`, `${RUN}%`);
+    if (r.n) restos.push(`${t}: ${r.n}`);
+  }
+  for (const [t, col] of [["chat_messages", "id"], ["launch_participants", "id"], ["launch_inbox_messages", "id"], ["dispatched_rules", "lead_id"], ["clients", "id"], ["organizations", "id"]]) {
+    const [r] = await p.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${t}" WHERE "${col}" LIKE $1`, `${RUN}%`);
+    if (r.n) restos.push(`${t}: ${r.n}`);
+  }
+  assert.deepEqual(restos, [], `sobrou linha do teste: ${restos.join(", ")}`);
+});
