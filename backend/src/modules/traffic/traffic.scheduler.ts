@@ -86,14 +86,37 @@ export function isBusinessHours(now = new Date(), bh: BusinessHours = BUSINESS_H
   return dow >= bh.days[0] && dow <= bh.days[1] && h >= bh.hours[0] && h < bh.hours[1];
 }
 
-/** Leads cadence in ms at this moment. */
-export function leadsEveryMs(now = new Date(), bh: BusinessHours = BUSINESS_HOURS): number {
-  return (isBusinessHours(now, bh) ? 5 : 15) * 60_000;
+const DEFAULT_LEADS_EVERY_MIN = 5;
+
+export type LeadsCadence = { everyMin: number; clients: Set<string> };
+
+/**
+ * Cadência rápida de leads por cliente: TRAFFIC_LEADS_EVERY_MIN (inteiro de 1 a 15, padrão 5) vale só
+ * para os ids de TRAFFIC_LEADS_FAST_CLIENTS (separados por vírgula). Valor inválido → padrão.
+ */
+export function leadsCadenceFromEnv(env: Record<string, string | undefined> = process.env): LeadsCadence {
+  const raw = (env.TRAFFIC_LEADS_EVERY_MIN ?? "").trim();
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const everyMin = n >= 1 && n <= 15 ? n : DEFAULT_LEADS_EVERY_MIN;
+  const clients = new Set((env.TRAFFIC_LEADS_FAST_CLIENTS ?? "").split(",").map((c) => c.trim()).filter(Boolean));
+  return { everyMin, clients };
+}
+const LEADS_CADENCE = leadsCadenceFromEnv();
+
+/** Intervalo do laço de leads: só encurta com clientes escolhidos e everyMin abaixo de 5. */
+export function leadsTickMs(c: LeadsCadence): number {
+  return c.clients.size > 0 && c.everyMin < DEFAULT_LEADS_EVERY_MIN ? c.everyMin * 60_000 : TICK_MS;
 }
 
-/** true when the leads cadence is due (1 min of slack so a 5-min cadence is not pushed to 10 by the 5-min tick). */
-export function leadsDue(lastLeadsSyncAt: Date | null, now = new Date(), bh: BusinessHours = BUSINESS_HOURS): boolean {
-  return !lastLeadsSyncAt || now.getTime() - lastLeadsSyncAt.getTime() >= leadsEveryMs(now, bh) - 60_000;
+/** Leads cadence in ms at this moment (everyMin vale só no horário comercial). */
+export function leadsEveryMs(now = new Date(), bh: BusinessHours = BUSINESS_HOURS, everyMin = DEFAULT_LEADS_EVERY_MIN): number {
+  return (isBusinessHours(now, bh) ? everyMin : 15) * 60_000;
+}
+
+/** true when the leads cadence is due. Folga de 60 s (cadência de 5 min não vira 10 pelo tick); 10 s abaixo de 5 min. */
+export function leadsDue(lastLeadsSyncAt: Date | null, now = new Date(), bh: BusinessHours = BUSINESS_HOURS, everyMin = DEFAULT_LEADS_EVERY_MIN): boolean {
+  const slack = everyMin >= DEFAULT_LEADS_EVERY_MIN ? 60_000 : 10_000;
+  return !lastLeadsSyncAt || now.getTime() - lastLeadsSyncAt.getTime() >= leadsEveryMs(now, bh, everyMin) - slack;
 }
 
 /** Which jobs are due for an account (exported for tests/diagnostics). */
@@ -190,7 +213,7 @@ async function leadsTick(): Promise<void> {
         where: { clientId_adAccountId: { clientId, adAccountId } },
         select: { lastLeadsSyncAt: true, backfilledFrom: true, syncState: true },
       });
-      if (!acc?.backfilledFrom || inBackoff(acc.syncState) || !leadsDue(acc.lastLeadsSyncAt)) continue;
+      if (!acc?.backfilledFrom || inBackoff(acc.syncState) || !leadsDue(acc.lastLeadsSyncAt, new Date(), BUSINESS_HOURS, LEADS_CADENCE.clients.has(clientId) ? LEADS_CADENCE.everyMin : DEFAULT_LEADS_EVERY_MIN)) continue;
       try {
         await syncAdAccount(clientId, adAccountId, { jobs: ["leads"], reason: "agendado" });
       } catch (err) {
@@ -219,7 +242,8 @@ export function startTrafficSyncScheduler(): void {
   started = true;
   // Tick pesado (backfill de conta nova) pode levar mais de uma hora: só é "preso" depois de 3 h
   registerScheduler("meta-ads", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 3 * 3600_000 });
-  registerScheduler("meta-ads-leads", { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS + 30_000, maxRunMs: 30 * 60_000 });
+  registerScheduler("meta-ads-leads", { intervalMs: leadsTickMs(LEADS_CADENCE), firstDelayMs: FIRST_TICK_MS + 30_000, maxRunMs: 30 * 60_000 });
+  if (leadsTickMs(LEADS_CADENCE) < TICK_MS) logger.info({ everyMin: LEADS_CADENCE.everyMin, clients: LEADS_CADENCE.clients.size }, "Meta Ads: cadência rápida de leads ligada");
   void unlockStaleSyncLogs();
   trackTimer(setTimeout(() => {
     void tick();
@@ -227,7 +251,7 @@ export function startTrafficSyncScheduler(): void {
     // offset so both loops do not hit the Graph API in the same second
     trackTimer(setTimeout(() => {
       void leadsTick();
-      trackTimer(setInterval(() => void leadsTick(), TICK_MS));
+      trackTimer(setInterval(() => void leadsTick(), leadsTickMs(LEADS_CADENCE)));
     }, 30_000));
   }, FIRST_TICK_MS));
 }

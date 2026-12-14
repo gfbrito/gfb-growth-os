@@ -48,6 +48,8 @@ export const OTHER_ENV: Record<string, string> = {
   TRACKING_HASH_KEY: "Chave do HMAC do IP; vazio deriva de APP_ENCRYPTION_KEY.",
   TRACKING_RATE_IP_PER_MIN: "Limite de coleta do site por IP.",
   TRACKING_RATE_PIXEL_PER_MIN: "Limite de coleta do site por pixel.",
+  TRAFFIC_LEADS_EVERY_MIN: "Minutos entre buscas de leads no horário comercial para os clientes de TRAFFIC_LEADS_FAST_CLIENTS (1 a 15, padrão 5); lido em traffic/traffic.scheduler.ts.",
+  TRAFFIC_LEADS_FAST_CLIENTS: "Ids de cliente, separados por vírgula, que usam TRAFFIC_LEADS_EVERY_MIN; vazio = nenhum.",
   TRAFFIC_SOFT_TIMEOUT_MS: "Prazo curto das consultas de tráfego antes de cair no cache.",
   TRUST_PROXY: "Saltos de proxy; lido em server.ts antes das rotas.",
   WHATSAPP_CLIENT_DAILY_CAP: "Teto diário de envios por cliente (sendGate).",
