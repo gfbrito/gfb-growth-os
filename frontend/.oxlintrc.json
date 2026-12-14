@@ -4,5 +4,14 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/components/inbox/**", "src/components/connect/**"],
+      "rules": {
+        "typescript/no-explicit-any": "error",
+        "typescript/ban-ts-comment": "error"
+      }
+    }
+  ]
 }

@@ -10,7 +10,7 @@ function lerJsonc(caminho) {
   return JSON.parse(limpo);
 }
 
-const AVISO = 'não desligue o strict; a D73 vale para components/inbox';
+const AVISO = 'não desligue o strict; a D73 vale para components/inbox e components/connect';
 const app = lerJsonc('../tsconfig.app.json').compilerOptions;
 const include = lerJsonc('../tsconfig.app.json').include;
 
@@ -26,5 +26,17 @@ test('nenhuma opção do strict está desligada', () => {
   for (const op of ['strict', 'noImplicitAny', 'strictNullChecks', 'strictFunctionTypes', 'strictBindCallApply',
     'strictPropertyInitialization', 'noImplicitThis', 'alwaysStrict', 'useUnknownInCatchVariables']) {
     assert.notEqual(app[op], false, `tsconfig.app.json: ${op} está false. ${AVISO}`);
+  }
+});
+
+// Pasta nova de verdade (ex.: components/automations) entra no files na tarefa que a cria (plano L674).
+test('oxlint: pastas novas sem any (override com as duas regras em error)', () => {
+  const msg = 'pasta nova sem any: não tire a regra; a D73 vale para components/inbox e components/connect';
+  const ov = lerJsonc('../.oxlintrc.json').overrides;
+  assert.ok(Array.isArray(ov) && ov.length > 0, `.oxlintrc.json sem overrides. ${msg}`);
+  const alvo = ov.find((o) => o.files?.includes('src/components/inbox/**') && o.files?.includes('src/components/connect/**'));
+  assert.ok(alvo, `.oxlintrc.json: falta inbox ou connect em files. ${msg}`);
+  for (const r of ['typescript/no-explicit-any', 'typescript/ban-ts-comment']) {
+    assert.equal(alvo.rules?.[r], 'error', `.oxlintrc.json: ${r} deve ser error. ${msg}`);
   }
 });
