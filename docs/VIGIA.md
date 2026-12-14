@@ -1,0 +1,69 @@
+# Vigia do /health e alerta por Telegram e e-mail
+
+Dois scripts sem dependência nova (bash, curl, flock, base64), que rodam fora do processo do backend.
+
+- `scripts/alerta.sh <assunto> <texto>`: manda a mesma mensagem por Telegram e por e-mail.
+- `scripts/vigia.sh`: chama o `/health` e usa o `alerta.sh` quando o Growth OS cai, segue fora ou volta.
+
+## Variáveis do alerta.sh
+
+| Variável | Para que serve |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` ou `TELEGRAM_BOT_TOKEN_FILE` | token do bot (direto ou arquivo com o token) |
+| `TELEGRAM_CHAT_ID` | conversa ou grupo que recebe |
+| `ALERT_EMAIL_TO` | destino; vários separados por vírgula |
+| `ALERT_EMAIL_FROM` | remetente |
+| `ALERT_SMTP_URL` | ex.: `smtps://smtp.exemplo.com:465` ou `smtp://smtp.exemplo.com:587` (TLS é obrigatório nos dois) |
+| `ALERT_SMTP_USER` | usuário do SMTP |
+| `ALERT_SMTP_PASS` ou `ALERT_SMTP_PASS_FILE` | senha do SMTP (direto ou arquivo com a senha) |
+
+Regras:
+
+- Sem nenhuma dessas variáveis, nada sai: o alerta vai só para o stderr com "sem destino" e o script sai 0.
+- Canal configurado pela metade (ex.: token sem `TELEGRAM_CHAT_ID`) conta como falha e aparece no stderr.
+- Cada canal falha sozinho. Sai 0 se pelo menos um entregou; sai 1 se todos os configurados falharam.
+- Token e senha vão num arquivo de configuração do curl (`-K`, modo 600, apagado no fim). Não aparecem no `ps` nem no log.
+- Prefira `*_FILE` com o arquivo em modo 600 a pôr o segredo direto na linha do cron.
+
+## Variáveis do vigia.sh
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `VIGIA_URL` | `https://cliente.gfbdigital.com.br/health` | endereço checado |
+| `VIGIA_FALHAS` | `3` | falhas seguidas antes do primeiro alerta |
+| `VIGIA_REPETIR_MIN` | `60` | minutos entre avisos enquanto seguir fora |
+| `VIGIA_TIMEOUT_S` | `10` | segundos de espera pela resposta |
+| `VIGIA_ESTADO_DIR` | `/var/lib/growthos-vigia` | pasta do estado e do lock |
+
+Falha é qualquer código diferente de 200 ou nenhuma resposta no prazo. Com cron de 1 minuto, o primeiro alerta sai em cerca de 3 minutos. Se o alerta não sair, o vigia escreve no stderr, sai 1 e tenta de novo na rodada seguinte. O `flock` impede duas rodadas ao mesmo tempo.
+
+Mensagens (assunto na primeira linha):
+
+- `Growth OS fora do ar`: quantas falhas, desde quando e a primeira ação.
+- `Growth OS continua fora do ar`: a cada `VIGIA_REPETIR_MIN` enquanto seguir fora.
+- `Growth OS voltou`: uma vez, quando o `/health` volta a dar 200.
+- `TESTE: alerta do Growth OS`: o teste mensal.
+
+As horas saem no horário de Brasília.
+
+## Cron sugerido
+
+Arquivo de ambiente `/etc/growthos-vigia.env` (modo 600, dono root) com as variáveis acima, usando `*_FILE` para os segredos. Linha do cron do root:
+
+```
+* * * * * set -a; . /etc/growthos-vigia.env; set +a; /caminho/do/repo/scripts/vigia.sh >> /var/log/growthos-vigia.log 2>&1
+```
+
+## Teste mensal
+
+No dia 1 de cada mês (ou à mão):
+
+```
+0 10 1 * * set -a; . /etc/growthos-vigia.env; set +a; /caminho/do/repo/scripts/vigia.sh --teste >> /var/log/growthos-vigia.log 2>&1
+```
+
+Conferir que a mensagem "TESTE: alerta do Growth OS" chegou no Telegram e no e-mail. Se não chegou, ver o fim de `/var/log/growthos-vigia.log`.
+
+## Limite conhecido
+
+Hoje o vigia roda por cron nesta mesma VPS. Ele pega o backend fora do ar, mas não pega a VPS inteira fora do ar (o cron cai junto). Pendência: rodar o mesmo script num host externo, sem mudar o código.
