@@ -21,6 +21,8 @@ type Kind = import("./leadNotify.js").DirectSendKind;
 type Verdict = import("../channels/sendAllowed.js").SendVerdict;
 
 const KINDS: Kind[] = ["lead", "report", "test", "ops"];
+// Q1 (13/12): ops fica fora do freio.
+const HELD_KINDS: Kind[] = ["lead", "report", "test"];
 const W = { url: "http://evo", token: "tok" };
 const ENV_KEYS = ["DIRECT_SEND_BRAKE_ENABLED", "WHATSAPP_SENDS_DISABLED"] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -74,9 +76,9 @@ test("chave desligada: WHATSAPP_SENDS_DISABLED=1 não segura (igual a hoje)", as
   }
 });
 
-test("chave ligada e WHATSAPP_SENDS_DISABLED=1: segura os quatro tipos, sem fetch", async () => {
+test("chave ligada e WHATSAPP_SENDS_DISABLED=1: segura lead, report e test, sem fetch", async () => {
   setEnv(true, true);
-  for (const k of KINDS) {
+  for (const k of HELD_KINDS) {
     const f = fakeFetch();
     await assert.rejects(send(k, f, fakeAllowed({ ok: true })), (e: unknown) => e instanceof HeldError && e.kind === k, k);
     assert.equal(f.urls.length, 0, k);
@@ -94,18 +96,18 @@ test("chave ligada e cliente pausado: segura lead e report e consulta o cliente 
   }
 });
 
-test("chave ligada e sends.all desligada: segura também test e ops", async () => {
+test("chave ligada e sends.all desligada: segura também test", async () => {
   setEnv(true, false);
-  for (const k of KINDS) {
+  for (const k of HELD_KINDS) {
     const f = fakeFetch();
     await assert.rejects(send(k, f, fakeAllowed({ ok: false, motivo: "SENDS_ALL" })), HeldError, k);
     assert.equal(f.urls.length, 0, k);
   }
 });
 
-test("sendAllowed que lança: segura (falha fechada)", async () => {
+test("sendAllowed que lança: segura lead, report e test (falha fechada)", async () => {
   setEnv(true, false);
-  for (const k of KINDS) {
+  for (const k of HELD_KINDS) {
     const f = fakeFetch();
     await assert.rejects(send(k, f, fakeAllowed(new Error("banco fora"))), HeldError, k);
     assert.equal(f.urls.length, 0, k);
@@ -114,7 +116,7 @@ test("sendAllowed que lança: segura (falha fechada)", async () => {
 
 test("chave ligada e tudo livre: um fetch por envio", async () => {
   setEnv(true, false);
-  for (const k of KINDS) {
+  for (const k of HELD_KINDS) {
     const f = fakeFetch();
     const a = fakeAllowed({ ok: true });
     await send(k, f, a);
@@ -123,9 +125,25 @@ test("chave ligada e tudo livre: um fetch por envio", async () => {
   }
 });
 
+test("chave ligada e freio ligado: ops sai com um fetch, sem consultar as chaves", async () => {
+  const casos: Array<[string, boolean, Verdict | Error]> = [
+    ["WHATSAPP_SENDS_DISABLED", true, { ok: true }],
+    ["sends.all desligada", false, { ok: false, motivo: "SENDS_ALL" }],
+    ["sendAllowed lança", false, new Error("banco fora")],
+  ];
+  for (const [nome, sendsDisabled, v] of casos) {
+    setEnv(true, sendsDisabled);
+    const f = fakeFetch();
+    const a = fakeAllowed(v);
+    await send("ops", f, a);
+    assert.deepEqual(f.urls, ["http://evo/send/text"], nome);
+    assert.equal(a.calls.length, 0, nome);
+  }
+});
+
 test("HeldError não é sucesso: é erro com nome próprio e sem o token no texto", async () => {
   setEnv(true, true);
-  const err = await send("ops", fakeFetch(), fakeAllowed({ ok: true })).then(() => null, (e: unknown) => e);
+  const err = await send("test", fakeFetch(), fakeAllowed({ ok: true })).then(() => null, (e: unknown) => e);
   assert.ok(err instanceof HeldError);
   assert.ok(err instanceof Error);
   assert.equal(err.name, "HeldError");

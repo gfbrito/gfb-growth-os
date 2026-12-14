@@ -11,6 +11,7 @@
  *   Reinício no meio do envio: o aluguel vence e o lead volta (pode repetir o aviso; é melhor que perder).
  * - Com DIRECT_SEND_BRAKE_ENABLED=1 e o freio ligado (WHATSAPP_SENDS_DISABLED, sends.all ou cliente pausado), o lead
  *   inteiro fica segurado: nenhum canal sai, volta a RETRY em 1 min sem gastar tentativa (vale o limite de 6 h).
+ *   O alerta de operação (ops) fica fora do freio (Q1, 13/12).
  * - Lead pulado por regra (notified_at + SKIPPED, sem envio):
  *     - cliente com aviso desligado ou formulário desativado (ligar depois não dispara o histórico);
  *     - lead que chegou ao sistema mais de MAX_LAG_MS depois de criado (1ª carga de 90 dias de um cliente novo);
@@ -376,9 +377,10 @@ export async function leadNotifyHold(clientId: string): Promise<string | null> {
   return directSendBrakeEnabled() ? directSendHold({ clientId }) : null;
 }
 
-/** POST {url}/send/text na EvoGo; lança com a resposta resumida se falhar, ou HeldError se o freio segurar. */
+/** POST {url}/send/text na EvoGo (o tipo ops não passa pelo freio); lança com a resposta resumida se falhar, ou HeldError se o freio segurar. */
 export async function sendEvoGoText(kind: DirectSendKind, w: WhatsappSettings, number: string, text: string, opts: DirectSendOpts = {}): Promise<void> {
-  if (directSendBrakeEnabled()) {
+  // Q1 (13/12): o alerta de operação (ops) fica fora do freio.
+  if (kind !== "ops" && directSendBrakeEnabled()) {
     const why = await directSendHold(opts);
     if (why) throw new HeldError(kind, why);
   }
