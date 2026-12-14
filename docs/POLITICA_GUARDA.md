@@ -1,0 +1,71 @@
+# Política de guarda de mensagens
+
+PROVISÓRIO: rascunho para o dono revisar; vale a D17 provisória até a resposta dele.
+
+Este documento diz quanto tempo cada dado fica guardado, o que acontece no fim do prazo e como atender um pedido da LGPD. Nenhum prazo novo é aplicado por ele. O que é FATO foi conferido lendo o código do `main`; o que é PROPOSTA ainda precisa do ok do dono.
+
+## Prazos
+
+| Dado | Prazo | O que acontece no fim | Tarefa que faz |
+|---|---|---|---|
+| Texto das conversas (`chat_messages`) | PROPOSTA: enquanto o cliente existir | PROPOSTA: nada some por prazo. Sai só no pedido LGPD ou quando o cliente é desligado. FATO: hoje nenhum job apaga mensagem por idade (`backend/src/modules/crm/privacy.service.ts:33-39` só apaga por titular) | Nenhuma nova. A exclusão por pedido já existe |
+| Mídia das conversas | PROPOSTA: 90 dias (D17 provisória) | PROPOSTA: o arquivo é apagado e o texto da mensagem fica. FATO: hoje o modelo `ChatMessage` em `backend/prisma/schema.prisma` não tem coluna de mídia (os campos são `text`, `status`, `outboxId` e outros) e nenhum job apaga mídia por idade | 2.5 (apagador em lotes, ainda não existe e nasce desligado) |
+| Lead sem movimento | PROPOSTA: sem prazo; não apagar nada até o dono responder | PROPOSTA: nada acontece. É a opção mais conservadora e dá para mudar depois | Nenhuma até a resposta da D17 ampliada |
+| Entregas de webhook | FATO: 30 dias (`backend/src/modules/ops/dataRetention.ts:15`) | FATO: são apagadas em lotes, só com `DATA_RETENTION_DELETE=1`; sem a chave, só são contadas | `backend/src/modules/ops/dataRetention.ts` |
+| Fila de WhatsApp finalizada | FATO: 90 dias (`backend/src/modules/ops/dataRetention.ts:16`) | FATO: só é contada, nunca apagada. A chave única da fila evita envio repetido e a campanha conta pelas linhas | `backend/src/modules/ops/dataRetention.ts` conta; apagar é PROPOSTA e fica para outra tarefa |
+| Dados de rastreamento (`events_raw`, `checkout_intents`) | FATO: 90 dias (`backend/src/modules/tracking/tracking.retention.ts:18`) | FATO: são apagados em lotes. Antes disso, aos 7 dias (`backend/src/modules/tracking/tracking.retention.ts:19`), os checkouts (`checkout_intents`) perdem o dado em claro: o IP vira HMAC e o e-mail e o telefone viram SHA-256 (`backend/src/modules/tracking/tracking.retention.ts:3-5`). Em `events_raw` só o IP antigo é trocado por hash | `backend/src/modules/tracking/tracking.retention.ts` |
+| Uploads da biblioteca de mídia | FATO: sessão de upload encerrada some do banco com 30 dias (`backend/src/modules/media/media.cleanup.ts:25`) | FATO: arquivo sem registro e registro sem arquivo são limpos. Mídia com registro não expira por idade | `backend/src/modules/media/media.cleanup.ts` |
+
+## O que já existe no código
+
+Tudo abaixo é FATO, conferido lendo o `main`.
+
+- `backend/src/modules/ops/dataRetention.ts`: limpeza diária. Entregas de webhook com mais de 30 dias (linha 15) só são apagadas com `DATA_RETENTION_DELETE=1` (linha 70). A fila de WhatsApp finalizada com mais de 90 dias (linha 16) só é contada. `DATA_RETENTION_DISABLED=1` desliga o job inteiro (linha 119).
+- `backend/src/modules/media/media.cleanup.ts`: limpeza diária da biblioteca de mídia. Cuida de sessões de upload vencidas, parciais, arquivos órfãos e registros sem arquivo. Não apaga mídia só por ser velha. `MEDIA_CLEANUP_DISABLED=1` desliga (linha 195).
+- `backend/src/modules/tracking/tracking.retention.ts`: apaga rastreamento com mais de 90 dias e tira o dado pessoal em claro dos checkouts com mais de 7 dias. `TRACKING_RETENTION_DISABLED=1` desliga (linha 130).
+- `backend/src/modules/crm/privacy.service.ts`: exclusão por lead (`eraseSubject`, linha 172) e por cliente (`eraseClientData`, linha 327). `eraseSubject` apaga as mensagens e as conversas do titular, a fila de WhatsApp dele e os checkouts (`checkout_intents`) ligados a ele. Não apaga `events_raw`. Os pedidos ficam, com nome e e-mail trocados (art. 16, I da LGPD). `eraseClientData` exige o cliente CANCELADO e deixa os arquivos de mídia no disco.
+- `backend/src/modules/crm/crm.controller.ts`: as funções das rotas de exclusão, exportação e desligamento do cliente (`deleteLead`, `exportLeadData`, `offboardClientData`). Só a agência (dono ou administrador) usa a exportação e o desligamento.
+- `frontend/src/components/crm/useLeads.ts:79` (`handleDeleteLead`): o botão "Excluir lead" do CRM. A confirmação (linha 82) chama `DELETE /api/crm/leads/:id` (linha 84). O botão é usado em `frontend/src/components/crm/CrmLeadsTab.tsx:358`.
+- `frontend/src/components/crm/leadExport.ts:4` (`handleExportSubject`): baixa tudo do titular em JSON, chamando `/api/crm/leads/:id/export` (linha 6) e salvando `titular_<id>.json` (linha 15). O botão fica em `frontend/src/components/crm/LeadProfileDrawer.tsx:87`, com o título "Exportar todos os dados deste titular (LGPD)" (linha 90).
+- `backend/src/routes/api.routes.ts`: as rotas `DELETE /api/crm/leads/:id` (linha 297), `GET /api/crm/leads/:id/export` (linha 333) e `POST /api/crm/offboard` (linha 334).
+
+## Pedido LGPD
+
+Quem pede: o titular (a pessoa dona dos dados), falando com o cliente da agência ou com a agência. Quem executa: a equipe da agência, pelo painel.
+
+Existe hoje (FATO):
+
+- Exportar tudo do titular em JSON: `GET /api/crm/leads/:id/export`. Só dono ou administrador. Na tela: botão no perfil do lead (`frontend/src/components/crm/LeadProfileDrawer.tsx:87`).
+- Apagar o titular que é um lead: `DELETE /api/crm/leads/:id`, que chama `eraseSubject`. Atendente não pode. Na tela: botão "Excluir lead" (`frontend/src/components/crm/useLeads.ts:79`).
+- Apagar os dados de um cliente que saiu: `POST /api/crm/offboard`, com o cliente já CANCELADO e o nome dele digitado para confirmar.
+- Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:260`, mas nenhuma rota a chama hoje.
+
+O que é apagado: mensagens e conversas, fila de WhatsApp, recuperações, assinaturas, mensagens de lançamento, checkouts e fila de conversão do titular. O lead é apagado (`backend/src/modules/crm/privacy.service.ts:166`).
+
+O que vira anônimo em vez de sumir: pedidos (nome e e-mail trocados e vínculo com o lead desfeito); participantes de lançamento (nome e telefone trocados e sem vínculo com o lead, `backend/src/modules/crm/privacy.service.ts:140`); leads do formulário Meta (perdem nome, e-mail, telefone e respostas do formulário, `backend/src/modules/crm/privacy.service.ts:159`); e o registro de conversões enviadas à Meta (nome trocado).
+
+Falta (PROPOSTA):
+
+- Uma tela para o desligamento do cliente: nenhuma tela chama `POST /api/crm/offboard` (a busca por `crm/offboard` em `frontend/` volta vazia).
+- Uma rota e uma tela para o pedido por telefone ou @usuario quando não há lead: nenhuma rota chama `eraseSubjectByKey`.
+- Um prazo interno para responder ao titular. Sem número aqui; o dono define.
+- `events_raw` (identificador externo, dados do usuário, `fbp`/`fbc` e user agent) não é apagado por pedido LGPD: nenhum módulo registra a exclusão dele. Fica até 90 dias, quando `backend/src/modules/tracking/tracking.retention.ts` apaga. Resíduo aceito por enquanto (PROPOSTA); o dono confirma.
+- `eraseClientData` (`backend/src/modules/crm/privacy.service.ts:327`) também não apaga `events_raw` nem `checkout_intents`. Os dois ficam até 90 dias pelo job de rastreamento (PROPOSTA: mesmo resíduo aceito).
+
+## O que falta
+
+- 2.5: o apagador automático de mídia, em lotes, atrás de chave desligada. Depende desta política. Sem ele, nada apaga mídia por idade.
+- 1C.7: a tela que diz ao cliente que o número e as conversas são dele. Não é tela de LGPD; as telas de exclusão e exportação do titular já existem (ver `## O que já existe no código`).
+- Entrada do Instagram: `inbound_events` e `inbound_items` existem desde a IG.2-e, e `privacy.service.ts` não os cita. O plano (L898) manda a exclusão LGPD apagar por contato em `inbound_items` e no corpo ainda vivo. O prazo do corpo é a D90 provisória (no máximo 7 dias). Fica para a tarefa que ligar a entrada (PROPOSTA); sem número novo aqui.
+- 6.10: o texto de privacidade para o público. Ele só pode citar prazos depois que o dono responder a D17.
+- A pergunta ampliada da D17: o que fazer com lead sem movimento. Até a resposta, nada é apagado.
+- Impacto no disco: o plano (L1535) registra o disco a 69% e dividido com outros serviços. Não há número novo aqui sobre quanto 90 dias de mídia ocupam. Medir isso é parte da 2.5.
+- Particionar `chat_messages` só vale acima de cerca de 20 milhões de linhas (INFERÊNCIA do plano, L1124). Fora desta tarefa.
+
+## Decisões provisórias
+
+DECISAO PROVISÓRIA: D17 = texto das conversas enquanto o cliente existir, mídia apagada depois de 90 dias, anonimização sob pedido (sugestão escrita na própria D17); lead sem movimento: não apagar nada até o dono responder (opção mais conservadora e reversível).
+
+- O valor 90 dias é provisório. O dono pode trocar por outro número sem mudar o resto.
+- A decisão não entra em `docs/DECISOES.md` por esta tarefa. Lá a D17 continua aberta.
+- Nada aqui muda produção: nenhum prazo novo é aplicado.
