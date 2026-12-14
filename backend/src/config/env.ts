@@ -22,9 +22,20 @@ const envSchema = z.object({
   STORAGE_LOCAL_PATH: z.string().default("./data/uploads"),
   // "1": aviso de lead (WhatsApp e e-mail) só sai das 08h às 21h (BRT); lido em leadNotify.ts.
   LEAD_NOTIFY_HOURS_ENABLED: z.string().optional(),
+  // Desligamento: prazo (ms) para as requisições em voo antes de cortar as conexões.
+  SHUTDOWN_DRAIN_MS: z.string().default("7000").transform(Number).pipe(z.number().int().positive()),
+  // Desligamento: prazo (ms) total; passou, sai com 1. Tem que ser maior que a drenagem.
+  SHUTDOWN_TIMEOUT_MS: z.string().default("9000").transform(Number).pipe(z.number().int().positive()),
+  // "1": no desligamento, espera os ciclos de runTick em andamento (dentro da drenagem) antes de fechar o banco.
+  SHUTDOWN_WAIT_TICKS: z.string().optional(),
 });
 
-const parsed = envSchema.safeParse(process.env);
+const checkedSchema = envSchema.refine((e) => e.SHUTDOWN_DRAIN_MS < e.SHUTDOWN_TIMEOUT_MS, {
+  message: "SHUTDOWN_DRAIN_MS tem que ser menor que SHUTDOWN_TIMEOUT_MS",
+  path: ["SHUTDOWN_DRAIN_MS"],
+});
+
+const parsed = checkedSchema.safeParse(process.env);
 
 if (!parsed.success) {
   console.error("❌ Invalid environment variables:", parsed.error.format());

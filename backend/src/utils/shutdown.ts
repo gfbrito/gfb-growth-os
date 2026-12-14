@@ -26,3 +26,73 @@ export function stopTrackedTimers(): number {
   timers.clear();
   return n;
 }
+
+type Log = {
+  info: (obj: object, msg?: string) => void;
+  warn: (obj: object, msg?: string) => void;
+  error: (obj: object, msg?: string) => void;
+};
+
+export interface ShutdownDeps {
+  /** Para de aceitar conexões; resolve quando as requisições em voo terminam. */
+  closeServer: () => Promise<void>;
+  closeAllConnections: () => void;
+  /** Em produção, waitInFlight do heartbeat. */
+  waitTicks: (ms: number) => Promise<{ pending: number }>;
+  disconnectDb: () => Promise<void>;
+  exit: (code: number) => void;
+  log: Log;
+  drainMs: number;
+  timeoutMs: number;
+  /** SHUTDOWN_WAIT_TICKS=1: espera os ciclos de runTick antes de fechar o banco. */
+  waitTicksEnabled: boolean;
+}
+
+// Por deps: server.ts monta um só; os testes, um por caso.
+const started = new WeakSet<ShutdownDeps>();
+
+/**
+ * Desligamento do SIGTERM/SIGINT: para os agendadores, fecha o HTTP (corta as conexões
+ * presas ao fim de drainMs), com a chave espera os ciclos em andamento dentro da mesma
+ * janela, fecha o banco e sai com 0. Passou de timeoutMs: sai com 1.
+ */
+export async function gracefulShutdown(signal: string, deps: ShutdownDeps): Promise<void> {
+  if (started.has(deps)) return;
+  started.add(deps);
+  const { log, drainMs, timeoutMs } = deps;
+  const startedAt = Date.now();
+  log.info({ signal }, "Sinal recebido; encerrando com segurança...");
+
+  const timers = stopTrackedTimers();
+  const force = setTimeout(() => {
+    log.error({ timeoutMs }, "Encerramento passou do limite; saindo à força");
+    deps.exit(1);
+  }, timeoutMs);
+  force.unref();
+  log.info({ timers }, "Agendadores parados");
+
+  const cut = setTimeout(() => deps.closeAllConnections(), drainMs);
+  cut.unref();
+  await deps.closeServer();
+  clearTimeout(cut);
+  log.info({}, "Server closed.");
+
+  if (deps.waitTicksEnabled) {
+    const left = Math.max(0, drainMs - (Date.now() - startedAt));
+    try {
+      const { pending } = await deps.waitTicks(left);
+      if (pending > 0) log.warn({ pendentes: pending }, "Ciclos ainda rodando no fim da drenagem; fechando o banco assim mesmo");
+      else log.info({ pendentes: 0 }, "Ciclos em andamento terminaram");
+    } catch (err) {
+      log.warn({ err: (err as Error)?.message }, "Falha ao esperar os ciclos; seguindo o encerramento");
+    }
+  }
+
+  try {
+    await deps.disconnectDb();
+  } catch (err) {
+    log.warn({ err: (err as Error)?.message }, "Falha ao desconectar do banco");
+  }
+  clearTimeout(force);
+  deps.exit(0);
+}

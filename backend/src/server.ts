@@ -3,7 +3,8 @@ import { env } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 import { prisma } from "./services/prisma.js";
 import { publicIngestStatus } from "./middlewares/auth.js";
-import { stopTrackedTimers } from "./utils/shutdown.js";
+import { gracefulShutdown, type ShutdownDeps } from "./utils/shutdown.js";
+import { waitInFlight } from "./modules/ops/heartbeat.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { ensureVapidKeys } from "./modules/push/push.vapid.js";
 import { SCHEDULERS } from "./boot/schedulers.js";
@@ -46,44 +47,26 @@ server.listen(PORT, () => {
   if (skipped.length) logger.warn({ skipped }, "Agendadores desligados por flag");
 });
 
-// Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal):
-// 1) para os agendadores (nenhum tick novo), 2) para de aceitar conexões e espera
-// as requisições em voo, 3) só então fecha o banco. Se passar do limite, sai com 1
-// antes do SIGKILL (o Docker espera 10 s por padrão).
-const SHUTDOWN_DRAIN_MS = 7_000;
-const SHUTDOWN_TIMEOUT_MS = 9_000;
-let shuttingDown = false;
+// Desligamento gracioso (SIGTERM do Docker/Easypanel e SIGINT do terminal): sequência em
+// utils/shutdown.ts. Os prazos vêm do env; o Docker manda SIGKILL em 10 s por padrão.
+const shutdownDeps: ShutdownDeps = {
+  closeServer: () =>
+    new Promise<void>((resolve) => {
+      server.close((err) => {
+        if (err) logger.warn({ err: err.message }, "server.close");
+        resolve();
+      });
+      server.closeIdleConnections();
+    }),
+  closeAllConnections: () => server.closeAllConnections(),
+  waitTicks: waitInFlight,
+  disconnectDb: () => prisma.$disconnect(),
+  exit: (code) => process.exit(code),
+  log: logger,
+  drainMs: env.SHUTDOWN_DRAIN_MS,
+  timeoutMs: env.SHUTDOWN_TIMEOUT_MS,
+  waitTicksEnabled: env.SHUTDOWN_WAIT_TICKS === "1",
+};
 
-async function shutdown(signal: string): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info({ signal }, "Sinal recebido; encerrando com segurança...");
-  setTimeout(() => {
-    logger.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, "Encerramento passou do limite; saindo à força");
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS).unref();
-
-  const timers = stopTrackedTimers();
-  logger.info({ timers }, "Agendadores parados");
-
-  await new Promise<void>((resolve) => {
-    server.close((err) => {
-      if (err) logger.warn({ err: err.message }, "server.close");
-      resolve();
-    });
-    server.closeIdleConnections();
-    // Conexões longas (keep-alive ocupado, streams) são cortadas depois do prazo de drenagem
-    setTimeout(() => server.closeAllConnections(), SHUTDOWN_DRAIN_MS).unref();
-  });
-  logger.info("Server closed.");
-
-  try {
-    await prisma.$disconnect();
-  } catch (err: any) {
-    logger.warn({ err: err?.message }, "Falha ao desconectar do banco");
-  }
-  process.exit(0);
-}
-
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void gracefulShutdown("SIGTERM", shutdownDeps));
+process.on("SIGINT", () => void gracefulShutdown("SIGINT", shutdownDeps));

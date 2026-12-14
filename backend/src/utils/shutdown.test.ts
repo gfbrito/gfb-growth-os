@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isShuttingDown, stopTrackedTimers, trackTimer } from "./shutdown.js";
+import { gracefulShutdown, isShuttingDown, stopTrackedTimers, trackTimer, type ShutdownDeps } from "./shutdown.js";
 
 test("stopTrackedTimers cancela timeouts e intervals e bloqueia os novos", async () => {
   let fired = 0;
@@ -18,4 +18,113 @@ test("stopTrackedTimers cancela timeouts e intervals e bloqueia os novos", async
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(fired, 0);
   assert.equal(stopTrackedTimers(), 0);
+});
+
+const DRAIN = 300;
+const TIMEOUT = 600;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** waitInFlight falso: um ciclo que termina em `tickMs` (null = nunca). */
+function fakeTicks(calls: string[], tickMs: number | null) {
+  let done = false;
+  if (tickMs !== null) setTimeout(() => { done = true; calls.push("ciclo terminou"); }, tickMs).unref();
+  return async (ms: number) => {
+    calls.push("waitTicks");
+    const end = Date.now() + ms;
+    while (!done && Date.now() < end) await sleep(10);
+    return { pending: done ? 0 : 1 };
+  };
+}
+
+function makeDeps(over: Partial<ShutdownDeps> = {}) {
+  const calls: string[] = [];
+  const logs: { level: string; obj: object; msg?: string }[] = [];
+  let exited: (code: number) => void = () => {};
+  const exit = new Promise<{ code: number; at: number }>((r) => { exited = (code) => r({ code, at: Date.now() }); });
+  const log = (level: string) => (obj: object, msg?: string) => { logs.push({ level, obj, msg }); };
+  const deps: ShutdownDeps = {
+    closeServer: async () => { calls.push("closeServer"); },
+    closeAllConnections: () => { calls.push("closeAllConnections"); },
+    waitTicks: async () => { calls.push("waitTicks"); return { pending: 0 }; },
+    disconnectDb: async () => { calls.push("disconnectDb"); },
+    exit: (code) => { calls.push(`exit(${code})`); exited(code); },
+    log: { info: log("info"), warn: log("warn"), error: log("error") },
+    drainMs: DRAIN,
+    timeoutMs: TIMEOUT,
+    waitTicksEnabled: true,
+    ...over,
+  };
+  // Timer ref: o processo de teste não termina antes da saída à força (que é unref)
+  const guard = setTimeout(() => {}, TIMEOUT + 1000);
+  const firstExit = exit.finally(() => clearTimeout(guard));
+  return { deps, calls, logs, firstExit };
+}
+
+test("com a chave, fecha o banco depois que o ciclo termina", async () => {
+  const t = makeDeps();
+  t.deps.waitTicks = fakeTicks(t.calls, 100);
+  const t0 = Date.now();
+  await gracefulShutdown("SIGTERM", t.deps);
+  const { code, at } = await t.firstExit;
+  assert.equal(code, 0);
+  assert.ok(at - t0 < DRAIN, `saiu em ${at - t0} ms`);
+  assert.deepEqual(t.calls, ["closeServer", "waitTicks", "ciclo terminou", "disconnectDb", "exit(0)"]);
+  assert.ok(t.logs.some((l) => l.level === "info" && (l.obj as { pendentes?: number }).pendentes === 0));
+});
+
+test("com a chave, ciclo que não termina: espera a drenagem, avisa e sai com 0", async () => {
+  const t = makeDeps();
+  t.deps.waitTicks = fakeTicks(t.calls, null);
+  const t0 = Date.now();
+  await gracefulShutdown("SIGTERM", t.deps);
+  const { code, at } = await t.firstExit;
+  assert.equal(code, 0);
+  assert.ok(at - t0 >= DRAIN - 20 && at - t0 < TIMEOUT, `saiu em ${at - t0} ms`);
+  assert.deepEqual(t.calls, ["closeServer", "waitTicks", "disconnectDb", "exit(0)"]);
+  assert.ok(t.logs.some((l) => l.level === "warn" && (l.obj as { pendentes?: number }).pendentes === 1));
+});
+
+test("sem a chave, não espera ciclo: mesma ordem e logs de hoje", async () => {
+  const t = makeDeps({ waitTicksEnabled: false });
+  await gracefulShutdown("SIGINT", t.deps);
+  assert.equal((await t.firstExit).code, 0);
+  assert.deepEqual(t.calls, ["closeServer", "disconnectDb", "exit(0)"]);
+  assert.deepEqual(t.logs.map((l) => l.msg), [
+    "Sinal recebido; encerrando com segurança...",
+    "Agendadores parados",
+    "Server closed.",
+  ]);
+});
+
+test("conexão presa: corta todas ao fim da drenagem", async () => {
+  let release: () => void = () => {};
+  const t = makeDeps({
+    waitTicksEnabled: false,
+    closeServer: () => new Promise<void>((r) => { release = r; }),
+  });
+  t.deps.closeAllConnections = () => { t.calls.push("closeAllConnections"); release(); };
+  const t0 = Date.now();
+  await gracefulShutdown("SIGTERM", t.deps);
+  const { at } = await t.firstExit;
+  assert.ok(at - t0 >= DRAIN - 20, `saiu em ${at - t0} ms`);
+  assert.deepEqual(t.calls, ["closeAllConnections", "disconnectDb", "exit(0)"]);
+});
+
+test("banco que trava: sai com 1 no prazo total", async () => {
+  const t = makeDeps({ disconnectDb: () => new Promise<void>(() => {}) });
+  const t0 = Date.now();
+  void gracefulShutdown("SIGTERM", t.deps);
+  const { code, at } = await t.firstExit;
+  assert.equal(code, 1);
+  assert.ok(at - t0 >= TIMEOUT - 20, `saiu em ${at - t0} ms`);
+  assert.ok(t.logs.some((l) => l.level === "error" && l.msg?.includes("saindo à força")));
+});
+
+test("segunda chamada não repete nada", async () => {
+  const t = makeDeps({ waitTicksEnabled: false });
+  await gracefulShutdown("SIGTERM", t.deps);
+  await gracefulShutdown("SIGINT", t.deps);
+  await sleep(20);
+  assert.deepEqual(t.calls, ["closeServer", "disconnectDb", "exit(0)"]);
+  assert.equal(t.logs.filter((l) => l.msg?.startsWith("Sinal recebido")).length, 1);
 });
