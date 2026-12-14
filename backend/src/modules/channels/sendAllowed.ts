@@ -10,6 +10,7 @@
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { SYSTEM_ORG } from "../push/push.vapid.js";
+import { isSuppressed, type SuppressionQuery } from "./suppressions.js";
 
 export const SWITCH_KEYS = [
   "sends.all",
@@ -77,6 +78,14 @@ export async function automationsRunOn(db: Pick<SwitchDb, "appSetting"> = prisma
   });
   const v = rows.find((r) => r.key === "automations.run")?.value;
   return !!v && typeof v === "object" && !Array.isArray(v) && (v as { desligado?: unknown }).desligado === false;
+}
+
+/**
+ * Descadastro do contato para o freio por passo do motor (L384 (b)): o motor só importa
+ * sendAllowed de channels/. Sem APP_ENCRYPTION_KEY lança (falha fechada).
+ */
+export function contatoDescadastrado(db: Parameters<typeof isSuppressed>[0], q: SuppressionQuery): Promise<boolean> {
+  return isSuppressed(db, q);
 }
 
 /** Motivo solto de quem segura por causa de sendAllowed (o executor põe o prefixo). */

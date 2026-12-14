@@ -152,3 +152,25 @@ test("setSwitch: grava em _system e escreve a linha GOV (quem, o quê, motivo, h
   assert.equal(f.settings.length, 1);
   assert.deepEqual(await sendAllowed({ channel: "whatsapp", clientId: "c1" }, f.db), { ok: true });
 });
+
+test("contatoDescadastrado: devolve o que o banco responde e consulta pelo hash, nunca pelo IGSID", async () => {
+  process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
+  const { contactHash } = await import("./suppressions.js");
+  type Raw = Parameters<typeof mod.contatoDescadastrado>[0];
+  const igsid = "17841400000000001";
+  const q = { channel: "instagram" as const, clientId: "cli-1", organizationId: "org-1", contactKey: igsid };
+  for (const ok of [true, false]) {
+    const valores: unknown[] = [];
+    const raw = {
+      $queryRaw: async (sql: TemplateStringsArray, ...v: unknown[]) => {
+        valores.push(sql.join("?"), ...v);
+        return [{ ok }];
+      },
+    } as unknown as Raw;
+    assert.equal(await mod.contatoDescadastrado(raw, q), ok);
+    assert.ok(valores.includes(contactHash("instagram", igsid)), "manda o hash");
+    assert.ok(!valores.some((x) => String(x).includes(igsid)), "não manda o IGSID");
+  }
+  delete process.env.APP_ENCRYPTION_KEY;
+  await assert.rejects(() => mod.contatoDescadastrado({ $queryRaw: async () => [{ ok: false }] } as unknown as Raw, q), /APP_ENCRYPTION_KEY/);
+});

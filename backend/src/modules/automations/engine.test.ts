@@ -3,7 +3,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideNext, novaExecucao, type ContatoCanal, type Efeito, type Evento, type Execucao } from "./engine.js";
+import { decideNext, MOTIVO, novaExecucao, type ContatoCanal, type Efeito, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { politicaInstagramSimulada } from "./policy.js";
 import { stepKey } from "./stepKey.js";
@@ -159,4 +159,35 @@ test("botões, condição, campo e passar para humano", () => {
 test("grafo inválido é recusado", () => {
   const g = { ...grafoGuia, schemaVersion: 2 } as unknown as Grafo;
   assert.throws(() => rodar(g, exec(grafoGuia), comentario("QUERO"), t0), /schemaVersion/);
+});
+
+test("teto de nós por chamada: para em esperando e a chamada seguinte segue do nó que faltou", () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `e${i}`);
+  const g: Grafo = {
+    schemaVersion: 1,
+    id: "fila",
+    gatilho: { tipo: "comentario", palavras: ["quero"] },
+    inicio: "e0",
+    nos: [
+      ...ids.map((id) => ({ id, tipo: "etiqueta" as const, sideEffect: "contato" as const, etiqueta: id, acao: "adicionar" as const })),
+      { id: "fim", tipo: "fim", sideEffect: "nenhum" },
+    ],
+    arestas: ids.map((id, i) => ({ de: id, rotulo: "proximo", para: ids[i + 1] ?? "fim" })),
+  };
+  const entrada = { grafo: g, contato: contato(), politica: politicaInstagramSimulada, agora: t0 };
+  const r1 = decideNext({ ...entrada, execucao: exec(g), evento: comentario("quero") }, { maxNos: 20 });
+  assert.equal(r1.proximoEstado.status, "esperando");
+  assert.equal(r1.proximoEstado.motivo, MOTIVO.tetoPassos);
+  assert.equal(r1.efeitos.length, 20);
+  const r2 = decideNext({ ...entrada, execucao: r1.proximoEstado }, { maxNos: 20 });
+  assert.equal(r2.proximoEstado.status, "concluida");
+  assert.deepEqual(r2.efeitos.map((e) => e.nodeId), ids.slice(20));
+  const chaves = [...r1.efeitos, ...r2.efeitos].map((e) => e.chave);
+  assert.equal(new Set(chaves).size, 25);
+  assert.ok(Object.values(r2.proximoEstado.visitas).every((v) => v === 1));
+
+  // Sem maxNos (simulador): tudo numa chamada, como antes.
+  const sim = decideNext({ ...entrada, execucao: exec(g), evento: comentario("quero") });
+  assert.equal(sim.proximoEstado.status, "concluida");
+  assert.equal(sim.efeitos.length, 25);
 });

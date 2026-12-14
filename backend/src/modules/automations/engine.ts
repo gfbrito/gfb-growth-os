@@ -37,6 +37,8 @@ export interface Execucao {
   /** Etiquetas e campos escritos nesta execução. */
   etiquetas: string[];
   campos: Record<string, string>;
+  /** Nó que falta rodar depois do teto de `maxNos`; a chamada seguinte começa nele. */
+  continuarEm?: string | null;
 }
 
 export type Evento =
@@ -75,7 +77,7 @@ const MAX_NOS_POR_CHAMADA = 50;
 export interface OpcoesDecisao {
   /** Para logo depois do primeiro `enviar` (a execução espera o envio sair). */
   pararNoEnvio?: boolean;
-  /** Teto de nós seguidos nesta chamada; ao passar, para com MOTIVO.tetoPassos. */
+  /** Teto de nós seguidos nesta chamada; ao bater, espera com MOTIVO.tetoPassos e segue na próxima. */
   maxNos?: number;
 }
 
@@ -124,7 +126,10 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
   }
 
   let proximo: string | null;
-  if (est.status === "nova") {
+  if (est.status === "esperando" && est.continuarEm) {
+    proximo = est.continuarEm;
+    est.continuarEm = null;
+  } else if (est.status === "nova") {
     if (evento?.tipo !== "comentario" || !casaPalavra(evento.texto, grafo.gatilho.palavras)) {
       est.motivo = MOTIVO.semGatilho;
       return saida();
@@ -142,9 +147,15 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
 
   const maxNos = opcoes.maxNos ?? MAX_NOS_POR_CHAMADA;
   for (let n = 0; ; n++) {
+    if (proximo !== null && n >= maxNos && opcoes.maxNos !== undefined) {
+      // As visitas ficam no estado: o limite de passagens vale entre chamadas.
+      est.continuarEm = proximo;
+      est.motivo = MOTIVO.tetoPassos;
+      return esperar(est, agora, saida);
+    }
     if (proximo === null || n >= maxNos) {
       est.status = "parada";
-      est.motivo = proximo !== null && opcoes.maxNos !== undefined ? MOTIVO.tetoPassos : MOTIVO.semSaida;
+      est.motivo = MOTIVO.semSaida;
       return saida();
     }
     const no = acharNo(grafo, proximo);

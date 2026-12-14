@@ -8,8 +8,8 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
-import { automationsRunOn, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
-import { decideNext, novaExecucao, type Decisao, type Efeito, type Evento, type Execucao } from "./engine.js";
+import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
+import { decideNext, MOTIVO, novaExecucao, type Decisao, type Efeito, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { politicaInstagramSimulada } from "./policy.js";
 
@@ -18,6 +18,7 @@ export const ALUGUEL_MS = 5 * 60_000;
 /** Rodada 2 (3): nós seguidos sem envio nem espera numa vez só. */
 export const MAX_PASSOS_SEGUIDOS = 20;
 export const MAX_TENTATIVAS = 5;
+const MOTIVO_TENTATIVAS = "tentativas esgotadas";
 export const ESPERA_BASE_MS = 60_000;
 export const SEGURA_MS = 5 * 60_000;
 /** L664: a validade do evento nunca passa de 7 dias. */
@@ -35,6 +36,8 @@ export interface Contagens {
   concluidas: number;
   paradas: number;
   seguradas: number;
+  /** Bateram o teto de passos seguidos e seguem no ciclo seguinte. */
+  continuadas: number;
   expiradas: number;
   falhas: number;
 }
@@ -61,6 +64,11 @@ export function lerEvento(g: EventoGravado | undefined): Evento | undefined {
   return g.tipo === "tempo" ? { id: g.id, tipo: g.tipo, em } : { id: g.id, tipo: g.tipo, texto: g.texto, em };
 }
 
+/** Única conta do limite: `feitas` = tentativas já gastas (exceção ou aluguel vencido). */
+export function tentativasEsgotadas(feitas: number): boolean {
+  return feitas >= MAX_TENTATIVAS;
+}
+
 /** Espera depois da falha número `tentativas` (1, 2, 4, 8... vezes a base). */
 export function esperaDepoisDaFalha(tentativas: number, baseMs = ESPERA_BASE_MS): number {
   return baseMs * 2 ** Math.max(0, tentativas - 1);
@@ -68,26 +76,36 @@ export function esperaDepoisDaFalha(tentativas: number, baseMs = ESPERA_BASE_MS)
 
 export type StatusRun = "nova" | "esperando" | "aguardando" | "concluida" | "parada" | "humano";
 
-/** Status e próxima hora da execução depois da decisão. `abertos` = passos pendentes ou aguardando. */
-export function desfecho(d: Decisao, grafo: Grafo, agora: Date, abertos: number): { status: StatusRun; proxima: Date | null } {
+/** Motivo de execução parada que veio sem motivo. */
+export const MOTIVO_PARADA = "parada pelo motor";
+
+/** Status, próxima hora e motivo depois da decisão. `abertos` = passos pendentes ou aguardando. */
+export function desfecho(d: Decisao, grafo: Grafo, agora: Date, abertos: number): { status: StatusRun; proxima: Date | null; motivo: string | null } {
   const est = d.proximoEstado;
-  if (abertos > 0) return { status: "aguardando", proxima: null };
+  const motivo = est.motivo;
+  if (abertos > 0) return { status: "aguardando", proxima: null, motivo };
   switch (est.status) {
     case "nova":
-      return { status: "parada", proxima: null }; // sem gatilho: nada a fazer
+      return { status: "parada", proxima: null, motivo: motivo ?? MOTIVO.semGatilho }; // sem gatilho: nada a fazer
+    case "parada":
+      return { status: "parada", proxima: null, motivo: motivo ?? MOTIVO_PARADA };
     case "esperando": {
+      // Teto de passos seguidos: segue já, no ciclo seguinte.
+      if (est.continuarEm) return { status: "esperando", proxima: agora, motivo };
       const no = grafo.nos.find((n) => n.id === est.noAtual);
-      if (no?.tipo === "espera") return { status: "esperando", proxima: new Date(Date.parse(est.esperandoDesde ?? "") + no.horas * 3_600_000) };
+      if (no?.tipo === "espera") return { status: "esperando", proxima: new Date(Date.parse(est.esperandoDesde ?? "") + no.horas * 3_600_000), motivo };
       // Mensagem já saiu (envio feito): segue já.
-      if (no?.tipo === "mensagem") return { status: "esperando", proxima: agora };
-      return { status: "esperando", proxima: null }; // espera a pessoa responder
+      if (no?.tipo === "mensagem") return { status: "esperando", proxima: agora, motivo };
+      return { status: "esperando", proxima: null, motivo }; // espera a pessoa responder
     }
     default:
-      return { status: est.status, proxima: null };
+      return { status: est.status, proxima: null, motivo };
   }
 }
 
-const ZERO = (): Contagens => ({ alugadas: 0, passos: 0, aguardando: 0, concluidas: 0, paradas: 0, seguradas: 0, expiradas: 0, falhas: 0 });
+const ZERO = (): Contagens => ({
+  alugadas: 0, passos: 0, aguardando: 0, concluidas: 0, paradas: 0, seguradas: 0, continuadas: 0, expiradas: 0, falhas: 0,
+});
 
 /**
  * Aluguel: transação curta, sem rede. Pega a linha antes de qualquer vaga (D93 ainda não existe
@@ -125,6 +143,7 @@ type RunRow = {
 type Ctx = {
   graph: Grafo;
   channel: string;
+  external_id: string;
   last_inbound_at: Date | null;
   human_takeover_until: Date | null;
   scope: string;
@@ -132,7 +151,7 @@ type Ctx = {
 
 export type Passo =
   | { tipo: "solta" | "segurada" | "expirada"; passos: 0 }
-  | { tipo: StatusRun; passos: number };
+  | { tipo: StatusRun | "continuada"; passos: number };
 
 export interface OpcoesPasso {
   /** Só teste: roda dentro da transação do passo, depois dos efeitos gravados. */
@@ -162,13 +181,14 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       await tx.$executeRaw`UPDATE automation_runs SET locked_until = NULL, lock_owner = NULL WHERE id = ${r.id}`;
       return { tipo: "solta", passos: 0 } as const;
     }
-    if (r.attempts > MAX_TENTATIVAS) {
-      await fechar("parada", { proxima: null, motivo: "tentativas esgotadas", fim: true, tentativasZeradas: false });
+    // O aluguel atual já somou 1: as gastas são attempts - 1.
+    if (tentativasEsgotadas(r.attempts - 1)) {
+      await fechar("parada", { proxima: null, motivo: MOTIVO_TENTATIVAS, fim: true, tentativasZeradas: false });
       return { tipo: "parada", passos: 0 } as const;
     }
 
     const [c] = await tx.$queryRaw<Ctx[]>`
-      SELECT v.graph, ct.channel, ct.last_inbound_at, ct.human_takeover_until, a.scope
+      SELECT v.graph, ct.channel, ct.external_id, ct.last_inbound_at, ct.human_takeover_until, a.scope
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
@@ -199,6 +219,13 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       await fechar("esperando", { proxima: new Date(agora.getTime() + SEGURA_MS), motivo: `segurada: ${switchHoldText(freio.motivo)}` });
       return { tipo: "segurada", passos: 0 } as const;
     }
+    // Descadastro conferido a cada chamada, antes de qualquer efeito (L384 (b)); lança sem a chave do hash.
+    const saiu = await contatoDescadastrado(tx, {
+      channel: "instagram",
+      clientId: r.client_id,
+      organizationId: r.organization_id,
+      contactKey: c.external_id,
+    });
 
     // L575: o grafo é sempre o da versão em que a execução entrou.
     const grafo = c.graph;
@@ -208,7 +235,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // O evento que abriu a execução também abre a janela, como no simulador.
     const doEvento = estado.evento && estado.evento.tipo !== "tempo" ? new Date(estado.evento.em) : null;
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-    const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu: false, etiquetas: [], campos: {} };
+    const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, etiquetas: [], campos: {} };
     const d = decideNext(
       { grafo, execucao, evento, contato, politica: politicaInstagramSimulada, agora },
       { pararNoEnvio: true, maxNos: MAX_PASSOS_SEGUIDOS },
@@ -219,18 +246,19 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND state IN ('pendente', 'aguardando')`;
-    const { status, proxima } = desfecho(d, grafo, agora, abertos);
+    const { status, proxima, motivo } = desfecho(d, grafo, agora, abertos);
     const terminal = status === "concluida" || status === "parada" || status === "humano";
     const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado };
     await tx.$executeRaw`
       UPDATE automation_runs SET status = ${status}, current_node_id = ${d.proximoEstado.noAtual},
-        state = ${JSON.stringify(novoEstado)}::jsonb, next_run_at = ${proxima}, reason = ${d.proximoEstado.motivo},
+        state = ${JSON.stringify(novoEstado)}::jsonb, next_run_at = ${proxima}, reason = ${motivo},
         handoff_at = COALESCE(handoff_at, ${status === "humano" ? agora : null}::timestamptz),
         finished_at = COALESCE(finished_at, ${terminal ? agora : null}::timestamptz),
         attempts = 0, last_error = NULL, locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
       WHERE id = ${r.id}`;
     if (o.antesDoCommit) await o.antesDoCommit(tx, r.id);
-    return { tipo: status, passos };
+    const continuada = status === "esperando" && !!d.proximoEstado.continuarEm;
+    return { tipo: continuada ? "continuada" : status, passos };
   });
 }
 
@@ -255,10 +283,10 @@ function erroCurto(err: unknown): string {
 
 async function registrarFalha(db: Db, run: { id: string; attempts: number }, agora: Date, dono: string, err: unknown): Promise<void> {
   const msg = erroCurto(err);
-  const ultima = run.attempts >= MAX_TENTATIVAS;
+  const ultima = tentativasEsgotadas(run.attempts);
   if (ultima) {
     await db.$executeRaw`
-      UPDATE automation_runs SET status = 'parada', reason = ${`falhou ${run.attempts} vezes`}, last_error = ${msg},
+      UPDATE automation_runs SET status = 'parada', reason = ${MOTIVO_TENTATIVAS}, last_error = ${msg},
         next_run_at = NULL, finished_at = ${agora}, locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
       WHERE id = ${run.id} AND lock_owner = ${dono} AND status IN ('nova', 'esperando')`;
   } else {
@@ -309,6 +337,7 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
       case "concluida": case "humano": cont.concluidas++; break;
       case "parada": cont.paradas++; break;
       case "segurada": cont.seguradas++; break;
+      case "continuada": cont.continuadas++; break;
       case "expirada": cont.expiradas++; break;
     }
     if (p.tipo === "aguardando" && o.wake) o.wake();

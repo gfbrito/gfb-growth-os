@@ -1,16 +1,20 @@
 /**
- * Executor do motor com banco: chave, corrida, reinício, envio aguardando, freio, versão, clientes, gatilho, validade.
+ * Executor do motor com banco: chave, corrida, reinício, envio aguardando, freio, versão, clientes, gatilho, validade,
+ * teto de passos, laço, descadastro, tentativas, janela de 24 h.
  * Linhas por SQL cru: o cliente Prisma gerado pode não ter as tabelas do motor.
  *   ALLOW_DB_TESTS=1 DATABASE_URL=..._test node --import tsx --test src/modules/automations/executor.db.test.ts
  */
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
+import { parseEncryptionKey } from "../../utils/crypto.js";
 import { assertTestDatabase } from "../../test/dbGuard.js";
 import { novaFabrica } from "../../test/factory.js";
 import type { Grafo } from "./graph.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
+process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 const f = enabled ? novaFabrica() : null;
 const SYS = "_system";
 const CHAVES = ["automations.run", "sends.all", "instagram.send"];
@@ -41,6 +45,12 @@ after(async () => {
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
+  // A tabela não deixa apagar: o gatilho fica desligado só dentro desta transação.
+  await p.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`ALTER TABLE contact_suppressions DISABLE TRIGGER contact_suppressions_no_delete`);
+    await tx.$executeRaw`DELETE FROM contact_suppressions WHERE client_id LIKE ${like}`;
+    await tx.$executeRawUnsafe(`ALTER TABLE contact_suppressions ENABLE TRIGGER contact_suppressions_no_delete`);
+  });
   await f.limpar();
   if (sysCriada) await p.$executeRaw`DELETE FROM organizations WHERE id = ${SYS}`;
   await p.$disconnect();
@@ -119,11 +129,25 @@ async function versaoNova(cli: Cli, flow: string, id: string, v: number, g: Graf
   await p.$executeRaw`UPDATE automation_flows SET current_version_id = ${id} WHERE id = ${flow}`;
 }
 
-async function contato(c: Cenario, extra: { takeover?: Date } = {}): Promise<string> {
+async function contato(c: Cenario, extra: { takeover?: Date; ultima?: Date } = {}): Promise<string> {
   const p = await db();
   const id = `${f!.prefixo}-ct-${++seq}`;
-  await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until)
-    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz)`;
+  await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until, last_inbound_at)
+    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? null}::timestamptz)`;
+  return id;
+}
+
+/**
+ * Supressão pending_review por SQL cru: automations/ não importa channels/suppressions.js (imports.test.ts).
+ * Hash igual ao de suppressions.ts; se divergir, o teste de descadastro fica vermelho.
+ */
+async function descadastrar(cli: Cli, igsid: string): Promise<string> {
+  const master = parseEncryptionKey(process.env.APP_ENCRYPTION_KEY!)!;
+  const k = Buffer.from(hkdfSync("sha256", master, Buffer.alloc(0), "growthos:contact-suppression", 32));
+  const hash = createHmac("sha256", k).update(`instagram:${igsid}`, "utf8").digest("hex");
+  const id = randomUUID();
+  await (await db()).$executeRaw`INSERT INTO contact_suppressions (id, channel, scope, organization_id, client_id, contact_hash, origin)
+    VALUES (${id}, 'instagram', 'client', ${cli.organizationId}, ${cli.id}, ${hash}, 'mensagem')`;
   return id;
 }
 
@@ -408,4 +432,191 @@ test("validade: evento fora do valid_for_seconds vira parada expirado, sem passo
   assert.equal(r.reason, "expirado");
   assert.equal((await passos(runId!)).length, 0);
   assert.equal((await passos(dentro!)).length, 1);
+});
+
+const etiqueta = (id: string) => no({ id, tipo: "etiqueta", sideEffect: "contato", etiqueta: id, acao: "adicionar" });
+async function aguardandoDe(runId: string) {
+  return (await passos(runId)).filter((x) => x.state === "aguardando");
+}
+
+test("teto de 20: o 1º ciclo deixa esperando para já, o 2º termina; 25 passos, chaves únicas", { skip }, async () => {
+  await ligar();
+  const ids = Array.from({ length: 25 }, (_, i) => `e${i}`);
+  const g = grafo("g-fila", [...ids.map(etiqueta), fim], ids.map((id, i): [string, string, string] => [id, "proximo", ids[i + 1] ?? "f"]));
+  const c = await cenario(g);
+  const { runId } = await emitir(c);
+  const r1 = await ciclo();
+  assert.ok(!("bloqueado" in r1));
+  assert.equal(r1.passos, 20);
+  assert.equal(r1.continuadas, 1);
+  const r = await run(runId!);
+  assert.equal(r.status, "esperando");
+  assert.equal(r.reason, "passos seguidos demais");
+  assert.equal(r.next_run_at?.getTime(), T0.getTime());
+  assert.equal(r.lock_owner, null);
+  const r2 = await ciclo();
+  assert.ok(!("bloqueado" in r2) && r2.passos === 5 && r2.concluidas === 1);
+  assert.equal((await run(runId!)).status, "concluida");
+  const s = await passos(runId!);
+  assert.deepEqual(s.map((x) => x.node_id), ids);
+  assert.equal(new Set(s.map((x) => x.idempotency_key)).size, 25);
+});
+
+test("laço com envio: passagens 1, 2 e 3; a 4ª entrada para sem passo; repetir não duplica", { skip }, async () => {
+  await ligar();
+  const g = grafo("g-laco", [msg("m1"), etiqueta("e1")], [["m1", "proximo", "e1"], ["e1", "proximo", "m1"]]);
+  const c = await cenario(g);
+  const { runId } = await emitir(c);
+  const p = await db();
+  let antes: { state: unknown } | undefined;
+  for (let i = 0; i < 3; i++) {
+    await ciclo(at(i * 1000));
+    const [a] = await aguardandoDe(runId!);
+    assert.ok(a, `envio ${i + 1}`);
+    await relatar(a.idempotency_key, "feito", at(i * 1000));
+    if (i === 0) [antes] = await p.$queryRaw<Array<{ state: unknown }>>`SELECT state FROM automation_runs WHERE id = ${runId}`;
+  }
+  const fim4 = await ciclo(at(3000));
+  assert.ok(!("bloqueado" in fim4) && fim4.paradas === 1);
+  const r = await run(runId!);
+  assert.equal(r.status, "parada");
+  assert.equal(r.reason, "limite de 3 passagens");
+  const s = await passos(runId!);
+  const envios = s.filter((x) => x.effect.tipo === "enviar");
+  assert.deepEqual(envios.map((x) => x.passagem), [1, 2, 3]);
+  assert.equal(new Set(s.map((x) => x.idempotency_key)).size, 6);
+  assert.equal(s.length, 6);
+
+  // Nova tentativa a partir da passagem 1: ON CONFLICT, nada duplica.
+  await p.$executeRaw`UPDATE automation_runs SET state = ${JSON.stringify(antes!.state)}::jsonb, status = 'esperando', next_run_at = ${at(4000)}, finished_at = NULL WHERE id = ${runId}`;
+  for (let i = 0; i < 4; i++) await ciclo(at(4000 + i * 1000));
+  assert.equal((await passos(runId!)).length, 6);
+});
+
+test("laço sem envio: para na mesma vez com limite de 3 passagens e 6 passos", { skip }, async () => {
+  await ligar();
+  const g = grafo("g-laco2", [etiqueta("e1"), etiqueta("e2")], [["e1", "proximo", "e2"], ["e2", "proximo", "e1"]]);
+  const c = await cenario(g);
+  const { runId } = await emitir(c);
+  const r1 = await ciclo();
+  assert.ok(!("bloqueado" in r1) && r1.paradas === 1 && r1.passos === 6);
+  const r = await run(runId!);
+  assert.equal(r.status, "parada");
+  assert.equal(r.reason, "limite de 3 passagens");
+});
+
+test("descadastro entre dois envios: o 2º ciclo para com saída; revogada ou de outro cliente não segura", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const casos: Array<[string, (c: Cenario, igsid: string) => Promise<void>, boolean]> = [
+    ["ativa", async (c, igsid) => void (await descadastrar(c.cli, igsid)), true],
+    [
+      "revogada",
+      async (c, igsid) => {
+        const id = await descadastrar(c.cli, igsid);
+        await p.$executeRaw`UPDATE contact_suppressions SET revoked_at = now(), revoked_by_user_id = 'dono', revoked_reason = 'engano', updated_at = now() WHERE id = ${id}`;
+      },
+      false,
+    ],
+    ["outro cliente", async (_c, igsid) => void (await descadastrar((await f!.cliente()) as Cli, igsid)), false],
+  ];
+  for (const [nome, segura, para] of casos) {
+    const c = await cenario(G_MEM);
+    const ct = await contato(c);
+    const { runId } = await emitir(c, { contato: ct });
+    await ciclo();
+    const [a] = await aguardandoDe(runId!);
+    await relatar(a.idempotency_key, "feito");
+    await segura(c, `igsid-${ct}`);
+    const r2 = await ciclo(at(1000));
+    assert.ok(!("bloqueado" in r2), nome);
+    const r = await run(runId!);
+    if (para) {
+      assert.equal(r.status, "parada", nome);
+      assert.equal(r.reason, "saída", nome);
+      assert.equal((await passos(runId!)).length, 1, nome);
+    } else {
+      assert.equal(r.status, "aguardando", nome);
+      assert.equal((await passos(runId!)).length, 3, nome);
+    }
+  }
+});
+
+test("tentativas: pela exceção para na 5ª falha; por aluguel vencido para na entrada da 6ª; mesmo motivo", { skip }, async () => {
+  await ligar();
+  const c = await cenario(G_UM);
+  const { runId: a } = await emitir(c);
+  const quebra = { antesDoCommit: async () => { throw new Error("queda"); } };
+  for (let i = 1; i <= 5; i++) {
+    const res = await ciclo(at(i * H), quebra);
+    assert.ok(!("bloqueado" in res) && res.falhas === 1, `falha ${i}`);
+    assert.equal((await run(a!)).status, i < 5 ? "nova" : "parada", `falha ${i}`);
+  }
+  const ra = await run(a!);
+  assert.equal(ra.reason, "tentativas esgotadas");
+  assert.equal(ra.attempts, 5);
+
+  const { runId: b } = await emitir(c, { agora: at(10 * H) });
+  const { alugar } = await exe();
+  const p = await db();
+  for (let i = 1; i <= 5; i++) {
+    const t = at((10 + i) * H);
+    assert.equal((await alugar(p, t, "morto")).filter((x) => x.id === b).length, 1, `aluguel ${i}`);
+  }
+  assert.equal((await run(b!)).attempts, 5);
+  const res = await ciclo(at(17 * H));
+  assert.ok(!("bloqueado" in res) && res.paradas === 1 && res.passos === 0);
+  const rb = await run(b!);
+  assert.equal(rb.status, "parada");
+  assert.equal(rb.reason, ra.reason);
+  assert.equal((await passos(b!)).length, 0);
+});
+
+test("janela de 24 h na borda: 23h59 grava o envio; 24h00 e 24h10 param sem passo", { skip }, async () => {
+  await ligar();
+  const M = 60_000;
+  const casos: Array<[number, boolean]> = [[24 * H - M, true], [24 * H, false], [24 * H + 10 * M, false]];
+  for (const [idade, abre] of casos) {
+    const c = await cenario(G_UM);
+    const ct = await contato(c, { ultima: at(-idade) });
+    const { runId } = await emitir(c, { contato: ct, em: at(-30 * H) });
+    await ciclo();
+    const r = await run(runId!);
+    const s = await passos(runId!);
+    if (abre) {
+      assert.equal(r.status, "aguardando", String(idade));
+      assert.deepEqual(s.map((x) => x.state), ["aguardando"]);
+    } else {
+      assert.equal(r.status, "parada", String(idade));
+      assert.equal(r.reason, "janela de 24 h", String(idade));
+      assert.equal(s.length, 0, String(idade));
+    }
+  }
+});
+
+test("evento sem gatilho: execução nova fecha parada com motivo", { skip }, async () => {
+  await ligar();
+  const c = await cenario(G_UM);
+  const { runId } = await emitir(c, { texto: "que legal" });
+  await ciclo();
+  const r = await run(runId!);
+  assert.equal(r.status, "parada");
+  assert.equal(r.reason, "sem gatilho");
+  assert.equal((await passos(runId!)).length, 0);
+});
+
+test("sem APP_ENCRYPTION_KEY o descadastro não é conferido e a execução não anda", { skip }, async () => {
+  await ligar();
+  const c = await cenario(G_UM);
+  const { runId } = await emitir(c);
+  const chaveHash = process.env.APP_ENCRYPTION_KEY;
+  delete process.env.APP_ENCRYPTION_KEY;
+  try {
+    const res = await ciclo();
+    assert.ok(!("bloqueado" in res) && res.falhas === 1 && res.passos === 0);
+  } finally {
+    process.env.APP_ENCRYPTION_KEY = chaveHash;
+  }
+  assert.equal((await passos(runId!)).length, 0);
+  assert.equal((await run(runId!)).status, "nova");
 });

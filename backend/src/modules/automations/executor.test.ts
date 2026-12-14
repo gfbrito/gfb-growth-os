@@ -13,7 +13,7 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const { automationsRunOn } = await import("../channels/sendAllowed.js");
-const { desfecho, esperaDepoisDaFalha, MAX_PASSOS_SEGUIDOS } = await import("./executor.js");
+const { desfecho, esperaDepoisDaFalha, MAX_PASSOS_SEGUIDOS, MAX_TENTATIVAS, tentativasEsgotadas } = await import("./executor.js");
 const { decideNext, MOTIVO, novaExecucao } = await import("./engine.js");
 
 const SYS = "_system";
@@ -72,9 +72,9 @@ test("com 2 envios no grafo, para no primeiro e retoma depois do envio feito", (
 
   const d1 = decideNext({ ...base, execucao: exec, evento: ev }, opcoes);
   assert.deepEqual(d1.efeitos.map((e) => `${e.tipo}:${e.nodeId}`), ["enviar:m1"]);
-  assert.deepEqual(desfecho(d1, grafo2Envios, t0, 1), { status: "aguardando", proxima: null });
+  assert.deepEqual(desfecho(d1, grafo2Envios, t0, 1), { status: "aguardando", proxima: null, motivo: null });
   // Envio feito: a execução segue já.
-  assert.deepEqual(desfecho(d1, grafo2Envios, t0, 0), { status: "esperando", proxima: t0 });
+  assert.deepEqual(desfecho(d1, grafo2Envios, t0, 0), { status: "esperando", proxima: t0, motivo: null });
 
   const d2 = decideNext({ ...base, execucao: d1.proximoEstado }, opcoes);
   assert.deepEqual(d2.efeitos.map((e) => `${e.tipo}:${e.nodeId}`), ["etiqueta:e1", "enviar:m2"]);
@@ -90,7 +90,7 @@ test("com 2 envios no grafo, para no primeiro e retoma depois do envio feito", (
   assert.equal(sim.proximoEstado.status, "concluida");
 });
 
-test("passos seguidos sem envio têm teto", () => {
+test("passos seguidos sem envio têm teto: espera e segue já, sem prender", () => {
   const nos = Array.from({ length: 25 }, (_, i) => ({ id: `c${i}`, tipo: "campo", sideEffect: "contato", campo: `k${i}`, valor: "v" }));
   const g: Grafo = {
     ...grafo2Envios,
@@ -102,9 +102,26 @@ test("passos seguidos sem envio têm teto", () => {
   const exec = novaExecucao({ clientId: "cli", runId: "r2", grafo: g, conta });
   const d = decideNext({ grafo: g, execucao: exec, evento: ev, contato, politica: politicaInstagramSimulada, agora: t0 }, opcoes);
   assert.equal(d.efeitos.length, MAX_PASSOS_SEGUIDOS);
-  assert.equal(d.proximoEstado.status, "parada");
+  assert.equal(d.proximoEstado.status, "esperando");
   assert.equal(d.proximoEstado.motivo, MOTIVO.tetoPassos);
+  assert.deepEqual(desfecho(d, g, t0, 0), { status: "esperando", proxima: t0, motivo: MOTIVO.tetoPassos });
   // O simulador (teto 50) vai até o fim.
   const sim = decideNext({ grafo: g, execucao: exec, evento: ev, contato, politica: politicaInstagramSimulada, agora: t0 });
   assert.equal(sim.proximoEstado.status, "concluida");
+});
+
+test("um só limite de tentativas: 5 feitas esgotam", () => {
+  assert.equal(MAX_TENTATIVAS, 5);
+  assert.deepEqual([4, 5, 6].map(tentativasEsgotadas), [false, true, true]);
+});
+
+test("execução que fecha sem gatilho ou parada nunca fica sem motivo", () => {
+  const exec = novaExecucao({ clientId: "cli", runId: "r3", grafo: grafo2Envios, conta });
+  const d = decideNext({ grafo: grafo2Envios, execucao: exec, evento: { ...ev, texto: "oi" }, contato, politica: politicaInstagramSimulada, agora: t0 }, opcoes);
+  assert.equal(d.proximoEstado.status, "nova");
+  assert.deepEqual(desfecho(d, grafo2Envios, t0, 0), { status: "parada", proxima: null, motivo: MOTIVO.semGatilho });
+  const semMotivo = { ...d, proximoEstado: { ...d.proximoEstado, motivo: null } };
+  assert.equal(desfecho(semMotivo, grafo2Envios, t0, 0).motivo, MOTIVO.semGatilho);
+  const parada = { ...d, proximoEstado: { ...d.proximoEstado, status: "parada" as const, motivo: null } };
+  assert.ok(desfecho(parada, grafo2Envios, t0, 0).motivo);
 });
