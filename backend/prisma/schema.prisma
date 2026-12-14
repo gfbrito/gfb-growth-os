@@ -2159,9 +2159,9 @@ model AutomationFlow {
   client         Client                  @relation(fields: [clientId], references: [id], onDelete: Restrict)
   organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   channelAccount ChannelAccount?         @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
-  /// versões sempre do próprio fluxo
-  draftVersion   AutomationFlowVersion?  @relation("FluxoRascunho", fields: [draftVersionId, id], references: [id, flowId], onDelete: Restrict)
-  currentVersion AutomationFlowVersion?  @relation("FluxoPublicado", fields: [currentVersionId, id], references: [id, flowId], onDelete: Restrict)
+  /// versões sempre do próprio fluxo. Como `id` entra na FK, criar e trocar versão só por clientId/organizationId/draftVersionId/currentVersionId diretos: `connect` no create e `disconnect` falham (P2011, id = NULL).
+  draftVersion   AutomationFlowVersion?  @relation("FluxoRascunho", fields: [draftVersionId, id], references: [id, flowId], onDelete: Restrict, onUpdate: Restrict)
+  currentVersion AutomationFlowVersion?  @relation("FluxoPublicado", fields: [currentVersionId, id], references: [id, flowId], onDelete: Restrict, onUpdate: Restrict)
   versions       AutomationFlowVersion[] @relation("FluxoVersoes")
   triggers       AutomationTrigger[]
   runs           AutomationRun[]

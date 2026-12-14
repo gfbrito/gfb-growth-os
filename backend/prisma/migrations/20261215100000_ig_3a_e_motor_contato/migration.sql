@@ -250,10 +250,10 @@ ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_organization_id_
 ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_channel_account_id_client_id_fkey" FOREIGN KEY ("channel_account_id", "client_id") REFERENCES "channel_accounts"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_draft_version_id_id_fkey" FOREIGN KEY ("draft_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_draft_version_id_id_fkey" FOREIGN KEY ("draft_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
-ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_current_version_id_id_fkey" FOREIGN KEY ("current_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "automation_flows" ADD CONSTRAINT "automation_flows_current_version_id_id_fkey" FOREIGN KEY ("current_version_id", "id") REFERENCES "automation_flow_versions"("id", "flow_id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "automation_flow_versions" ADD CONSTRAINT "automation_flow_versions_flow_id_client_id_fkey" FOREIGN KEY ("flow_id", "client_id") REFERENCES "automation_flows"("id", "client_id") ON DELETE RESTRICT ON UPDATE CASCADE;
