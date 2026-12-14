@@ -4,6 +4,7 @@ import type { WhatsAppInstance } from './types';
 import type { ChipActions } from './useChipActions';
 import type { SpintaxPreviewState } from './useSpintaxPreview';
 import { Button } from '../ui/Button';
+import { reservasDeHoje } from './chipCota';
 
 interface ChipsTabProps {
   instances: WhatsAppInstance[];
@@ -15,6 +16,7 @@ interface ChipsTabProps {
 // Sub-aba "Chips": instâncias do WhatsApp, "Atualizar status", marcação manual
 // e o simulador de Spintax & Pacing do SendGate.
 export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps) {
+  const agora = new Date();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {/* Header Action Bar */}
@@ -75,15 +77,17 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                 <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: 'var(--radius-md)' }}>
-                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Risco de Ban</div>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Reservas do dia</div>
                   <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                    {inst.banRiskScore ?? 0}%
+                    {reservasDeHoje(inst, agora)}
                   </div>
                 </div>
-              </div>
-
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                Envios hoje: <strong>{inst.sentTodayCount ?? 0} / {inst.dailySendCap ?? '—'}</strong>
+                <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: 'var(--radius-md)' }}>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>Limite por dia</div>
+                  <div style={{ fontSize: 'var(--fs-2xl)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                    {inst.dailySendCap ?? '—'}
+                  </div>
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
