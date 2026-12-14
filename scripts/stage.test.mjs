@@ -160,10 +160,15 @@ test("STAGE_PRINT_ENV=1: todas as FLAGS com =1 e nenhum provedor", (t) => {
   assert.deepEqual(on, flags);
   const rest = lines.filter((l) => !l.endsWith("=1"));
   const keys = rest.map((l) => l.split("=")[0]).sort();
-  assert.deepEqual(keys, ["COOKIE_SECRET", "DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "NODE_ENV", "PORT"]);
+  assert.deepEqual(keys, ["APP_ENCRYPTION_KEY", "COOKIE_SECRET", "DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "NODE_ENV", "PORT"]);
+  // Chave descartável: 32 bytes em base64 e nova a cada ensaio (o boot em produção recusa subir sem ela).
+  const chave = rest.find((l) => l.startsWith("APP_ENCRYPTION_KEY=")).slice("APP_ENCRYPTION_KEY=".length);
+  assert.equal(Buffer.from(chave, "base64").length, 32);
+  const r2 = c.run(UP, ["HEAD"], { STAGE_PRINT_ENV: "1" });
+  assert.notEqual(r2.stdout.match(/^APP_ENCRYPTION_KEY=(.*)$/m)[1], chave, "a chave do ensaio deve mudar a cada execução");
   assert.ok(lines.includes("NODE_ENV=production"));
   assert.match(r.stdout, /^DATABASE_URL=postgresql:\/\/stage:stage@growthos-stage-db-\d{14}:5432\/stage_\d{14}_test$/m);
-  assert.doesNotMatch(rest.join("\n"), /EVOLUTION|SMTP|VAPID|META|ENCRYPTION|https?:\/\/(?!localhost)/);
+  assert.doesNotMatch(rest.filter((l) => !l.startsWith("APP_ENCRYPTION_KEY=")).join("\n"), /EVOLUTION|SMTP|VAPID|META|ENCRYPTION|https?:\/\/(?!localhost)/);
 });
 
 // Lê SECRET_COLUMNS / SECRET_JSON_PROPS e o @@map/@map do schema.prisma.

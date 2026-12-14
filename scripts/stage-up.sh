@@ -125,6 +125,10 @@ case "$STAGE_MODE" in
   *) recusa "STAGE_MODE inválido: ${STAGE_MODE} (docker ou local)" ;;
 esac
 
+# Chave de cifra descartável, nova a cada ensaio: o boot em produção recusa subir sem
+# APP_ENCRYPTION_KEY, e os segredos do dump já foram zerados (nada cifrado a ler).
+STAGE_ENC_KEY="${STAGE_ENC_KEY:-$(openssl rand -base64 32)}"
+
 # Env do app: só flags de desligamento, banco do ensaio e segredos falsos.
 # $1 = nomes das flags, $2 = porta (padrão: os do <ref>).
 app_env() {
@@ -135,6 +139,7 @@ app_env() {
   printf 'JWT_ACCESS_SECRET=ensaio-jwt-access-nao-usar-em-producao\n'
   printf 'JWT_REFRESH_SECRET=ensaio-jwt-refresh-nao-usar-em-producao\n'
   printf 'COOKIE_SECRET=ensaio-cookie-nao-usar\n'
+  printf 'APP_ENCRYPTION_KEY=%s\n' "$STAGE_ENC_KEY"
   printf 'PORT=%s\n' "${2:-$APP_PORT_ENV}"
 }
 
