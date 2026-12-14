@@ -67,3 +67,38 @@ Conferir que a mensagem "TESTE: alerta do Growth OS" chegou no Telegram e no e-m
 ## Limite conhecido
 
 Hoje o vigia roda por cron nesta mesma VPS. Ele pega o backend fora do ar, mas não pega a VPS inteira fora do ar (o cron cai junto). Pendência: rodar o mesmo script num host externo, sem mudar o código.
+
+## Vigia do backup da VPS
+
+`scripts/vigia-backup.sh` lê o log e o `latest.json` do backup diário, sem alterar nenhum dos dois, e chama o `alerta.sh`. Precisa de `bash`, `node`, `flock` e `date`. Roda como root, porque os dois arquivos são modo 600.
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `BACKUP_LOG` | `/var/log/vps-backups.log` | log do backup (uma linha JSON por evento; linha que não é JSON é ignorada) |
+| `BACKUP_LATEST_JSON` | `/opt/backups/vps/latest.json` | resumo do último backup completo |
+| `BACKUP_MAX_H` | `26` | idade máxima do `completed_at`, em horas |
+| `NODE_BIN` | `node` do PATH, senão o mais novo em `~/.nvm` | caminho do node; o cron não tem o PATH do usuário |
+| `VIGIA_ESTADO_DIR` | `/var/lib/growthos-vigia` | mesma pasta do vigia do /health; o arquivo é `backup.estado` |
+
+O alerta usa as mesmas variáveis do `alerta.sh` (Telegram e e-mail). Sem elas, nada sai.
+
+Quando avisa:
+
+- `Backup da VPS falhou`: o último evento de fim de rodada do log (`backup_failed` ou `backup_complete`, o nome que o backup-dbs.sh grava) é `backup_failed`. Traz a data e o número de `failures`. Evento com outro nome não alerta. Se o backup quebrar por exceção, o backup-dbs.sh grava só `failure` e nenhum `backup_failed`; nesse caso só o limite de `BACKUP_MAX_H` horas do `latest.json` pega, com até esse atraso.
+- `Backup da VPS sem cópia nova`: o `completed_at` do `latest.json` tem mais de `BACKUP_MAX_H` horas.
+- `Backup da VPS: não achei o resumo` e `Backup da VPS: não achei o log`: arquivo ausente ou ilegível.
+- `Vigia do backup não conseguiu rodar`: o node não foi achado ou a leitura falhou. Sem leitura não há como saber do backup, então o vigia avisa em vez de calar. Ajuste `NODE_BIN` no `/etc/growthos-vigia.env`.
+- `Backup da VPS voltou ao normal`: uma vez, quando nenhum motivo segue ativo.
+
+Se o log novo (depois de rotação) não tiver nenhum fim de rodada, o vigia mantém o aviso de falha e não manda "voltou" até aparecer um `backup_complete`. Só o último 1 MB do log é lido.
+
+Cada motivo avisa uma vez por dia (dia de Brasília). Se o envio falhar, o script sai 1 e tenta de novo na rodada seguinte.
+
+Cron sugerido, duas conferências por dia (usar o mesmo arquivo de ambiente do vigia do /health). Nesta VPS o node só existe em `/root/.nvm/versions/node/*/bin/node`: ponha `NODE_BIN=...` no arquivo de ambiente ou `PATH=...` no topo do crontab. Sem isso o vigia ainda procura no nvm.
+
+```
+0 7 * * * set -a; . /etc/growthos-vigia.env; set +a; /caminho/do/repo/scripts/vigia-backup.sh >> /var/log/growthos-vigia.log 2>&1
+0 13 * * * set -a; . /etc/growthos-vigia.env; set +a; /caminho/do/repo/scripts/vigia-backup.sh >> /var/log/growthos-vigia.log 2>&1
+```
+
+Enquanto o `latest.json` seguir parado desde 03/12 e o log terminar em `backup_failed`, o aviso sai todo dia. É esperado até o backup ser consertado.
