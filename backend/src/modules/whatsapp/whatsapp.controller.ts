@@ -323,11 +323,12 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Verifica se o cliente possui alguma instância conectada
-  const activeInstance = await prisma.whatsAppInstance.findFirst({
-    where: { status: "CONNECTED", ...(instanceKey ? { instanceKey } : {}), ...instanceScope(req) },
+  // Chip conectado do próprio cliente; sem ele, o compartilhado (D111 b). Nunca de outro cliente.
+  const conectados = await prisma.whatsAppInstance.findMany({
+    where: { status: "CONNECTED", ...(instanceKey ? { instanceKey } : {}), OR: [{ clientId }, { clientId: null }] },
     orderBy: { id: "asc" },
   });
+  const activeInstance = conectados.find((i) => i.clientId === clientId) ?? conectados[0];
 
   if (!activeInstance) {
     res.status(409).json({
