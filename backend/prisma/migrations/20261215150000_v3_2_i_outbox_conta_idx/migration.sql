@@ -1,7 +1,14 @@
 -- V3.2-i: índice da fila por conta de canal, sem travar a escrita do app (whatsapp_outbox já tem linhas).
 -- Um comando só e sem SET lock_timeout: com dois comandos o Postgres abre transação e o CONCURRENTLY falha.
+-- Sem IF NOT EXISTS de propósito: se uma tentativa anterior caiu no meio, sobra um índice INVALID com este nome;
+-- com IF NOT EXISTS o Postgres pularia ("already exists, skipping") e a migração ficaria marcada como aplicada
+-- com o índice inválido. Sem ele, a reexecução falha alto até o índice inválido ser apagado.
 -- Depois do deploy, conferir que ficou válido:
 --   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"whatsapp_outbox_channel_account_id_idx"'::regclass;
--- Se indisvalid for falso, apagar e rodar de novo. Volta:
+-- Recuperação (falhou no meio ou indisvalid = false):
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_channel_account_id_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261215150000_v3_2_i_outbox_conta_idx
+--   3. rodar as migrações de novo (scripts/migrate.sh ou prisma migrate deploy) e conferir indisvalid = true.
+-- Volta:
 --   DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_channel_account_id_idx";
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "whatsapp_outbox_channel_account_id_idx" ON "whatsapp_outbox"("channel_account_id");
+CREATE INDEX CONCURRENTLY "whatsapp_outbox_channel_account_id_idx" ON "whatsapp_outbox"("channel_account_id");

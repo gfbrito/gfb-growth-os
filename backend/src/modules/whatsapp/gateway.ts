@@ -16,18 +16,11 @@
  */
 import { env } from "../../config/env.js";
 import { prisma } from "../../services/db.js";
+import { GATEWAY_KEY, resolveGatewayConfigCom, type EnvGateway, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
 
-export const GATEWAY_KEY = "whatsapp.gateway";
+// Parte pura (sem env.ts nem banco) mora em gatewayConfig.ts; daqui segue exportada como antes.
+export { GATEWAY_KEY, gatewayConfigReady, parseGatewayConfig, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
 export const GATEWAY_TIMEOUT_MS = 30_000;
-
-export type GatewayProvider = "evogo" | "evolution";
-export interface GatewayConfig {
-  provider: GatewayProvider;
-  url: string;
-  token: string;
-  /** EvoGo: chip (whatsapp_instances.instance_key) que o token representa. Opcional. */
-  instanceKey?: string;
-}
 
 /** Estado do chip informado pelo gateway (sem QUARANTINED: esse é decisão do Growth OS). */
 export type ChipState = "CONNECTED" | "DISCONNECTED" | "QR_READY";
@@ -91,19 +84,6 @@ export class ProviderSendError extends Error {
   }
 }
 
-const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
-
-export function parseGatewayConfig(v: unknown): GatewayConfig {
-  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  const instanceKey = str(o.instanceKey, 64);
-  return {
-    provider: o.provider === "evolution" ? "evolution" : "evogo",
-    url: str(o.url).replace(/\/+$/, ""),
-    token: str(o.token),
-    ...(instanceKey ? { instanceKey } : {}),
-  };
-}
-
 /**
  * EvoGo GET /instance/status (formato confirmado no ambiente):
  *   {"data":{"Connected":true,"LoggedIn":true,"Name":"..."},"message":"success"}
@@ -137,20 +117,12 @@ export function gatewayReportsStatusFor(cfg: GatewayConfig | null | undefined, i
   return cfg.provider === "evolution" || (!!cfg.instanceKey && cfg.instanceKey === instanceKey);
 }
 
-export const gatewayConfigReady = (c: GatewayConfig | null | undefined): c is GatewayConfig =>
-  !!(c && c.url && c.token && /^https?:\/\/\S+$/i.test(c.url));
-
 /** Configuração efetiva: a da organização; sem ela, a Evolution do ambiente; senão null. */
 export function resolveGatewayConfig(
   stored: unknown,
-  envCfg: { url?: string; key?: string } = { url: env.EVOLUTION_API_URL, key: env.EVOLUTION_API_KEY },
+  envCfg: EnvGateway = { url: env.EVOLUTION_API_URL, key: env.EVOLUTION_API_KEY },
 ): GatewayConfig | null {
-  if (stored && typeof stored === "object" && Object.keys(stored).length) {
-    const c = parseGatewayConfig(stored);
-    return gatewayConfigReady(c) ? c : null;
-  }
-  const c: GatewayConfig = { provider: "evolution", url: str(envCfg.url).replace(/\/+$/, ""), token: str(envCfg.key) };
-  return gatewayConfigReady(c) ? c : null;
+  return resolveGatewayConfigCom(stored, envCfg);
 }
 
 /** Gateway pedido sem organização: não há configuração a procurar. */

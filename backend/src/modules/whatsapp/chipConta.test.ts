@@ -1,15 +1,13 @@
 /**
- * V3.2-b: provedor do chip pela configuração do gateway. Sem banco, sem rede.
+ * V3.2-b/V3.2-c: provedor do chip pela configuração do gateway. Sem banco, sem rede.
+ * chipConta não importa env.ts nem services/db.ts: carrega sem JWT_*, COOKIE_SECRET nem DATABASE_URL.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
-process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
-process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
-process.env.COOKIE_SECRET ||= "x".repeat(16);
+for (const k of ["DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "COOKIE_SECRET", "EVOLUTION_API_URL", "EVOLUTION_API_KEY"]) delete process.env[k];
 
-const { provedorDoChip } = await import("./chipConta.js");
+const { provedorDoChip, codigoPg, envGatewayDoProcesso } = await import("./chipConta.js");
 
 const semAmbiente = {};
 const ambiente = { url: "https://evolution.exemplo.com", key: "chave" };
@@ -41,4 +39,26 @@ test("cloud_api nunca vira provedor do chip", () => {
 
 test("configuração incompleta: desconhecido", () => {
   assert.equal(provedorDoChip({ provider: "evogo", instanceKey: "chipA" }, "chipA", ambiente), null);
+});
+
+test("sem envCfg usa EVOLUTION_API_URL/KEY de process.env (sem dotenv)", () => {
+  assert.deepEqual(envGatewayDoProcesso(), { url: undefined, key: undefined });
+  assert.equal(provedorDoChip({}, "chipA"), null);
+  process.env.EVOLUTION_API_URL = "https://evo.exemplo.com";
+  process.env.EVOLUTION_API_KEY = "k";
+  try {
+    assert.equal(provedorDoChip({}, "chipA"), "evolution");
+  } finally {
+    delete process.env.EVOLUTION_API_URL;
+    delete process.env.EVOLUTION_API_KEY;
+  }
+});
+
+test("codigoPg lê o SQLSTATE do erro do Prisma no SQL cru", () => {
+  assert.equal(codigoPg({ code: "P2010", meta: { code: "23505", message: "dup" } }), "23505");
+  assert.equal(codigoPg({ code: "55P03" }), "55P03");
+  assert.equal(codigoPg({ code: "P2010", message: "Raw query failed. Code: `23505`. Message: `dup`" }), "23505");
+  assert.equal(codigoPg({ code: "P2002" }), null);
+  assert.equal(codigoPg(new Error("x")), null);
+  assert.equal(codigoPg(null), null);
 });
