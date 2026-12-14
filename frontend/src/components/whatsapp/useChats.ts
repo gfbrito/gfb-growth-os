@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import type { ChatFilter, ChatMessage, Conversation, ReturnToInfo, WhatsAppChatTarget } from './types';
 import { findConversationByPhone } from './helpers';
@@ -17,6 +17,8 @@ export function useChats(clientId: string) {
   const [chatFilter, setChatFilter] = useState<ChatFilter>('ALL');
   const [returnToInfo, setReturnToInfo] = useState<ReturnToInfo | null>(null);
   const [isLinkingOpen, setIsLinkingOpen] = useState(false);
+  // Id do envio em andamento: o segundo clique no mesmo texto reusa o id e o servidor não duplica
+  const pendingSend = useRef<{ key: string; id: string } | null>(null);
 
   const reloadChats = () => {
     fetch(`/api/whatsapp/chats?clientId=${encodeURIComponent(clientId)}`)
@@ -33,21 +35,26 @@ export function useChats(clientId: string) {
     if (!messageInput.trim() || !activeConversation) return;
 
     const text = messageInput;
+    const key = `${activeConversation.id}\n${text}`;
+    if (pendingSend.current?.key !== key) pendingSend.current = { key, id: crypto.randomUUID() };
+    const clientRequestId = pendingSend.current.id;
     setChatError(null);
     // O status vem do servidor: "na fila" até o gateway confirmar; sem gateway, "não enviada" com o motivo
     fetch('/api/whatsapp/chats/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: activeConversation.id, text }),
+      body: JSON.stringify({ conversationId: activeConversation.id, text, clientRequestId }),
     })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Falha ao registrar a mensagem');
-        setChatMessages((prev) => [...prev, data.message]);
+        // clique duplo: o servidor devolve a mesma mensagem duas vezes; não repetir o balão
+        setChatMessages((prev) => (prev.some((m) => m.id === data.message?.id) ? prev : [...prev, data.message]));
         setConversations((prev) =>
           prev.map((c) => (c.id === activeConversation.id ? { ...c, lastMessage: text, lastMessageTime: data.message?.time } : c))
         );
         setMessageInput('');
+        if (pendingSend.current?.id === clientRequestId) pendingSend.current = null;
       })
       .catch((err) => setChatError(err.message));
   };

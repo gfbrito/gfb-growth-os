@@ -409,6 +409,12 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
     res.status(400).json({ error: "Escreva a mensagem (até 4096 caracteres)" });
     return;
   }
+  const rawRequestId = req.body.clientRequestId;
+  if (rawRequestId != null && (typeof rawRequestId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(rawRequestId))) {
+    res.status(400).json({ error: "Pedido inválido: clientRequestId" });
+    return;
+  }
+  const clientRequestId: string | null = rawRequestId ?? null;
   const phone = (conv.phone || conv.contactPhone || "").replace(/\D/g, "");
   if (phone.length < 10) {
     res.status(400).json({ error: "Conversa sem telefone válido" });
@@ -419,45 +425,66 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
   const gateway = client ? await loadGatewayConfig(client.organizationId).catch(() => null) : null;
   const msgId = genId("cmsg");
   const outboxId = genId("wob");
+  // Com clientRequestId, a repetição bate na chave única da fila (tipo, origem, destino)
+  const sourceId = clientRequestId ? `${conv.clientId}:${req.user?.id ?? "anon"}:${clientRequestId}` : msgId;
 
-  const created = await prisma.$transaction(async (tx) => {
-    if (gateway) {
-      await tx.whatsAppOutbox.create({
+  const target = conv;
+  let created;
+  try {
+    created = await createChatMessage();
+  } catch (err) {
+    // P2002 tem que ser tratado fora da transação: dentro dela a transação já abortou
+    if (!(clientRequestId && gateway && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+    const row = await prisma.whatsAppOutbox.findUnique({
+      where: { sourceType_sourceId_recipient: { sourceType: "CHAT", sourceId, recipient: phone } },
+      select: { id: true },
+    });
+    const existing = row ? await prisma.chatMessage.findFirst({ where: { outboxId: row.id } }) : null;
+    if (!existing) throw err;
+    res.status(200).json({ success: true, message: chatMessageView(existing) });
+    return;
+  }
+
+  res.status(gateway ? 202 : 200).json({ success: Boolean(gateway), message: chatMessageView(created) });
+
+  function createChatMessage() {
+    return prisma.$transaction(async (tx) => {
+      if (gateway) {
+        await tx.whatsAppOutbox.create({
+          data: {
+            id: outboxId,
+            clientId: target.clientId,
+            instanceKey: target.chipKey || null,
+            sourceType: "CHAT",
+            sourceId,
+            recipient: phone,
+            recipientKind: "CONTACT",
+            recipientName: target.contactName,
+            text,
+            expiresAt: new Date(Date.now() + MAX_HOLD_MS),
+            createdByUserId: req.user?.id ?? null,
+          },
+        });
+      }
+      const m = await tx.chatMessage.create({
         data: {
-          id: outboxId,
-          clientId: conv.clientId,
-          instanceKey: conv.chipKey || null,
-          sourceType: "CHAT",
-          sourceId: msgId,
-          recipient: phone,
-          recipientKind: "CONTACT",
-          recipientName: conv.contactName,
+          id: msgId,
+          conversationId: target.id,
+          sender: "AGENT",
           text,
-          expiresAt: new Date(Date.now() + MAX_HOLD_MS),
+          status: gateway ? "QUEUED" : "NOT_SENT",
+          statusReason: gateway ? (sendsGloballyDisabled() ? "envios de WhatsApp desligados no momento" : null) : NOT_CONFIGURED,
+          outboxId: gateway ? outboxId : null,
           createdByUserId: req.user?.id ?? null,
         },
       });
-    }
-    const m = await tx.chatMessage.create({
-      data: {
-        id: msgId,
-        conversationId: conv.id,
-        sender: "AGENT",
-        text,
-        status: gateway ? "QUEUED" : "NOT_SENT",
-        statusReason: gateway ? (sendsGloballyDisabled() ? "envios de WhatsApp desligados no momento" : null) : NOT_CONFIGURED,
-        outboxId: gateway ? outboxId : null,
-        createdByUserId: req.user?.id ?? null,
-      },
+      await tx.chatConversation.update({
+        where: { id: target.id },
+        data: { lastMessage: text.slice(0, 200), lastMessageTime: chatMessageView(m).time },
+      });
+      return m;
     });
-    await tx.chatConversation.update({
-      where: { id: conv.id },
-      data: { lastMessage: text.slice(0, 200), lastMessageTime: chatMessageView(m).time },
-    });
-    return m;
-  });
-
-  res.status(gateway ? 202 : 200).json({ success: Boolean(gateway), message: chatMessageView(created) });
+  }
 }
 
 /**
