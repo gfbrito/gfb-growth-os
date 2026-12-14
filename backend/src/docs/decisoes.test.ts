@@ -64,6 +64,18 @@ test("D88 e D89 provisórias, D41b substituída", () => {
   assert.equal(estado("D41b"), "substituída");
 });
 
+test("respostas de 13/12", () => {
+  const estado = (id: string) => decisoes.find((c) => c[0] === id)?.[3];
+  for (const id of ["D19", "D44", "D62", "D63", "D64", "D65", "D66", "D75", "D85", "Q1"]) {
+    assert.equal(estado(id), "respondida", id);
+  }
+  assert.equal(estado("Q2"), "provisória");
+  for (const id of ["D71", "D72", "D73"]) assert.equal(estado(id), "aberta", id);
+  for (const id of ["D19", "D44", "D62", "D63", "D64", "D65", "D66", "D75", "D85", "Q1"]) {
+    assert.match(decisoes.find((c) => c[0] === id)![2], /13\/12|APROVACOES/, `${id} sem prova`);
+  }
+});
+
 test("Q1 e Q2 existem e há pelo menos 100 decisões", () => {
   const ids = decisoes.map((c) => c[0]);
   assert.ok(ids.includes("Q1") && ids.includes("Q2"));

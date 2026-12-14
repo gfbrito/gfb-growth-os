@@ -1,8 +1,8 @@
 # DESIGN.md v0
 
-Rascunho. Aprovação na 1.20/b (D62 a D66).
+Aprovado em 13/12/2026 pelo coordenador (D62 a D66 delegadas pelo dono).
 
-As seções de Tema a Faixa de aviso são o v0 da 0.31: só o que já existe em `src/index.css` e `src/components/ui/`, sem cor nem fonte nova. As seções a partir de Mapa do menu são propostas da 1.20/a e não valem até a aprovação. Nada aqui muda tela.
+As seções de Tema a Faixa de aviso são o v0 da 0.31: só o que já existe em `src/index.css` e `src/components/ui/`, sem cor nem fonte nova. As seções a partir de Mapa do menu vieram da 1.20/a e valem desde a aprovação. Nada aqui muda tela: cada mudança de tela é tarefa própria.
 
 ## Tema
 
@@ -25,7 +25,7 @@ Escuro. Não há tema claro.
 
 1. Quatro estados em toda tela com dados: carregando, vazio, erro e com dados. Cada um tem texto próprio.
 2. Alvo de toque de 44 px no mínimo, no celular (360 px) também.
-3. Fonte mínima de 12 px. `--fs-xs` (11 px) fica abaixo disso: não usar em tela nova; a correção entra na 1.20.
+3. Fonte mínima de 12 px. `--fs-xs` (11 px) fica abaixo disso: não usar em tela nova; a correção entra na 0.30.
 4. Sem emoji em texto de tela.
 5. Sem travessão em texto de tela.
 6. Texto em português simples, frase curta, sem jargão.
@@ -46,7 +46,7 @@ A definir na 0.12.
 
 ## Mapa do menu
 
-Proposta da 9.4 do plano, para a D62. Regras:
+Mapa da 9.4 do plano, aprovado na D62. Regras:
 
 - O item só aparece quando a tela existe. Antes disso não aparece, nem como "em breve". Isso já vale no código: `abasVisiveis` em `src/routes.ts` tira a aba com `tela: null`.
 - Uma só caixa de entrada: Conversas. Hoje há duas entradas para o mesmo chat.
@@ -70,7 +70,7 @@ O que existe hoje vem de `src/components/ClientSidebar.tsx`: itens em 166-222, s
 | Mídia | "MÍDIA" (`media`) | nenhum |
 | Configurações | subitens "Notificações", "Assinaturas", "Gatilhos de Conversão" e "Configurações" do CRM | Notificações, Assinaturas, Gatilhos |
 
-Sem lugar na 9.4: o subitem "Recuperação" do CRM e o "LeadRadar B2B" (o backend dele saiu na 3L-b-2). Ficam como pergunta da D62.
+Sem lugar na 9.4: o subitem "Recuperação" do CRM e o "LeadRadar B2B" (o backend dele saiu na 3L-b-2). Decisão na D62: "Recuperação" fica onde está até haver tela nova; o LeadRadar já saiu.
 
 "Disparos por lead" segue o glossário (execução vira "Disparo"); a 9.4 escreve "execuções por lead".
 
@@ -106,7 +106,7 @@ Regras comuns: textos sem código de erro técnico; botão com verbo; alvo de to
 | Erro | "Não deu para carregar as automações. Tente de novo." e botão "Tentar de novo". Se repetir: "Se continuar, fale com a agência." | Bloco com borda rosa no lugar dos cartões; botão de largura total | Mesmo bloco no lugar da tabela, largura da tabela |
 | Sem permissão | "Você não tem acesso às automações deste cliente. Peça acesso ao dono da conta." | Só o texto, sem cartões nem botão de criar | Só o texto, no centro da área da tabela |
 
-Hoje, sem o módulo `automacoes` liberado, o item some do menu e o link `?aba=automacoes` abre outra aba sem aviso (`abaDaUrl` em `src/routes.ts`). Mostrar o texto acima pede mudança fora deste documento; fica como pergunta.
+Hoje, sem o módulo `automacoes` liberado, o item some do menu e o link `?aba=automacoes` abre outra aba sem aviso (`abaDaUrl` em `src/routes.ts`). Decisão na D62: o link sem acesso mostra "Sem permissão". A mudança de tela é tarefa própria, com OK-DO-TEXTO.
 
 ### Formulário de automação
 
@@ -121,21 +121,24 @@ Quem pode o quê sai da matriz de `docs/GOVERNANCA.md` (IG.0 y). Botão que o pa
 
 ## Direção visual da 9.4
 
-Proposta, ainda sem decisão:
+Aceito, salvo onde está escrito "não adotado":
 
-- Tema escuro. Plus Jakarta Sans no texto; JetBrains Mono só em número e código.
-- Fundo `--bg-canvas` #090D14 e cartão `--bg-card` #0F1524; texto #F8FAFC. A 9.4 propõe #8494AB para o texto apagado; hoje `--text-muted` é #94A3B8.
-- Âmbar só para atenção, rosa só para erro; ciano e roxo só em gráfico.
-- Sem gradiente, sem desfoque, sem grade de fundo. Sombra só em gaveta e janela. Raio `--radius-md` em campo e cartão.
-- Corpo de 14 px, mínimo de 12 px, alvo de toque de 44 px.
-- Voz: frase curta, botão com verbo ("Conectar número"), sem emoji, sem travessão.
+- Aceito: tema escuro. Plus Jakarta Sans no texto; JetBrains Mono só em número e código.
+- Aceito: fundo `--bg-canvas` #090D14 e cartão `--bg-card` #0F1524; texto #F8FAFC.
+- Não adotado: #8494AB no texto apagado. `--text-muted` continua #94A3B8, que tem mais contraste.
+- Aceito: âmbar só para atenção, rosa só para erro; ciano e roxo só em gráfico.
+- Aceito: sem gradiente, sem desfoque, sem grade de fundo (D65). Sombra só em gaveta e janela. Raio `--radius-md` em campo e cartão.
+- Aceito: corpo de 14 px, mínimo de 12 px, alvo de toque de 44 px.
+- Aceito: voz de frase curta, botão com verbo ("Conectar número"), sem emoji, sem travessão.
+- Não adotado: #02120A no texto do botão principal. Fica #02180C (D66).
 
-## Perguntas abertas
+## Decisões
 
-O documento mostra o valor de hoje e a pergunta. A decisão é do dono, na 1.20/b.
+Aprovadas em 13/12/2026 pelo coordenador, por delegação do dono ("o que for melhor"). Prova: `coord/APROVACOES.md`, 13/12 noite. Mantém o tema escuro atual e corrige inconsistências.
 
-- D62, mapa do menu. Hoje: 8 itens em caixa alta e duas entradas de chat. Aprova o mapa acima? Onde ficam "Recuperação" e "LeadRadar B2B"? O link sem acesso mostra o texto de "Sem permissão"?
-- D63, tema. Hoje: só o escuro; `src/index.css` não tem tema claro. Fica só o escuro, ou quer o claro no celular da equipe?
-- D64, ícones. Hoje: biblioteca lucide (`lucide-react`, 119 arquivos) e um ícone do Instagram desenhado à mão em `ClientSidebar.tsx:33-41`. Mantém a lucide no menu, ou quer um conjunto próprio?
-- D65, grade de pontos. Hoje: grade de pontos de 32 px e gradiente no fundo da página (`src/index.css:118-124`). Aprova tirar? A troca é da 0.30.
-- D66, cor de ação. Hoje: verde #10B981 (`--accent-green`), com texto #02180C no botão principal (`src/index.css:193`); a 9.4 propõe #02120A. O verde continua, ou há outra cor da marca da agência?
+- D62, mapa do menu: aprovado como está neste documento. O item só aparece quando a tela existe. "Recuperação" fica onde está até haver tela nova. O LeadRadar já saiu (3L-b). Link sem acesso mostra "Sem permissão". Rótulo novo na tela só com OK-DO-TEXTO.
+- D63, tema: só o escuro. Um tema só evita o dobro de teste e de manutenção.
+- D64, ícones: lucide mantida, nos tamanhos 14, 16 e 20 (`--icon-sm`, `--icon-md`, `--icon-lg`). O ícone do Instagram desenhado à mão fica, porque a lucide não tem a marca.
+- D65, fundo: tirar a grade de pontos e o gradiente. Fundo liso `--bg-canvas`. A troca no CSS é da 0.30.
+- D66, cor de ação: o verde #10B981 continua. O texto do botão principal continua #02180C. Nenhuma cor nova.
+- Regra nova: toda tela nova ou mudada passa por antislop-ui (`/root/estudos/anti-slop/skills/antislop-ui`) e cita este `DESIGN.md`.

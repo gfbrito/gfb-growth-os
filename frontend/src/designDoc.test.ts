@@ -25,9 +25,10 @@ function tabela(trecho) {
 
 const sem = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-test('o topo diz que é rascunho', () => {
+test('o topo diz que está aprovado', () => {
   const topo = DOC.split('\n').slice(0, 5).join('\n');
-  assert.match(topo, /Rascunho\. Aprovação na 1\.20\/b \(D62 a D66\)/);
+  assert.match(topo, /Aprovado em 13\/12\/2026 pelo coordenador \(D62 a D66 delegadas pelo dono\)/);
+  assert.doesNotMatch(topo, /Rascunho/);
 });
 
 test('mapa do menu: lista da 9.4, uma caixa de entrada, aba própria e regra da tela', () => {
@@ -74,13 +75,26 @@ test('quatro estados nas duas telas, com 360 px e 1280 px', () => {
   }
 });
 
-test('perguntas abertas D63 a D66 com o valor de hoje', () => {
-  const s = secao('Perguntas abertas');
-  for (const d of ['D63', 'D64', 'D65', 'D66']) {
+test('decisões D62 a D66 com o valor escolhido', () => {
+  const s = secao('Decisões');
+  assert.ok(!DOC.includes('## Perguntas abertas'), 'a seção Perguntas abertas deveria ter sumido');
+  for (const d of ['D62', 'D63', 'D64', 'D65', 'D66']) {
     const linha = s.split('\n').find((l) => l.includes(d));
     assert.ok(linha, `falta ${d}`);
-    assert.match(linha, /Hoje:/, `${d} sem o valor de hoje`);
+    assert.ok(linha.replace(/^.*?D6\d[^:]*:/, '').trim().length > 20, `${d} sem valor`);
+    assert.doesNotMatch(linha, /Hoje:/, `${d} ainda é pergunta`);
   }
+  assert.match(s, /antislop-ui/, 'falta a regra do antislop-ui');
+});
+
+test('direção visual: aceito e não adotado marcados', () => {
+  const s = secao('Direção visual da 9.4');
+  assert.doesNotMatch(s, /ainda sem decisão/);
+  assert.match(s, /não adotado/i);
+});
+
+test('regra 3 da 9.3 aponta a 0.30', () => {
+  assert.match(secao('Regras da 9.3'), /correção entra na 0\.30/);
 });
 
 test('sem travessão e sem emoji', () => {
