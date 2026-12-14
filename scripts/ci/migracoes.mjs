@@ -4,6 +4,7 @@
 //   node scripts/ci/migracoes.mjs filtrar-diff <saida-do-migrate-diff.sql> <docs/SQL_MANUAL.md>
 // Código 1 = reprova.
 import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { git } from './pr.mjs';
 
@@ -39,6 +40,79 @@ export function conferirPastas(nomes, { base = null, id = null } = {}) {
       if (id && !n.startsWith(`${data(n)}_${idf(id)}_`)) {
         erros.push(`${n}: falta o id no nome (esperado ${data(n)}_${idf(id)}_<descrição>)`);
       }
+    }
+  }
+  return { erros };
+}
+
+const MARCA = /^[ \t]*--[ \t]*segunda-versao:[ \t]*(\S+)[ \t]*$/gim;
+
+// Tira comentários (`--` e `/* */`, com aninhamento). Texto, "id" e $$...$$ ficam: um DROP dentro de DO $$ ou EXECUTE '...' conta.
+// Com so_blocos, `--` fica (a marca de segunda versão é uma linha `--`).
+function tirarComentarios(sql, so_blocos = false) {
+  let fora = '';
+  for (let i = 0; i < sql.length; ) {
+    const resto = sql.slice(i);
+    const txt = resto.match(/^(?:[eE]?'(?:[^'\\]|\\[\s\S]|'')*'|"(?:[^"]|"")*"|\$([A-Za-z_]*)\$)/);
+    if (txt && txt[1] !== undefined) {
+      // $tag$...$tag$: copia o bloco inteiro, comentários dentro dele também contam como SQL
+      const fim = sql.indexOf(txt[0], i + txt[0].length);
+      const f = fim < 0 ? sql.length : fim + txt[0].length;
+      fora += sql.slice(i, f);
+      i = f;
+    } else if (txt) {
+      fora += txt[0];
+      i += txt[0].length;
+    } else if (resto.startsWith('/*')) {
+      let n = 0;
+      let j = i;
+      do {
+        if (sql.startsWith('/*', j)) { n++; j += 2; } else if (sql.startsWith('*/', j)) { n--; j += 2; } else j++;
+      } while (n > 0 && j < sql.length);
+      fora += ' ';
+      i = j;
+    } else if (!so_blocos && resto.startsWith('--')) {
+      const nl = sql.indexOf('\n', i);
+      i = nl < 0 ? sql.length : nl;
+    } else fora += sql[i++];
+  }
+  return fora;
+}
+
+// O que apaga ou aperta: DROP, ALTER TABLE ... DROP (menos DEFAULT e NOT NULL) e SET NOT NULL.
+// Cada comando começa depois de ; ou $$ ou BEGIN/THEN/ELSE/LOOP ou aspas simples, para pegar DO $$ e EXECUTE '...'.
+function achados(sql) {
+  const limpo = tirarComentarios(sql);
+  const achou = [];
+  const cmds = limpo.split(/;|\$[A-Za-z_]*\$|'|\b(?:BEGIN|THEN|ELSE|LOOP)\b/i);
+  for (const cmd of cmds.map((c) => c.trim().replace(/\s+/g, ' '))) {
+    if (/^DROP\b/i.test(cmd)) achou.push(cmd.split(' ').slice(0, 2).join(' ').toUpperCase());
+    else if (/^ALTER TABLE\b/i.test(cmd)) {
+      for (const m of cmd.matchAll(/\bDROP\s+(?!DEFAULT\b|NOT\s+NULL\b)(\w+|")/gi)) {
+        achou.push(`DROP ${m[1] === '"' ? '(coluna)' : m[1].toUpperCase()}`);
+      }
+    }
+  }
+  if (/\bSET\s+NOT\s+NULL\b/i.test(limpo)) achou.push('SET NOT NULL');
+  return [...new Set(achou)];
+}
+
+// Pasta nova que apaga ou aperta precisa de "-- segunda-versao: <pasta já na base>". Pasta da base nunca é lida.
+export function conferirLimpeza(novas, ler, base) {
+  const erros = [];
+  const naBase = new Set(base);
+  for (const pasta of novas.filter((n) => n !== LOCK && !naBase.has(n))) {
+    const sql = ler(pasta);
+    if (sql == null) continue;
+    const alvos = [...tirarComentarios(sql, true).matchAll(MARCA)].map((m) => m[1]);
+    const valida = alvos.some((a) => a !== pasta && naBase.has(a));
+    for (const a of alvos) {
+      if (a === pasta) erros.push(`${pasta}: a marca de segunda versão cita a própria pasta`);
+      else if (!naBase.has(a)) erros.push(`${pasta}: a primeira versão ainda não está no main (marca cita ${a})`);
+    }
+    const achou = achados(sql);
+    if (achou.length && !valida) {
+      erros.push(`${pasta}: ${achou.join(', ')} sem marca de segunda versão. Acrescentar e depois limpar: ver docs/MIGRACOES.md`);
     }
   }
   return { erros };
@@ -103,7 +177,18 @@ function principal(args) {
     return 2;
   }
   const base = ref ? pastasNaBase(ref, 'backend/prisma/migrations') : null;
-  const { erros } = conferirPastas(lerPastas(dir), { base, id });
+  const pastas = lerPastas(dir);
+  const { erros } = conferirPastas(pastas, { base, id });
+  if (base) {
+    const ler = (n) => {
+      try {
+        return readFileSync(join(dir, n, 'migration.sql'), 'utf8');
+      } catch {
+        return null;
+      }
+    };
+    erros.push(...conferirLimpeza(pastas, ler, base).erros);
+  }
   for (const e of erros) console.log(`REPROVA: ${e}`);
   if (erros.length) return 1;
   console.log('MIGRACOES OK');

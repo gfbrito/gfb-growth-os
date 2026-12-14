@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conferirPastas, filtrarDiff, idf, lerManual, lerPastas, pastasNaBase } from './migracoes.mjs';
+import * as mig from './migracoes.mjs';
+
+const { conferirPastas, filtrarDiff, idf, lerManual, lerPastas, pastasNaBase } = mig;
 
 const SCRIPT = fileURLToPath(new URL('./migracoes.mjs', import.meta.url));
 const RAIZ = path.join(path.dirname(SCRIPT), '..', '..');
@@ -118,4 +120,95 @@ test('CLI filtrar-diff: sobra sai com código 1', () => {
   const ruim = spawnSync(process.execPath, [SCRIPT, 'filtrar-diff', sujo, MANUAL], { encoding: 'utf8' });
   assert.equal(ruim.status, 1);
   assert.match(ruim.stdout, /ALTER TABLE "x" DROP COLUMN "y";/);
+});
+
+// conferirLimpeza: lida via namespace para o teste falhar com mensagem clara se a função não existir.
+const NOVA = '20261201000000_x_limpar';
+const MARCA_OK = '-- segunda-versao: 20261122180000_web_push\n';
+const limpeza = (sql, base = BASE, pasta = NOVA) => mig.conferirLimpeza([pasta], () => sql, base);
+
+test('limpeza: DROP, DROP sem COLUMN e SET NOT NULL sem marca reprovam', () => {
+  for (const sql of [
+    'ALTER TABLE "t" DROP COLUMN "c";',
+    'ALTER TABLE "t" DROP "c";',
+    'alter table "t" add column "a" int, drop column "c";',
+    'DROP TABLE "t";',
+    'drop index "i";',
+    'ALTER TABLE "t" DROP CONSTRAINT "fk";',
+    'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;',
+    'alter table "t" alter column "c" set   not\nnull;',
+    'DO $$ BEGIN ALTER TABLE "t" DROP COLUMN "c"; END $$;',
+    'DO $$ BEGIN ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL; END $$;',
+    "EXECUTE 'ALTER TABLE t ALTER COLUMN c SET NOT NULL';",
+    "DO $f$ BEGIN EXECUTE format('ALTER TABLE %I DROP COLUMN %I', 't', 'c'); END $f$;",
+    "DO $$ BEGIN IF true THEN DROP TABLE \"t\"; END IF; END $$;",
+  ]) {
+    const r = limpeza(sql);
+    assert.equal(r.erros.length, 1, sql);
+    assert.match(texto(r), /^20261201000000_x_limpar: .* sem marca de segunda versão\. Acrescentar e depois limpar: ver docs\/MIGRACOES\.md$/, sql);
+  }
+});
+
+test('limpeza: marca para pasta da base libera; fora da base ou a própria pasta reprova', () => {
+  assert.deepEqual(limpeza(MARCA_OK + 'ALTER TABLE "t" DROP COLUMN "c";').erros, []);
+  assert.deepEqual(limpeza(MARCA_OK + 'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;').erros, []);
+  const fora = limpeza('-- segunda-versao: 20261130000000_ainda_nao\nDROP TABLE "t";');
+  assert.match(texto(fora), /a primeira versão ainda não está no main/);
+  const propria = limpeza(`-- segunda-versao: ${NOVA}\nDROP TABLE "t";`, [...BASE]);
+  assert.match(texto(propria), /própria pasta/);
+});
+
+test('limpeza: DROP DEFAULT, DROP NOT NULL e palavras só em comentário passam', () => {
+  for (const sql of [
+    'ALTER TABLE "t" ALTER COLUMN "c" DROP DEFAULT;',
+    'ALTER TABLE "t" ALTER COLUMN "c" DROP NOT NULL;',
+    '/* Warnings:\n  - You are about to drop the column `c` on the `t` table.\n  DROP TABLE x; SET NOT NULL */\nALTER TABLE "t" ADD COLUMN "d" INT;',
+    '-- DROP TABLE "t";\n-- ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;\nCREATE TABLE "n" ("id" INT);',
+    'ALTER TABLE "t" ADD COLUMN "drop" INT;',
+    '/* a /* aninhado */ DROP TABLE x; */ CREATE TABLE "n" ("id" INT);',
+    'DO $$ BEGIN -- DROP TABLE x;\n ALTER TABLE "t" ADD COLUMN "d" INT; END $$;',
+  ]) assert.deepEqual(limpeza(sql).erros, [], sql);
+});
+
+test('limpeza: marca dentro de /* */ não vale', () => {
+  const r = limpeza('/*\n-- segunda-versao: 20261122180000_web_push\n*/\nDROP TABLE "t";');
+  assert.match(texto(r), /sem marca de segunda versão/);
+});
+
+test('limpeza: pasta da base nunca é lida; sem arquivo é ignorada', () => {
+  const lidas = [];
+  const r = mig.conferirLimpeza(['20261122180000_web_push', NOVA], (p) => (lidas.push(p), null), BASE);
+  assert.deepEqual(r.erros, []);
+  assert.deepEqual(lidas, [NOVA]);
+  assert.deepEqual(mig.conferirLimpeza(['20261111175626_init'], () => 'DROP TABLE "t";', BASE).erros, []);
+});
+
+// Repositório git com uma pasta na base (commit) e uma pasta nova que apaga coluna.
+function repo(sqlNovo) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'limpeza-'));
+  const mdir = path.join(dir, 'backend/prisma/migrations');
+  fs.mkdirSync(path.join(mdir, '20261122180000_web_push'), { recursive: true });
+  fs.writeFileSync(path.join(mdir, '20261122180000_web_push/migration.sql'), 'DROP TABLE "velha";\n');
+  fs.writeFileSync(path.join(mdir, 'migration_lock.toml'), 'provider = "postgresql"\n');
+  const g = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+  g('init', '-q');
+  g('add', '.');
+  g('commit', '-q', '-m', 'base');
+  fs.mkdirSync(path.join(mdir, NOVA));
+  fs.writeFileSync(path.join(mdir, NOVA, 'migration.sql'), sqlNovo);
+  return dir;
+}
+const cli = (cwd, ...extra) =>
+  spawnSync(process.execPath, [SCRIPT, 'backend/prisma/migrations', ...extra], { cwd, encoding: 'utf8' });
+
+test('CLI: DROP COLUMN sem marca sai com código 1; com marca, 0; sem --base não confere', () => {
+  const sem = repo('ALTER TABLE "t" DROP COLUMN "c";\n');
+  const ruim = cli(sem, '--base', 'HEAD');
+  assert.equal(ruim.status, 1, ruim.stdout + ruim.stderr);
+  assert.match(ruim.stdout, /REPROVA: 20261201000000_x_limpar: DROP COLUMN sem marca de segunda versão\. Acrescentar e depois limpar: ver docs\/MIGRACOES\.md/);
+  assert.equal(cli(sem).status, 0);
+  const com = repo(MARCA_OK + 'ALTER TABLE "t" DROP COLUMN "c";\n');
+  const ok = cli(com, '--base', 'HEAD');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /MIGRACOES OK/);
 });

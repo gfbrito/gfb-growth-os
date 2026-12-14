@@ -24,7 +24,7 @@ npx prisma migrate diff \
 - `migration_lock.toml` não muda.
 - Revisar o SQL gerado: se aparecer DROP de algo listado no `SQL_MANUAL.md`, apagar essa linha.
 
-O CI confere nome e data (`scripts/ci/migracoes.mjs`, job `migracoes`) e, no job `backend-db`, compara as migrações com o `schema.prisma` descontando o `SQL_MANUAL.md`.
+O CI confere nome e data (`scripts/ci/migracoes.mjs`, job `migracoes`), reprova `DROP` e `SET NOT NULL` sem a marca de segunda versão (seção "Acrescentar e depois limpar") e, no job `backend-db`, compara as migrações com o `schema.prisma` descontando o `SQL_MANUAL.md`.
 
 ## Índice e trava
 
@@ -73,6 +73,16 @@ Preencher ou corrigir linhas que já existem é `scripts/backfill-<id>.mjs`, nun
 - Toda migração funciona com o código do tag de produção anterior: acrescentar coluna, tabela ou índice; nada de renomear ou apagar no mesmo passo.
 - Constraint nova (CHECK, NOT NULL, único, FK) só é validada depois de o código que grava a coluna estar no ar há pelo menos 7 dias. Até lá entra `NOT VALID` quando o Postgres aceita.
 - Tabela nova com `client_id` tem `REFERENCES clients(id) ON DELETE RESTRICT`.
+
+## Acrescentar e depois limpar
+
+Apagar ou apertar algo é sempre em dois PRs:
+
+1. Primeiro PR: só acrescenta (coluna, tabela, índice, `NOT VALID`). Entra no `main` e fica no ar pelo menos 7 dias (seção N-1).
+2. Segundo PR: apaga ou aperta. A migração leva, no `migration.sql`, uma linha com a pasta da primeira parte:
+   `-- segunda-versao: 20261122180000_web_push`
+
+O CI (`--base`, só em PR) reprova pasta nova com `DROP` (tabela, coluna, índice, constraint e o resto) ou `SET NOT NULL` sem essa linha. A pasta citada tem que estar no `main` e ser outra pasta; se ainda não estiver, reprova. Sem marca passam `DROP DEFAULT`, `DROP NOT NULL` e as palavras dentro de comentário. Blocos `DO $$` e `EXECUTE '...'` são lidos como SQL: um `DROP` ou `SET NOT NULL` ali também pede a marca (texto entre aspas com essas palavras dá falso positivo; aí a marca resolve). A marca só vale fora de `/* */`. O Prisma troca uma FK com `DROP CONSTRAINT` mais `ADD CONSTRAINT`: isso também pede a marca. Pasta que já está no `main` não é lida. A regra vale a partir do PR seguinte à junção, porque o CI usa o script da base.
 
 ## Objeto só de SQL
 
