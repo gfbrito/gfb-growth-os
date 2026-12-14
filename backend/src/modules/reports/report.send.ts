@@ -18,6 +18,7 @@
  */
 import { prisma } from "../../services/prisma.js";
 import { logger } from "../../utils/logger.js";
+import { stopClaiming } from "../../utils/shutdown.js";
 import { HeldError, getMailer, loadOrgChannels, mailFrom, sendEvoGoText, smtpReady, waPace, whatsappReady } from "../notifications/leadNotify.js";
 import { addMonitorTask } from "../ops/monitor.js";
 import { alertOps } from "../ops/alertOps.js";
@@ -249,6 +250,11 @@ export async function runMonthlyReports(now: Date = new Date(), deps: SendDeps =
       const cfg = configFromRow(r);
       const alvo = scheduledMonthDue(now, cfg.envio);
       if (!alvo) continue;
+      // Desligando: o mês não reservado sai no próximo contêiner
+      if (stopClaiming()) {
+        logger.info({ clientId: r.clientId, mes: alvo }, "Desligando: relatório mensal parou de pegar envio novo");
+        break;
+      }
       // Reserva o mês antes de enviar: só uma réplica/tick passa daqui
       const claim = await prisma.clientReportConfig.updateMany({
         where: { clientId: r.clientId, OR: [{ ultimoEnvioMes: null }, { ultimoEnvioMes: { lt: alvo } }] },

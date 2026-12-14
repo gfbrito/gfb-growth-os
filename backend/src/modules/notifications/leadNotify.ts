@@ -31,7 +31,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { prisma, nowIso } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { normalizePhoneDigits as normalizePhone } from "../../utils/phone.js";
-import { isShuttingDown, trackTimer } from "../../utils/shutdown.js";
+import { isShuttingDown, stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
 import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
@@ -788,7 +788,12 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
   };
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
   const hoursOn = (deps.hours ?? leadNotifyHoursEnabled)();
-  for (const l of pending) {
+  for (const [i, l] of pending.entries()) {
+    // Desligando: o lead não reservado segue pendente para o próximo contêiner
+    if (stopClaiming()) {
+      logger.info({ restantes: pending.length - i }, "Desligando: aviso de lead parou de pegar envio novo");
+      break;
+    }
     const now = deps.now();
     const c = clients.get(l.clientId);
     const fk = `${l.clientId}:${l.formId}`;

@@ -17,6 +17,17 @@ export function isShuttingDown(): boolean {
   return shuttingDown;
 }
 
+/** Com SHUTDOWN_WAIT_TICKS=1, depois do sinal os laços não reservam item novo. Sem a chave, sempre false. */
+export function stopClaiming(): boolean {
+  return shuttingDown && process.env.SHUTDOWN_WAIT_TICKS === "1";
+}
+
+/** Só para teste: volta ao estado antes do sinal. */
+export function resetShutdownForTest(): void {
+  shuttingDown = false;
+  timers.clear();
+}
+
 /** Marca o shutdown e cancela todos os timers registrados. Devolve quantos foram cancelados. */
 export function stopTrackedTimers(): number {
   shuttingDown = true;

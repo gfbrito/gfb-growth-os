@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gracefulShutdown, isShuttingDown, stopTrackedTimers, trackTimer, type ShutdownDeps } from "./shutdown.js";
+import { gracefulShutdown, isShuttingDown, resetShutdownForTest, stopClaiming, stopTrackedTimers, trackTimer, type ShutdownDeps } from "./shutdown.js";
 
 test("stopTrackedTimers cancela timeouts e intervals e bloqueia os novos", async () => {
   let fired = 0;
@@ -127,4 +127,25 @@ test("segunda chamada não repete nada", async () => {
   await sleep(20);
   assert.deepEqual(t.calls, ["closeServer", "disconnectDb", "exit(0)"]);
   assert.equal(t.logs.filter((l) => l.msg?.startsWith("Sinal recebido")).length, 1);
+});
+
+test("stopClaiming: falso sem a chave mesmo depois do sinal; verdadeiro com SHUTDOWN_WAIT_TICKS=1", () => {
+  const prev = process.env.SHUTDOWN_WAIT_TICKS;
+  try {
+    resetShutdownForTest();
+    delete process.env.SHUTDOWN_WAIT_TICKS;
+    assert.equal(stopClaiming(), false);
+    stopTrackedTimers();
+    assert.equal(isShuttingDown(), true);
+    assert.equal(stopClaiming(), false);
+    process.env.SHUTDOWN_WAIT_TICKS = "1";
+    assert.equal(stopClaiming(), true);
+    resetShutdownForTest();
+    assert.equal(isShuttingDown(), false);
+    assert.equal(stopClaiming(), false);
+  } finally {
+    if (prev === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prev;
+    resetShutdownForTest();
+  }
 });

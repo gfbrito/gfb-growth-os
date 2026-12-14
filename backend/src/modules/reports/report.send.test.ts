@@ -112,3 +112,44 @@ test("envio do relatório sem freio: igual a hoje", async () => {
   const fail = await sendWith(async () => { throw new Error("EvoGo 500: x"); });
   assert.deepEqual(fail, { enviados: [], erros: ["WhatsApp 5564999998888: EvoGo 500: x"] });
 });
+
+// 0.21-a: 2 configs devidas e o sinal já dado; NODE_ENV trocado só aqui para passar da guarda de teste
+const { resetShutdownForTest, stopTrackedTimers } = await import("../../utils/shutdown.js");
+
+async function monthlyAfterSignal(key: string | undefined) {
+  const db = prisma as unknown as Record<string, Record<string, unknown>>;
+  const envio = { ...DEFAULT_ENVIO, ativo: true, dia: 5, hora: 9, canais: ["email"], emails: ["a@x.com"] };
+  const row = (id: string) => ({ clientId: id, secoesVisiveis: [], layout: null, envio, ultimoEnvioMes: null, client: { name: id, tradeName: null } });
+  let claims = 0;
+  const patch: Array<[string, string, unknown]> = [
+    ["clientReportConfig", "findMany", async () => [row("c1"), row("c2")]],
+    // count 0: ninguém chega ao sendReport
+    ["clientReportConfig", "updateMany", async () => (claims++, { count: 0 })],
+  ];
+  const saved = patch.map(([m, f]) => db[m][f]);
+  const prevEnv = process.env.NODE_ENV;
+  const prevKey = process.env.SHUTDOWN_WAIT_TICKS;
+  for (const [m, f, v] of patch) db[m][f] = v;
+  process.env.NODE_ENV = "development";
+  if (key === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+  else process.env.SHUTDOWN_WAIT_TICKS = key;
+  try {
+    stopTrackedTimers();
+    await S.runMonthlyReports(new Date("2026-11-20T15:00:00Z"), { build: async () => fixtureData() });
+    return claims;
+  } finally {
+    patch.forEach(([m, f], i) => (db[m][f] = saved[i]));
+    process.env.NODE_ENV = prevEnv;
+    if (prevKey === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prevKey;
+    resetShutdownForTest();
+  }
+}
+
+test("0.21-a relatório mensal desligando com SHUTDOWN_WAIT_TICKS=1: nenhuma reserva de mês", async () => {
+  assert.equal(await monthlyAfterSignal("1"), 0);
+});
+
+test("0.21-a relatório mensal desligando sem a chave: reserva as 2, como hoje", async () => {
+  assert.equal(await monthlyAfterSignal(undefined), 2);
+});

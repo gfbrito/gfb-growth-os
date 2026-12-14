@@ -14,7 +14,7 @@ import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma, toJson } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
-import { trackTimer } from "../../utils/shutdown.js";
+import { stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { redactToken } from "../traffic/traffic.graph.js";
 import { friendlyMetaError, isPermanentMetaError, isTooOldForMeta, nextRetryDelayMs, META_BATCH_SIZE, META_MAX_ATTEMPTS, MSG_PRAZO, type MetaCallError } from "../traffic/traffic.leadsMeta.js";
@@ -209,56 +209,74 @@ async function sendChunk(clientId: string, datasetId: string, token: string, tes
   await markFailure(rows, res.error, res.traceId);
 }
 
-async function processClient(clientId: string): Promise<void> {
-  for (let round = 0; round < 10; round++) {
-    const now = new Date();
-    const due = await prisma.capiOutbox.findMany({ where: { clientId, ...dueWhere(now) }, select: { id: true }, orderBy: { createdAt: "asc" }, take: MAX_ROWS_PER_RUN });
-    if (!due.length) return;
-    const lease = new Date(now.getTime() + LEASE_MS + randomInt(0, 1000));
-    await prisma.capiOutbox.updateMany({ where: { id: { in: due.map((d) => d.id) }, ...dueWhere(now) }, data: { nextAt: lease } });
-    const rows: Row[] = await prisma.capiOutbox.findMany({
-      where: { id: { in: due.map((d) => d.id) }, nextAt: lease },
-      select: { id: true, clientId: true, kind: true, source: true, sourceId: true, eventId: true, eventName: true, payload: true, datasetId: true, attempts: true, eventTime: true },
-      orderBy: { createdAt: "asc" },
-    });
-    if (!rows.length) return;
-
-    const old = rows.filter((r) => isTooOldForMeta(r.eventTime));
-    await finalize(old, MSG_PRAZO, "FAILED");
-    const fresh = rows.filter((r) => !old.includes(r));
-
-    // Agrupa por alvo (kind + dataset fixo) e resolve dataset/token uma vez por grupo
-    const groups = new Map<string, Row[]>();
-    for (const r of fresh) {
-      const k = `${r.kind}|${r.datasetId ?? ""}`;
-      groups.set(k, [...(groups.get(k) ?? []), r]);
+/**
+ * Roda até `max` rodadas de aluguel; `round` devolve false quando não há mais o que pegar.
+ * Desligando (stopClaiming): para antes do aluguel seguinte. Devolve quantas rodadas rodaram.
+ */
+export async function runClaimRounds(clientId: string, round: () => Promise<boolean>, max = 10): Promise<number> {
+  for (let i = 0; i < max; i++) {
+    if (stopClaiming()) {
+      logger.info({ clientId, rodada: i }, "Desligando: CAPI parou de pegar envio novo");
+      return i;
     }
-    for (const [k, list] of groups) {
-      const [kind, ds] = k.split("|");
-      const target = await resolveMetaTarget(clientId, kind as MetaTargetKind, ds || null);
-      if (!target.ok) {
-        // Sem pixel/token: não adianta tentar; a origem fica NOT_SENT com o motivo
-        await finalize(list, target.reason, "NOT_SENT");
-        continue;
-      }
-      if (!capiBreaker.canSend(target.datasetId)) {
-        // Disjuntor aberto só para este dataset: devolve à fila sem gastar tentativa
-        await prisma.capiOutbox.updateMany({ where: { id: { in: list.map((r) => r.id) } }, data: { nextAt: new Date(capiBreaker.openUntil(target.datasetId)) } });
-        continue;
-      }
-      for (let i = 0; i < list.length; i += META_BATCH_SIZE) {
-        const chunk = list.slice(i, i + META_BATCH_SIZE);
-        try {
-          await sendChunk(clientId, target.datasetId, target.token, target.testCode, chunk);
-        } catch (err) {
-          const msg = redactToken(String((err as Error)?.message || err));
-          logger.error({ clientId, err: msg }, "CAPI: erro interno no envio");
-          await markFailure(chunk, { status: 0, code: null, subcode: null, message: msg }, null).catch(() => undefined);
-        }
-      }
-    }
-    if (due.length < MAX_ROWS_PER_RUN) return;
+    if (!(await round())) return i + 1;
   }
+  return max;
+}
+
+function processClient(clientId: string): Promise<number> {
+  return runClaimRounds(clientId, () => processRound(clientId));
+}
+
+/** Uma rodada: aluga até MAX_ROWS_PER_RUN linhas e envia. true = pode haver mais. */
+async function processRound(clientId: string): Promise<boolean> {
+  const now = new Date();
+  const due = await prisma.capiOutbox.findMany({ where: { clientId, ...dueWhere(now) }, select: { id: true }, orderBy: { createdAt: "asc" }, take: MAX_ROWS_PER_RUN });
+  if (!due.length) return false;
+  const lease = new Date(now.getTime() + LEASE_MS + randomInt(0, 1000));
+  await prisma.capiOutbox.updateMany({ where: { id: { in: due.map((d) => d.id) }, ...dueWhere(now) }, data: { nextAt: lease } });
+  const rows: Row[] = await prisma.capiOutbox.findMany({
+    where: { id: { in: due.map((d) => d.id) }, nextAt: lease },
+    select: { id: true, clientId: true, kind: true, source: true, sourceId: true, eventId: true, eventName: true, payload: true, datasetId: true, attempts: true, eventTime: true },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!rows.length) return false;
+
+  const old = rows.filter((r) => isTooOldForMeta(r.eventTime));
+  await finalize(old, MSG_PRAZO, "FAILED");
+  const fresh = rows.filter((r) => !old.includes(r));
+
+  // Agrupa por alvo (kind + dataset fixo) e resolve dataset/token uma vez por grupo
+  const groups = new Map<string, Row[]>();
+  for (const r of fresh) {
+    const k = `${r.kind}|${r.datasetId ?? ""}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  for (const [k, list] of groups) {
+    const [kind, ds] = k.split("|");
+    const target = await resolveMetaTarget(clientId, kind as MetaTargetKind, ds || null);
+    if (!target.ok) {
+      // Sem pixel/token: não adianta tentar; a origem fica NOT_SENT com o motivo
+      await finalize(list, target.reason, "NOT_SENT");
+      continue;
+    }
+    if (!capiBreaker.canSend(target.datasetId)) {
+      // Disjuntor aberto só para este dataset: devolve à fila sem gastar tentativa
+      await prisma.capiOutbox.updateMany({ where: { id: { in: list.map((r) => r.id) } }, data: { nextAt: new Date(capiBreaker.openUntil(target.datasetId)) } });
+      continue;
+    }
+    for (let i = 0; i < list.length; i += META_BATCH_SIZE) {
+      const chunk = list.slice(i, i + META_BATCH_SIZE);
+      try {
+        await sendChunk(clientId, target.datasetId, target.token, target.testCode, chunk);
+      } catch (err) {
+        const msg = redactToken(String((err as Error)?.message || err));
+        logger.error({ clientId, err: msg }, "CAPI: erro interno no envio");
+        await markFailure(chunk, { status: 0, code: null, subcode: null, message: msg }, null).catch(() => undefined);
+      }
+    }
+  }
+  return due.length >= MAX_ROWS_PER_RUN;
 }
 
 const running = new Map<string, Promise<void>>();
@@ -289,7 +307,7 @@ function runClient(clientId: string): Promise<void> {
 /** Depois do commit: dispara o envio do cliente sem segurar a resposta. Nunca lança. */
 export function kickCapiSender(clientId: string): void {
   try {
-    if (!clientId || process.env.NODE_ENV === "test" || process.env.CAPI_OUTBOX_DISABLED === "1") return;
+    if (!clientId || process.env.NODE_ENV === "test" || process.env.CAPI_OUTBOX_DISABLED === "1" || stopClaiming()) return;
     void runClient(clientId).catch(() => undefined);
   } catch {
     /* nunca lança */
@@ -303,7 +321,10 @@ export const CAPI_TICK_MAX_RUN_MS = 15 * 60_000;
 
 async function capiCycle(): Promise<void> {
   const clients = await prisma.capiOutbox.findMany({ where: dueWhere(new Date()), select: { clientId: true }, distinct: ["clientId"], take: 200 });
-  for (const c of clients) await runClient(c.clientId);
+  for (const c of clients) {
+    if (stopClaiming()) return;
+    await runClient(c.clientId);
+  }
   await prisma.capiOutbox.deleteMany({
     where: { createdAt: { lt: new Date(Date.now() - RETENTION_MS) }, OR: [{ status: "SENT" }, { status: "ERROR", nextAt: null }] },
   });

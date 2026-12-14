@@ -5,6 +5,7 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import * as hb from "./heartbeat.js";
+import { resetShutdownForTest, stopTrackedTimers } from "../../utils/shutdown.js";
 
 const MIN = 60_000;
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -165,4 +166,53 @@ test("lastDurationMs: beatOk e beatFail gravam a duração do ciclo", () => {
   hb.beatStart("job", 5000);
   hb.beatFail("job", new Error("x"), 5200);
   assert.equal(hb.heartbeatSnapshot()[0].lastDurationMs, 200);
+});
+
+// 0.21-a: com SHUTDOWN_WAIT_TICKS=1, o sinal não deixa abrir ciclo novo
+async function withShutdownKey(fn: () => Promise<void>) {
+  const prev = process.env.SHUTDOWN_WAIT_TICKS;
+  process.env.SHUTDOWN_WAIT_TICKS = "1";
+  try {
+    await fn();
+  } finally {
+    if (prev === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prev;
+    resetShutdownForTest();
+  }
+}
+
+test("desligando: ciclo com rerun marcado termina e não roda de novo", () => withShutdownKey(async () => {
+  const gate = deferred();
+  let calls = 0;
+  const p = hb.runTick("job", () => { calls++; return gate.promise; }, { maxRunMs: MIN });
+  await flush();
+  assert.equal(hb.wake("job"), true);
+  stopTrackedTimers();
+  gate.resolve();
+  assert.deepEqual(await p, { ok: true });
+  await flush();
+  assert.equal(calls, 1);
+  assert.deepEqual(await hb.waitInFlight(10), { pending: 0 });
+}));
+
+test("desligando: wake devolve false e não chama fn", () => withShutdownKey(async () => {
+  let calls = 0;
+  await hb.runTick("job", () => { calls++; }, { maxRunMs: MIN });
+  stopTrackedTimers();
+  assert.equal(hb.wake("job"), false);
+  await flush();
+  assert.equal(calls, 1);
+}));
+
+test("desligando sem a chave: wake segue como hoje", async () => {
+  let calls = 0;
+  await hb.runTick("job", () => { calls++; }, { maxRunMs: MIN });
+  stopTrackedTimers();
+  try {
+    assert.equal(hb.wake("job"), true);
+    await flush();
+    assert.equal(calls, 2);
+  } finally {
+    resetShutdownForTest();
+  }
 });

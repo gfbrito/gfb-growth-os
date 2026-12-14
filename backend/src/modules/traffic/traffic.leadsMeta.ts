@@ -19,7 +19,7 @@ import { normalizePhoneDigits as normalizePhone } from "../../utils/phone.js";
 import { ADS_GRAPH_VERSION, adsGetAll, AdsGraphError, isRateLimitCode, redactToken } from "./traffic.graph.js";
 import { STAGE_META_EVENT } from "./traffic.stages.js";
 import type { LeadStage, MetaEventName, MetaEnvioStatus, LeadsDatasetTesteResponse, LeadsMetaStatusResponse } from "./traffic.types.js";
-import { trackTimer } from "../../utils/shutdown.js";
+import { stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 
 const GRAPH_ORIGIN = "https://graph.facebook.com";
@@ -388,6 +388,10 @@ async function sendChunk(clientId: string, datasetId: string, token: string, row
 /** Uma passada pelos eventos vencidos de um cliente. Não lança para fora de runClient. */
 async function processClient(clientId: string): Promise<void> {
   for (let round = 0; round < 10; round++) {
+    if (stopClaiming()) {
+      logger.info({ clientId, rodada: round }, "Desligando: envio de etapas para a Meta parou de pegar envio novo");
+      return;
+    }
     const now = new Date();
     const due = await prisma.adsLeadStageEvent.findMany({
       where: { clientId, ...dueWhere(now) },
@@ -491,7 +495,7 @@ function runClient(clientId: string): Promise<void> {
 /** Dispara (sem esperar) o envio dos pendentes do cliente. Nunca lança. */
 export function kickLeadsMetaSender(clientId: string): void {
   try {
-    if (!clientId) return;
+    if (!clientId || stopClaiming()) return;
     void runClient(clientId).catch(() => undefined);
   } catch {
     /* nunca lança */
@@ -512,7 +516,10 @@ async function tick(): Promise<void> {
       distinct: ["clientId"],
       take: 200,
     });
-    for (const c of clients) await runClient(c.clientId);
+    for (const c of clients) {
+      if (stopClaiming()) break;
+      await runClient(c.clientId);
+    }
     beatOk("leads-meta");
   } catch (err) {
     beatFail("leads-meta", err);

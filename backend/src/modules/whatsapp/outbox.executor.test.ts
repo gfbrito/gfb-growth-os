@@ -590,3 +590,46 @@ for (const [tipo, esperado] of [["CHAT", "SENT"], ["LAUNCH_INBOX", "SENT"], ["LA
     } else assert.equal(s.sends.length, 1);
   });
 }
+
+// 0.21-a: lote de 20 com sinal depois da 7ª reserva
+const { resetShutdownForTest, stopTrackedTimers } = await import("../../utils/shutdown.js");
+type RunOutboxDeps = import("./outbox.executor.js").RunOutboxDeps;
+
+async function runBatchOf20(key: string | undefined) {
+  const prev = process.env.SHUTDOWN_WAIT_TICKS;
+  if (key === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+  else process.env.SHUTDOWN_WAIT_TICKS = key;
+  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `o${i}` })) as unknown as Awaited<ReturnType<RunOutboxDeps["findRows"]>>;
+  let claims = 0;
+  let afterSignal = 0;
+  const deps: RunOutboxDeps = {
+    findRows: async () => rows,
+    process: async () => {
+      if (claims >= 7) afterSignal++;
+      claims++;
+      if (claims === 7) stopTrackedTimers();
+      return "SENT";
+    },
+  };
+  try {
+    const stats = await ex.runOutboxOnce(new Date(), deps);
+    return { stats, claims, afterSignal };
+  } finally {
+    if (prev === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prev;
+    resetShutdownForTest();
+  }
+}
+
+test("0.21-a desligando com SHUTDOWN_WAIT_TICKS=1: zero reservas depois do sinal, 13 ficam abertas", async () => {
+  const r = await runBatchOf20("1");
+  assert.equal(r.claims, 7);
+  assert.equal(r.afterSignal, 0);
+  assert.deepEqual(r.stats, { SENT: 7, PARADO_DESLIGANDO: 13 });
+});
+
+test("0.21-a desligando sem a chave: o lote de 20 sai inteiro, como hoje", async () => {
+  const r = await runBatchOf20(undefined);
+  assert.equal(r.claims, 20);
+  assert.deepEqual(r.stats, { SENT: 20 });
+});

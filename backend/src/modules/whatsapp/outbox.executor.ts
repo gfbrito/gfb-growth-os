@@ -20,7 +20,7 @@
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
-import { trackTimer } from "../../utils/shutdown.js";
+import { stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
@@ -264,21 +264,40 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   return "SENT";
 }
 
-export async function runOutboxOnce(now = new Date()): Promise<Record<string, number>> {
+export interface RunOutboxDeps {
+  findRows: (now: Date) => Promise<OutboxRow[]>;
+  process: (row: OutboxRow, ctx: TickContext, now: Date) => Promise<string>;
+}
+
+const defaultRunOutboxDeps: RunOutboxDeps = {
+  findRows: (now) =>
+    prisma.whatsAppOutbox.findMany({
+      where: { status: { in: OPEN_OUTBOX }, nextAttemptAt: { lte: now } },
+      orderBy: { nextAttemptAt: "asc" },
+      take: BATCH,
+      select: {
+        id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
+        recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
+      },
+    }),
+  process: (row, ctx, now) => processOutboxRow(row, ctx, now),
+};
+
+export async function runOutboxOnce(now = new Date(), deps: RunOutboxDeps = defaultRunOutboxDeps): Promise<Record<string, number>> {
   const stats: Record<string, number> = {};
-  const rows: OutboxRow[] = await prisma.whatsAppOutbox.findMany({
-    where: { status: { in: OPEN_OUTBOX }, nextAttemptAt: { lte: now } },
-    orderBy: { nextAttemptAt: "asc" },
-    take: BATCH,
-    select: {
-      id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
-      recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
-    },
-  });
+  const rows = await deps.findRows(now);
   const ctx = new TickContext();
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    // Desligando: a linha não reservada segue aberta para o próximo contêiner
+    if (stopClaiming()) {
+      const restantes = rows.length - i;
+      stats.PARADO_DESLIGANDO = restantes;
+      logger.info({ restantes }, "Desligando: fila do WhatsApp parou de pegar envio novo");
+      break;
+    }
+    const row = rows[i];
     try {
-      const k = await processOutboxRow(row, ctx, new Date());
+      const k = await deps.process(row, ctx, new Date());
       stats[k] = (stats[k] ?? 0) + 1;
     } catch (err) {
       logger.error({ outboxId: row.id, err: (err as Error)?.message }, "WhatsApp: erro ao processar envio");

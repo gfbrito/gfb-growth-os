@@ -304,3 +304,36 @@ test("Purchase sem valor fica AGUARDANDO_VALOR em vez de ir com value 0 (P1-15)"
   // uma compra aguardando valor não bloqueia a próxima (só ENVIADO, PENDENTE e ERRO com tentativas bloqueiam)
   assert.equal(m.decideMetaPlan("VENDA", "123", [{ metaStatus: "AGUARDANDO_VALOR", metaNextAt: null }]).metaStatus, "PENDENTE");
 });
+
+// 0.21-a: kick depois do sinal, com a busca do Prisma trocada por um contador
+const { prisma } = await import("../../services/db.js");
+const { resetShutdownForTest, stopTrackedTimers } = await import("../../utils/shutdown.js");
+
+async function kickAfterSignal(key: string | undefined) {
+  const prev = process.env.SHUTDOWN_WAIT_TICKS;
+  if (key === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+  else process.env.SHUTDOWN_WAIT_TICKS = key;
+  const db = prisma.adsLeadStageEvent as unknown as Record<string, unknown>;
+  const saved = db.findMany;
+  let reads = 0;
+  db.findMany = async () => (reads++, []);
+  try {
+    stopTrackedTimers();
+    m.kickLeadsMetaSender("c1");
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    return reads;
+  } finally {
+    db.findMany = saved;
+    if (prev === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prev;
+    resetShutdownForTest();
+  }
+}
+
+test("0.21-a kickLeadsMetaSender com SHUTDOWN_WAIT_TICKS=1 depois do sinal: não abre envio", async () => {
+  assert.equal(await kickAfterSignal("1"), 0);
+});
+
+test("0.21-a kickLeadsMetaSender sem a chave depois do sinal: abre envio, como hoje", async () => {
+  assert.equal(await kickAfterSignal(undefined), 1);
+});

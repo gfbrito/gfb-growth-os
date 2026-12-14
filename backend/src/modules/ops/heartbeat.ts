@@ -6,6 +6,7 @@
  * conferido pelo monitor (ops.monitor.ts): sem tick concluído há mais de 3x o
  * intervalo, tick preso além de maxRunMs ou 3 falhas seguidas → alertOps.
  */
+import { stopClaiming } from "../../utils/shutdown.js";
 
 export interface SchedulerOpts {
   /** intervalo normal entre ticks */
@@ -214,9 +215,11 @@ export async function waitInFlight(ms: number): Promise<{ pending: number }> {
 /**
  * Dispara o ciclo `name` agora, com a última `fn` passada ao runTick.
  * Se já estiver rodando, marca para rodar mais uma vez ao terminar (várias chamadas viram uma).
- * Só dentro deste processo. Devolve false se o nome nunca rodou por runTick.
+ * Só dentro deste processo. Devolve false se o nome nunca rodou por runTick
+ * ou se o processo está desligando (stopClaiming): o rerun pendente também não roda.
  */
 export function wake(name: string): boolean {
+  if (stopClaiming()) return false;
   const current = inFlight.get(name);
   if (current) {
     current.rerun = true;

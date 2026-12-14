@@ -579,3 +579,37 @@ test("horário e freio juntos às 23h: vale o texto do freio, sem gastar tentati
   assert.equal(leads[0].notifyAttempts, 0);
   assert.equal(leads[0].notifyStatus, "RETRY");
 });
+
+// 0.21-a: sinal depois do 1º lead, com e sem SHUTDOWN_WAIT_TICKS=1
+const { resetShutdownForTest, stopTrackedTimers } = await import("../../utils/shutdown.js");
+
+async function threeLeadsSignalAfterFirst(key: string | undefined) {
+  const prev = process.env.SHUTDOWN_WAIT_TICKS;
+  if (key === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+  else process.env.SHUTDOWN_WAIT_TICKS = key;
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t), lead("L2", clock.t), lead("L3", clock.t)];
+  const { db, calls } = fakeDb(leads);
+  try {
+    const stats = await runLeadNotifyOnce(deps(db, clock, async () => (stopTrackedTimers(), ok())));
+    return { stats, leads, claims: calls.filter((c) => c === "adsLead.updateMany:SENDING").length };
+  } finally {
+    if (prev === undefined) delete process.env.SHUTDOWN_WAIT_TICKS;
+    else process.env.SHUTDOWN_WAIT_TICKS = prev;
+    resetShutdownForTest();
+  }
+}
+
+test("0.21-a desligando com SHUTDOWN_WAIT_TICKS=1: 1 reserva, não 3; os outros seguem PENDING", async () => {
+  const r = await threeLeadsSignalAfterFirst("1");
+  assert.equal(r.claims, 1);
+  assert.equal(r.stats.sent, 1);
+  assert.deepEqual(r.leads.map((l) => l.notifyStatus), ["SENT", "PENDING", "PENDING"]);
+  assert.deepEqual(r.leads.map((l) => l.notifyAttempts), [1, 0, 0]);
+});
+
+test("0.21-a desligando sem a chave: os 3 saem, como hoje", async () => {
+  const r = await threeLeadsSignalAfterFirst(undefined);
+  assert.equal(r.claims, 3);
+  assert.equal(r.stats.sent, 3);
+});
