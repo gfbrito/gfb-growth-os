@@ -71,6 +71,22 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | privacy_requests | privacy_requests_status_chk | CHECK | `status` só aberto, concluido ou recusado | 20261215120000_0_29_e_privacy_requests |
 | privacy_requests | privacy_requests_completed_chk | CHECK | `completed_at` nulo se e só se `status = 'aberto'` | 20261215120000_0_29_e_privacy_requests |
 | privacy_requests | privacy_requests_due_chk | CHECK | `due_at` > `requested_at` | 20261215120000_0_29_e_privacy_requests |
+| contact_suppressions | contact_suppressions_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_scope_chk | CHECK | `scope` só client ou organization | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_cliente_chk | CHECK | `client_id` preenchido se e só se `scope = 'client'` | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_hash_chk | CHECK | `contact_hash` é HMAC-SHA256 em hex minúsculo (64), nunca IGSID ou telefone em claro | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_state_chk | CHECK | `state` só pending_review ou confirmed | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_origin_chk | CHECK | `origin` só mensagem, botao ou manual | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_revogacao_chk | CHECK | `revoked_at`, `revoked_by_user_id` e `revoked_reason` (não vazio) juntos ou nenhum | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_ativa_uniq | índice único parcial | uma supressão ativa (`revoked_at` nulo) por `(channel, scope, coalesce(client_id, organization_id), contact_hash)` | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_portao_idx | índice parcial | leitura do portão de envio: `(channel, contact_hash)` só das ativas | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_no_delete | gatilho | linha nunca é apagada: recusa DELETE (função `contact_suppressions_nunca_apaga`) | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261215130000_ig_4a_e_contact_suppressions |
+| contact_suppressions | contact_suppressions_so_confirma_ou_revoga | gatilho | UPDATE só de `state` pending_review para confirmed e da revogação, uma vez; linha revogada não muda (função `contact_suppressions_so_confirma_ou_revoga`) | 20261215130000_ig_4a_e_contact_suppressions |
+
+## contact_suppressions: chave do hash
+
+`contact_hash` é HMAC-SHA256 com chave do ambiente (L385, L392 b; INFERÊNCIA: derivada de `APP_ENCRYPTION_KEY`, como `utils/ipHash.ts`, decisão da IG.4a-c). Trocar a chave invalida todos os hashes: o descadastro antigo deixa de bater com o contato. Troca de chave exige plano de recálculo antes.
 
 ## Varredura
 

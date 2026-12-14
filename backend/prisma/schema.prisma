@@ -86,6 +86,7 @@ model Organization {
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
   privacyRequests        PrivacyRequest[]
+  contactSuppressions    ContactSuppression[]
   automationFlows        AutomationFlow[]
   automationFlowVersions AutomationFlowVersion[]
   automationTriggers     AutomationTrigger[]
@@ -275,6 +276,7 @@ model Client {
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
   privacyRequests        PrivacyRequest[]
+  contactSuppressions    ContactSuppression[]
   automationFlows        AutomationFlow[]
   automationFlowVersions AutomationFlowVersion[]
   automationTriggers     AutomationTrigger[]
@@ -2372,4 +2374,39 @@ model PrivacyRequest {
 
   @@index([organizationId, status, dueAt])
   @@map("privacy_requests")
+}
+
+/// Descadastro por canal (IG.4a). Guarda só o hash do contato; a linha nunca é apagada,
+/// revogar preenche revoked_*. Fica na exclusão do cliente (L1020). Quem grava: IG.4a-c, por SQL cru.
+/// CHECKs, gatilhos e índices parciais em docs/SQL_MANUAL.md.
+model ContactSuppression {
+  id               String    @id @default(cuid())
+  /// instagram | whatsapp
+  channel          String
+  /// client | organization
+  scope            String
+  organizationId   String    @map("organization_id")
+  /// preenchido se e só se scope = client
+  clientId         String?   @map("client_id")
+  /// HMAC-SHA256 em hex (64), chave do ambiente; nunca o IGSID ou telefone
+  contactHash      String    @map("contact_hash")
+  /// pending_review | confirmed
+  state            String    @default("pending_review")
+  /// mensagem | botao | manual
+  origin           String
+  /// id do inbound_items; sem FK porque o item é purgado em 14 dias
+  sourceItemId     BigInt?   @map("source_item_id")
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// sem FK para sobreviver à saída do usuário
+  revokedByUserId  String?   @map("revoked_by_user_id")
+  revokedReason    String?   @map("revoked_reason")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([clientId])
+  @@map("contact_suppressions")
 }
