@@ -1,13 +1,15 @@
 /**
- * Bootstrap de produção — roda a cada subida do container, depois do
- * `prisma migrate deploy`. É idempotente:
+ * Bootstrap de produção — roda a cada subida do container (scripts/start.sh),
+ * depois do `prisma migrate deploy`. É idempotente:
  *  - Se não existe nenhum usuário, cria a organização e o usuário OWNER a partir
  *    de ADMIN_EMAIL / ADMIN_PASSWORD (/ ADMIN_NAME / ORG_NAME / ORG_SLUG).
  *  - Se não existe nenhuma rotina de tarefas, cria as rotinas padrão.
  * Não cria clientes nem dados de demonstração.
+ * Com MIGRATE_ON_START=0 a migração não roda no start: sai 1 se sobrou pasta pendente.
  */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { migracoesPendentes } from "./migracoesPendentes.mjs";
 
 const prisma = new PrismaClient();
 
@@ -73,6 +75,17 @@ const DEFAULT_ROUTINES = [
 ];
 
 async function main() {
+  if (process.env.MIGRATE_ON_START === "0") {
+    const faltam = await migracoesPendentes(prisma);
+    if (faltam.length > 0) {
+      console.error(
+        `[bootstrap] Migração pendente, o app não sobe: ${faltam.join(", ")}. Rode scripts/migrate.sh <ref> antes do deploy.`
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   const userCount = await prisma.user.count();
   if (userCount === 0) {
     const email = process.env.ADMIN_EMAIL?.toLowerCase().trim();

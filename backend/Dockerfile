@@ -66,7 +66,7 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3001/health || exit 1
 
-# Aplica migrations pendentes, garante o usuário admin inicial e sobe a API.
-# `exec` troca o sh pelo node (PID 1): o SIGTERM do deploy chega ao node e o
-# desligamento gracioso roda (server.ts). Prazo recomendado no Easypanel: 15 s ou mais.
-CMD ["sh", "-c", "npx prisma migrate deploy && node scripts/bootstrap.mjs && exec node dist/server.js"]
+# scripts/start.sh: migra (só se MIGRATE_ON_START não for 0), garante o usuário admin
+# inicial e sobe a API. O `exec` final troca o sh pelo node (PID 1): o SIGTERM do deploy
+# chega ao node e o desligamento gracioso roda (server.ts). Prazo recomendado no Easypanel: 15 s ou mais.
+CMD ["sh", "scripts/start.sh"]

@@ -16,7 +16,7 @@
     "prisma:studio": "prisma studio",
     "db:bootstrap": "node scripts/bootstrap.mjs",
     "user:create": "node scripts/create-user.mjs",
-    "start:prod": "prisma migrate deploy && node scripts/bootstrap.mjs && node dist/server.js"
+    "start:prod": "sh scripts/start.sh"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",

@@ -35,6 +35,16 @@ O CI confere nome e data (`scripts/ci/migracoes.mjs`, job `migracoes`) e, no job
   Se `indisvalid` for falso: `DROP INDEX CONCURRENTLY "<nome>";` e criar de novo.
 - Toda migração tem o script de volta escrito junto, no PR (o SQL que desfaz, em ordem inversa).
 
+## Migração fora do start
+
+Vale só para migração "acrescentar e depois limpar" (compatível com N-1, seção abaixo). Ordem:
+
+1. Ensaio com volta: `scripts/stage-up.sh <ref> --volta <sha de produção>` e log com `resultado: OK` e `volta: OK` (`docs/ENSAIO.md`).
+2. `scripts/deploy.sh migrate <ref>`: roda `scripts/migrate.sh` contra o banco de produção, com o app antigo no ar. Se falhar, o app antigo continua de pé e o deploy não acontece.
+3. O deploy do app.
+
+Com `MIGRATE_ON_START=0` no serviço, o app novo não migra no start e recusa subir se faltar migração.
+
 ## Dado existente
 
 Preencher ou corrigir linhas que já existem é `scripts/backfill-<id>.mjs`, nunca dentro da migração. O script roda em lotes, pode rodar de novo sem estragar nada (idempotente) e imprime quantas linhas mudou.
