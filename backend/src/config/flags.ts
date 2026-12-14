@@ -35,6 +35,7 @@ export const OTHER_ENV: Record<string, string> = {
   LEAD_NOTIFY_TEXT_SEM_EMOJI: "Formato do aviso de lead; \"0\" volta o texto com emoji.",
   LIVE_CACHE_MINUTES: "Ajuste fino do cache ao vivo do Meta Ads.",
   OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",
+  OUTBOX_RESERVE_AFTER_CLAIM: "\"1\" faz o outbox de WhatsApp reservar a vaga do chip só depois de pegar a linha; lido em whatsapp/outbox.executor.ts.",
   PUBLIC_BASE_URL: "Domínio público dos links e do snippet; vazio cai no API_BASE_URL.",
   PUBLIC_INGEST_ENABLED: "Grupos de rotas públicas abertos; lido em middlewares/auth.ts.",
   SEND_SWITCHES_ENABLED: "\"1\" liga a leitura das chaves sem deploy (channels/sendAllowed.ts) no outbox e nos lançamentos.",

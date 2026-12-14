@@ -5,7 +5,8 @@
  *   1. lançamentos: mensagens vencidas viram linhas do outbox, fila de criação de grupos e ações agendadas
  *      (launch.executor.ts);
  *   2. outbox: pega até BATCH linhas vencidas; para cada uma, SendGate (sendGate.ts) → reserva no chip →
- *      aluga a linha (status SENDING, attempts + 1, next_attempt_at = agora + LEASE_MS) → gateway → grava o resultado:
+ *      aluga a linha (status SENDING, attempts + 1, next_attempt_at = agora + LEASE_MS) → gateway → grava o resultado
+ *      (OUTBOX_RESERVE_AFTER_CLAIM=1 troca a ordem: aluga e depois reserva):
  *        - gateway respondeu ok → SENT (sent_at, provider_message_id);
  *        - erro → RETRY em 1, 5 e 15 min; na 4ª falha, FAILED;
  *        - gateway sem suporte / não configurado / opt-out / expirado → NOT_SENT ou SKIPPED (com o motivo).
@@ -34,6 +35,9 @@ export const MAX_ATTEMPTS = 4;
 export const GATEWAY_LOAD_HOLD = "segurado: erro ao ler a configuração do WhatsApp, nova tentativa em 1 min";
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const SWITCH_RECHECK_MS = 5 * 60_000;
+
+/** OUTBOX_RESERVE_AFTER_CLAIM=1: reserva no chip depois do claim (dois contêineres no deploy não gastam duas vagas). */
+export const reserveAfterClaim = () => process.env.OUTBOX_RESERVE_AFTER_CLAIM === "1";
 
 export type OutboxStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "FAILED" | "NOT_SENT" | "SKIPPED" | "CANCELED";
 export const OPEN_OUTBOX: OutboxStatus[] = ["PENDING", "SENDING", "RETRY"];
@@ -88,7 +92,7 @@ export const defaultOutboxDeps = (): OutboxDeps => ({
 });
 
 /** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
-async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null }, where: Record<string, unknown> = {}) {
+async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null; attempts?: number }, where: Record<string, unknown> = {}) {
   const r = await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...where }, data });
   if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(db, row, data.status, data.statusReason);
   return r.count > 0;
@@ -172,23 +176,30 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     return verdict.action;
   }
 
+  const lease = new Date(now.getTime() + LEASE_MS);
+  const attempt = row.attempts + 1;
+  const claim = () =>
+    db.whatsAppOutbox.updateMany({
+      where: { id: row.id, ...open },
+      data: { status: "SENDING", attempts: { increment: 1 }, nextAttemptAt: lease, statusReason: null },
+    });
+  // Chave ligada: só quem ganhou o claim gasta vaga no chip; recusada, a linha volta como estava
+  const afterClaim = reserveAfterClaim();
+  if (afterClaim && !(await claim()).count) return "SKIP_CLAIM";
+  const mine = afterClaim ? { status: "SENDING", attempts: attempt, nextAttemptAt: lease } : open;
+  const back = afterClaim ? { status: row.status as OutboxStatus, attempts: row.attempts } : {};
+
   const slot = await gate.reserveSlot(row.instanceKey!, row.clientId, now);
   if (!slot.ok) {
     if (slot.until.getTime() > row.expiresAt.getTime()) {
-      await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado: ${slot.reason} até expirar` }, open);
+      await settle(db, row, { status: "NOT_SENT", statusReason: `não enviado: ${slot.reason} até expirar`, ...(afterClaim ? { attempts: row.attempts } : {}) }, mine);
       return "NOT_SENT";
     }
-    await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: slot.reason, nextAttemptAt: slot.until } });
+    await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...mine }, data: { statusReason: slot.reason, nextAttemptAt: slot.until, ...back } });
     return "HOLD";
   }
 
-  const lease = new Date(now.getTime() + LEASE_MS);
-  const claimed = await db.whatsAppOutbox.updateMany({
-    where: { id: row.id, ...open },
-    data: { status: "SENDING", attempts: { increment: 1 }, nextAttemptAt: lease, statusReason: null },
-  });
-  if (!claimed.count) return "SKIP_CLAIM";
-  const attempt = row.attempts + 1;
+  if (!afterClaim && !(await claim()).count) return "SKIP_CLAIM";
 
   try {
     const text = renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);

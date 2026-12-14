@@ -149,6 +149,7 @@ const input = (w: World) => ({ ...w.outbox[0] }) as never;
 beforeEach(() => {
   delete process.env.WHATSAPP_SENDS_DISABLED;
   delete process.env.SEND_SWITCHES_ENABLED;
+  delete process.env.OUTBOX_RESERVE_AFTER_CLAIM;
 });
 
 test("SENDING com attempts >= MAX_ATTEMPTS vira FAILED sem tocar portão nem envio", async () => {
@@ -400,4 +401,41 @@ test("chave ligada e liberada: envia normal, uma consulta por linha", async () =
   assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
   assert.equal(s.switchCalls.length, 1);
   assert.equal(s.sends.length, 1);
+});
+
+test("OUTBOX_RESERVE_AFTER_CLAIM=1: claim antes da reserva; claim perdido não reserva", async () => {
+  process.env.OUTBOX_RESERVE_AFTER_CLAIM = "1";
+  const w = world();
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.deepEqual(w.calls.slice(4, 7), ["outbox.updateMany:SENDING", "reserveSlot", "gateway.sendText"]);
+
+  const w2 = world();
+  const s2 = setup(w2);
+  const row = input(w2) as Row;
+  w2.outbox[0].attempts = 1;
+  assert.equal(await processOutboxRow(row as never, s2.ctx, NOW, s2.deps), "SKIP_CLAIM");
+  assert.equal(s2.reserves.length, 0);
+  assert.equal(s2.sends.length, 0);
+});
+
+test("OUTBOX_RESERVE_AFTER_CLAIM=1 e reserva recusada: linha volta como estava (status, attempts), espera o intervalo", async () => {
+  process.env.OUTBOX_RESERVE_AFTER_CLAIM = "1";
+  const until = new Date(NOW.getTime() + 30_000);
+  const w = world(outboxRow({ status: "RETRY", attempts: 2 }));
+  const s = setup(w, { slot: { ok: false, reason: "aguardando o intervalo mínimo entre envios do chip", until } });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.deepEqual(
+    { status: r.status, attempts: r.attempts, nextAttemptAt: (r.nextAttemptAt as Date).getTime(), statusReason: r.statusReason },
+    { status: "RETRY", attempts: 2, nextAttemptAt: until.getTime(), statusReason: "aguardando o intervalo mínimo entre envios do chip" },
+  );
+  assert.equal(s.sends.length, 0);
+
+  const w2 = world();
+  const s2 = setup(w2, { slot: { ok: false, reason: "limite diário do chip atingido (50 envios)", until: new Date(NOW.getTime() + 2 * 3600_000) } });
+  assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "NOT_SENT");
+  assert.equal(w2.outbox[0].status, "NOT_SENT");
+  assert.equal(w2.outbox[0].attempts, 0);
+  assert.equal(w2.chats[0].status, "NOT_SENT");
 });
