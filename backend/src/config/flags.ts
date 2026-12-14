@@ -27,6 +27,7 @@ export type FlagName = keyof typeof FLAGS;
 
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
+  ALERT_EMAIL_TO: "Nome alternativo de OPS_ALERT_EMAIL (o mesmo do vigia externo); lido em ops/alertOps.ts.",
   APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",
   DATA_RETENTION_DELETE: "\"1\" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias; sem ele, só conta.",
   DIRECT_SEND_BRAKE_ENABLED: "\"1\" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste); lido em notifications/leadNotify.ts.",
@@ -45,6 +46,8 @@ export const OTHER_ENV: Record<string, string> = {
   PROVIDER_ERROR_CLASSES_ENABLED: "\"1\" faz o número recusado pelo WhatsApp (erro 400 ou 422) virar NOT_SENT sem contar falha no chip; lido em whatsapp/outbox.executor.ts. Ligar só depois da 0.15 capturar a resposta real de número inválido.",
   PUBLIC_INGEST_ENABLED: "Grupos de rotas públicas abertos; lido em middlewares/auth.ts.",
   SEND_SWITCHES_ENABLED: "\"1\" liga a leitura das chaves sem deploy (channels/sendAllowed.ts) no outbox e nos lançamentos.",
+  TELEGRAM_BOT_TOKEN: "Token do bot do Telegram para o alerta ao operador (D43); vazio desliga o Telegram. Lido em ops/alertTelegram.ts.",
+  TELEGRAM_CHAT_ID: "Conversa que recebe o alerta ao operador pelo Telegram; precisa junto com o token.",
   TRACKING_HASH_KEY: "Chave do HMAC do IP; vazio deriva de APP_ENCRYPTION_KEY.",
   TRACKING_RATE_IP_PER_MIN: "Limite de coleta do site por IP.",
   TRACKING_RATE_PIXEL_PER_MIN: "Limite de coleta do site por pixel.",

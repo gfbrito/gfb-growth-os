@@ -88,7 +88,8 @@ nasce com `organic, traffic, tasks` (atendente: `organic, traffic`).
 | `META_GRAPH_API_VERSION` | backend | **Versão única da Graph API** (default `v22.0`), usada por tráfego e orgânico. Não fixe versão no código |
 | `APP_ENCRYPTION_KEY` | backend | Cifra tokens e senhas no banco (AES-256-GCM, `enc:v1:`). Cópia guardada fora do VPS |
 | `HEALTH_TOKEN` | backend | Libera `/health/ready` para o monitor externo |
-| `OPS_ALERT_EMAIL`, `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
+| `OPS_ALERT_EMAIL` (ou `ALERT_EMAIL_TO`), `OPS_ALERT_WHATSAPP` | backend | Destino dos alertas ao operador e do resumo diário |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | backend | Telegram como destino do alerta ao operador (não do resumo); sem as duas, nada sai por ele |
 | Flags `*_DISABLED` (17): `CAPI_OUTBOX_DISABLED`, `CHIP_STATUS_JOB_DISABLED`, `LEADS_META_SENDER_DISABLED`, `LEAD_NOTIFY_DISABLED`, `MEDIA_CLEANUP_DISABLED`, `OPS_MONITOR_DISABLED`, `ORGANIC_SYNC_DISABLED`, `PUSH_CAMPAIGNS_DISABLED`, `PUSH_DISABLED`, `PUSH_METRIC_DIGEST_DISABLED`, `PUSH_RULES_DISABLED`, `REPORTS_SEND_DISABLED`, `TRACKING_RETENTION_DISABLED`, `TRAFFIC_DIGEST_DISABLED`, `TRAFFIC_SYNC_DISABLED`, `WHATSAPP_EXECUTOR_DISABLED`, `WHATSAPP_SENDS_DISABLED` | backend | `1` desliga. A fonte é `backend/src/config/flags.ts` (lista fechada, uma frase por flag); os agendadores e a flag de cada um estão em `backend/src/boot/schedulers.ts` |
 | `TRUST_PROXY` | backend | Saltos de proxy (Traefik → nginx = 2). O IP do visitante enviado à Meta é `req.ip` |
 | `TRACKING_HASH_KEY` | backend | Chave do HMAC do IP do visitante; vazio = derivada de `APP_ENCRYPTION_KEY` (HKDF) |

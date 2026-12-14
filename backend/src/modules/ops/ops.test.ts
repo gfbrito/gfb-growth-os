@@ -66,6 +66,8 @@ test("alertOps: destinos do ambiente (e-mails válidos e telefones normalizados)
   assert.deepEqual(t.emails, ["ops@agencia.com"]);
   assert.equal(t.phones.length, 1);
   assert.deepEqual(opsTargetsFromEnv({}), { emails: [], phones: [] });
+  assert.deepEqual(opsTargetsFromEnv({ ALERT_EMAIL_TO: "a@b.com" }).emails, ["a@b.com"]);
+  assert.deepEqual(opsTargetsFromEnv({ OPS_ALERT_EMAIL: "x@y.com", ALERT_EMAIL_TO: "a@b.com" }).emails, ["x@y.com"]);
 });
 
 test("/health/ready: token em tempo constante; sem token configurado nunca aceita", () => {

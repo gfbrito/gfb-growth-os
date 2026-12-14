@@ -5,11 +5,13 @@
  * - E-mail pelo SMTP da organização em app_settings (o mesmo do aviso de lead, getMailer/mailFrom)
  *   para OPS_ALERT_EMAIL; WhatsApp pela EvoGo da organização para OPS_ALERT_WHATSAPP (número
  *   da agência), passando pelo mesmo portão de ritmo (waPace) dos avisos de lead.
+ * - Telegram (TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID do ambiente) sai antes, sem banco e sem EvoGo.
  * - Organização: OPS_ALERT_ORG_ID ou a primeira criada.
  * - Nunca lança. Em NODE_ENV=test não envia nada.
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { sendTelegram, telegramFromEnv } from "./alertTelegram.js";
 import { pushTokenInvalid } from "../push/push.events.js";
 import { HeldError, getMailer, loadOrgChannels, mailFrom, normalizePhone, sendEvoGoText, smtpReady, splitList, waPace, whatsappReady } from "../notifications/leadNotify.js";
 
@@ -42,7 +44,7 @@ export interface OpsTargets {
 
 export function opsTargetsFromEnv(env: Record<string, string | undefined> = process.env): OpsTargets {
   return {
-    emails: splitList(env.OPS_ALERT_EMAIL).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)),
+    emails: splitList(env.OPS_ALERT_EMAIL || env.ALERT_EMAIL_TO).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)),
     phones: splitList(env.OPS_ALERT_WHATSAPP).map(normalizePhone).filter((p): p is string => !!p),
   };
 }
@@ -109,7 +111,17 @@ export async function alertOps(key: string, message: string): Promise<void> {
     if (process.env.NODE_ENV === "test") return;
     if (!dedup.take(key)) return;
     logger.warn({ alertKey: key, alert: message }, "Alerta ao operador");
-    const r = await sendOpsMessage(`[Growth OS] ${message.slice(0, 120)}`, `${message}\n\nChave: ${key}\nQuando: ${new Date().toISOString()}\n(Próximo alerta desta chave só depois de 6 h.)`);
+    const subject = `[Growth OS] ${message.slice(0, 120)}`;
+    const text = `${message}\n\nChave: ${key}\nQuando: ${new Date().toISOString()}\n(Próximo alerta desta chave só depois de 6 h.)`;
+    const tg = telegramFromEnv();
+    let tgOk = 0;
+    if (tg) {
+      const t = await sendTelegram(tg, `${subject}\n\n${text}`);
+      if (t.ok) tgOk = 1;
+      else logger.warn({ alertKey: key, erro: t.erro }, "Alerta ao operador: Telegram falhou");
+    }
+    const r = await sendOpsMessage(subject, text);
+    r.sent += tgOk;
     if (!r.sent) logger.error({ alertKey: key, errors: r.errors }, "Alerta ao operador: nenhum destino recebeu");
     else if (r.errors.length) logger.warn({ alertKey: key, errors: r.errors }, "Alerta ao operador: entrega parcial");
   } catch (err) {
