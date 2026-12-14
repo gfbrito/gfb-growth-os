@@ -1,0 +1,272 @@
+/**
+ * Matriz de isolamento com banco (0.5b): usuário restrito do cliente A contra recursos do cliente B.
+ * Pilha real (buildApp + listen(0) + fetch), dados próprios com prefixo único, apagados no fim.
+ * Sem ALLOW_DB_TESTS=1 pula. Rota nova entra em CASOS.
+ */
+import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { assertTestDatabase } from "../test/dbGuard.js";
+
+const enabled = process.env.ALLOW_DB_TESTS === "1";
+
+// Sem gateway e sem ingestão pública: nada sai para a rede
+delete process.env.EVOLUTION_API_URL;
+delete process.env.EVOLUTION_API_KEY;
+delete process.env.PUBLIC_INGEST_ENABLED;
+
+const P = `iso05b${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+const digitos = () => `55119${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+
+/** Valores semeados. Tudo que é de B começa com `${P}-B` (ou é o telefone de B). */
+const S = {
+  org: `${P}-org`,
+  A: `${P}-A`,
+  B: `${P}-B`,
+  C: `${P}-C`,
+  ua: `${P}-ua`,
+  uac: `${P}-uac`,
+  chipA: `${P}-A-chip`,
+  chipB: `${P}-B-chip`,
+  chipComum: `${P}-comum-chip`,
+  convA: `${P}-A-conv`,
+  convB: `${P}-B-conv`,
+  convC: `${P}-C-conv`,
+  msgB: `${P}-B-msg`,
+  msgC: `${P}-C-msg`,
+  textoB: `${P}-B-texto-secreto`,
+  textoC: `${P}-C-texto`,
+  nomeB: `${P}-B-nome`,
+  contatoB: `${P}-B-contato`,
+  launchB: `${P}-B-launch`,
+  grupoB: `${P}-B-grupo`,
+  tarefaB: `${P}-B-tarefa`,
+  leadB: `${P}-B-lead`,
+  emailB: `${P}-B-lead@teste.invalid`,
+  linkB: `${P}-B-link`,
+  telA: digitos(),
+  telB: digitos(),
+  telC: digitos(),
+  inexistente: `${P}-X-nada`,
+};
+
+const VALORES_B = [
+  S.B, S.chipB, S.convB, S.msgB, S.textoB, S.nomeB, S.contatoB,
+  S.launchB, S.grupoB, S.tarefaB, S.leadB, S.emailB, S.linkB, S.telB,
+];
+
+type Resposta = { status: number; error?: string; code?: string };
+// Quem recusa: o guarda (clientResourceGuard), o portão de acesso (enforceAccess) ou o handler
+const GUARDA: Resposta = { status: 404, code: "NOT_FOUND", error: "Não encontrado" };
+const ACESSO: Resposta = { status: 403, code: "CLIENT_ACCESS_DENIED" };
+
+type Caso = {
+  nome: string;
+  quem?: "ua" | "uac";
+  metodo?: string;
+  caminho: string;
+  corpo?: unknown;
+  cabecalhos?: Record<string, string>;
+  espera: Resposta;
+  /** Texto que tem que aparecer no corpo (só nos casos 200). */
+  contem?: string[];
+};
+
+const CASOS: Caso[] = [
+  // 3. /api/whatsapp (api.routes.ts:277-289)
+  { nome: "PATCH instances/:instanceKey de B", metodo: "PATCH", caminho: `/api/whatsapp/instances/${S.chipB}`, corpo: { status: "QUARANTINED" }, espera: GUARDA },
+  { nome: "GET connect/:instanceKey de B", caminho: `/api/whatsapp/connect/${S.chipB}`, espera: GUARDA },
+  { nome: "GET chats?clientId=B", caminho: `/api/whatsapp/chats?clientId=${S.B}`, espera: ACESSO },
+  { nome: "GET chats sem clientId só traz A", caminho: "/api/whatsapp/chats", espera: { status: 200 }, contem: [S.convA] },
+  { nome: "POST chats/open com clientId de B", metodo: "POST", caminho: "/api/whatsapp/chats/open", corpo: { clientId: S.B, phone: `+${S.telB}` }, espera: ACESSO },
+  { nome: "POST chats/open com lead de B", metodo: "POST", caminho: "/api/whatsapp/chats/open", corpo: { leadId: S.leadB, phone: `+${S.telB}` }, espera: { status: 404, error: "Lead não encontrado" } },
+  // Mesma resposta de chip inexistente: não revela que o chip de B existe
+  { nome: "POST chats/open com chip de B", metodo: "POST", caminho: "/api/whatsapp/chats/open", corpo: { instanceKey: S.chipB, phone: `+${S.telB}` }, espera: { status: 409, error: "NO_CONNECTED_INSTANCE" } },
+  { nome: "POST chats/send em conversa de B", metodo: "POST", caminho: "/api/whatsapp/chats/send", corpo: { conversationId: S.convB, text: "oi" }, espera: { status: 404, error: "Conversa não encontrada" } },
+  { nome: "GET chats/:id/messages de B", caminho: `/api/whatsapp/chats/${S.convB}/messages`, espera: GUARDA },
+  { nome: "PATCH chats/:id de B", metodo: "PATCH", caminho: `/api/whatsapp/chats/${S.convB}`, corpo: { leadId: S.leadB }, espera: GUARDA },
+  { nome: "GET status?clientId=B", caminho: `/api/whatsapp/status?clientId=${S.B}`, espera: ACESSO },
+  // X-Client-Id de cliente sem acesso é ignorado: responde o freio de A (B está pausado, A não)
+  { nome: "GET status com X-Client-Id de B", caminho: "/api/whatsapp/status", cabecalhos: { "X-Client-Id": S.B }, espera: { status: 200 }, contem: ['"clientPaused":false'] },
+  { nome: "PUT clients/:clientId/pause de B", metodo: "PUT", caminho: `/api/whatsapp/clients/${S.B}/pause`, corpo: { paused: false }, espera: { status: 403, code: "FORBIDDEN" } },
+
+  // 4. Rotas que o padrão do guarda deixa passar (L782 rodada 1)
+  { nome: "GET launches/groups/:id de B", caminho: `/api/launches/groups/${S.grupoB}`, espera: GUARDA },
+  { nome: "PATCH launches/groups/:id de B", metodo: "PATCH", caminho: `/api/launches/groups/${S.grupoB}`, corpo: { status: "PAUSED" }, espera: GUARDA },
+  { nome: "GET launches/groups?clientId=B", caminho: `/api/launches/groups?clientId=${S.B}`, espera: ACESSO },
+  { nome: "GET launches/groups?launchId de B volta vazio", caminho: `/api/launches/groups?launchId=${S.launchB}`, espera: { status: 200 }, contem: ['"groups":[]'] },
+  { nome: "GET organic/B", caminho: `/api/organic/${S.B}`, espera: GUARDA },
+  { nome: "GET organic/B/visao-geral", caminho: `/api/organic/${S.B}/visao-geral`, espera: GUARDA },
+  { nome: "GET reports/B/links", caminho: `/api/reports/${S.B}/links`, espera: GUARDA },
+  { nome: "DELETE reports/A/links/<link de B>", metodo: "DELETE", caminho: `/api/reports/${S.A}/links/${S.linkB}`, espera: { status: 404, code: "NOT_FOUND", error: "Link não encontrado." } },
+  { nome: "GET tasks/:id de B", caminho: `/api/tasks/${S.tarefaB}`, espera: GUARDA },
+  { nome: "PATCH crm/leads/:id de B", metodo: "PATCH", caminho: `/api/crm/leads/${S.leadB}`, corpo: { name: "x" }, espera: GUARDA },
+
+  // 5. Troca de user.clientId (L782 rodada 4): uac (A e C), mesma sessão
+  { nome: "uac lê conversa de C", quem: "uac", caminho: `/api/whatsapp/chats/${S.convC}/messages`, espera: { status: 200 }, contem: [S.textoC] },
+  { nome: "uac não lê conversa de B", quem: "uac", caminho: `/api/whatsapp/chats/${S.convB}/messages`, espera: GUARDA },
+  { nome: "uac com X-Client-Id de C não lê conversa de B", quem: "uac", caminho: `/api/whatsapp/chats/${S.convB}/messages`, cabecalhos: { "X-Client-Id": S.C }, espera: GUARDA },
+  { nome: "conversa inexistente", caminho: `/api/whatsapp/chats/${S.inexistente}/messages`, espera: { status: 404, error: "Conversa não encontrada" } },
+  { nome: "grupo inexistente", metodo: "PATCH", caminho: `/api/launches/groups/${S.inexistente}`, corpo: { status: "PAUSED" }, espera: { status: 404, error: "Grupo não encontrado" } },
+
+  // 6. Chip compartilhado (clientId nulo): consulta sim, altera e pareia não
+  { nome: "chip compartilhado aparece na lista", caminho: "/api/whatsapp/instances", espera: { status: 200 }, contem: [S.chipComum, S.chipA] },
+  { nome: "PATCH chip compartilhado", metodo: "PATCH", caminho: `/api/whatsapp/instances/${S.chipComum}`, corpo: { status: "QUARANTINED" }, espera: GUARDA },
+  { nome: "GET connect chip compartilhado", caminho: `/api/whatsapp/connect/${S.chipComum}`, espera: GUARDA },
+];
+
+describe("isolamento com banco: usuário de A contra recurso de B", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1" }, () => {
+  let prisma: typeof import("../services/prisma.js").prisma;
+  let server: http.Server;
+  let base = "";
+  const tokens: Record<"ua" | "uac", string> = { ua: "", uac: "" };
+  const foraDaRede: string[] = [];
+  const fetchOriginal = globalThis.fetch;
+
+  /** Estado de B (e do chip comum) que nenhuma chamada da matriz pode mudar. */
+  async function estado() {
+    const [cliB, chips, conv, msgs, outbox, grupo, link, lead, tarefa, convsA] = await Promise.all([
+      prisma.client.findUnique({ where: { id: S.B }, select: { whatsappSendsPausedAt: true, whatsappSendsPausedBy: true } }),
+      prisma.whatsAppInstance.findMany({ where: { instanceKey: { in: [S.chipB, S.chipComum] } }, select: { instanceKey: true, status: true }, orderBy: { instanceKey: "asc" } }),
+      prisma.chatConversation.findUnique({ where: { id: S.convB }, select: { leadId: true, lastMessage: true } }),
+      prisma.chatMessage.count({ where: { conversationId: S.convB } }),
+      prisma.whatsAppOutbox.count({ where: { clientId: { in: [S.A, S.B, S.C] } } }),
+      prisma.launchGroup.findUnique({ where: { id: S.grupoB }, select: { status: true } }),
+      prisma.clientReportLink.findUnique({ where: { id: S.linkB }, select: { revokedAt: true } }),
+      prisma.lead.findUnique({ where: { id: S.leadB }, select: { name: true } }),
+      prisma.task.findUnique({ where: { id: S.tarefaB }, select: { status: true, deletedAt: true } }),
+      prisma.chatConversation.count({ where: { clientId: S.A } }),
+    ]);
+    return { cliB, chips, conv, msgs, outbox, grupo, link, lead, tarefa, convsA };
+  }
+
+  before(async () => {
+    assertTestDatabase(process.env.DATABASE_URL);
+    // Qualquer fetch para fora do servidor do teste é falha (gateway, Meta, ...)
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (base && url.startsWith(base)) return fetchOriginal(input, init);
+      foraDaRede.push(url);
+      throw new Error(`chamada de rede proibida no teste: ${url}`);
+    }) as typeof fetch;
+
+    ({ prisma } = await import("../services/prisma.js"));
+    const { buildApp } = await import("../app.js");
+    const { env } = await import("../config/env.js");
+    const jwt = (await import("jsonwebtoken")).default;
+
+    const agora = new Date();
+    await prisma.organization.create({ data: { id: S.org, name: `${P} org`, slug: S.org } });
+    for (const [id, nome] of [[S.A, `${P}-A-nome`], [S.B, S.nomeB], [S.C, `${P}-C-nome`]]) {
+      await prisma.client.create({
+        data: {
+          id, organizationId: S.org, name: nome, slug: id, createdAt: agora, updatedAt: agora,
+          ...(id === S.B ? { whatsappSendsPausedAt: agora, whatsappSendsPausedBy: `${P}-B-pausou` } : {}),
+        },
+      });
+    }
+    const modulos = ["whatsapp", "reports", "organic", "tasks", "crm"];
+    for (const [id, clientes] of [[S.ua, [S.A]], [S.uac, [S.A, S.C]]] as const) {
+      await prisma.user.create({ data: { id, email: `${id}@teste.invalid`, name: id, passwordHash: "x" } });
+      await prisma.organizationMember.create({ data: { organizationId: S.org, userId: id, role: "GESTOR" } });
+      for (const c of clientes) await prisma.clientMember.create({ data: { clientId: c, userId: id, modules: modulos } });
+      tokens[id === S.ua ? "ua" : "uac"] = jwt.sign({ sub: id, sv: 0 }, env.JWT_ACCESS_SECRET, { algorithm: "HS256", expiresIn: 600 });
+    }
+
+    await prisma.whatsAppInstance.createMany({
+      data: [
+        { instanceKey: S.chipA, clientId: S.A, name: `${P}-A-chip`, phone: `+${S.telA}`, status: "CONNECTED" },
+        { instanceKey: S.chipB, clientId: S.B, name: `${S.nomeB} chip`, phone: `+${S.telB}`, status: "DISCONNECTED" },
+        { instanceKey: S.chipComum, clientId: null, name: `${P}-comum`, status: "CONNECTED" },
+      ],
+    });
+    const conv = (id: string, clientId: string, tel: string, chipKey: string, extra = {}) => ({
+      id, clientId, phone: `+${tel}`, contactName: `${id}-contato`, contactPhone: `+${tel}`, chipKey, stage: "Atendimento", ...extra,
+    });
+    await prisma.chatConversation.createMany({
+      data: [
+        conv(S.convA, S.A, S.telA, S.chipA),
+        conv(S.convB, S.B, S.telB, S.chipB, { contactName: S.contatoB, lastMessage: S.textoB }),
+        conv(S.convC, S.C, S.telC, S.chipA),
+      ],
+    });
+    await prisma.chatMessage.createMany({
+      data: [
+        { id: S.msgB, conversationId: S.convB, sender: "CONTACT", text: S.textoB, status: "RECEIVED" },
+        { id: S.msgC, conversationId: S.convC, sender: "CONTACT", text: S.textoC, status: "RECEIVED" },
+      ],
+    });
+    await prisma.launch.create({ data: { id: S.launchB, clientId: S.B, name: `${S.nomeB} lançamento`, slug: S.launchB, groupNamePattern: `${S.nomeB} {n}`, createdAt: agora } });
+    await prisma.launchGroup.create({
+      data: { id: S.grupoB, launchId: S.launchB, name: `${S.nomeB} grupo`, number: 1, maxMembers: 100, inviteUrl: `https://chat.whatsapp.com/${S.grupoB}`, whatsappGroupId: `${S.grupoB}@g.us`, position: 1, createdAt: agora },
+    });
+    await prisma.task.create({ data: { id: S.tarefaB, clientId: S.B, title: `${S.nomeB} tarefa`, createdAt: agora } });
+    await prisma.lead.create({ data: { id: S.leadB, clientId: S.B, name: `${S.nomeB} lead`, email: S.emailB, phone: `+${S.telB}`, lastSeen: agora } });
+    await prisma.clientReportLink.create({ data: { id: S.linkB, clientId: S.B, tokenHash: `${S.linkB}-hash` } });
+
+    server = http.createServer(buildApp());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise<void>((r) => {
+        server.close(() => r());
+        server.closeAllConnections();
+      });
+    }
+    globalThis.fetch = fetchOriginal;
+    if (!prisma) return;
+    const clientes = [S.A, S.B, S.C];
+    const convs = await prisma.chatConversation.findMany({ where: { clientId: { in: clientes } }, select: { id: true } });
+    await prisma.chatMessage.deleteMany({ where: { conversationId: { in: convs.map((c) => c.id) } } });
+    await prisma.chatConversation.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.whatsAppOutbox.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.launchGroup.deleteMany({ where: { launchId: S.launchB } });
+    await prisma.launch.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.task.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.lead.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.clientReportLink.deleteMany({ where: { clientId: { in: clientes } } });
+    await prisma.whatsAppInstance.deleteMany({ where: { instanceKey: { in: [S.chipA, S.chipB, S.chipComum] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [S.ua, S.uac] } } });
+    await prisma.client.deleteMany({ where: { id: { in: clientes } } });
+    await prisma.organization.deleteMany({ where: { id: S.org } });
+    await prisma.$disconnect();
+  });
+
+  for (const c of CASOS) {
+    test(`${c.quem ?? "ua"}: ${c.nome}`, async () => {
+      const antes = await estado();
+      const r = await fetchOriginal(base + c.caminho, {
+        method: c.metodo ?? "GET",
+        headers: {
+          Authorization: `Bearer ${tokens[c.quem ?? "ua"]}`,
+          ...(c.corpo !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...c.cabecalhos,
+        },
+        body: c.corpo !== undefined ? JSON.stringify(c.corpo) : undefined,
+      });
+      const texto = await r.text();
+      assert.equal(r.status, c.espera.status, `status ${r.status}: ${texto.slice(0, 300)}`);
+      const corpo = (() => {
+        try {
+          return JSON.parse(texto);
+        } catch {
+          return {};
+        }
+      })();
+      if (c.espera.code !== undefined) assert.equal(corpo.code, c.espera.code, texto.slice(0, 300));
+      if (c.espera.error !== undefined) assert.equal(corpo.error, c.espera.error, texto.slice(0, 300));
+      for (const v of VALORES_B) assert.ok(!texto.includes(v), `corpo traz dado de B (${v}): ${texto.slice(0, 300)}`);
+      for (const v of c.contem ?? []) assert.ok(texto.includes(v), `corpo sem ${v}: ${texto.slice(0, 300)}`);
+      assert.deepEqual(await estado(), antes, "o banco de B mudou");
+    });
+  }
+
+  test("nenhuma chamada de rede para fora", () => {
+    assert.deepEqual(foraDaRede, []);
+  });
+});
