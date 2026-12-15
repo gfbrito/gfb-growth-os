@@ -1,15 +1,17 @@
 /**
  * Executor do motor (IG.3b). Uma chamada é um ciclo: confere a chave automations.run, aluga as
- * execuções vencidas e roda um passo de cada. O efeito só é gravado: envio vira passo `aguardando`
- * para a fila do Instagram (IG.6) e ninguém envia nada aqui. Nenhum agendador chama esta função.
+ * execuções vencidas e roda um passo de cada. O efeito só é gravado, por `applyEffect`: em `real`
+ * envio vira passo `aguardando` para a fila do Instagram (IG.6); fora de `real` vira passo simulado.
+ * Ninguém envia nada aqui. Nenhum agendador chama esta função.
  * SQL cru: o cliente Prisma gerado pode não ter as tabelas do motor.
  */
 import { randomInt, randomUUID } from "node:crypto";
-import { genId, prisma } from "../../services/db.js";
+import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
-import { decideNext, MOTIVO, novaExecucao, type Decisao, type Efeito, type Evento, type Execucao } from "./engine.js";
+import { applyEffect, type ModoExecucao } from "./efeito.js";
+import { decideNext, MOTIVO, novaExecucao, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { canalInstagram, politicaInstagramSimulada } from "./policy.js";
 
@@ -141,6 +143,7 @@ type RunRow = {
   state: EstadoGravado | null;
   attempts: number;
   lock_owner: string | null;
+  mode: ModoExecucao;
 };
 
 type Ctx = {
@@ -168,7 +171,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
   return db.$transaction(async (tx) => {
     const [r] = await tx.$queryRaw<RunRow[]>`
       SELECT id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id,
-        status, state, attempts, lock_owner
+        status, state, attempts, lock_owner, mode
       FROM automation_runs WHERE id = ${runId} FOR UPDATE`;
     if (!r || r.lock_owner !== dono) return { tipo: "solta", passos: 0 } as const;
 
@@ -247,21 +250,28 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, etiquetas: [], campos: {} };
     const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
     const commentId = enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
-    const politica = { ...politicaInstagramSimulada, windowFor: () => canalInstagram(commentId, ultima, agora) === "fechado"
+    // Fora de real vários envios cabem numa chamada: o comentário só libera o primeiro.
+    let janelasPedidas = 0;
+    const politica = { ...politicaInstagramSimulada, windowFor: () => canalInstagram(janelasPedidas++ === 0 ? commentId : null, ultima, agora) === "fechado"
       ? { aberta: false, fechaEm: null, motivo: "janela de 24 h" }
       : { aberta: true, fechaEm: null, motivo: null } };
+    // Fora de real o envio não espera a fila: a execução segue na mesma chamada.
     const d = decideNext(
       { grafo, execucao, evento, contato, politica, agora },
-      { pararNoEnvio: true, maxNos: MAX_PASSOS_SEGUIDOS },
+      { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS },
     );
 
     const baseExpMs = estado.evento ? Date.parse(estado.evento.em) : agora.getTime();
     const expiresAt = new Date((Number.isNaN(baseExpMs) ? agora.getTime() : baseExpMs) + validadeS * 1000);
     const atrasoMs = () => (o.atrasoEnvioMs ? o.atrasoEnvioMs() : randomInt(ATRASO_ENVIO_MIN_MS, ATRASO_ENVIO_MAX_MS + 1));
 
+    const runEf = {
+      id: r.id, clientId: r.client_id, organizationId: r.organization_id,
+      channelAccountId: r.channel_account_id, channelContactId: r.channel_contact_id, mode: r.mode,
+    };
     let passos = 0;
     for (const e of d.efeitos) {
-      passos += await gravarEfeito(tx, r, e, agora, { commentId, expiresAt, atrasoMs });
+      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs });
     }
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
@@ -280,45 +290,6 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const continuada = status === "esperando" && !!d.proximoEstado.continuarEm;
     return { tipo: continuada ? "continuada" : status, passos };
   });
-}
-
-interface ContextoEnvio {
-  commentId: string | null;
-  expiresAt: Date;
-  atrasoMs: () => number;
-}
-
-/**
- * L662: grava o passo e, quando for envio do Instagram (IG.6/a), enfileira em instagram_outbox
- * na mesma transação usando `e.chave` (stepKey) como `source_id`.
- */
-async function gravarEfeito(tx: Sql, r: RunRow, e: Efeito, agora: Date, envio: ContextoEnvio): Promise<number> {
-  const { chave, ...efeito } = e;
-  const aguarda = e.tipo === "enviar";
-  const inseridos = await tx.$executeRaw`
-    INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, done_at, updated_at)
-    VALUES (${r.id}, ${r.client_id}, ${r.organization_id}, ${e.nodeId}, ${e.passagem}, ${chave},
-      ${aguarda ? "aguardando" : "feito"}, ${JSON.stringify(efeito)}::jsonb, ${aguarda ? null : agora}::timestamptz, ${agora})
-    ON CONFLICT (idempotency_key) DO NOTHING`;
-  if (aguarda && inseridos > 0) {
-    const atraso = Math.max(0, envio.atrasoMs());
-    const nextAttemptAt = new Date(agora.getTime() + atraso);
-    const enfileirados = await tx.$executeRaw`
-      INSERT INTO instagram_outbox (
-        id, client_id, channel_account_id, channel_contact_id, source_type, source_id,
-        comment_id, text, status, next_attempt_at, expires_at, created_at, updated_at
-      ) VALUES (
-        ${genId("igo")}, ${r.client_id}, ${r.channel_account_id}, ${r.channel_contact_id},
-        'AUTOMATION', ${chave}, ${envio.commentId}, ${e.texto},
-        'PENDING', ${nextAttemptAt}, ${envio.expiresAt}, ${agora}, ${agora}
-      )
-      ON CONFLICT DO NOTHING`;
-    if (!enfileirados && envio.commentId) {
-      await tx.$executeRaw`INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, status, next_attempt_at, expires_at, created_at, updated_at)
-        VALUES (${genId("igo")}, ${r.client_id}, ${r.channel_account_id}, ${r.channel_contact_id}, 'AUTOMATION', ${chave}, NULL, ${e.texto}, 'PENDING', ${nextAttemptAt}, ${envio.expiresAt}, ${agora}, ${agora}) ON CONFLICT (source_id) DO NOTHING`;
-    }
-  }
-  return inseridos;
 }
 
 /** Só o código e o tipo do erro: a mensagem pode trazer dado do contato. */
