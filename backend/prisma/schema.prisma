@@ -2070,11 +2070,19 @@ model ChannelAccount {
   @@map("channel_accounts")
 }
 
-/// Cadastro oficial 1:1 com a conta de canal; não armazena credenciais.
+/// Cadastro oficial 1:1 com a conta de canal; token só cifrado em v3, preso à linha (V3.11a-s).
 model WhatsAppCloudAccount {
   id               String @id @default(cuid())
   channelAccountId String @unique @map("channel_account_id")
   wabaId           String? @map("waba_id")
+  /// token de acesso da Meta; o banco só aceita enc:v3 (CHECK em SQL_MANUAL.md)
+  accessToken      String? @map("access_token")
+  /// quando o token foi gravado pela última vez
+  tokenUpdatedAt   DateTime? @map("token_updated_at") @db.Timestamptz(3)
+  /// CONNECTED | NEEDS_PAYMENT | TOKEN_INVALID | DISABLED; nulo = sem token configurado
+  status           String?
+  /// motivo curto da situação atual
+  statusReason     String? @map("status_reason")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
