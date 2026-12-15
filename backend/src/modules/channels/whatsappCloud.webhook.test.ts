@@ -73,3 +73,20 @@ test("segredo anterior exige atual; recusas de verificação têm limite por IP"
     assert.equal((await fetch(url + "?hub.mode=subscribe&hub.verify_token=fake-token&hub.challenge=ok")).status, 200);
   } finally { logger.warn = originalWarn; await new Promise<void>(r => server.close(() => r())); }
 });
+
+test("corpo entregue à gravação não contém credenciais em nenhum nível", async () => {
+  const payload = JSON.stringify({ object: "whatsapp_business_account", instanceToken: "secret-a", entry: [{ id: "waba", changes: [], nested: [{ APIKEY: "secret-b", token: "secret-c", ok: 1 }] }] });
+  const sig = "sha256=" + createHmac("sha256", "fake-secret").update(payload).digest("hex");
+  let saved: unknown;
+  const app = express();
+  app.use(WHATSAPP_CLOUD_PATH, express.json({ verify: keepRawBodyForWebhooks }));
+  app.use(createWhatsAppCloudRouter({ enabled: () => true, secrets: () => ["fake-secret"], token: () => "fake-token", save: async b => { saved = b; return 0; } }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(r => server.once("listening", r));
+  try {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${WHATSAPP_CLOUD_PATH}`, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": sig }, body: payload });
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(JSON.stringify(saved), /secret-[abc]/);
+    assert.match(JSON.stringify(saved), /"ok":1/);
+  } finally { await new Promise<void>(r => server.close(() => r())); }
+});

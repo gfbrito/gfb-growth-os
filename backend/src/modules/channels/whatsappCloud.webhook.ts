@@ -8,6 +8,7 @@ import { fixedWindowCounter } from "../../middlewares/rateLimit.js";
 import { metaSignatureGuard } from "../webhooks/metaSignature.js";
 import { cleanForPg, type ChannelAccountRow } from "../instagram/instagram.webhook.js";
 import { dedupeKey } from "./dedupeKey.js";
+import { limparSegredos } from "./evogoInbound.js";
 
 export const WHATSAPP_CLOUD_PATH = "/api/webhooks/meta/whatsapp";
 const APP = "whatsapp_cloud";
@@ -77,7 +78,7 @@ export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
     }
     try {
       const { items, invalidos } = splitWhatsAppBody(req.body);
-      await deps.save(req.body, (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, items, invalidos);
+      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, items, invalidos);
       res.status(200).json({ ok: true });
     } catch {
       logger.error({ tipo: "whatsapp_cloud_falha_gravacao" }, "Webhook WhatsApp: falha ao gravar");
@@ -90,7 +91,7 @@ async function save(body: unknown, bytes: number, items: Item[], invalidos: numb
   return prisma.$transaction(async tx => {
     const wabas = [...new Set(items.map(i => i.waba))];
     const accounts = wabas.length ? await tx.$queryRaw<Array<ChannelAccountRow & { waba_id: string }>>(Prisma.sql`SELECT c.id, c.external_id, c.client_id, c.organization_id, c.scope, c.meta_app_key, w.waba_id FROM channel_accounts c JOIN whatsapp_cloud_accounts w ON w.channel_account_id = c.id WHERE c.channel = 'whatsapp' AND c.status = 'active' AND w.waba_id IN (${Prisma.join(wabas)})`) : [];
-    const [event] = await tx.$queryRaw<Array<{id: bigint}>>`INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes) VALUES ('whatsapp', ${APP}, ${JSON.stringify(cleanForPg(body))}::jsonb, ${bytes}) RETURNING id`;
+    const [event] = await tx.$queryRaw<Array<{id: bigint}>>`INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes) VALUES ('whatsapp', ${APP}, ${JSON.stringify(limparSegredos(cleanForPg(body)))}::jsonb, ${bytes}) RETURNING id`;
     let count = 0, sem_dono = 0;
     for (let offset = 0; offset < items.length; offset += 500) {
       const values = items.slice(offset, offset + 500).map(i => {
