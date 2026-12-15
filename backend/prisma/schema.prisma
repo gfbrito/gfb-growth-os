@@ -2284,6 +2284,8 @@ model AutomationRun {
   channelContactId String    @map("channel_contact_id")
   /// item de entrada que abriu a execução; reprocessar não abre outra
   triggerKey       String?   @map("trigger_key")
+  /// simulacao | sem_envio | real (IG.8/b); fora de real, efeito só vira passo com simulated=true
+  mode             String    @default("real")
   /// nova | esperando | aguardando | concluida | parada | humano | cancelada
   status           String    @default("nova")
   currentNodeId    String?   @map("current_node_id")
@@ -2337,6 +2339,8 @@ model AutomationRunStep {
   state          String    @default("pendente")
   /// efeito pedido e intenção de push, webhook ou CAPI
   effect         Json      @default("{}")
+  /// efeito não saiu: execução em simulacao ou sem_envio (IG.8/b)
+  simulated      Boolean   @default(false)
   /// intenção pós-commit já saiu
   afterCommitAt  DateTime? @map("after_commit_at") @db.Timestamptz(3)
   outcome        String?

@@ -61,6 +61,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | automation_runs | automation_runs_status_chk | CHECK | `status` só nova, esperando, aguardando, concluida, parada, humano ou cancelada | 20261215100000_ig_3a_e_motor_contato |
 | automation_runs | automation_runs_aberta_uniq | índice único parcial | uma execução aberta (nova, esperando, aguardando) por `(flow_id, channel_contact_id)` | 20261215100000_ig_3a_e_motor_contato |
 | automation_runs | automation_runs_fila_idx | índice parcial | fila: `next_run_at` só das execuções abertas | 20261215100000_ig_3a_e_motor_contato |
+| automation_runs | automation_runs_mode_chk | CHECK | `mode` só simulacao, sem_envio ou real (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261221100000_ig_8_b_e_modo_execucao |
 | automation_run_steps | automation_run_steps_passagem_chk | CHECK | `passagem` de 1 a 3 (`MAX_PASSAGENS` de `stepKey.ts`) | 20261215100000_ig_3a_e_motor_contato |
 | automation_run_steps | automation_run_steps_state_chk | CHECK | `state` só pendente, aguardando, feito, falhou ou cancelado | 20261215100000_ig_3a_e_motor_contato |
 | usage_tab_daily | usage_tab_daily_cliente_uniq | índice único parcial | um contador por `(day, organization_id, client_id, role, tab)` quando há cliente | 20261215110000_v0_e_uso_por_aba |

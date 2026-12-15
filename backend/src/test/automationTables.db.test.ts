@@ -195,6 +195,19 @@ test("execução: uma aberta por fluxo e contato; concluída libera a próxima",
   await assert.rejects(execucao(b, { status: "outro" }), /automation_runs_status_chk/);
 });
 
+test("IG.8/b-e: execução nasce real; modo fora da lista é recusado; passo nasce não simulado", { skip }, async () => {
+  const p = await db();
+  const b = await base();
+  const r1 = await execucao(b);
+  const [row] = await p.$queryRaw<Array<{ mode: string }>>`SELECT mode FROM automation_runs WHERE id = ${r1}`;
+  assert.equal(row.mode, "real");
+  await p.$executeRaw`UPDATE automation_runs SET mode = 'sem_envio' WHERE id = ${r1}`;
+  await assert.rejects(p.$executeRaw`UPDATE automation_runs SET mode = 'outro' WHERE id = ${r1}`, /automation_runs_mode_chk/);
+  const [col] = await p.$queryRaw<Array<{ d: string | null }>>`
+    SELECT column_default AS d FROM information_schema.columns WHERE table_name = 'automation_run_steps' AND column_name = 'simulated'`;
+  assert.equal(col.d, "false");
+});
+
 test("execução: o mesmo item de entrada não abre duas execuções do mesmo fluxo", { skip }, async () => {
   const p = await db();
   const b = await base();
@@ -340,8 +353,12 @@ test("pg_indexes, pg_constraint e pg_trigger têm os objetos", { skip }, async (
   const chk = await p.$queryRaw<Array<{ conname: string; convalidated: boolean }>>`
     SELECT k.conname::text AS conname, k.convalidated FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
     WHERE c.relname = ANY(${tabelas}) AND k.contype = 'c' ORDER BY 1`;
-  assert.equal(chk.length, 9);
-  assert.ok(chk.every((k) => k.convalidated), "tabela nova: CHECK entra validado");
+  // CHECKs acrescentados depois em tabela já existente entram NOT VALID (docs/MIGRACOES.md, N-1).
+  const depois = new Set(["automation_runs_mode_chk"]);
+  const daIg3a = chk.filter((k) => !depois.has(k.conname));
+  assert.equal(daIg3a.length, 9);
+  assert.ok(daIg3a.every((k) => k.convalidated), "tabela nova: CHECK entra validado");
+  assert.deepEqual(chk.filter((k) => depois.has(k.conname)).map((k) => [k.conname, k.convalidated]), [...depois].sort().map((n) => [n, false]));
 
   // toda tabela nova: client_id e organization_id NOT NULL, client_id com FK RESTRICT para clients
   const cols = await p.$queryRaw<Array<{ tabela: string; n: number }>>`
