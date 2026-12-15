@@ -53,11 +53,19 @@ Todos saem de `alertOps(chave, mensagem)` em `backend/src/modules/ops/alertOps.t
 
 ### Aviso de lead falhou (`lead-notify-failed`)
 
-**Sintoma:** mensagem "N aviso(s) de novo lead falharam em todas as tentativas (status FAILED)". Sai de `backend/src/modules/notifications/leadNotify.ts:921`. Há lead que o cliente não foi avisado.
+**Sintoma:** mensagem "N aviso(s) de novo lead falharam em todas as tentativas (status FAILED)". Sai de `backend/src/modules/notifications/leadNotify.ts (função `tick`)`. Há lead que o cliente não foi avisado.
 **Causa provável:** SMTP fora, EvoGo fora, ou chip do aviso caído.
 **Primeira ação:** Confira o SMTP e a EvoGo em Avisos de leads: há lead sem aviso. Hoje o nível é crítico. Veja a tela Leads do Tráfego para achar os leads sem aviso.
 **Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43). Avisar o cliente: contato de incidente do cliente (`incident_contact`, pendente da 1C.10).
 **Como desfazer:** corrigido o canal, abra a tela Leads do Tráfego, selecione os leads com o aviso "falhou" e use "Reenviar aviso". O botão só aparece com os avisos do cliente ligados (painel admin, "Avisos de leads"). Dá para marcar vários leads de uma vez: eles saem um a cada N segundos (o intervalo vem da configuração dos avisos; padrão 10 s). O reenvio é manual; o aviso FAILED não volta sozinho para a fila. Para parar o despachante enquanto isso, use `LEAD_NOTIFY_DISABLED=1` (exige reinício; ver "Freio geral").
+
+### Lead descartado depois de 6 h (`lead-notify-expired`)
+
+**Sintoma:** mensagem "N lead(s) passaram de 6 h na fila e o cliente não foi avisado". Sai de `backend/src/modules/notifications/leadNotify.ts` (função `alertasDoCiclo`), só com `LEAD_NOTIFY_EXPIRED_ALERT_ENABLED=1`. Hoje o nível é aviso: vai ao resumo das 08h.
+**Causa provável:** canal do aviso fora por mais de 6 h, aviso segurado pelo freio ou lead parado na fila.
+**Primeira ação:** Abra a tela Leads do Tráfego, ache os leads com a nota de 6 h na fila e avise o cliente. Hoje o nível é aviso.
+**Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43). Avisar o cliente: contato de incidente do cliente (`incident_contact`, pendente da 1C.10).
+**Como desfazer:** o lead descartado não volta sozinho para a fila. Corrigida a causa, use "Reenviar aviso" na tela Leads do Tráfego, se o aviso do cliente estiver ligado.
 
 ### Token da Meta inválido (`meta-token:`)
 

@@ -610,13 +610,13 @@ export function notifySkip(
   p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date },
   now: number,
   hoursOn = false
-): { error: string | null } | null {
+): { error: string | null; expired?: true } | null {
   if (!p.clientEnabled || !p.formEnabled) return { error: null };
   const lag = p.syncedAt.getTime() - p.createdTime.getTime();
   if (lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
   const start = waitStart(p.syncedAt, now, hoursOn);
   const wait = start == null ? 0 : now - start;
-  if (wait > MAX_AGE_MS) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio` };
+  if (wait > MAX_AGE_MS) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio`, expired: true };
   return null;
 }
 
@@ -748,11 +748,13 @@ export function avisoLogFields<T extends Record<string, unknown>>(base: T, r: No
 const pendingOrder = () =>
   directSendBrakeEnabled() ? [{ notifyNextAt: { sort: "asc", nulls: "first" } }, { createdTime: "asc" }] as const : { createdTime: "asc" } as const;
 
-export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number; held: number }
+export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number; held: number;
+  /** Leads marcados SKIPPED pelo limite de 6 h na fila neste ciclo (já entram em `skipped`). */
+  expired: number }
 
 export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
   const { db } = deps;
-  const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0 };
+  const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0, expired: 0 };
   const pending: PendingLead[] = await db.adsLead.findMany({
     where: pendingWhere(new Date(deps.now())),
     orderBy: pendingOrder(),
@@ -810,6 +812,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       });
       if (r.count) {
         stats.skipped++;
+        if (skip?.expired) stats.expired++;
         forget(lk);
         // Só o aviso do cliente desligado: o push (preferência do usuário) sai mesmo assim, se o lead é recente
         if (c && !c.leadNotifyEnabled && (fc?.enabled ?? true) && !notifySkip({ clientEnabled: true, formEnabled: true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now)) {
@@ -905,6 +908,21 @@ async function holdLead(db: DispatchDb, l: PendingLead, lease: Date, nextAt: Dat
   });
 }
 
+/** D25 provisória: alerta à agência do lead descartado depois de 6 h na fila. */
+const expiredAlertEnabled = () => process.env.LEAD_NOTIFY_EXPIRED_ALERT_ENABLED === "1";
+
+/** Alertas ao operador de um ciclo. Sem dados de lead no texto. */
+export function alertasDoCiclo(stats: DispatchStats, o: { expiradoLigado: boolean }): Array<{ chave: string; texto: string }> {
+  const out: Array<{ chave: string; texto: string }> = [];
+  if (stats.failed) {
+    out.push({ chave: "lead-notify-failed", texto: `${stats.failed} aviso(s) de novo lead falharam em todas as tentativas (status FAILED). Veja a tela Leads do Tráfego e os canais em Avisos de leads.` });
+  }
+  if (o.expiradoLigado && stats.expired > 0) {
+    out.push({ chave: "lead-notify-expired", texto: `${stats.expired} lead(s) passaram de 6 h na fila e o cliente não foi avisado. Veja a tela Leads do Tráfego (nota "ficou X h na fila sem envio") e avise o cliente.` });
+  }
+  return out;
+}
+
 let started = false;
 let ticking = false;
 let kickPending = false;
@@ -917,8 +935,10 @@ async function tick(): Promise<void> {
   try {
     const stats = await runCycle();
     beatOk("lead-notify");
-    if (stats.failed) {
-      void alertOps("lead-notify-failed", `${stats.failed} aviso(s) de novo lead falharam em todas as tentativas (status FAILED). Veja a tela Leads do Tráfego e os canais em Avisos de leads.`);
+    for (const a of alertasDoCiclo(stats, { expiradoLigado: expiredAlertEnabled() })) {
+      // Chave literal em cada chamada: o runbook.test varre as chaves no código
+      if (a.chave === "lead-notify-failed") void alertOps("lead-notify-failed", a.texto);
+      else void alertOps("lead-notify-expired", a.texto);
     }
   } catch (err) {
     beatFail("lead-notify", err);

@@ -121,7 +121,7 @@ test("EvoGo 500: lead não é marcado, attempts=1, volta no ciclo depois de 1 mi
   const send = async (_c: unknown, _l: unknown, o: { channels: { app: boolean } }) => (sent.push({ app: o.channels.app }), fail ? evo500() : ok());
 
   const s1 = await runLeadNotifyOnce(deps(db, clock, send as never));
-  assert.deepEqual(s1, { sent: 0, partial: 0, retry: 1, failed: 0, skipped: 0, held: 0 });
+  assert.deepEqual(s1, { sent: 0, partial: 0, retry: 1, failed: 0, skipped: 0, held: 0, expired: 0 });
   assert.equal(leads[0].notifiedAt, null);
   assert.equal(leads[0].notifyAttempts, 1);
   assert.equal(leads[0].notifyStatus, "RETRY");
@@ -612,4 +612,16 @@ test("0.21-a desligando sem a chave: os 3 saem, como hoje", async () => {
   const r = await threeLeadsSignalAfterFirst(undefined);
   assert.equal(r.claims, 3);
   assert.equal(r.stats.sent, 3);
+});
+
+test("0.11 expired: 6 h na fila conta; lead antigo (48 h) não", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [
+    lead("FILA6", clock.t, { syncedAt: new Date(clock.t - 7 * 3600_000) }),
+    lead("OLD", clock.t, { createdTime: new Date(clock.t - 3 * 86400_000), syncedAt: new Date(clock.t) }),
+  ];
+  const { db } = fakeDb(leads);
+  const s = await runLeadNotifyOnce(deps(db, clock, async () => assert.fail("não deveria enviar")));
+  assert.equal(s.expired, 1);
+  assert.equal(s.skipped, 2);
 });

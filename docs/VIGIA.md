@@ -141,6 +141,7 @@ Chave fora da tabela vale como crítica.
 | `lead-notify-failed` | crítico | Confira o SMTP e a EvoGo em Avisos de leads: há lead sem aviso. |
 | `meta-token:` | aviso | Reconecte o token da Meta no cadastro do cliente. |
 | `monthly-report:` | aviso | Abra o relatório do mês na tela do cliente e envie de novo. |
+| `lead-notify-expired` | aviso | Abra a tela Leads do Tráfego, ache os leads com a nota de 6 h na fila e avise o cliente. |
 | `media-missing-files` | aviso | Rode a limpeza de mídia ou restaure os arquivos que faltam. |
 
 O reinício do backend perde os avisos guardados para o resumo (ficam em memória, como o controle de repetição). Se o backend subir depois das 08h, o resumo daquele dia é considerado feito: o aviso novo espera as 08h do dia seguinte. Resumo vazio às 08h também fecha o dia. Se os três canais falharem no envio do resumo, ele não é reenviado. O resumo guarda no máximo 200 chaves.

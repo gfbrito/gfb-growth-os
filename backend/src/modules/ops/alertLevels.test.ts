@@ -64,7 +64,7 @@ test("resumo: junta repetidos, crítico primeiro, devido uma vez por dia, limite
 });
 
 test("todo prefixo tem primeira ação e o crítico enviado traz a linha", () => {
-  for (const k of ["scheduler-stale:a", "scheduler-stuck:a", "scheduler-failing:a", "chip-down:a", "lead-notify-failed", "meta-token:a", "monthly-report:a", "media-missing-files", "outra"]) {
+  for (const k of ["scheduler-stale:a", "scheduler-stuck:a", "scheduler-failing:a", "chip-down:a", "lead-notify-failed", "lead-notify-expired", "meta-token:a", "monthly-report:a", "media-missing-files", "outra"]) {
     assert.ok(L.primeiraAcao(k).length > 10, k);
   }
   const r = montarAlerta("chip-down:x", "Chip caiu", TER_10, true);
@@ -90,3 +90,4 @@ test("reinício depois das 08h: aviso do dia espera o dia seguinte", () => {
   assert.equal(r.devido(brt("2026-12-16T08:00")), true);
   assert.equal(L.createResumo(brt("2026-12-15T07:00")).devido(brt("2026-12-15T08:00")), true);
 });
+test("nivelDaChave: lead-notify-expired é aviso", () => { assert.equal(L.nivelDaChave("lead-notify-expired"), "aviso"); });

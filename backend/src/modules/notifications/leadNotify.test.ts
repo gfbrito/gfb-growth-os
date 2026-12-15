@@ -12,7 +12,7 @@ process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const {
   questionLines, normalizePhone, formatPhone, formatBrt, humanizeAnswer, humanizeKey, buildWhatsappText, buildEmail, splitList, parseFieldCfg,
-  smtpReady, mailFrom, createPacer, notifySkip, notifyOutcome, MAX_AGE_MS, MAX_LAG_MS, leadNotifyHoursEnabled,
+  smtpReady, mailFrom, createPacer, notifySkip, notifyOutcome, MAX_AGE_MS, MAX_LAG_MS, leadNotifyHoursEnabled, alertasDoCiclo,
 } = await import("./leadNotify.js");
 
 // Lead no formato real do ads_leads (MP Incorporadora)
@@ -219,4 +219,26 @@ test("avisoLogFields: email vira mail (o redact apagaria `email`) e whatsapp fic
   assert.deepEqual(out.mail, r.email);
   assert.deepEqual(out.whatsapp, r.whatsapp);
   assert.equal(out.leadId, "l1");
+});
+
+test("alertasDoCiclo: expirado só com a chave; falhou como hoje", () => {
+  const zero = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0, expired: 0 };
+  const on = alertasDoCiclo({ ...zero, expired: 2, skipped: 2 }, { expiradoLigado: true });
+  assert.equal(on.length, 1);
+  assert.equal(on[0].chave, "lead-notify-expired");
+  assert.match(on[0].texto, /^2 lead\(s\) passaram de 6 h/);
+  assert.deepEqual(alertasDoCiclo({ ...zero, expired: 2 }, { expiradoLigado: false }), []);
+  assert.deepEqual(alertasDoCiclo({ ...zero, expired: 0 }, { expiradoLigado: true }), []);
+  assert.deepEqual(alertasDoCiclo({ ...zero, failed: 1 }, { expiradoLigado: false }), [{
+    chave: "lead-notify-failed",
+    texto: "1 aviso(s) de novo lead falharam em todas as tentativas (status FAILED). Veja a tela Leads do Tráfego e os canais em Avisos de leads.",
+  }]);
+});
+
+test("notifySkip: só o descarte de 6 h traz expired", () => {
+  const now = Date.now();
+  const on = { clientEnabled: true, formEnabled: true };
+  const r = notifySkip({ ...on, createdTime: new Date(now - MAX_AGE_MS - 120_000), syncedAt: new Date(now - MAX_AGE_MS - 60_000) }, now);
+  assert.equal(r?.expired, true);
+  assert.equal(notifySkip({ ...on, createdTime: new Date(now - 10 * 86400_000), syncedAt: new Date(now) }, now)?.expired, undefined);
 });

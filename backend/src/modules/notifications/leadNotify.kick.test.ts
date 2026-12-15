@@ -14,7 +14,7 @@ const { kickLeadNotify, _leadNotifierForTest, runLeadNotifyOnce } = await import
 type DispatchStats = import("./leadNotify.js").DispatchStats;
 type DispatchDeps = import("./leadNotify.js").DispatchDeps;
 
-const zero = (): DispatchStats => ({ sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0 });
+const zero = (): DispatchStats => ({ sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0, expired: 0 });
 
 /** Ciclo falso que fica parado até `release()`. */
 function gatedCycle() {

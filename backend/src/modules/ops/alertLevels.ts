@@ -18,6 +18,7 @@ const TABELA: ReadonlyArray<{ prefixo: string; nivel: Nivel; acao: string }> = [
   { prefixo: "scheduler-failing:", nivel: "critico", acao: "Leia o erro no log desta tarefa e corrija a causa." },
   { prefixo: "chip-down:", nivel: "critico", acao: "Abra o painel do WhatsApp e reconecte o chip." },
   { prefixo: "lead-notify-failed", nivel: "critico", acao: "Confira o SMTP e a EvoGo em Avisos de leads: há lead sem aviso." },
+  { prefixo: "lead-notify-expired", nivel: "aviso", acao: "Abra a tela Leads do Tráfego, ache os leads com a nota de 6 h na fila e avise o cliente." },
   { prefixo: "meta-token:", nivel: "aviso", acao: "Reconecte o token da Meta no cadastro do cliente." },
   { prefixo: "monthly-report:", nivel: "aviso", acao: "Abra o relatório do mês na tela do cliente e envie de novo." },
   { prefixo: "media-missing-files", nivel: "aviso", acao: "Rode a limpeza de mídia ou restaure os arquivos que faltam." },

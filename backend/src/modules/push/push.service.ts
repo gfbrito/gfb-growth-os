@@ -162,6 +162,8 @@ export interface PushDeps {
   clientModules(clientId: string, userIds: string[]): Promise<Map<string, string[]>>;
   prefs(userIds: string[]): Promise<Map<string, { events: unknown; clientIds: unknown }>>;
   takeDedupe(key: string, windowMs: number, now: Date): Promise<boolean>;
+  /** Devolve a vaga tomada em `at` (só a deste envio). Opcional: sem ela a janela fica gasta. */
+  releaseDedupe?(key: string, at: Date): Promise<void>;
   now(): Date;
 }
 
@@ -224,6 +226,9 @@ export const prismaPushDeps: Omit<PushDeps, "transport"> = {
       void prisma.$executeRaw`DELETE FROM push_dedupe WHERE sent_at < ${new Date(now.getTime() - 60 * 86400_000)}`.catch(() => undefined);
     }
     return rows.length > 0;
+  },
+  releaseDedupe: async (key, at) => {
+    await prisma.$executeRaw`DELETE FROM push_dedupe WHERE key = ${key} AND sent_at = ${at}`;
   },
   now: () => new Date(),
 };
@@ -330,6 +335,8 @@ export interface NotifyEventResult extends SendSummary {
   deduped: boolean;
 }
 
+const dedupeReleaseOnFail = () => process.env.PUSH_DEDUPE_RELEASE_ON_FAIL === "1";
+
 /** Push de um evento para quem deve recebê-lo. Nunca lança. */
 export async function notifyEvent(event: PushEvent, inp: NotifyEventInput, d: PushDeps = deps()): Promise<NotifyEventResult> {
   const res: NotifyEventResult = { sent: 0, failed: 0, removed: 0, recipients: 0, deduped: false };
@@ -358,11 +365,23 @@ export async function notifyEvent(event: PushEvent, inp: NotifyEventInput, d: Pu
     res.recipients = userIds.length;
     if (!userIds.length) return res;
     // Dedupe só depois de saber que há destinatário (não gasta a janela à toa)
-    if (inp.dedupe && !(await d.takeDedupe(inp.dedupe.key, inp.dedupe.windowMs, d.now()))) {
+    const takenAt = d.now();
+    const taken = !!inp.dedupe && (await d.takeDedupe(inp.dedupe.key, inp.dedupe.windowMs, takenAt));
+    if (inp.dedupe && !taken) {
       res.deduped = true;
       return res;
     }
-    Object.assign(res, await sendToUsers(userIds, inp.payload, inp.opts ?? {}, d));
+    try {
+      Object.assign(res, await sendToUsers(userIds, inp.payload, inp.opts ?? {}, d));
+    } finally {
+      // D25 provisória: a janela só fica gasta se algo saiu
+      if (taken && inp.dedupe && res.sent === 0 && dedupeReleaseOnFail() && d.releaseDedupe) {
+        await d.releaseDedupe(inp.dedupe.key, takenAt).then(
+          () => logger.info({ event, clientId, deduped: false, devolvida: true }, "Web Push: janela de dedupe devolvida"),
+          (err) => logger.warn({ event, err: (err as Error)?.message }, "Web Push: falha ao devolver a janela"),
+        );
+      }
+    }
     logger.info({ event, clientId, recipients: res.recipients, sent: res.sent, failed: res.failed }, "Web Push: evento enviado");
   } catch (err) {
     logger.error({ event, err: (err as Error)?.message }, "Web Push: falha no evento");

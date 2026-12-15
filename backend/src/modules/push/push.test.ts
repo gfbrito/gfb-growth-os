@@ -296,3 +296,23 @@ test("PUSH_DISABLED=1 e NODE_ENV=test sem transporte falso não enviam", async (
     svc.setPushDepsForTests(null);
   }
 });
+
+test("notifyEvent: falha total devolve a janela só com PUSH_DEDUPE_RELEASE_ON_FAIL=1", async () => {
+  svc.setPushDepsForTests({ transport: async () => ({ statusCode: 500 }) });
+  const run = async (flag: boolean, ok = false) => {
+    if (flag) process.env.PUSH_DEDUPE_RELEASE_ON_FAIL = "1"; else delete process.env.PUSH_DEDUPE_RELEASE_ON_FAIL;
+    const { d, state } = fakeDeps([S("so", "owner")], { so: ok ? 201 : 500 });
+    d.releaseDedupe = async (key, at) => { if (state.dedupe.get(key) === at.getTime()) state.dedupe.delete(key); };
+    const dedupe = { key: "alerta_conta:x:c1", windowMs: 86400_000 };
+    await svc.notifyEvent("alerta_conta", { clientId: "c1", payload: PAYLOAD, dedupe }, d);
+    return svc.notifyEvent("alerta_conta", { clientId: "c1", payload: PAYLOAD, dedupe }, d);
+  };
+  try {
+    assert.equal((await run(true)).deduped, false);
+    assert.equal((await run(false)).deduped, true);
+    assert.equal((await run(true, true)).deduped, true); // houve envio: janela gasta
+  } finally {
+    delete process.env.PUSH_DEDUPE_RELEASE_ON_FAIL;
+    svc.setPushDepsForTests(null);
+  }
+});
