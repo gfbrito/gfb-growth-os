@@ -28,6 +28,7 @@ export type FlagName = keyof typeof FLAGS;
 
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
+  IG_CONNECTION_PAUSE_ENABLED: "\"1\" faz o token do Instagram inválido pausar as automações no_ar do cliente (com motivo em governance_events) e avisar os OWNER 1x a cada 24 h; lido em instagram/igConnection.ts.",
   WHATSAPP_OUTBOX_PRIORITY_ENABLED: "\"1\" grava a prioridade de cada linha nova da fila do WhatsApp (resposta, automação, envio em massa) e faz a fila sair pela prioridade; lido em whatsapp/outboxPriority.ts e whatsapp/outbox.executor.ts. Ligar só com a migração 20261216100000 aplicada.",
   ALERT_EMAIL_TO: "Nome alternativo de OPS_ALERT_EMAIL (o mesmo do vigia externo); lido em ops/alertOps.ts.",
   APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",

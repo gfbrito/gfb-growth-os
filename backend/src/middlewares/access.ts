@@ -203,7 +203,7 @@ const TAB_PATHS: { [M in TabModule]: TabRule[] } = {
     { pattern: /^\/marcos\/[^/]+\/?$/i, tabs: ["configuracoes"], methods: ["DELETE"] },
   ],
   organic: [
-    { pattern: /^\/(sync-status|token-status|diagnostico)\/?$/i, tabs: ANY, methods: ["GET"] },
+    { pattern: /^\/(sync-status|token-status|diagnostico|conexao-automacoes)\/?$/i, tabs: ANY, methods: ["GET"] },
     { pattern: /^\/sync\/?$/i, tabs: ANY, methods: ["POST"] },
     { pattern: /^\/(visao-geral|seguidores-curva|formatos)\/?$/i, tabs: ["visao_geral"], methods: ["GET"] },
     // Boletim mensal resume a conta inteira: vai junto com a visão geral

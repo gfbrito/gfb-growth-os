@@ -20,6 +20,7 @@ import {
   getLastStoriesSyncAt,
 } from "./organic.repo.js";
 import { GRAPH_API_VERSION, GraphError, replyToComment } from "./organic.graph.js";
+import { igConnectionStatus } from "../instagram/igConnection.js";
 import { getSyncStatus, syncInstagramAccount, isSyncRunning } from "./organic.sync.js";
 import {
   PERIOD_KEYS,
@@ -331,6 +332,10 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 // ==========================================
 // 1. Visão Geral
 // ==========================================
+router.get(`${BASE}/conexao-automacoes`, asyncHandler(async (_req, res) => {
+  res.json(await igConnectionStatus(prisma, ctxOf(res).clientId));
+}));
+
 router.get(`${BASE}/visao-geral`, asyncHandler(async (req, res) => {
   const key = periodoKey(req, res);
   if (!key) return;

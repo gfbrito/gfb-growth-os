@@ -1,5 +1,6 @@
 import { AlertOctagon, AlertTriangle, Info } from 'lucide-react';
-import type { TokenNivel, TokenStatusDTO } from '../organic.types';
+import type { ConexaoAutomacoesDTO, TokenNivel, TokenStatusDTO } from '../organic.types';
+import { fraseAutomacoesPausadas } from '../igConexao';
 import { useOrganic, useOrganicApi } from '../ui/api';
 import { DASH, fmtDateTimeBRT } from '../ui/format';
 
@@ -20,8 +21,36 @@ function fallbackMensagem(t: TokenStatusDTO): string {
   return 'Verifique a conexão com o Instagram no diagnóstico.';
 }
 
+/** Só para a agência: automações paradas por conexão caída (não voltam sozinhas). */
+function AutomacoesPausadas(): React.JSX.Element | null {
+  const ctx = useOrganic();
+  const agencia = ctx.userRole === 'MASTER_AGENCY';
+  const st = useOrganicApi<ConexaoAutomacoesDTO>(agencia ? 'conexao-automacoes' : null, { withPeriodo: false });
+  const frase = st.data ? fraseAutomacoesPausadas(st.data.fluxosPausadosPorConexao) : null;
+  if (!agencia || !frase) return null;
+  const s = NIVEL_STYLE.critico;
+  return (
+    <div role="status" className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--o-r-card)', border: `1px solid ${s.border}`, background: s.bg }}>
+      <AlertTriangle size={20} color={s.color} aria-hidden="true" style={{ flex: '0 0 auto' }} />
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 700, color: s.color, fontSize: 'var(--fs-md)' }}>{frase.titulo}</div>
+        <div className="o-small" style={{ color: 'var(--o-text)' }}>{frase.orientacao}</div>
+      </div>
+    </div>
+  );
+}
+
 /** GET token-status; renders only for nivel aviso/alerta/critico. */
-export function TokenBanner(): React.JSX.Element | null {
+export function TokenBanner(): React.JSX.Element {
+  return (
+    <>
+      <TokenAviso />
+      <AutomacoesPausadas />
+    </>
+  );
+}
+
+function TokenAviso(): React.JSX.Element | null {
   const ctx = useOrganic();
   const st = useOrganicApi<TokenStatusDTO>('token-status', { withPeriodo: false });
   const t = st.data;

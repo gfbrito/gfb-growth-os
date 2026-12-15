@@ -162,6 +162,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | Nome | Obrigatória | Tarefa | Para que serve |
 |---|---|---|---|
 | `OPS_ALERT_LEVELS_ENABLED` | não | 0.20a | níveis do alerta de operação |
+| `IG_CONNECTION_PAUSE_ENABLED` | não | IG.6b-a | token do Instagram inválido pausa as automações no ar do cliente e avisa os OWNER 1x a cada 24 h |
 | `HEALTH_READY_METAS_503` | não | 0.19b | `/health/ready` responde 503 quando as metas falham |
 | `WHATSAPP_SHARED_CHIP_CLIENTS` | não | 1.3-x | clientes que dividem um chip |
 | `WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED` | não | 1.3-x | chip dividido só para os clientes listados |

@@ -13,6 +13,7 @@ import { logger } from "../../utils/logger.js";
 import type { TokenStatusRow } from "./organic.domain.js";
 import { getTokenStatus } from "./organic.repo.js";
 import { alertMetaTokenInvalid } from "../ops/alertOps.js";
+import { pauseIgAutomationsForDisconnect, notifyOwnersDisconnect } from "../instagram/igConnection.js";
 
 /** Configurable via META_GRAPH_API_VERSION (default v22.0; see config/env.ts). */
 export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION || "v22.0";
@@ -320,7 +321,11 @@ export async function graphGetAll<T = any>(path: string, token: string, params: 
 export const TOKEN_INVALID_MESSAGE = "Token da Meta inválido ou revogado";
 
 /** Records an invalid token for every IG account of the client and flags Client.metaTokenValid=false. */
-export async function markTokenInvalid(clientId: string, reason: string): Promise<void> {
+export async function markTokenInvalid(
+  clientId: string,
+  reason: string,
+  hooks: { notify?: typeof notifyOwnersDisconnect } = {},
+): Promise<void> {
   const error = redact(reason).slice(0, 500);
   void alertMetaTokenInvalid(clientId, "orgânico");
   await prisma.organicStore
@@ -329,6 +334,13 @@ export async function markTokenInvalid(clientId: string, reason: string): Promis
   await prisma.client
     .update({ where: { id: clientId }, data: { metaTokenValid: false } })
     .catch((err) => logger.warn({ clientId, err: redact(String(err?.message || err)) }, "Falha ao marcar metaTokenValid=false"));
+  // IG.6b-a: atrás de IG_CONNECTION_PAUSE_ENABLED; falha vira log e não derruba a sincronização
+  try {
+    const n = await pauseIgAutomationsForDisconnect(prisma, { clientId, motivo: TOKEN_INVALID_MESSAGE, agora: new Date() });
+    if (n > 0) await (hooks.notify ?? notifyOwnersDisconnect)(clientId, n);
+  } catch (err) {
+    logger.warn({ clientId, err: redact(String((err as Error)?.message || err)) }, "Falha ao pausar automações do Instagram");
+  }
 }
 
 /** Reads Client.metaToken, POST /{commentId}/replies?message=. Throws GraphError. */

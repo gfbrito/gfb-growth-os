@@ -264,6 +264,12 @@ export interface TokenStatusDTO {
   verificadoEm: string | null;
   mensagem: string | null;                         // pt-BR, ready to show
 }
+export interface ConexaoAutomacoesDTO {
+  situacao: 'conectada' | 'desconectada' | 'sem_verificacao';
+  verificadaEm: string | null;
+  fluxosPausadosPorConexao: number;
+  desde: string | null;
+}
 export interface EtapaSync { nome: string; status: 'OK' | 'PARCIAL' | 'ERRO'; detalhes: string; }
 export interface DiagnosticoResponse {
   status: 'NUNCA_SINCRONIZADO' | 'OK' | 'PARCIAL' | 'COM_ERROS';
