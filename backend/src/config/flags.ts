@@ -67,6 +67,8 @@ export const OTHER_ENV: Record<string, string> = {
   WHATSAPP_MAX_INTERVAL_SECONDS: "Teto do intervalo entre envios no mesmo chip (sendGate).",
   WHATSAPP_MAX_RECIPIENTS_PER_ACTION: "Teto de destinatários por ação (sendGate).",
   WHATSAPP_MIN_INTERVAL_SECONDS: "Intervalo mínimo entre envios no mesmo chip (sendGate).",
+  WHATSAPP_SHARED_CHIP_CLIENTS: "Ids de cliente, separados por vírgula, que o chip da agência atende com WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED=1; vazio = nenhum. Lido em whatsapp/sharedChip.ts.",
+  WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED: "\"1\" faz o chip da agência (sem cliente) mandar só para os clientes de WHATSAPP_SHARED_CHIP_CLIENTS; lido em whatsapp/sharedChip.ts. Montar a lista antes de ligar.",
   WHATSAPP_SUPPRESSIONS_ENABLED: "\"1\" faz o portão do WhatsApp ler contact_suppressions e grava o descadastro quando o contato manda só SAIR, PARAR ou CANCELAR; lido em whatsapp/optout.ts.",
 };
 

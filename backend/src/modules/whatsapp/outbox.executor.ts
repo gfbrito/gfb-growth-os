@@ -27,7 +27,8 @@ import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
-import { gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
+import { chipCompartilhadoServe, SHARED_CHIP_REFUSED } from "./sharedChip.js";
+import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
 
@@ -198,11 +199,12 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   const instance = row.instanceKey
     ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
     : null;
-  // Chip de outro cliente não serve (compartilhado da agência, sem cliente, serve)
-  const usableInstance = instance && (instance.clientId === null || instance.clientId === row.clientId) ? instance : null;
+  // Chip de outro cliente não serve; o da agência (sem cliente) segue sharedChip.ts
+  const usableInstance = instance && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
+  const sharedRefused = !!instance && instance.clientId === null && !usableInstance;
   const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 
-  const verdict = gateDecision({
+  const gateVerdict = gateDecision({
     now,
     expiresAt: row.expiresAt,
     globalDisabled: sendsGloballyDisabled(),
@@ -214,6 +216,11 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     // Janela 08h–21h por SENDING_HOURS_BY_SOURCE; tipo fora da tabela respeita
     automatic: respectsSendingHours(row.sourceType),
   });
+  // Recusa do chip da agência tem motivo próprio, no lugar de "chip não cadastrado"
+  const verdict =
+    sharedRefused && gateVerdict.action === "NOT_SENT" && gateVerdict.reason === notSentText(NOT_SENT_WHY.CHIP_NOT_FOUND)
+      ? { action: "NOT_SENT" as const, reason: SHARED_CHIP_REFUSED }
+      : gateVerdict;
   if (verdict.action === "HOLD") {
     await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: verdict.reason, nextAttemptAt: verdict.until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
     return "HOLD";
