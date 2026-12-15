@@ -158,6 +158,27 @@ test("teto: lote 100 e teto 3 apagam 300 e param no teto", { skip }, async () =>
   assert.deepEqual(r2, { apagados: 150, lotes: 2, parouNoTeto: false });
 });
 
+test("o limite do lote vale mesmo com nested loop semi join", { skip }, async () => {
+  const { purgeInboundItems } = await purge();
+  const p = await db();
+  await p.$transaction(async (tx) => {
+    await tx.$executeRaw`CREATE TEMP TABLE inbound_items (LIKE public.inbound_items INCLUDING DEFAULTS) ON COMMIT DROP`;
+    await tx.$executeRaw`CREATE UNIQUE INDEX ON inbound_items (id)`;
+    await tx.$executeRaw`INSERT INTO inbound_items (channel, external_account_id, scope, kind, dedupe_key, state, created_at)
+      SELECT 'instagram', 'plano', 'CLIENT', 'dm', g::text, 'ignorado', ${ha(20)} FROM generate_series(1, 450) g`;
+    await tx.$executeRaw`ANALYZE inbound_items`;
+    await tx.$executeRaw`SET LOCAL enable_hashjoin = off`;
+    await tx.$executeRaw`SET LOCAL enable_mergejoin = off`;
+    await tx.$executeRaw`SET LOCAL enable_hashagg = off`;
+    await tx.$executeRaw`SET LOCAL enable_sort = off`;
+    await tx.$executeRaw`SET LOCAL enable_material = off`;
+    const r = await purgeInboundItems({ agora, lote: 100, maxLotes: 1, db: tx });
+    assert.deepEqual(r, { apagados: 100, lotes: 1, parouNoTeto: true });
+    const [restantes] = await tx.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) n FROM inbound_items`;
+    assert.equal(Number(restantes.n), 350);
+  });
+});
+
 test("recusa dias menor que 14 sem apagar nada", { skip }, async () => {
   const { purgeInboundItems } = await purge();
   const cli = await cliente();

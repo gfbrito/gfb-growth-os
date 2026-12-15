@@ -28,7 +28,7 @@ export interface PurgeOptions {
   dias?: number;
   lote?: number;
   maxLotes?: number;
-  db?: typeof prisma;
+  db?: Pick<typeof prisma, "$executeRaw">;
 }
 
 /** Só sai item criado antes deste instante (14 dias exatos ficam). */
@@ -54,12 +54,14 @@ export async function purgeInboundItems(opts: PurgeOptions = {}): Promise<PurgeR
       out.parouNoTeto = true;
       break;
     }
-    // Uma transação curta por lote; SKIP LOCKED deixa passar o que o ciclo está usando.
+    // MATERIALIZED impede que o plano reexecute o LIMIT para cada linha do DELETE.
+    // SKIP LOCKED deixa passar o que o ciclo está usando.
     const n = await db.$executeRaw`
-      DELETE FROM inbound_items WHERE id IN (
+      WITH lote AS MATERIALIZED (
         SELECT id FROM inbound_items
         WHERE state IN ('feito', 'ignorado') AND created_at < ${corte}
-        ORDER BY id LIMIT ${lote} FOR UPDATE SKIP LOCKED)`;
+        ORDER BY id LIMIT ${lote} FOR UPDATE SKIP LOCKED)
+      DELETE FROM inbound_items WHERE id IN (SELECT id FROM lote)`;
     if (n === 0) break;
     out.lotes++;
     out.apagados += n;
