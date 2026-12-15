@@ -26,6 +26,7 @@ after(async () => {
   const pre = `${f.prefixo}%`;
   await p.$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${pre}`;
   await p.$executeRaw`DELETE FROM automation_triggers WHERE client_id LIKE ${pre}`;
+  await p.$executeRaw`DELETE FROM automation_links WHERE client_id LIKE ${pre}`;
   await p.$executeRaw`UPDATE automation_flows SET draft_version_id = NULL, current_version_id = NULL WHERE client_id LIKE ${pre}`;
   await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${pre}`;
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${pre}`;
@@ -384,4 +385,25 @@ test("pg_indexes, pg_constraint e pg_trigger têm os objetos", { skip }, async (
     WHERE k.contype = 'f' AND k.confrelid = 'clients'::regclass AND k.confdeltype = 'r' AND c.relname = ANY(${tabelas})
     ORDER BY 1`;
   assert.deepEqual(fks.map((r) => r.tabela), [...tabelas].sort());
+});
+
+test("IG.7a-l-e: destino do link só https, token na forma, um por nó da versão, preso ao cliente do fluxo", { skip }, async () => {
+  const p = await db();
+  const b = await base();
+  const link = (o: { url?: string; token?: string; node?: string; c?: Cli; versionId?: string } = {}) => {
+    const c = o.c ?? b.c;
+    return p.$executeRaw`INSERT INTO automation_links (id, client_id, organization_id, flow_id, flow_version_id, node_id, token, destination_url)
+      VALUES (${novoId("lk")}, ${c.id}, ${c.org}, ${b.flowId}, ${o.versionId ?? b.versionId}, ${o.node ?? "n1"}, ${o.token ?? novoId("tok").replace(/[^A-Za-z0-9_-]/g, "_").padEnd(16, "x")}, ${o.url ?? "https://exemplo.com.br/a"})`;
+  };
+  await link();
+  await assert.rejects(link(), /23505.*Key \(flow_version_id, node_id\)/);
+  await assert.rejects(link({ node: "n2", url: "http://exemplo.com.br" }), /automation_links_https_chk/);
+  await assert.rejects(link({ node: "n3", token: "curto" }), /automation_links_token_chk/);
+  await assert.rejects(link({ node: "n4", c: await cliente(b.c.org) }), /automation_links_flow_id_client_id_fkey/);
+  const outro = await fluxo(b.c);
+  await assert.rejects(link({ node: "n5", versionId: await versao(b.c, outro) }), /automation_links_flow_version_id_flow_id_fkey/);
+  const [fk] = await p.$queryRaw<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM pg_constraint k WHERE k.conrelid = 'automation_links'::regclass AND k.contype = 'f'
+      AND k.confrelid = 'clients'::regclass AND k.confdeltype = 'r'`;
+  assert.equal(fk.n, 1);
 });

@@ -96,6 +96,7 @@ model Organization {
   automationTriggers     AutomationTrigger[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
+  automationLinks        AutomationLink[]
 
   @@map("organizations")
 }
@@ -271,6 +272,7 @@ model Client {
   automationTriggers     AutomationTrigger[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
+  automationLinks        AutomationLink[]
   instagramOutbox InstagramOutbox[]
 
   termsAcceptances TermsAcceptance[]
@@ -2209,6 +2211,7 @@ model AutomationFlow {
   versions       AutomationFlowVersion[] @relation("FluxoVersoes")
   triggers       AutomationTrigger[]
   runs           AutomationRun[]
+  links          AutomationLink[]
 
   @@unique([id, clientId])
   @@index([clientId])
@@ -2241,6 +2244,7 @@ model AutomationFlowVersion {
   draftOf      AutomationFlow[] @relation("FluxoRascunho")
   currentOf    AutomationFlow[] @relation("FluxoPublicado")
   runs         AutomationRun[]
+  links        AutomationLink[]
 
   @@unique([flowId, version])
   @@unique([id, clientId])
@@ -2332,6 +2336,35 @@ model AutomationRun {
   @@index([channelAccountId])
   @@index([channelContactId])
   @@map("automation_runs")
+}
+
+/// Destino do link rastreado /r/:token (IG.7a): gravado no servidor, nunca na URL. Um por nó da versão;
+/// versão é imutável, então trocar o destino é versão nova (entra no hash da IG.8 a). Grava o editor ao salvar.
+model AutomationLink {
+  id             String   @id @default(cuid())
+  clientId       String   @map("client_id")
+  organizationId String   @map("organization_id")
+  flowId         String   @map("flow_id")
+  flowVersionId  String   @map("flow_version_id")
+  /// nó de mensagem da versão que leva o link
+  nodeId         String   @map("node_id")
+  /// valor de /r/:token; aleatório, nunca derivado do destino
+  token          String   @unique
+  /// só https (CHECK); domínio na lista do ADMIN, conferida no código
+  destinationUrl String   @map("destination_url")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client       Client                @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  flow         AutomationFlow        @relation(fields: [flowId, clientId], references: [id, clientId], onDelete: Restrict)
+  /// versão do mesmo fluxo; o cliente vem pelo fluxo
+  flowVersion  AutomationFlowVersion @relation(fields: [flowVersionId, flowId], references: [id, flowId], onDelete: Restrict)
+
+  @@unique([flowVersionId, nodeId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@index([flowId])
+  @@map("automation_links")
 }
 
 /// Passo de uma execução, um por (nó, passagem). Grava a IG.3b; intenções pós-commit saem daqui (L662).

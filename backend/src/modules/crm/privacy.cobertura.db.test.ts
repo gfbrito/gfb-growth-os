@@ -57,6 +57,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   automation_flows: "configuração do fluxo do cliente, sem contato",
   automation_flow_versions: "configuração do fluxo do cliente, sem contato",
   automation_triggers: "configuração do fluxo do cliente, sem contato",
+  automation_links: "destino do link do fluxo (IG.7a), sem contato",
   client_members: "vínculo de usuário da agência com o cliente, não é titular do CRM",
   client_pixels: "configuração do pixel do cliente; capi_token é segredo do cliente, não dado de pessoa",
   client_report_configs: "INFERÊNCIA: configuração do relatório mensal; envio aponta para contatos do cliente, não do CRM",

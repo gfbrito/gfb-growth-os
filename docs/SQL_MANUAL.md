@@ -66,6 +66,8 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | automation_runs | automation_runs_mode_chk | CHECK | `mode` só simulacao, sem_envio ou real (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261221100000_ig_8_b_e_modo_execucao |
 | automation_run_steps | automation_run_steps_passagem_chk | CHECK | `passagem` de 1 a 3 (`MAX_PASSAGENS` de `stepKey.ts`) | 20261215100000_ig_3a_e_motor_contato |
 | automation_run_steps | automation_run_steps_state_chk | CHECK | `state` só pendente, aguardando, feito, falhou ou cancelado | 20261215100000_ig_3a_e_motor_contato |
+| automation_links | automation_links_https_chk | CHECK | `destination_url` começa com https:// (sem redirecionamento aberto, IG.7a) | 20261221130000_ig_7a_l_e_destino_link |
+| automation_links | automation_links_token_chk | CHECK | `token` de 16 a 64 caracteres `[A-Za-z0-9_-]` (vai na URL /r/:token) | 20261221130000_ig_7a_l_e_destino_link |
 | usage_tab_daily | usage_tab_daily_cliente_uniq | índice único parcial | um contador por `(day, organization_id, client_id, role, tab)` quando há cliente | 20261215110000_v0_e_uso_por_aba |
 | usage_tab_daily | usage_tab_daily_agencia_uniq | índice único parcial | um contador por `(day, organization_id, role, tab)` quando `client_id` é nulo (tela da agência) | 20261215110000_v0_e_uso_por_aba |
 | usage_tab_daily | usage_tab_daily_role_chk | CHECK | `role` só SUPER_ADMIN, OWNER, ADMIN, GESTOR, COLLABORATOR ou CLIENT | 20261215110000_v0_e_uso_por_aba |
