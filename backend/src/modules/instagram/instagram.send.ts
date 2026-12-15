@@ -456,16 +456,23 @@ async function alugarOutbox(
   dono: string,
   lote: number,
   porConta: number,
+  minGapMs: number,
 ): Promise<OutboxDbRow[]> {
   const ate = new Date(agora.getTime() + LEASE_MS);
+  // Conta com envio dentro do intervalo mínimo não entra no aluguel (sem custo de adiar depois).
+  const aposEnvio = new Date(agora.getTime() - Math.max(minGapMs, 0));
+  const ritmoOn = minGapMs > 0;
   return db.$queryRaw<OutboxDbRow[]>`
     WITH elegiveis AS (
       SELECT o.id,
         row_number() OVER (PARTITION BY o.channel_account_id ORDER BY o.next_attempt_at, o.id) AS rn,
         o.next_attempt_at
       FROM instagram_outbox o
-      WHERE (o.status IN ('PENDING', 'RETRY') AND o.next_attempt_at <= ${agora} AND (o.locked_until IS NULL OR o.locked_until <= ${agora}))
-         OR (o.status = 'SENDING' AND o.locked_until <= ${agora})
+      WHERE ((o.status IN ('PENDING', 'RETRY') AND o.next_attempt_at <= ${agora} AND (o.locked_until IS NULL OR o.locked_until <= ${agora}))
+         OR (o.status = 'SENDING' AND o.locked_until <= ${agora}))
+        AND (NOT ${ritmoOn} OR NOT EXISTS (
+          SELECT 1 FROM instagram_outbox x
+          WHERE x.channel_account_id = o.channel_account_id AND x.last_attempt_at > ${aposEnvio}))
     ), escolhidas AS (
       SELECT o.id
       FROM instagram_outbox o
@@ -603,10 +610,10 @@ async function reservarVagaConta(
       SELECT
         max(attempted_at) AS ultimo_envio,
         count(*) FILTER (
-          WHERE attempted_at >= ${umaHoraAtras}
+          WHERE attempted_at > ${umaHoraAtras}
         )::int AS na_hora,
         min(attempted_at) FILTER (
-          WHERE attempted_at >= ${umaHoraAtras}
+          WHERE attempted_at > ${umaHoraAtras}
         ) AS mais_antigo_hora
       FROM instagram_outbox CROSS JOIN LATERAL unnest(attempt_times) AS attempted_at
       WHERE channel_account_id = ${row.channel_account_id}
@@ -635,6 +642,14 @@ async function reservarVagaConta(
         SET status = ${nextStatus}, next_attempt_at = ${new Date(deferMs)},
             last_error = 'teto por hora da conta', locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
         WHERE id = ${row.id} AND lock_owner = ${dono} AND status = 'SENDING'`;
+      // Conta no teto: adia junto as outras linhas abertas e soltas, para não alugá-las a cada ciclo.
+      // Quem vence antes da hora livre fica de fora e segue o caminho de vencida.
+      await tx.$executeRaw`
+        UPDATE instagram_outbox
+        SET next_attempt_at = ${new Date(deferMs)}, last_error = 'teto por hora da conta', updated_at = ${agora}
+        WHERE channel_account_id = ${row.channel_account_id}
+          AND status IN ('PENDING', 'RETRY') AND locked_until IS NULL
+          AND next_attempt_at < ${new Date(deferMs)} AND expires_at > ${new Date(deferMs)}`;
       return { ok: false as const, deferUntil: new Date(deferMs), motivo: "teto por hora da conta" };
     }
 
@@ -703,7 +718,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       void alertMetaTokenInvalid(clientId, "Instagram");
     });
 
-  const rows = await alugarOutbox(db, agora, dono, lote, porConta);
+  const rows = await alugarOutbox(db, agora, dono, lote, porConta, minGapMs);
   cont.alugadas = rows.length;
 
   for (const [i, row] of rows.entries()) {

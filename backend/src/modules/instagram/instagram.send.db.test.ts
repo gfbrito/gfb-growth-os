@@ -753,7 +753,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
   assert.ok(fake1.calls.some((x) => x.url.includes(`/${cA.pageId}/messages`)));
   assert.ok(fake1.calls.some((x) => x.url.includes(`/${cB.pageId}/messages`)));
 
-  // 500 ms depois: ritmo de 1/s segura os dois com zero chamadas.
+  // 500 ms depois: ritmo de 1/s nem aluga as duas contas, com zero chamadas.
   const fake2 = okFetch();
   const r2 = await runInstagramOutboxOnce({
     agora: at(500),
@@ -766,7 +766,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     throttle: th,
   });
   assert.ok(!("bloqueado" in r2));
-  assert.equal(r2.seguradas, 2);
+  assert.equal(r2.alugadas, 0);
   assert.equal(fake2.calls.length, 0);
 
   // 1000 ms depois: ambos enviam o 2º item (atingindo hourlyCap = 2).
@@ -1145,4 +1145,95 @@ test("aluguel vencido antes do POST: não chama a Graph, incrementa contador e r
   for (const proibido of ["Aqui está seu link exclusivo!", "Ana Clara Secreta", "ana.secreta", c.igsid, segredoToken]) {
     assert.ok(!dump.includes(proibido), `warn vazou dado proibido: ${proibido}`);
   }
+});
+
+test("IG.6-d: 300 comentários em 1 min saem no ritmo do teto; conta no teto não é alugada até a hora virar", { skip, timeout: 600_000 }, async () => {
+  await ligar();
+  const p = await db();
+  const a = await criarCenario();
+  const b = await criarCenario();
+  const { runInstagramOutboxOnce } = await ig();
+  const linha = (c: Cenario, tag: string, i: number, quando: Date) => p.$executeRaw`
+    INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, status, next_attempt_at, expires_at)
+    VALUES (${`${f!.prefixo}-ig6d-${tag}${i}`}, ${c.cli.id}, ${c.conta}, ${c.contato}, 'AUTOMATION', ${`${f!.prefixo}:ig6d-${tag}${i}`}, ${`1796${tag === "a" ? 1 : 2}${String(i).padStart(4, "0")}`}, 'oi', 'PENDING', ${quando}, ${at(DAY)})`;
+  for (let i = 0; i < 300; i++) await linha(a, "a", i, at(i * 200));
+  for (let i = 0; i < 5; i++) await linha(b, "b", i, at(0));
+
+  const enviosA: number[] = [];
+  const enviosB: number[] = [];
+  let agoraSim = 0;
+  const fetchFn: typeof fetch = async (input) => {
+    (String(input).includes(`/${a.pageId}/`) ? enviosA : enviosB).push(agoraSim);
+    return jsonRes({ message_id: `mid.${enviosA.length + enviosB.length}` });
+  };
+  const alugueis: number[] = [];
+  const originalNow = Date.now;
+  try {
+    for (let k = 0; k <= 3_700; k++) {
+      agoraSim = k * 1000;
+      Date.now = () => at(agoraSim).getTime();
+      const r = await runInstagramOutboxOnce({ agora: at(agoraSim), db: p, fetchFn, getPageTokenFn: okToken });
+      assert.ok(!("bloqueado" in r));
+      alugueis.push(r.alugadas);
+    }
+  } finally { Date.now = originalNow; }
+
+  const hora = 3_600_000;
+  // A: exatamente 200 na primeira hora, nunca menos de 1 s entre dois envios.
+  assert.equal(enviosA.filter((t) => t < hora).length, 200);
+  for (let i = 1; i < enviosA.length; i++) assert.ok(enviosA[i]! - enviosA[i - 1]! >= 1000, "intervalo mínimo de 1 s");
+  // B não espera por A.
+  assert.equal(enviosB.length, 5);
+  assert.ok(enviosB.every((t) => t < 10_000));
+  // Nenhuma janela de 60 min passa de 200 envios.
+  for (let i = 0; i < enviosA.length; i++) assert.ok(enviosA.filter((t) => t >= enviosA[i]! && t < enviosA[i]! + hora).length <= 200);
+  // As 100 restantes saem na hora seguinte, a partir da hora livre.
+  assert.equal(enviosA.length, 300);
+  assert.ok(enviosA.slice(200).every((t) => t >= hora));
+  // Sem aluguel da conta A entre o teto e a hora livre (só o ciclo que descobre o teto aluga).
+  const noTeto = alugueis.slice(201, 3_600).reduce((s, n) => s + n, 0);
+  assert.equal(noTeto, 0, "conta no teto não é alugada até a hora virar");
+  assert.ok(alugueis[200]! <= 1);
+
+  const linhas = await p.$queryRaw<Array<{ status: string; attempts: number }>>`
+    SELECT status, attempts FROM instagram_outbox WHERE client_id LIKE ${`${f!.prefixo}%`} AND source_id LIKE ${`${f!.prefixo}:ig6d-%`}`;
+  assert.equal(linhas.length, 305);
+  assert.equal(linhas.filter((l) => l.status === "FAILED").length, 0);
+  assert.ok(linhas.every((l) => l.attempts <= 1));
+});
+
+test("IG.6-d: no teto, a linha que vence antes da hora livre não é adiada e não chama a Meta", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c = await criarCenario();
+  const { runInstagramOutboxOnce } = await ig();
+  const ins = (n: string, prox: number, exp: Date, cm: number) => p.$executeRaw`
+    INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, status, next_attempt_at, expires_at)
+    VALUES (${`${f!.prefixo}-ig6d-${n}`}, ${c.cli.id}, ${c.conta}, ${c.contato}, 'AUTOMATION', ${`${f!.prefixo}:ig6d-${n}`}, ${`17970${cm}`}, 'oi', 'PENDING', ${at(prox)}, ${exp})`;
+  await ins("p1", 5_000, at(DAY), 1);
+  await ins("p2", 5_500, at(DAY), 2);
+  await ins("curta", 6_000, at(10_000), 3);
+  let chamadas = 0;
+  const fetchFn: typeof fetch = async () => { chamadas++; return jsonRes({ message_id: "m" }); };
+  const rodar = (ms: number) => runInstagramOutboxOnce({ agora: at(ms), db: p, hourlyCap: 1, fetchFn, getPageTokenFn: okToken });
+  const originalNow = Date.now;
+  const ler = () => p.$queryRaw<Array<{ id: string; status: string; next_attempt_at: Date; attempts: number }>>`
+    SELECT id, status, next_attempt_at, attempts FROM instagram_outbox WHERE client_id = ${c.cli.id} AND source_id LIKE ${`${f!.prefixo}:ig6d-%`}`;
+  try {
+    Date.now = () => at(5_000).getTime();
+    await rodar(5_000); // envia p1
+    Date.now = () => at(7_000).getTime();
+    await rodar(7_000); // descobre o teto com p2
+    const livre = at(5_000 + H).getTime();
+    const meio = await ler();
+    assert.equal(meio.find((r) => r.id.endsWith("p2"))!.next_attempt_at.getTime(), livre);
+    assert.equal(meio.find((r) => r.id.endsWith("curta"))!.next_attempt_at.getTime(), at(6_000).getTime(), "linha que vence antes da hora livre não é adiada");
+    assert.ok(meio.every((r) => r.attempts <= 1));
+    Date.now = () => at(11_000).getTime();
+    await rodar(11_000); // curta venceu: cancelada sem Meta
+  } finally { Date.now = originalNow; }
+  const fim = await ler();
+  assert.equal(fim.find((r) => r.id.endsWith("curta"))!.status, "CANCELED");
+  assert.equal(fim.find((r) => r.id.endsWith("curta"))!.attempts, 0);
+  assert.equal(chamadas, 1);
 });
