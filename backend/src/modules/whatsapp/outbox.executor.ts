@@ -17,6 +17,7 @@
  * Nada é marcado SENT sem resposta do gateway.
  * WHATSAPP_EXECUTOR_DISABLED=1 não sobe o executor (as linhas ficam esperando); WHATSAPP_SENDS_DISABLED=1 segura os envios.
  * SEND_SWITCHES_ENABLED=1: antes do portão, consulta sendAllowed (chaves sem deploy) e segura do mesmo jeito.
+ * WHATSAPP_GATEWAY_BY_CHIP_ENABLED=1: organização e provedor pelo chip da linha (chipGateway.ts).
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
@@ -25,6 +26,7 @@ import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
 import { TickContext } from "./tickContext.js";
+import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
 import { gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
@@ -157,16 +159,42 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   }
 
   const client = await ctx.client(row.clientId);
-  const loaded = client ? await ctx.gateway(client.organizationId) : null;
-  // Erro passageiro ao carregar: espera 1 min e tenta de novo. Vencida a linha, o portão encerra.
-  if (loaded && !loaded.ok && now.getTime() <= row.expiresAt.getTime()) {
+  const holdLoadError = async () => {
     await db.whatsAppOutbox.updateMany({
       where: { id: row.id, ...open },
       data: { statusReason: GATEWAY_LOAD_HOLD, nextAttemptAt: new Date(now.getTime() + 60_000), ...(row.status === "SENDING" ? { status: "RETRY" } : {}) },
     });
     return "HOLD";
+  };
+  const live = now.getTime() <= row.expiresAt.getTime();
+
+  // Chave ligada: a organização e o provedor vêm do chip da linha
+  let org: string | null = client?.organizationId ?? null;
+  let chip: ChipConta | null = null;
+  if (chipGatewayEnabled() && row.instanceKey && client) {
+    const lido = await ctx.chip(row.instanceKey);
+    if (!lido.ok) {
+      if (live) return holdLoadError();
+      org = null; // vencida: o portão encerra
+    } else if (lido.chip) {
+      chip = lido.chip;
+      const d = decidirGatewayDoChip({ chip, clientOrg: client.organizationId });
+      if (!d.ok) {
+        await settle(db, row, { status: "NOT_SENT", statusReason: d.motivo }, open);
+        return "NOT_SENT";
+      }
+      org = d.org;
+    }
   }
+
+  const loaded = org !== null ? await ctx.gateway(org) : null;
+  // Erro passageiro ao carregar: espera 1 min e tenta de novo. Vencida a linha, o portão encerra.
+  if (loaded && !loaded.ok && live) return holdLoadError();
   const gateway = loaded && loaded.ok ? loaded.gateway : null;
+  if (chip && gateway && !provedorConfere(chip.provider, gateway.provider)) {
+    await settle(db, row, { status: "NOT_SENT", statusReason: MOTIVOS_CHIP.OUTRO_PROVEDOR }, open);
+    return "NOT_SENT";
+  }
   const instance = row.instanceKey
     ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
     : null;
