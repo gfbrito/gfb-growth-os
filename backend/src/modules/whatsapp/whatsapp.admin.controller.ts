@@ -4,6 +4,8 @@
  * - GET  /api/whatsapp/status?clientId=          — gateway configurado?, freio global e do cliente (todos com o módulo)
  * - GET  /api/admin/whatsapp/gateway             — config do gateway (OWNER; token nunca volta inteiro)
  * - PUT  /api/admin/whatsapp/gateway             — grava { provider, url, token, instanceKey? } (token vazio = mantém o salvo; instanceKey = chip que o token EvoGo representa)
+ * - GET  /api/admin/whatsapp/gateway/chips                    — chips com token próprio (OWNER; só os 4 últimos)
+ * - PUT  /api/admin/whatsapp/gateway/chips/:instanceKey/token — { token } grava o token do chip; vazio apaga (OWNER)
  * - PUT  /api/whatsapp/clients/:clientId/pause   — { paused: boolean } liga/desliga o freio do cliente (OWNER/ADMIN)
  */
 import { Request, Response } from "express";
@@ -13,6 +15,8 @@ import { isScopedUser } from "../../middlewares/access.js";
 import { logger } from "../../utils/logger.js";
 import { GATEWAY_KEY, gatewayConfigReady, parseGatewayConfig, resolveGatewayConfig } from "./gateway.js";
 import { sendsGloballyDisabled } from "./sendGate.js";
+import { chipDaOrganizacao, chipTokenKey, loadChipTokens } from "./chipToken.js";
+import { encryptionKeyRing, isEncrypted } from "../../utils/crypto.js";
 
 const last4 = (s: string) => (s.length >= 8 ? s.slice(-4) : null);
 
@@ -75,6 +79,63 @@ export async function putGatewaySettings(req: Request, res: Response): Promise<v
   });
   logger.info({ audit: "whatsapp.gateway.updated", userId: req.user?.id, provider: next.provider, ready: gatewayConfigReady(next) }, "audit whatsapp.gateway.updated");
   res.json({ success: true, ready: gatewayConfigReady(next), tokenLast4: last4(next.token) });
+}
+
+export async function getGatewayChipTokens(req: Request, res: Response): Promise<void> {
+  const org = req.user?.organizationId;
+  if (!org || isScopedUser(req.user)) {
+    res.status(403).json({ error: "Acesso negado", code: "FORBIDDEN" });
+    return;
+  }
+  const tokens = await loadChipTokens(prisma, org);
+  const chips = Object.keys(tokens)
+    .sort()
+    .map((instanceKey) => ({ instanceKey, tokenLast4: last4(tokens[instanceKey]) }));
+  res.json({ chips });
+}
+
+export async function putGatewayChipToken(req: Request, res: Response): Promise<void> {
+  const org = req.user?.organizationId;
+  if (!org || isScopedUser(req.user)) {
+    res.status(403).json({ error: "Acesso negado", code: "FORBIDDEN" });
+    return;
+  }
+  let key: string;
+  try {
+    key = chipTokenKey(req.params.instanceKey);
+  } catch {
+    res.status(400).json({ error: "Chave do chip inválida" });
+    return;
+  }
+  const instanceKey = key.slice(key.indexOf(":") + 1);
+  if (!(await chipDaOrganizacao(prisma, org, instanceKey))) {
+    res.status(404).json({ error: "Chip não encontrado" });
+    return;
+  }
+  const raw = req.body?.token;
+  if (typeof raw !== "string" || raw.length > 512 || isEncrypted(raw.trim())) {
+    res.status(400).json({ error: "Token inválido" });
+    return;
+  }
+  const token = raw.trim();
+  const where = { organizationId_key: { organizationId: org, key } };
+  if (!token) {
+    await prisma.appSetting.deleteMany({ where: { organizationId: org, key } });
+  } else {
+    // Sem chave de cifra a extensão gravaria texto puro: recusa antes de gravar.
+    if (!encryptionKeyRing().current) {
+      logger.error({ audit: "whatsapp.chip_token.sem_cifra", userId: req.user?.id, instanceKey }, "token do chip não gravado: falta APP_ENCRYPTION_KEY");
+      res.status(500).json({ error: "Cifra não configurada; token não gravado" });
+      return;
+    }
+    await prisma.appSetting.upsert({
+      where,
+      create: { organizationId: org, key, value: { token } as never, updatedBy: req.user?.id ?? null },
+      update: { value: { token } as never, updatedBy: req.user?.id ?? null },
+    });
+  }
+  logger.info({ audit: "whatsapp.chip_token.updated", userId: req.user?.id, instanceKey, removido: !token }, "audit whatsapp.chip_token.updated");
+  res.json({ success: true, instanceKey, tokenLast4: token ? last4(token) : null });
 }
 
 export async function setClientSendsPaused(req: Request, res: Response): Promise<void> {

@@ -27,7 +27,7 @@ Tudo abaixo é FATO, conferido lendo o `main`.
 - `backend/src/modules/crm/crm.controller.ts`: as funções das rotas de exclusão, exportação e desligamento do cliente (`deleteLead`, `exportLeadData`, `offboardClientData`). Só a agência (dono ou administrador) usa a exportação e o desligamento.
 - `frontend/src/components/crm/useLeads.ts:79` (`handleDeleteLead`): o botão "Excluir lead" do CRM. A confirmação (linha 82) chama `DELETE /api/crm/leads/:id` (linha 84). O botão é usado em `frontend/src/components/crm/CrmLeadsTab.tsx:358`.
 - `frontend/src/components/crm/leadExport.ts:4` (`handleExportSubject`): baixa tudo do titular em JSON, chamando `/api/crm/leads/:id/export` (linha 6) e salvando `titular_<id>.json` (linha 15). O botão fica em `frontend/src/components/crm/LeadProfileDrawer.tsx:87`, com o título "Exportar todos os dados deste titular (LGPD)" (linha 90).
-- `backend/src/routes/api.routes.ts`: as rotas `DELETE /api/crm/leads/:id` (linha 297), `GET /api/crm/leads/:id/export` (linha 333) e `POST /api/crm/offboard` (linha 334).
+- `backend/src/routes/api.routes.ts`: as rotas `DELETE /api/crm/leads/:id` (linha 299), `GET /api/crm/leads/:id/export` (linha 335) e `POST /api/crm/offboard` (linha 336).
 
 ## Pedido LGPD
 

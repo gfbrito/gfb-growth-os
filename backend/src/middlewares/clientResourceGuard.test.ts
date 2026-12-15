@@ -77,6 +77,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "POST /api/admin/users/:id/access-link": ACC(ADMIN),
   "PUT /api/admin/lead-notify/clients/:id": ACC(ADMIN),
   "GET /api/admin/lead-notify/clients/:id/forms/:formId/questions": ACC(ADMIN),
+  "PUT /api/admin/whatsapp/gateway/chips/:instanceKey/token": ACC(ADMIN),
   "PUT /api/admin/lead-notify/clients/:id/forms/:formId": ACC(ADMIN),
   "POST /api/admin/lead-notify/clients/:id/forms/:formId/preview": ACC(ADMIN),
   "POST /api/admin/lead-notify/clients/:id/forms/:formId/test": ACC(ADMIN),

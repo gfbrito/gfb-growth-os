@@ -35,7 +35,7 @@ Ela é a variável `WEBHOOK_URL` do serviço EvoGo no Easypanel e não sai na AP
 A EvoGo manda cada evento para a URL da instância e para a global. Trocar a global muda todos os chips, inclusive os do Grupos.
 
 ### 2.2 Quem chama as rotas antigas
-Rotas: `/api/whatsapp/inbound-webhook` (`routes/api.routes.ts:349`) e `/api/launches/participant-webhook` (`routes/api.routes.ts:229`). A `inbound-webhook` está fechada por `middlewares/auth.ts:255` até a Fase 1.
+Rotas: `/api/whatsapp/inbound-webhook` (`routes/api.routes.ts:351`) e `/api/launches/participant-webhook` (`routes/api.routes.ts:229`). A `inbound-webhook` está fechada por `middlewares/auth.ts:255` até a Fase 1.
 
 Leia o log do proxy do Growth OS por 24 horas. Conte só origem (IP ou host) e caminho. Não copie corpo, cabeçalho nem token.
 

@@ -88,7 +88,7 @@ import {
   listChatMessages,
   linkChatLead,
 } from "../modules/whatsapp/whatsapp.controller.js";
-import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
+import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, getGatewayChipTokens, putGatewayChipToken, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
 import { requireRole } from "../middlewares/scope.js";
 import { UserRole } from "@prisma/client";
 import {
@@ -289,6 +289,8 @@ router.get("/api/whatsapp/status", getWhatsAppStatus);
 router.put("/api/whatsapp/clients/:clientId/pause", setClientSendsPaused);
 router.get("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), getGatewaySettings);
 router.put("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), putGatewaySettings);
+router.get("/api/admin/whatsapp/gateway/chips", requireRole(UserRole.OWNER), getGatewayChipTokens);
+router.put("/api/admin/whatsapp/gateway/chips/:instanceKey/token", requireRole(UserRole.OWNER), putGatewayChipToken);
 
 // CRM, Leads, Sales & Recovery Routes
 router.get("/api/crm/leads", listLeads);
