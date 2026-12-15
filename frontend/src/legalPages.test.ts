@@ -8,9 +8,16 @@ import { fileURLToPath } from 'node:url';
 const file = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 
 const PAGES = ['privacidade', 'termos', 'exclusao-de-dados'];
-const AVISO = 'Versão provisória de 13/12/2026. Este texto será revisado por advogado até 11/02/2027.';
+const AVISO = 'Versão provisória 2, de 15/12/2026. Este texto será revisado por advogado até 11/02/2027.';
 const PROIBIDAS = ['garantimos', '100%', 'nunca', 'certificad'];
-const MARCAS = ['[CONTATO DO ENCARREGADO: a definir, D67/D68]', '[RAZÃO SOCIAL E CNPJ: a definir]'];
+const MARCAS = [
+  '[CONTATO DO ENCARREGADO: a definir, D67/D68]',
+  '[RAZÃO SOCIAL E CNPJ: a definir]',
+  '[nome a definir]',
+  '[PRAZO DE GUARDA DAS CONVERSAS: a definir, D17]',
+  '[PRAZO PARA APAGAR AO FIM DO CONTRATO: a definir, D17]',
+];
+const FRASE_IA = 'Hoje o painel não manda dados de contatos para serviço de inteligência artificial.';
 
 const read = (p: string) => readFileSync(file(p), 'utf8');
 
@@ -24,7 +31,9 @@ for (const p of PAGES) {
     const html = read(`public/${p}/index.html`);
     assert.ok(html.includes(AVISO), 'sem o aviso de revisão');
     assert.ok(html.includes('11/02/2027'));
-    assert.match(html, /Última atualização: 13\/12\/2026/);
+    assert.ok(html.includes('Versão provisória 2'));
+    assert.doesNotMatch(html, /\d+\s+dias úteis/i, 'prazo de incidente não conferido (N32)');
+    assert.match(html, /Última atualização: 15\/12\/2026/);
     assert.match(html, /<html lang="pt-BR">/);
     assert.match(html, /<link rel="stylesheet" href="\/legal\.css"/);
     assert.doesNotMatch(html, /<script/i);
@@ -46,6 +55,25 @@ for (const p of PAGES) {
   });
 }
 
+const titulos = (p: string) => [...read(`public/${p}/index.html`).matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
+
+test('/termos tem as seções novas', () => {
+  const t = titulos('termos');
+  for (const h of ['Papéis', 'Suboperadores', 'Quem paga o quê', 'Fim do contrato', 'Incidente', 'Aviso curto para formulários e WhatsApp']) {
+    assert.ok(t.includes(h), `falta o título ${h}`);
+  }
+});
+
+test('/privacidade tem encarregado e guarda', () => {
+  const t = titulos('privacidade');
+  for (const h of ['Encarregado de dados', 'Por quanto tempo guardamos']) assert.ok(t.includes(h), `falta o título ${h}`);
+});
+
+test('frase sobre IA igual e sem Anthropic', () => {
+  for (const p of ['termos', 'privacidade']) assert.ok(read(`public/${p}/index.html`).includes(FRASE_IA), `sem a frase em ${p}`);
+  for (const p of PAGES) assert.ok(!/anthropic/i.test(read(`public/${p}/index.html`)), `Anthropic em ${p}`);
+});
+
 test('marcas do dono aparecem iguais nas páginas', () => {
   const all = PAGES.map((p) => read(`public/${p}/index.html`)).join('\n');
   for (const m of MARCAS) assert.ok(all.includes(m), `falta a marca ${m}`);
@@ -66,6 +94,14 @@ test('texto de exclusão e de IP bate com o que o backend faz', () => {
   assert.ok(!priv.includes('apagamos seus dados'), 'promete apagar tudo');
   assert.ok(priv.includes('cadastro do comprador'), 'falta o IP guardado na compra');
   const fica = exc.slice(exc.indexOf('O que fica'));
+  assert.ok(!exc.includes('IP e navegador'), 'promete apagar o navegador, que fica no registro de visitas');
+  assert.ok(fica.includes('Registro de visitas'), '"O que fica" sem o registro de visitas');
+  const termos = read('public/termos/index.html');
+  assert.ok(!termos.includes('no painel, que só roda'), 'promete tela de desligamento que não existe');
+  assert.ok(termos.includes('cliente.gfbdigital.com.br/privacidade'), 'aviso curto sem endereço completo');
+  assert.ok(termos.includes('notificação do navegador'), 'falta o suboperador de notificação');
+  assert.ok(!termos.includes('guarda quem pediu'), 'promete registro de quem conectou, que o código não grava');
+  assert.ok(termos.includes('o de compras iniciadas não saem'), 'fim do contrato sem as compras iniciadas');
   for (const t of ['Comentários do Instagram', 'Avisos de lead novo', 'participantes de lançamento']) {
     assert.ok(fica.includes(t), `"O que fica" sem "${t}"`);
   }

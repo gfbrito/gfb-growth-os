@@ -45,3 +45,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
 footer nav a { display: inline-block; padding: 6px 0; }
 footer nav a[aria-current="page"] { color: #F8FAFC; text-decoration: none; }
 footer p { margin-top: 12px; color: #8494AB; font-size: 13px; }
+blockquote {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-left: 3px solid #10B981;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
