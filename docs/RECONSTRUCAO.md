@@ -66,6 +66,7 @@ Esquema de `backend/src/config/env.ts`:
 | `SHUTDOWN_WAIT_TICKS` | não | espera os ciclos em andamento ao desligar |
 | `DB_CONNECTION_LIMIT` | não | teto de conexões do pool do Prisma |
 | `DB_POOL_TIMEOUT` | não | espera por conexão livre, em segundos |
+| `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 
 Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se faltarem):
 

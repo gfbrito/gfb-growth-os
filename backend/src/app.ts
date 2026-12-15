@@ -27,6 +27,7 @@ import { publicReportRoutes } from "./modules/reports/report.public.js";
 import { redactReportPath } from "./modules/reports/report.links.js";
 import { pushRoutes } from "./modules/push/push.routes.js";
 import { pushRulesRoutes } from "./modules/push/push.rules.routes.js";
+import { inboxEvents } from "./modules/inbox/sse.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, META_WEBHOOK_BODY_LIMIT, META_WEBHOOK_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -137,6 +138,8 @@ export function buildApp(): express.Express {
   // o container); /health/ready tem banco, heartbeats e última sync, protegido por HEALTH_TOKEN (P1-01).
   app.get("/health", healthLive);
   app.get("/health/ready", healthReady);
+  // Canal SSE da caixa de entrada (desligado sem INBOX_SSE_ENABLED=1); escopo por evento no handler
+  app.get("/api/inbox/events", inboxEvents);
 
   // API Routes
   app.use("/api/auth", authRoutes);

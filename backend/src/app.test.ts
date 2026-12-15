@@ -81,6 +81,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["rejectEncryptedInput", "/^\\/?(?=\\/|$)/i"],
   ["bound dispatch", "/health"],
   ["bound dispatch", "/health/ready"],
+  ["bound dispatch", "/api/inbox/events"],
   ["router", "/^\\/api\\/auth\\/?(?=\\/|$)/i"],
   ["router", "/^\\/?(?=\\/|$)/i"],
   ["router", "/^\\/?(?=\\/|$)/i"],

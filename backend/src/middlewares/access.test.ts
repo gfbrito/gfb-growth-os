@@ -204,3 +204,11 @@ test("relatório: restrito só acessa o próprio cliente e precisa de reports", 
   // logado e restrito abrindo o link público: passa (rota pública)
   assert.equal(run(semReports, "GET", "/api/public/reports/tok123").status, 200);
 });
+
+test("canal SSE /api/inbox/events: atendente restrito com whatsapp passa no portão; POST continua 403", () => {
+  const user = () => ({ id: "u", role: "COLLABORATOR", clientId: "c1", access: { c1: ["whatsapp"] } });
+  assert.equal(run(user(), "GET", "/api/inbox/events").status, 200);
+  assert.equal(run(user(), "GET", "/api/inbox/events/").status, 200);
+  assert.deepEqual(run(user(), "POST", "/api/inbox/events"), { status: 403, code: "ACESSO_NEGADO" });
+  assert.equal(run(user(), "GET", "/api/inbox/events/x").status, 403);
+});

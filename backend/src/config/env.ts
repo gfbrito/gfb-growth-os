@@ -40,6 +40,8 @@ const envSchema = z.object({
   DB_POOL_TIMEOUT: optInt(1, 120),
   // "1": no /health/ready, meta estourada (fila, heap, loop, disco, pool) responde 503. Sem ela, as metas só aparecem no corpo (D56).
   HEALTH_READY_METAS_503: z.string().optional(),
+  // "1" liga GET /api/inbox/events (canal SSE da caixa de entrada).
+  INBOX_SSE_ENABLED: z.string().optional(),
 });
 
 const checkedSchema = envSchema.refine((e) => e.SHUTDOWN_DRAIN_MS < e.SHUTDOWN_TIMEOUT_MS, {

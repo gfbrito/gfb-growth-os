@@ -159,6 +159,8 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/clients\/[^/]+\/?$/i, methods: ["GET"] },
   // Notificações push: aparelhos e preferências do próprio usuário; mensagens e regras checam papel e cliente no router
   { pattern: /^\/api\/push(\/|$)/i, methods: ["GET", "POST", "PUT", "DELETE"] },
+  // Canal SSE da caixa de entrada: o handler filtra cada evento por organização e módulo whatsapp
+  { pattern: /^\/api\/inbox\/events\/?$/i, methods: ["GET"] },
 ];
 
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {
