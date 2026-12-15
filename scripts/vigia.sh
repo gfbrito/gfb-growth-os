@@ -13,11 +13,14 @@ REPETIR_MIN="${VIGIA_REPETIR_MIN:-60}"
 TIMEOUT_S="${VIGIA_TIMEOUT_S:-10}"
 ESTADO_DIR="${VIGIA_ESTADO_DIR:-/var/lib/growthos-vigia}"
 AGORA="${VIGIA_AGORA:-$(date +%s)}"
+PING_URL="${VIGIA_PING_URL:-}"
+PING_FAIL="${VIGIA_PING_FAIL:-0}"
+PING_TIMEOUT_S="${VIGIA_PING_TIMEOUT_S:-10}"
 PRIMEIRA_ACAO="Primeira ação: abrir o Easypanel e ver o log do growthos-backend."
 
 log() { printf '%s vigia.sh: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 
-for v in FALHAS_MAX REPETIR_MIN TIMEOUT_S AGORA; do
+for v in FALHAS_MAX REPETIR_MIN TIMEOUT_S PING_TIMEOUT_S AGORA; do
   if ! [[ "${!v}" =~ ^[0-9]+$ ]]; then
     log "valor inválido em $v: ${!v}"
     exit 2
@@ -117,5 +120,38 @@ Novo aviso em $REPETIR_MIN min se não voltar."; then
   fi
 fi
 
+PING_TMP=""
+limpar_ping() { [ -n "$PING_TMP" ] && rm -f "$PING_TMP"; return 0; }
+trap limpar_ping EXIT
+trap 'exit 1' INT TERM HUP
+
+pingar_externo() {
+  local problema="$1" alvo="$PING_URL" v
+  [ -n "$alvo" ] || return 0
+  if [ "$problema" = 1 ] && [ "$PING_FAIL" = 1 ]; then
+    alvo="${alvo%/}/fail"
+  fi
+  alvo="${alvo//$'\r'/}"
+  alvo="${alvo//$'\n'/}"
+  PING_TMP="$(umask 077 && mktemp "${TMPDIR:-/tmp}/vigia-ping.XXXXXX" 2>/dev/null)" || {
+    log "ping externo falhou"
+    return 0
+  }
+  v="${alvo//\\/\\\\}"
+  v="${v//\"/\\\"}"
+  if ! printf 'url = "%s"\n' "$v" > "$PING_TMP" 2>/dev/null ||
+    ! curl -q -sS --fail --max-time "$PING_TIMEOUT_S" -o /dev/null -K "$PING_TMP" >/dev/null 2>&1; then
+    log "ping externo falhou"
+  fi
+  rm -f "$PING_TMP"
+  PING_TMP=""
+  return 0
+}
+
 gravar || rc=1
+problema=0
+if [ "$codigo" != 200 ] || [ "$rc" != 0 ]; then
+  problema=1
+fi
+pingar_externo "$problema"
 exit "$rc"

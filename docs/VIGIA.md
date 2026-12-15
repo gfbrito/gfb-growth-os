@@ -34,6 +34,9 @@ Regras:
 | `VIGIA_REPETIR_MIN` | `60` | minutos entre avisos enquanto seguir fora |
 | `VIGIA_TIMEOUT_S` | `10` | segundos de espera pela resposta |
 | `VIGIA_ESTADO_DIR` | `/var/lib/growthos-vigia` | pasta do estado e do lock |
+| `VIGIA_PING_URL` | vazio (desligado) | URL externa de "estou vivo" pingada ao fim de cada rodada |
+| `VIGIA_PING_FAIL` | `0` | com `1`, pinga `<VIGIA_PING_URL>/fail` se a rodada detectar problema |
+| `VIGIA_PING_TIMEOUT_S` | `10` | segundos de espera pelo ping externo |
 
 Falha é qualquer código diferente de 200 ou nenhuma resposta no prazo. Com cron de 1 minuto, o primeiro alerta sai em cerca de 3 minutos. Se o alerta não sair, o vigia escreve no stderr, sai 1 e tenta de novo na rodada seguinte. O `flock` impede duas rodadas ao mesmo tempo.
 
@@ -64,9 +67,22 @@ No dia 1 de cada mês (ou à mão):
 
 Conferir que a mensagem "TESTE: alerta do Growth OS" chegou no Telegram e no e-mail. Se não chegou, ver o fim de `/var/log/growthos-vigia.log`.
 
+## Ping externo ("estou vivo")
+
+Se `VIGIA_PING_URL` existir no ambiente (por exemplo, uma URL do Healthchecks.io ou de outro serviço de heartbeat), o `vigia.sh` pinga essa URL com `curl` ao fim de cada rodada. Sem a variável, nada muda e nenhum ping externo é feito.
+
+Regras:
+
+- Timeout curto (`--max-time`, padrão `10` segundos, ajustável por `VIGIA_PING_TIMEOUT_S`).
+- A URL pode conter token secreto: ela vai num arquivo de configuração do `curl` (`-K`, modo 600, apagado no fim) e nunca aparece no `ps` nem no log.
+- Se o ping externo falhar (rede, timeout ou resposta de erro), o vigia não cai: apenas registra `ping externo falhou` no stderr e mantém o próprio resultado da rodada.
+- Se a rodada detectar problema (falha no `/health` ou erro ao alertar/gravar estado), o vigia continua pingando a URL normal por padrão (mostrando que o vigia segue rodando). Com `VIGIA_PING_FAIL=1`, nesse caso ele pinga a URL com o sufixo `/fail`.
+- `--teste` e rodadas puladas pelo `flock` não disparam ping externo.
+- Só o `vigia.sh` lê `VIGIA_PING_URL`, então ela pode ficar no mesmo `/etc/growthos-vigia.env` sem afetar o `vigia-backup.sh`.
+
 ## Limite conhecido
 
-Hoje o vigia roda por cron nesta mesma VPS. Ele pega o backend fora do ar, mas não pega a VPS inteira fora do ar (o cron cai junto). Pendência: rodar o mesmo script num host externo, sem mudar o código.
+Hoje o vigia roda por cron nesta mesma VPS. Ele pega o backend fora do ar, mas não pega a VPS inteira fora do ar sozinho (o cron cai junto). Para cobrir queda da VPS ou do cron sem mover o script, configure `VIGIA_PING_URL` apontando para um serviço externo de "estou vivo"; também continua possível rodar o mesmo script num host externo, sem mudar o código.
 
 ## Vigia do backup da VPS
 
