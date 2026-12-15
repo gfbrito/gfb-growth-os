@@ -230,6 +230,42 @@ test("erro ao carregar com a linha vencida: o portão encerra, sem segurar para 
   assert.equal(w.outbox[0].status, "NOT_SENT");
 });
 
+test("erro na leitura da instância: segura linha válida por 60 s sem tentativa nem envio", async () => {
+  const w = world(outboxRow({ status: "SENDING", attempts: 1 }));
+  const s = setup(w);
+  s.deps.db.whatsAppInstance.findUnique = (async () => {
+    w.calls.push("instance.findUnique:err");
+    throw new Error("falha transitória ao ler instância");
+  }) as unknown as typeof s.deps.db.whatsAppInstance.findUnique;
+
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, GATEWAY_LOAD_HOLD);
+  assert.equal(r.attempts, 1);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + 60_000);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+  assert.ok(!w.calls.includes("reserveSlot") && !w.calls.includes("gateway.sendText"));
+});
+
+test("erro na leitura da instância com linha vencida: termina como vencida sem enviar", async () => {
+  const w = world(outboxRow({ expiresAt: new Date(NOW.getTime() - 1000) }));
+  const s = setup(w);
+  s.deps.db.whatsAppInstance.findUnique = (async () => {
+    w.calls.push("instance.findUnique:err");
+    throw new Error("falha transitória ao ler instância");
+  }) as unknown as typeof s.deps.db.whatsAppInstance.findUnique;
+
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  const r = w.outbox[0];
+  assert.equal(r.status, "NOT_SENT");
+  assert.equal(r.statusReason, "não enviado: ficou segurado até expirar");
+  assert.equal(w.chats[0].status, "NOT_SENT");
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+});
+
 test("opt-out: SKIPPED sem reserva nem envio", async () => {
   const w = world();
   const s = setup(w, { optedOut: true });

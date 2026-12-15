@@ -49,7 +49,7 @@ const isOff = (v: unknown) => !!v && typeof v === "object" && (v as { desligado?
 
 /** channelAccountId (pausa da conta) é aceito e ainda ignorado: não há coluna para ela. */
 export async function sendAllowed(
-  a: { channel: SendChannel; clientId: string; channelAccountId?: string | null },
+  a: { channel: SendChannel; clientId: string | null; channelAccountId?: string | null },
   db: SwitchDb = prisma,
 ): Promise<SendVerdict> {
   const channelKey = CHANNEL_KEY[a.channel];
@@ -62,7 +62,7 @@ export async function sendAllowed(
   if (off("sends.all")) return { ok: false, motivo: "SENDS_ALL" };
   if (channelKey && off(channelKey)) return { ok: false, motivo: "CANAL" };
 
-  const client = await db.client.findUnique({ where: { id: a.clientId }, select: { whatsappSendsPausedAt: true } });
+  const client = a.clientId ? await db.client.findUnique({ where: { id: a.clientId }, select: { whatsappSendsPausedAt: true } }) : null;
   if (client?.whatsappSendsPausedAt) return { ok: false, motivo: "CLIENTE_PAUSADO" };
   return { ok: true };
 }

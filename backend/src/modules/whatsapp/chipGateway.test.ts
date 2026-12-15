@@ -27,6 +27,7 @@ beforeEach(() => {
   delete process.env.WHATSAPP_SENDS_DISABLED;
   delete process.env.SEND_SWITCHES_ENABLED;
   delete process.env.OUTBOX_RESERVE_AFTER_CLAIM;
+  delete process.env.WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED;
 });
 
 test("chave: só \"1\" liga", () => {
@@ -87,9 +88,9 @@ test("TickContext.chip: cache por instance_key; erro não entra no cache; chips 
 
 const NOW = new Date("2026-12-10T15:00:00Z"); // 12h BRT
 
-function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "evolution"; expired?: boolean; paused?: boolean; instanceExists?: boolean } = {}) {
+function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "evolution"; expired?: boolean; paused?: boolean; instanceExists?: boolean; master?: boolean; scope?: "MASTER" | "CLIENT" | "AGENCY_SHARED"; instanceClientId?: string | null; sourceType?: string } = {}) {
   const row: Row = {
-    id: "ob1", clientId: "c1", instanceKey: "chip1", sourceType: "CHAT", sourceId: "m1", recipient: "+5564999998888",
+    id: "ob1", clientId: "c1", instanceKey: "chip1", sourceType: o.sourceType ?? "CHAT", sourceId: "m1", recipient: "+5564999998888",
     recipientKind: "CONTACT", recipientName: "Ana", text: "Oi", mediaUrl: null, mediaType: null, status: "PENDING", attempts: 0,
     expiresAt: new Date(NOW.getTime() + (o.expired ? -1 : 3600_000)), nextAttemptAt: NOW, statusReason: null,
   };
@@ -110,7 +111,16 @@ function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "e
   const chats: Row[] = [{ outboxId: "ob1", status: "PENDING" }];
   const db = {
     whatsAppOutbox: { updateMany: upd("outbox", [row]) },
-    whatsAppInstance: { findUnique: async () => (calls.push("instance.findUnique"), (o.instanceExists ?? o.chip !== null) ? { status: "CONNECTED", clientId: "c1", organizationId: "oA" } : null) },
+    whatsAppInstance: {
+      findUnique: async () => {
+        calls.push("instance.findUnique");
+        const scope = o.scope ?? (o.master ? "MASTER" : null);
+        const clientId = o.instanceClientId === undefined ? "c1" : o.instanceClientId;
+        return (o.instanceExists ?? o.chip !== null)
+          ? { status: "CONNECTED", clientId, organizationId: "oA", channelAccount: scope ? { scope } : null }
+          : null;
+      },
+    },
     chatMessage: { updateMany: upd("chat", chats) },
     launchInboxMessage: { updateMany: upd("inbox", []) },
   };
@@ -255,6 +265,34 @@ for (const [nome, c] of [["conta desligada", chip({ organization_id: "oA", conta
       if (freio === "vencida") assert.equal(h.row.statusReason, "não enviado: ficou segurado até expirar");
       else assert.equal(h.row.status, "PENDING");
       assert.deepEqual(h.sends, []);
+    });
+  }
+}
+
+for (const sourceType of ["CHAT", "FLOW", "CRM_BROADCAST", "LAUNCH_MESSAGE", "LAUNCH_INBOX"]) {
+  for (const enabled of [false, true]) {
+    test(`conta mestre bloqueia ${sourceType} com gateway por chip ${enabled ? "ligado" : "desligado"}`, async () => {
+      if (enabled) process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
+      const h = harness({ master: true, sourceType });
+      assert.equal(await h.run(), "NOT_SENT");
+      assert.equal(h.row.statusReason, "não enviado: chip vinculado à conta mestre");
+      assert.deepEqual(h.sends, []);
+    });
+  }
+}
+
+for (const [scope, instanceClientId] of [["CLIENT", "c1"], ["AGENCY_SHARED", null]] as const) {
+  for (const enabled of [false, true]) {
+    test(`chip com channelAccount de escopo ${scope} continua enviando com gateway por chip ${enabled ? "ligado" : "desligado"}`, async () => {
+      if (enabled) process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
+      const h = harness({
+        scope,
+        instanceClientId,
+        chip: chip({ client_id: instanceClientId, organization_id: "oA", provider: "evogo" }),
+      });
+      assert.equal(await h.run(), "SENT");
+      assert.equal(h.row.status, "SENT");
+      assert.deepEqual(h.sends, ["chip1"]);
     });
   }
 }

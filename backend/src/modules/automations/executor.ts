@@ -219,7 +219,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       await fechar("esperando", { proxima: c.human_takeover_until, motivo: "segurada: pessoa com atendente" });
       return { tipo: "segurada", passos: 0 } as const;
     }
-    if (c.channel !== "instagram") {
+    if (c.scope === "MASTER" || c.channel !== "instagram") {
       await fechar("parada", { proxima: null, motivo: "canal sem motor", fim: true });
       return { tipo: "parada", passos: 0 } as const;
     }

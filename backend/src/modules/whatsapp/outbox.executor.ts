@@ -201,9 +201,19 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     await settle(db, row, { status: "NOT_SENT", statusReason: MOTIVOS_CHIP.OUTRO_PROVEDOR }, open);
     return "NOT_SENT";
   }
-  const instance = row.instanceKey
-    ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true, organizationId: true } })
-    : null;
+  let instance;
+  try {
+    instance = row.instanceKey
+      ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true, organizationId: true, channelAccount: { select: { scope: true } } } })
+      : null;
+  } catch {
+    if (live) return holdLoadError();
+    instance = null;
+  }
+  if (instance?.channelAccount?.scope === "MASTER") {
+    await settle(db, row, { status: "NOT_SENT", statusReason: "não enviado: chip vinculado à conta mestre" }, open);
+    return "NOT_SENT";
+  }
   // Chip de outro cliente não serve; o da agência (sem cliente) segue sharedChip.ts
   const usableInstance = instance && chipPertenceAoCliente(instance, client) && (!chipGatewayEnabled() || chip !== null) && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
   const sharedRefused = !!instance && instance.clientId === null && !chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType });

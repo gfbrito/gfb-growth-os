@@ -405,3 +405,18 @@ test("WhatsApp processa itens do mesmo evento independentemente, sem processar I
     assert.equal((await linha(ig)).state, "recebido");
   } finally { delete process.env.WHATSAPP_INBOUND_CYCLE_ENABLED; }
 });
+
+test("WhatsApp mestre nunca entrega mensagens ao processador de atendimento", { skip }, async () => {
+  const p = await db();
+  const ext = novaConta();
+  const cli = await cliente();
+  const c = await cycle();
+  let chamadas = 0;
+  c.registerInboundHandler("whatsapp", async () => { chamadas++; return "feito"; });
+  const [r] = await p.$queryRaw<Array<{ id: bigint }>>`
+    INSERT INTO inbound_items (channel, external_account_id, sender_external_id, organization_id, scope, kind, dedupe_key, state)
+    VALUES ('whatsapp', ${ext}, '5511999999999', ${cli.organizationId}, 'MASTER', 'message', ${`master-${seq}`}, 'recebido') RETURNING id`;
+  await c.runInboundCycleOnce({ db: p, now: new Date() });
+  assert.equal(chamadas, 0);
+  assert.equal((await linha(String(r.id))).state, 'ignorado');
+});

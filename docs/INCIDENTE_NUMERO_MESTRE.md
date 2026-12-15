@@ -17,9 +17,9 @@ Os nomes das chaves vêm da V3.1 (já no código) e da 1B.14. Os passos de opera
 
 As duas chaves ficam em `app_settings` e guardam o mesmo valor, `{ desligado: boolean }` (V3.1, já no código). O valor que para o envio é sempre `desligado: true`.
 
-**As chaves só valem com a variável ligada.** As duas variáveis abaixo vêm desligadas. Gravar a chave sem a variável em 1 não para nada:
+**O adaptador de modelos do mestre consulta `master.send` e `sends.all` independentemente das variáveis; ainda não está ligado a fluxo algum.** Nos demais caminhos, as variáveis abaixo vêm desligadas:
 
-- `SEND_SWITCHES_ENABLED=1`: a fila do WhatsApp (outbox) e os lançamentos passam a ler `master.send` e `sends.all`.
+- `SEND_SWITCHES_ENABLED=1`: a fila do WhatsApp (outbox) e os lançamentos passam a ler `sends.all`.
 - `DIRECT_SEND_BRAKE_ENABLED=1`: os envios diretos à EvoGo (aviso de lead, relatório, alerta, teste) passam a ler `sends.all` e `WHATSAPP_SENDS_DISABLED`.
 
 Neste documento, "freio no ar" quer dizer: o código está no ar e a variável está em 1. Confira as duas variáveis no Easypanel antes do primeiro incidente e, no incidente, como primeira ação. Se a variável estiver em 0 ou ausente, ligar a variável exige reinício pelo Easypanel. Nesse caso use os freios por variável (`WHATSAPP_SENDS_DISABLED=1`, `LEAD_NOTIFY_DISABLED=1`) junto, que também pedem reinício.
@@ -29,7 +29,7 @@ Neste documento, "freio no ar" quer dizer: o código está no ar e a variável e
 
 | Chave ou freio | Estado que segura | O que segura | Onde se muda |
 |---|---|---|---|
-| `master.send` | `desligado: true` gravado, com `SEND_SWITCHES_ENABLED=1` | Só o envio pelo número mestre, na fila e nos lançamentos | Chave em `app_settings` (V3.1, 1B.14), sem deploy |
+| `master.send` | `desligado: true` gravado | Adaptador de modelos do mestre, ainda não ligado a fluxos | Chave em `app_settings` (V3.1, 1B.14), sem deploy |
 | `sends.all` | `desligado: true` gravado, com `SEND_SWITCHES_ENABLED=1` (fila e lançamentos) e `DIRECT_SEND_BRAKE_ENABLED=1` (envios diretos à EvoGo) | Todo envio, de qualquer canal, inclusive o aviso de lead pela EvoGo | Chave em `app_settings` (V3.1), sem deploy |
 | Pausa do cliente | Preenchida | Todo envio de um cliente | `clients.whatsapp_sends_paused_at` |
 | Aviso de lead por variável | Variável com valor 1 | Só o despachante do aviso de lead (relatório, alerta e botão de teste seguem saindo) | `LEAD_NOTIFY_DISABLED=1`, exige reinício pelo Easypanel |
@@ -64,7 +64,7 @@ Quando o mestre para, o aviso de lead cai para a EvoGo, o caminho que já existe
 
 **Sintoma:** a Meta limita ou bloqueia o número mestre, ou o painel mostra a qualidade em baixa. Mensagens voltam com erro de limite ou de política. Aumenta o número de pessoas que respondem "parar" ou denunciam. Pela 1B.14, qualidade vermelha ou queda de nível já desliga `master.send` sozinha: se ela aparece desligada sem ninguém ter mexido, é este cenário.
 
-**Primeira ação:** conferir `SEND_SWITCHES_ENABLED`. Com ela em 1, conferir `master.send` e, se não estiver com `desligado: true`, gravar esse valor, mesmo que a linha não exista. Com ela em 0, usar o freio geral por variável (`WHATSAPP_SENDS_DISABLED=1`, com reinício). Não insistir no envio: tentar de novo piora a qualidade. A EvoGo assume o aviso de lead (D16). Anotar quais modelos saíram nas últimas horas.
+**Primeira ação:** conferir `master.send` e, se não estiver com `desligado: true`, gravar esse valor, mesmo que a linha não exista; conferir `DIRECT_SEND_BRAKE_ENABLED` e usar `WHATSAPP_SENDS_DISABLED=1` como freio geral por variável quando necessário. Não insistir no envio: tentar de novo piora a qualidade. A EvoGo assume o aviso de lead (D16). Anotar quais modelos saíram nas últimas horas.
 
 **Quem decide:** MASTER_AGENCY decide se pede revisão à Meta e se o número volta ou é trocado. Só MASTER_AGENCY grava `master.send` com `desligado: false`.
 
@@ -76,7 +76,7 @@ Quando o mestre para, o aviso de lead cai para a EvoGo, o caminho que já existe
 
 **Sintoma:** o app da Meta aparece como desativado, restrito ou em revisão. Todas as chamadas à API do mestre falham ao mesmo tempo.
 
-**Primeira ação:** conferir `SEND_SWITCHES_ENABLED`. Com ela em 1, gravar `master.send` com `desligado: true`. Com ela em 0, usar o freio geral por variável (`WHATSAPP_SENDS_DISABLED=1`, com reinício). Abrir o caso no painel da Meta e guardar a mensagem exata que a Meta mandou. A EvoGo assume o aviso de lead (D16).
+**Primeira ação:** gravar `master.send` com `desligado: true`. Abrir o caso no painel da Meta e guardar a mensagem exata que a Meta mandou. A EvoGo assume o aviso de lead (D16). Além disso, conferir `DIRECT_SEND_BRAKE_ENABLED` e usar `WHATSAPP_SENDS_DISABLED=1` como freio geral por variável quando necessário.
 
 **Quem decide:** MASTER_AGENCY decide a resposta à Meta. Quem nunca fez isso consulta o runbook antes de responder.
 

@@ -13,7 +13,7 @@ process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
 const { automationsRunOn } = await import("../channels/sendAllowed.js");
-const { desfecho, esperaDepoisDaFalha, MAX_PASSOS_SEGUIDOS, MAX_TENTATIVAS, tentativasEsgotadas } = await import("./executor.js");
+const { desfecho, esperaDepoisDaFalha, MAX_PASSOS_SEGUIDOS, MAX_TENTATIVAS, rodarPasso, tentativasEsgotadas } = await import("./executor.js");
 const { decideNext, MOTIVO, novaExecucao } = await import("./engine.js");
 
 const SYS = "_system";
@@ -124,4 +124,63 @@ test("execução que fecha sem gatilho ou parada nunca fica sem motivo", () => {
   assert.equal(desfecho(semMotivo, grafo2Envios, t0, 0).motivo, MOTIVO.semGatilho);
   const parada = { ...d, proximoEstado: { ...d.proximoEstado, status: "parada" as const, motivo: null } };
   assert.ok(desfecho(parada, grafo2Envios, t0, 0).motivo);
+});
+
+test("rodarPasso: conta com escopo MASTER para a execução como canal sem motor sem gravar passo", async () => {
+  const updates: Array<{ sql: string; values: unknown[] }> = [];
+  let consultas = 0;
+  const tx = {
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      const sql = strings.join("?");
+      consultas++;
+      if (sql.includes("FROM automation_runs")) {
+        return [{
+          id: "arun-master",
+          client_id: "cli",
+          organization_id: "org",
+          flow_id: "fl1",
+          flow_version_id: "fv1",
+          channel_account_id: "ca-master",
+          channel_contact_id: "ct1",
+          status: "nova",
+          state: { evento: { id: "ev1", tipo: "comentario", texto: "quero", em: t0.toISOString() } },
+          attempts: 1,
+          lock_owner: "dono-1",
+        }];
+      }
+      if (sql.includes("FROM automation_flow_versions")) {
+        // Canal instagram para garantir que só o ramo c.scope === "MASTER" dispara a parada.
+        return [{
+          graph: grafo2Envios,
+          channel: "instagram",
+          external_id: "ig-1",
+          last_inbound_at: t0,
+          human_takeover_until: null,
+          scope: "MASTER",
+        }];
+      }
+      if (sql.includes("FROM automation_triggers")) {
+        return [{ s: 3600 }];
+      }
+      throw new Error(`consulta inesperada após bloqueio de MASTER: ${sql}`);
+    },
+    $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      updates.push({ sql: strings.join("?"), values });
+      return 1;
+    },
+  };
+  const db = {
+    $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx),
+  } as unknown as import("./executor.js").Db;
+
+  const res = await rodarPasso(db, "arun-master", t0, "dono-1");
+  assert.deepEqual(res, { tipo: "parada", passos: 0 });
+  assert.equal(consultas, 3);
+  assert.equal(updates.length, 1);
+  assert.match(updates[0].sql, /UPDATE automation_runs SET status =/);
+  assert.equal(updates[0].values[0], "parada");
+  assert.equal(updates[0].values[1], null);
+  assert.equal(updates[0].values[2], "canal sem motor");
+  assert.equal(updates[0].values[3], t0);
+  assert.equal(updates[0].values[6], "arun-master");
 });

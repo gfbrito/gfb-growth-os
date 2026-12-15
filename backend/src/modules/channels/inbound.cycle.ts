@@ -107,6 +107,7 @@ type ItemRow = {
   external_account_id: string;
   sender_external_id: string | null;
   client_id: string | null;
+  scope: string;
   kind: string;
   optout_candidate: boolean;
   event_id: bigint | null;
@@ -201,7 +202,7 @@ async function claim(db: Db, channels: string[], now: Date, perAccount: number, 
       UPDATE inbound_items SET state = 'processando', attempts = attempts + 1,
         locked_until = ${leaseUntil}, updated_at = ${now}
       WHERE id = ANY(${ids}::bigint[])
-      RETURNING id, channel, external_account_id, sender_external_id, client_id, kind,
+      RETURNING id, channel, external_account_id, sender_external_id, client_id, scope, kind,
         optout_candidate, event_id, attempts, coalesce(provider_at, created_at) AS order_at`;
     const order = new Map(ids.map((id, n) => [id, n]));
     items.sort((a, b) => order.get(a.id.toString())! - order.get(b.id.toString())!);
@@ -309,9 +310,13 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
         const fn = activeHandlers.get(it.channel);
         let outcome: InboundResult | { error: string };
         try {
-          if (!fn) throw new Error("sem processador");
-          const r = await fn(toItem(it));
-          outcome = r === "feito" || r === "ignorado" ? r : { error: "resposta inválida do processador" };
+          if (it.channel === "whatsapp" && it.scope === "MASTER" && it.kind === "message") {
+            outcome = "ignorado";
+          } else {
+            if (!fn) throw new Error("sem processador");
+            const r = await fn(toItem(it));
+            outcome = r === "feito" || r === "ignorado" ? r : { error: "resposta inválida do processador" };
+          }
         } catch (err) {
           // Só o tipo do erro: a mensagem pode trazer dado pessoal.
           outcome = { error: `falha no processador (${String((err as Error)?.name ?? "Error").slice(0, 40)})` };

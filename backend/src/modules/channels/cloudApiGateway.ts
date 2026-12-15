@@ -9,6 +9,7 @@
 import { env } from "../../config/env.js";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { sendAllowed, switchHoldText } from "./sendAllowed.js";
 import { normalizePhoneDigits } from "../../utils/phone.js";
 
 export const CLOUD_API_GRAPH_ORIGIN = "https://graph.facebook.com";
@@ -103,6 +104,7 @@ export interface CloudApiDeps {
   timeoutMs?: number;
   graphVersion?: string;
   log?: CloudApiLogger;
+  sendAllowed?: typeof sendAllowed;
 }
 
 export interface CloudAccountRow {
@@ -272,6 +274,10 @@ export async function sendTemplate(
   const timeoutMs = deps.timeoutMs ?? CLOUD_API_TIMEOUT_MS;
   const graphVersion = deps.graphVersion ?? CLOUD_API_GRAPH_VERSION;
   const httpFetch = deps.fetch ?? globalThis.fetch;
+
+  // Canal "master" fixo porque este adaptador hoje só serve a conta mestre (rever se conta Cloud de cliente passar a usar o adaptador).
+  const verdict = await (deps.sendAllowed ?? sendAllowed)({ channel: "master", clientId: null, channelAccountId: account.channelAccountId });
+  if (!verdict.ok) return failure({ message: switchHoldText(verdict.motivo), type: "SEND_BLOCKED" });
 
   const token = typeof account.accessToken === "string" ? account.accessToken.trim() : "";
   const toMasked = maskPhone(input.to);

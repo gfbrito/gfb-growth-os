@@ -34,6 +34,7 @@ export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada:
       ${g.channelContactId}, ${g.triggerKey}, 'nova', ${JSON.stringify(estado)}::jsonb, ${g.agora}, ${g.agora}, ${g.agora}
     FROM automation_flows f
     WHERE f.id = ${g.flowId} AND f.client_id = ${g.clientId} AND f.organization_id = ${g.organizationId}
+      AND EXISTS (SELECT 1 FROM channel_accounts a WHERE a.id = ${g.channelAccountId} AND a.scope <> 'MASTER')
       AND f.status = 'no_ar' AND f.current_version_id IS NOT NULL
       AND (f.channel_account_id IS NULL OR f.channel_account_id = ${g.channelAccountId})
     ON CONFLICT DO NOTHING

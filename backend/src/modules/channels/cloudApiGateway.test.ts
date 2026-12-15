@@ -16,9 +16,11 @@ const {
   loadCloudAccountForSend,
   maskPhone,
   redactCloudApiText,
-  sendTemplate,
-  sendTemplateByChannelAccount,
+  sendTemplate: sendTemplateReal,
+  sendTemplateByChannelAccount: sendByAccountReal,
 } = await import("./cloudApiGateway.js");
+const sendTemplate: typeof sendTemplateReal = (account, input, deps = {}) => sendTemplateReal(account, input, { sendAllowed: async () => ({ ok: true }), ...deps });
+const sendTemplateByChannelAccount: typeof sendByAccountReal = (id, input, deps = {}) => sendByAccountReal(id, input, { sendAllowed: async () => ({ ok: true }), ...deps });
 const { metaFixtures } = await import("../../test-fixtures/meta/fixtures.js");
 
 const FAKE_TOKEN = "fake-token-cloud-api-super-secret-99999";
@@ -448,4 +450,37 @@ test("helpers validam phoneNumberId, payload (nome só minúsculas/números/_) e
     redactCloudApiText(`Bearer ${FAKE_TOKEN} phone ${FAKE_RECIPIENT} access_token=abc123`, [FAKE_TOKEN]),
     "Bearer [redacted] phone ***0001 access_token=[redacted]",
   );
+});
+
+test("chaves do mestre e geral impedem chamada à Meta", async () => {
+  for (const motivo of ["CANAL", "SENDS_ALL"] as const) {
+    let chamadas = 0;
+    const result = await sendTemplateReal(ACCOUNT, { to: FAKE_RECIPIENT, templateName: "aviso", languageCode: "pt_BR" }, {
+      sendAllowed: async (args) => { assert.equal(args.channel, "master"); assert.equal(args.clientId, null); return { ok: false, motivo }; },
+      fetch: async () => { chamadas++; throw new Error("não deve enviar"); },
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) { assert.equal(result.type, "SEND_BLOCKED"); assert.equal(result.ambiguo, false); }
+    assert.equal(chamadas, 0);
+  }
+});
+
+test("master.send no banco bloqueia o adaptador e liberá-la permite envio", async () => {
+  const { sendAllowed } = await import("./sendAllowed.js");
+  let desligado = true;
+  let fetches = 0;
+  const db = {
+    appSetting: { findMany: async () => [{ key: "master.send", value: { desligado } }], upsert: async () => ({}) },
+    client: { findUnique: async () => { throw new Error("mestre não tem cliente"); } },
+  };
+  const deps = {
+    sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => sendAllowed(a, db),
+    fetch: (async () => { fetches++; return new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200 }); }) as typeof fetch,
+  };
+  const input = { to: FAKE_RECIPIENT, templateName: "aviso", languageCode: "pt_BR" };
+  assert.equal((await sendTemplateReal(ACCOUNT, input, deps)).ok, false);
+  assert.equal(fetches, 0);
+  desligado = false;
+  assert.equal((await sendTemplateReal(ACCOUNT, input, deps)).ok, true);
+  assert.equal(fetches, 1);
 });

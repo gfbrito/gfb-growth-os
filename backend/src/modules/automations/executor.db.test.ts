@@ -44,7 +44,7 @@ after(async () => {
   await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like} OR id LIKE ${like}`;
   // A tabela não deixa apagar: o gatilho fica desligado só dentro desta transação.
   await p.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(`ALTER TABLE contact_suppressions DISABLE TRIGGER contact_suppressions_no_delete`);
@@ -650,4 +650,60 @@ test("dois fluxos no mesmo comentário: 1ª linha leva comment_id e 2ª entra se
   assert.equal(rows.length, 2);
   assert.equal(rows.find((x) => x.source_id === s1.idempotency_key)?.comment_id, commentId);
   assert.equal(rows.find((x) => x.source_id === s2.idempotency_key)?.comment_id, null);
+});
+
+test("emitTrigger: gatilho de conta mestre não dispara; de conta comum dispara", { skip }, async () => {
+  const p = await db();
+  const { emitTrigger } = await motor();
+  const cli = (await f!.cliente()) as Cli;
+  const n = ++seq;
+  const contaComum = `${f!.prefixo}-ca-comum-${n}`;
+  const contaMestre = `${f!.prefixo}-ca-mestre-${n}`;
+  const flow = `${f!.prefixo}-fl-mestre-${n}`;
+  const versao = `${flow}-v1`;
+  const ct = `${f!.prefixo}-ct-mestre-${n}`;
+
+  await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+    VALUES (${contaComum}, 'instagram', ${`ext-${contaComum}`}, ${cli.id}, ${cli.organizationId}, 'CLIENT', 'instagram', 'instagram')`;
+  await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+    VALUES (${contaMestre}, 'whatsapp', ${`ext-${contaMestre}`}, NULL, ${cli.organizationId}, 'MASTER', 'whatsapp', 'cloud_api')`;
+  await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id)
+    VALUES (${ct}, ${contaComum}, ${cli.id}, ${cli.organizationId}, 'instagram', ${`igsid-${ct}`})`;
+  // Fluxo sem conta fixa: só o EXISTS (scope <> 'MASTER') impede a conta mestre de abrir execução.
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+    VALUES (${flow}, ${cli.id}, ${cli.organizationId}, NULL, 'fluxo-mestre', 'no_ar')`;
+  await versaoNova(cli, flow, versao, 1, G_UM);
+
+  const gatilhoMestre = await p.$transaction((tx) =>
+    emitTrigger(tx, {
+      clientId: cli.id,
+      organizationId: cli.organizationId,
+      flowId: flow,
+      channelAccountId: contaMestre,
+      channelContactId: ct,
+      evento: { id: `ev-${++seq}`, tipo: "comentario", texto: "quero", em: T0 },
+      triggerKey: `tk-mestre-${seq}`,
+      agora: T0,
+    }),
+  );
+  assert.deepEqual(gatilhoMestre, { criada: false });
+  const [antes] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_runs WHERE flow_id = ${flow}`;
+  assert.equal(antes.n, 0);
+
+  const gatilhoComum = await p.$transaction((tx) =>
+    emitTrigger(tx, {
+      clientId: cli.id,
+      organizationId: cli.organizationId,
+      flowId: flow,
+      channelAccountId: contaComum,
+      channelContactId: ct,
+      evento: { id: `ev-${++seq}`, tipo: "comentario", texto: "quero", em: T0 },
+      triggerKey: `tk-comum-${seq}`,
+      agora: T0,
+    }),
+  );
+  assert.equal(gatilhoComum.criada, true);
+  assert.ok(gatilhoComum.runId);
+  const [depois] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_runs WHERE flow_id = ${flow}`;
+  assert.equal(depois.n, 1);
 });
