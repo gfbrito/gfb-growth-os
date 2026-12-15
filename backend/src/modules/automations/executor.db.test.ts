@@ -155,7 +155,7 @@ async function descadastrar(cli: Cli, igsid: string): Promise<string> {
   return id;
 }
 
-async function emitir(c: Cenario, o: { contato?: string; key?: string; em?: Date; agora?: Date; texto?: string } = {}) {
+async function emitir(c: Cenario, o: { contato?: string; key?: string; eventoId?: string; em?: Date; agora?: Date; texto?: string } = {}) {
   const p = await db();
   const { emitTrigger } = await motor();
   const ct = o.contato ?? (await contato(c));
@@ -166,7 +166,7 @@ async function emitir(c: Cenario, o: { contato?: string; key?: string; em?: Date
       flowId: c.flow,
       channelAccountId: c.conta,
       channelContactId: ct,
-      evento: { id: `ev-${++seq}`, tipo: "comentario", texto: o.texto ?? "quero!", em: o.em ?? T0 },
+      evento: { id: o.eventoId ?? `ev-${++seq}`, tipo: "comentario", texto: o.texto ?? "quero!", em: o.em ?? T0 },
       triggerKey: o.key ?? `tk-${seq}`,
       agora: o.agora ?? T0,
     }),
@@ -626,4 +626,34 @@ test("sem APP_ENCRYPTION_KEY o descadastro não é conferido e a execução não
   }
   assert.equal((await passos(runId!)).length, 0);
   assert.equal((await run(runId!)).status, "nova");
+});
+
+test("dois fluxos no mesmo comentário: 1ª linha leva comment_id e 2ª entra sem comment_id", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c1 = await cenario(G_UM);
+  const flow2 = `${f!.prefixo}-fl-${++seq}`;
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+    VALUES (${flow2}, ${c1.cli.id}, ${c1.cli.organizationId}, ${c1.conta}, 'fluxo-2', 'no_ar')`;
+  await versaoNova(c1.cli, flow2, `${flow2}-v1`, 1, G_UM);
+  await p.$executeRaw`INSERT INTO automation_triggers (id, flow_id, client_id, organization_id, kind, keywords)
+    VALUES (${`${flow2}-tg`}, ${flow2}, ${c1.cli.id}, ${c1.cli.organizationId}, 'comentario', ARRAY['quero'])`;
+  const c2: Cenario = { ...c1, flow: flow2, versao: `${flow2}-v1` };
+
+  const ct = await contato(c1);
+  const commentId = `cm-${++seq}`;
+  const r1 = await emitir(c1, { contato: ct, eventoId: commentId, key: `comment:${commentId}`, agora: T0 });
+  const r2 = await emitir(c2, { contato: ct, eventoId: commentId, key: `comment:${commentId}`, agora: at(10) });
+  assert.ok(r1.criada && r1.runId);
+  assert.ok(r2.criada && r2.runId);
+
+  await ciclo(at(10), { atrasoEnvioMs: () => 0 });
+  const [s1] = await passos(r1.runId);
+  const [s2] = await passos(r2.runId);
+  assert.ok(s1 && s2);
+  const rows = await p.$queryRaw<Array<{ source_id: string; comment_id: string | null; status: string }>>`
+    SELECT source_id, comment_id, status FROM instagram_outbox WHERE source_id IN (${s1.idempotency_key}, ${s2.idempotency_key})`;
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((x) => x.source_id === s1.idempotency_key)?.comment_id, commentId);
+  assert.equal(rows.find((x) => x.source_id === s2.idempotency_key)?.comment_id, null);
 });

@@ -401,6 +401,7 @@ export interface InstagramOutboxCounts {
   canceladas: number;
   falhas: number;
   pausasToken: number;
+  alugueisPerdidos: number;
 }
 
 export type InstagramOutboxResult = InstagramOutboxCounts | { bloqueado: "automations.run" };
@@ -415,6 +416,7 @@ const ZERO = (): InstagramOutboxCounts => ({
   canceladas: 0,
   falhas: 0,
   pausasToken: 0,
+  alugueisPerdidos: 0,
 });
 
 export interface RunInstagramOutboxOpts {
@@ -595,7 +597,8 @@ async function reservarVagaConta(
           WHERE attempted_at >= ${umaHoraAtras}
         ) AS mais_antigo_hora
       FROM instagram_outbox CROSS JOIN LATERAL unnest(attempt_times) AS attempted_at
-      WHERE channel_account_id = ${row.channel_account_id}`;
+      WHERE channel_account_id = ${row.channel_account_id}
+        AND last_attempt_at >= ${umaHoraAtras}`;
 
     if (minGapMs > 0 && stats?.ultimo_envio) {
       const proximoLivre = stats.ultimo_envio.getTime() + minGapMs;
@@ -733,28 +736,16 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       continue;
     }
 
+    // Resultado ambíguo sem idempotência garantida na Meta: nunca reenvia às cegas.
     if (row.ambiguous && (!row.comment_id || !RETRY_AMBIGUOUS_COMMENT_ID)) {
       await concluirLinha(db, row, dono, agora, { status: "FAILED", lastError: "resultado ambíguo: reenvio exige verificação", ambiguous: true }, opts.onComplete);
       cont.falhas++;
       continue;
     }
 
-    // Resultado ambíguo sem comment_id (sem idempotência garantida na Meta): nunca reenvia às cegas.
     if (!row.comment_id) {
-      if (row.ambiguous) {
-        await concluirLinha(
-          db,
-          row,
-          dono,
-          agora,
-          { status: "FAILED", lastError: "resultado ambíguo: reenvio exige verificação", ambiguous: true },
-          opts.onComplete,
-        );
-        cont.falhas++;
-      } else {
-        await concluirLinha(db, row, dono, agora, { status: "NOT_SENT", lastError: "comment_id ausente" }, opts.onComplete);
-        cont.puladas++;
-      }
+      await concluirLinha(db, row, dono, agora, { status: "NOT_SENT", lastError: "comment_id ausente" }, opts.onComplete);
+      cont.puladas++;
       continue;
     }
 
@@ -886,7 +877,14 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
 
     const antesPost = new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
     const renovado = await db.$executeRaw`UPDATE instagram_outbox SET locked_until = ${new Date(antesPost.getTime() + LEASE_MS)} WHERE id = ${row.id} AND status = 'SENDING' AND lock_owner = ${dono} AND locked_until > ${antesPost}`;
-    if (!renovado) continue;
+    if (!renovado) {
+      cont.alugueisPerdidos++;
+      logger.warn(
+        { outboxId: row.id, clientId: row.client_id, channelAccountId: row.channel_account_id },
+        "Instagram outbox: aluguel vencido antes do POST, pulando envio",
+      );
+      continue;
+    }
 
     // 2. Chamada HTTP única à Graph API (POST /{page-id}/messages via graphWrite).
     let usageRegainMin = 0;

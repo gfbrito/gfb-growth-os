@@ -772,6 +772,22 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
   assert.equal(r5.enviadas, 0);
   assert.ok(r5.seguradas >= 1);
   assert.equal(fake5.calls.length, 0);
+
+  // Após 1 h das tentativas anteriores (last_attempt_at < agora - 1h), o teto libera novamente.
+  const fake6 = okFetch();
+  const r6 = await runInstagramOutboxOnce({
+    agora: at(H + 10_000),
+    db: p,
+    lote: 10,
+    porConta: 1,
+    hourlyCap: 2,
+    fetchFn: fake6.fetchFn,
+    getPageTokenFn: okToken,
+    throttle: th,
+  });
+  assert.ok(!("bloqueado" in r6));
+  assert.equal(r6.enviadas, 1);
+  assert.equal(fake6.calls.length, 1);
 });
 
 // ---------------------------------------------------------------------------
@@ -931,4 +947,149 @@ test("ritmo com muitos comentários avança usando o relógio por linha", { skip
       fetchFn: async () => { calls++; fakeNow += 1000; return jsonRes({ message_id: `m${calls}` }); } });
     assert.equal(calls, 12);
   } finally { Date.now = originalNow; }
+});
+
+test("dois fluxos no mesmo comentário pelo executor: a segunda linha termina NOT_SENT com zero chamadas à Graph", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c = await criarCenario();
+  const flow2 = `${f!.prefixo}-fl-${++seq}`;
+  const versao2 = `${flow2}-v1`;
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+    VALUES (${flow2}, ${c.cli.id}, ${c.cli.organizationId}, ${c.conta}, 'fluxo-ig6a-2', 'no_ar')`;
+  await p.$executeRaw`INSERT INTO automation_flow_versions (id, flow_id, client_id, organization_id, version, schema_version, graph, graph_hash, published_at)
+    VALUES (${versao2}, ${flow2}, ${c.cli.id}, ${c.cli.organizationId}, 1, 1, ${JSON.stringify(G_SIMPLES)}::jsonb, 'h1', now())`;
+  await p.$executeRaw`UPDATE automation_flows SET current_version_id = ${versao2} WHERE id = ${flow2}`;
+  await p.$executeRaw`INSERT INTO automation_triggers (id, flow_id, client_id, organization_id, kind, keywords)
+    VALUES (${`${flow2}-tg`}, ${flow2}, ${c.cli.id}, ${c.cli.organizationId}, 'comentario', ARRAY['quero'])`;
+
+  const commentId = `179000${++seq}`;
+  const { emitTrigger, runAutomationsOnce } = await motor();
+  const { runId: run1 } = await p.$transaction((tx) =>
+    emitTrigger(tx, {
+      clientId: c.cli.id,
+      organizationId: c.cli.organizationId,
+      flowId: c.flow,
+      channelAccountId: c.conta,
+      channelContactId: c.contato,
+      evento: { id: commentId, tipo: "comentario", texto: "quero!", em: T0 },
+      triggerKey: `comment:${commentId}`,
+      agora: T0,
+    }),
+  );
+  const { runId: run2 } = await p.$transaction((tx) =>
+    emitTrigger(tx, {
+      clientId: c.cli.id,
+      organizationId: c.cli.organizationId,
+      flowId: flow2,
+      channelAccountId: c.conta,
+      channelContactId: c.contato,
+      evento: { id: commentId, tipo: "comentario", texto: "quero!", em: T0 },
+      triggerKey: `comment:${commentId}`,
+      agora: at(10),
+    }),
+  );
+  assert.ok(run1 && run2);
+
+  let atrasoIdx = 0;
+  await runAutomationsOnce({
+    agora: at(10),
+    db: p,
+    atrasoEnvioMs: () => (atrasoIdx++ === 0 ? 0 : 2_000),
+  });
+
+  const step1 = stepKey({ clientId: c.cli.id, runId: run1, nodeId: "m1", passagem: 1 });
+  const step2 = stepKey({ clientId: c.cli.id, runId: run2, nodeId: "m1", passagem: 1 });
+  assert.equal((await lerOutbox(step1))?.comment_id, commentId);
+  assert.equal((await lerOutbox(step2))?.comment_id, null);
+
+  const { runInstagramOutboxOnce, createAccountThrottle } = await ig();
+  const th = createAccountThrottle();
+
+  // 1ª linha (com comment_id): envia normalmente à Graph.
+  const f1 = okFetch();
+  const res1 = await runInstagramOutboxOnce({
+    agora: at(10),
+    db: p,
+    fetchFn: f1.fetchFn,
+    getPageTokenFn: okToken,
+    throttle: th,
+  });
+  assert.ok(!("bloqueado" in res1));
+  assert.equal(res1.enviadas, 1);
+  assert.equal(f1.calls.length, 1);
+  assert.equal((await lerOutbox(step1))?.status, "SENT");
+
+  // 2ª linha (sem comment_id por conflito no mesmo comentário): termina NOT_SENT com zero chamadas à Graph.
+  const f2 = okFetch();
+  const res2 = await runInstagramOutboxOnce({
+    agora: at(2_010),
+    db: p,
+    fetchFn: f2.fetchFn,
+    getPageTokenFn: okToken,
+    throttle: th,
+  });
+  assert.ok(!("bloqueado" in res2));
+  assert.equal(res2.enviadas, 0);
+  assert.equal(res2.puladas, 1);
+  assert.equal(f2.calls.length, 0);
+  const row2 = await lerOutbox(step2);
+  assert.equal(row2?.status, "NOT_SENT");
+  assert.equal(row2?.last_error, "comment_id ausente");
+  assert.equal((await lerStep(step2))?.state, "falhou");
+  assert.equal((await lerRun(run2)).status, "parada");
+});
+
+test("aluguel vencido antes do POST: não chama a Graph, incrementa contador e registra warn só com ids", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c = await criarCenario();
+  const { stepIdemp } = await emitirERodar(c);
+  const rowAntes = await lerOutbox(stepIdemp);
+  assert.ok(rowAntes);
+
+  const { runInstagramOutboxOnce, createAccountThrottle, LEASE_MS } = await ig();
+  const warns: unknown[][] = [];
+  const origWarn = logger.warn.bind(logger);
+  const originalNow = Date.now;
+  let fakeNow = originalNow();
+  const fake = okFetch();
+  const segredoToken = "EAA_SECRET_TOKEN_LEASE_EXPIRED_9999999";
+
+  (logger as any).warn = (...args: unknown[]) => {
+    warns.push(args);
+  };
+  try {
+    Date.now = () => fakeNow;
+    const res = await runInstagramOutboxOnce({
+      agora: T0,
+      db: p,
+      fetchFn: fake.fetchFn,
+      getPageTokenFn: async () => {
+        fakeNow += LEASE_MS + 1_000;
+        return segredoToken;
+      },
+      throttle: createAccountThrottle(),
+    });
+    assert.ok(!("bloqueado" in res));
+    assert.equal(res.alugueisPerdidos, 1);
+    assert.equal(res.enviadas, 0);
+    assert.equal(fake.calls.length, 0);
+  } finally {
+    Date.now = originalNow;
+    (logger as any).warn = origWarn;
+  }
+
+  assert.equal((await lerOutbox(stepIdemp))?.status, "SENDING");
+  assert.equal(warns.length, 1);
+  const [payload] = warns[0] as [Record<string, unknown>, string];
+  assert.deepEqual(payload, {
+    outboxId: rowAntes.id,
+    clientId: c.cli.id,
+    channelAccountId: c.conta,
+  });
+  const dump = JSON.stringify(warns);
+  for (const proibido of ["Aqui está seu link exclusivo!", "Ana Clara Secreta", "ana.secreta", c.igsid, segredoToken]) {
+    assert.ok(!dump.includes(proibido), `warn vazou dado proibido: ${proibido}`);
+  }
 });
