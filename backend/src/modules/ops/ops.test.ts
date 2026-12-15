@@ -12,7 +12,7 @@ process.env.COOKIE_SECRET ||= "z".repeat(20);
 process.env.NODE_ENV ||= "test";
 
 const hb = await import("./heartbeat.js");
-const { createDeduper, opsTargetsFromEnv, ALERT_DEDUP_MS } = await import("./alertOps.js");
+const { createDeduper, opsTargetsFromEnv, ALERT_DEDUP_MS, montarAlerta } = await import("./alertOps.js");
 const { healthTokenOk } = await import("./health.js");
 
 const MIN = 60_000;
@@ -76,4 +76,11 @@ test("/health/ready: token em tempo constante; sem token configurado nunca aceit
   assert.equal(healthTokenOk("segredo-longo", undefined), false);
   assert.equal(healthTokenOk(undefined, "x"), false);
   assert.equal(healthTokenOk("", ""), false);
+});
+
+test("alertOps: com os níveis desligados o assunto e o texto são os de sempre", () => {
+  const now = new Date("2026-12-14T13:00:00.000Z");
+  const r = montarAlerta("chip-down:x", "Chip caiu", now, false);
+  assert.equal(r.subject, "[Growth OS] Chip caiu");
+  assert.equal(r.text, "Chip caiu\n\nChave: chip-down:x\nQuando: 2026-12-14T13:00:00.000Z\n(Próximo alerta desta chave só depois de 6 h.)");
 });

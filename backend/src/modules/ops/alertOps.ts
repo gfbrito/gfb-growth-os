@@ -11,6 +11,7 @@
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
+import { DEDUP_CRITICO_MS, createResumo, decidir, primeiraAcao } from "./alertLevels.js";
 import { sendTelegram, telegramFromEnv } from "./alertTelegram.js";
 import { pushTokenInvalid } from "../push/push.events.js";
 import { HeldError, getMailer, loadOrgChannels, mailFrom, normalizePhone, sendEvoGoText, smtpReady, splitList, waPace, whatsappReady } from "../notifications/leadNotify.js";
@@ -36,6 +37,26 @@ export function createDeduper(windowMs: number) {
 }
 
 const dedup = createDeduper(ALERT_DEDUP_MS);
+const dedupCritico = createDeduper(DEDUP_CRITICO_MS);
+
+/** Avisos (e críticos fora da cobertura) guardados para o resumo das 08h; o monitor esvazia. */
+export const resumoDaManha = createResumo();
+
+export const niveisLigados = (env: Record<string, string | undefined> = process.env): boolean => env.OPS_ALERT_LEVELS_ENABLED === "1";
+
+/** Assunto e texto do alerta. Desligado: o de sempre, byte a byte. */
+export function montarAlerta(key: string, message: string, now: Date, ligado: boolean): { subject: string; text: string } {
+  if (!ligado) {
+    return {
+      subject: `[Growth OS] ${message.slice(0, 120)}`,
+      text: `${message}\n\nChave: ${key}\nQuando: ${now.toISOString()}\n(Próximo alerta desta chave só depois de 6 h.)`,
+    };
+  }
+  return {
+    subject: `[Growth OS] CRÍTICO: ${message.slice(0, 110)}`,
+    text: `${message}\n\nPrimeira ação: ${primeiraAcao(key)}\n\nChave: ${key}\nQuando: ${now.toISOString()}\n(Próximo aviso desta chave em 1 h, se continuar.)`,
+  };
+}
 
 export interface OpsTargets {
   emails: string[];
@@ -103,16 +124,25 @@ export async function sendOpsMessage(subject: string, text: string, html?: strin
 }
 
 /**
- * Alerta ao operador, no máximo 1 vez por chave a cada 6 h. Não espera nem lança:
+ * Alerta ao operador, no máximo 1 vez por chave a cada 6 h (com OPS_ALERT_LEVELS_ENABLED=1: crítico a cada 1 h, aviso só no resumo das 08h). Não espera nem lança:
  * use `void alertOps(...)` em qualquer lugar.
  */
 export async function alertOps(key: string, message: string): Promise<void> {
   try {
     if (process.env.NODE_ENV === "test") return;
-    if (!dedup.take(key)) return;
+    const now = new Date();
+    const ligado = niveisLigados();
+    if (ligado) {
+      const d = decidir(key, now, true);
+      if (d.destino === "resumo") {
+        resumoDaManha.guardar(key, message, now);
+        logger.warn({ alertKey: key, alert: message }, "Alerta ao operador guardado para o resumo da manhã");
+        return;
+      }
+      if (!dedupCritico.take(key)) return;
+    } else if (!dedup.take(key)) return;
     logger.warn({ alertKey: key, alert: message }, "Alerta ao operador");
-    const subject = `[Growth OS] ${message.slice(0, 120)}`;
-    const text = `${message}\n\nChave: ${key}\nQuando: ${new Date().toISOString()}\n(Próximo alerta desta chave só depois de 6 h.)`;
+    const { subject, text } = montarAlerta(key, message, now, ligado);
     const tg = telegramFromEnv();
     let tgOk = 0;
     if (tg) {

@@ -46,6 +46,7 @@ export const OTHER_ENV: Record<string, string> = {
   META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM: "Token da verificação (hub.verify_token) do webhook do Instagram; vazio recusa a verificação (403). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_LEADGEN: "Token da verificação (hub.verify_token) do webhook leadgen; vazio recusa a verificação (403). Nome provisório (D92).",
   OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",
+  OPS_ALERT_LEVELS_ENABLED: "\"1\" liga os níveis do alerta ao operador; lido em ops/alertOps.ts e ops/monitor.ts.",
   OUTBOX_RESERVE_AFTER_CLAIM: "\"1\" faz o outbox de WhatsApp reservar a vaga do chip só depois de pegar a linha; lido em whatsapp/outbox.executor.ts.",
   PUBLIC_BASE_URL: "Domínio público dos links e do snippet; vazio cai no API_BASE_URL.",
   PROVIDER_ERROR_CLASSES_ENABLED: "\"1\" faz o número recusado pelo WhatsApp (erro 400 ou 422) virar NOT_SENT sem contar falha no chip; lido em whatsapp/outbox.executor.ts. Ligar só depois da 0.15 capturar a resposta real de número inválido.",

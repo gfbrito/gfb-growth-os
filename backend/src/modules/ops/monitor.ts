@@ -7,7 +7,8 @@
  */
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
-import { alertOps } from "./alertOps.js";
+import { alertOps, niveisLigados, resumoDaManha, sendOpsMessage } from "./alertOps.js";
+import { sendTelegram, telegramFromEnv } from "./alertTelegram.js";
 import { heartbeatSnapshot, schedulerProblems } from "./heartbeat.js";
 import { runLeadsSyncAlarm } from "./leadsSyncAlarm.js";
 import { runTrafficDigest } from "./trafficDigest.js";
@@ -38,6 +39,25 @@ export async function runMonitorOnce(now = new Date()): Promise<void> {
   }
 }
 
+/** Manda o resumo da manhã uma vez por dia, se houver item guardado. */
+export async function runAlertDigest(now: Date): Promise<void> {
+  if (!resumoDaManha.devido(now)) return;
+  if (resumoDaManha.tamanho() === 0) {
+    resumoDaManha.marcarFeito(now);
+    return;
+  }
+  const { assunto, texto } = resumoDaManha.montar(now);
+  const tg = telegramFromEnv();
+  let tgOk = 0;
+  if (tg) {
+    const t = await sendTelegram(tg, `${assunto}\n\n${texto}`);
+    if (t.ok) tgOk = 1;
+    else logger.warn({ erro: t.erro }, "Resumo da manhã: Telegram falhou");
+  }
+  const r = await sendOpsMessage(assunto, texto);
+  if (!r.sent && !tgOk) logger.error({ errors: r.errors }, "Resumo da manhã: nenhum destino recebeu");
+}
+
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
@@ -56,6 +76,7 @@ export function startOpsMonitor(): void {
   started = true;
   addMonitorTask({ name: "traffic-digest", run: runTrafficDigest });
   addMonitorTask({ name: "leads-sync-alarm", run: async (now) => void (await runLeadsSyncAlarm(now)) });
+  if (niveisLigados()) addMonitorTask({ name: "alert-digest", run: runAlertDigest });
   const first = trackTimer(setTimeout(() => {
     void tick();
     const iv = trackTimer(setInterval(() => void tick(), TICK_MS));

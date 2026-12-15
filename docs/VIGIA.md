@@ -102,3 +102,29 @@ Cron sugerido, duas conferências por dia (usar o mesmo arquivo de ambiente do v
 ```
 
 Enquanto o `latest.json` seguir parado desde 03/12 e o log terminar em `backup_failed`, o aviso sai todo dia. É esperado até o backup ser consertado.
+
+## Níveis do alerta no backend
+
+Só valem com `OPS_ALERT_LEVELS_ENABLED=1`. Sem a variável, o `alertOps` age como sempre: todo alerta sai na hora, uma vez a cada 6 h por chave.
+
+| Nível | Canal | Frequência | Cobertura |
+|---|---|---|---|
+| Crítico | Telegram, e-mail e WhatsApp, na hora | repete a cada 1 h enquanto a causa seguir chamando | segunda a sábado, 08h às 20h59 (Brasília) |
+| Crítico fora da cobertura | vai para o resumo da manhã, no topo | uma vez | domingo e fora do horário |
+| Urgente (`sistema-fora`, `envio-fora-do-freio`, `vazamento`) | na hora, como crítico | a cada 1 h | 24 h por dia (hoje nenhuma chave casa; "sistema fora" é do `vigia.sh`) |
+| Aviso | só no resumo da manhã | uma vez por dia, às 08h | sempre |
+
+Chave fora da tabela vale como crítica.
+
+| Chave | Nível | Primeira ação |
+|---|---|---|
+| `scheduler-stale:` | crítico | Veja se o backend está de pé e reinicie o serviço se estiver parado. |
+| `scheduler-stuck:` | crítico | Leia o log da tarefa que travou e reinicie o backend se ela não andar. |
+| `scheduler-failing:` | crítico | Leia o erro no log desta tarefa e corrija a causa. |
+| `chip-down:` | crítico | Abra o painel do WhatsApp e reconecte o chip. |
+| `lead-notify-failed` | crítico | Confira o SMTP e a EvoGo em Avisos de leads: há lead sem aviso. |
+| `meta-token:` | aviso | Reconecte o token da Meta no cadastro do cliente. |
+| `monthly-report:` | aviso | Abra o relatório do mês na tela do cliente e envie de novo. |
+| `media-missing-files` | aviso | Rode a limpeza de mídia ou restaure os arquivos que faltam. |
+
+O reinício do backend perde os avisos guardados para o resumo (ficam em memória, como o controle de repetição). Se o backend subir depois das 08h, o resumo daquele dia é considerado feito: o aviso novo espera as 08h do dia seguinte. Resumo vazio às 08h também fecha o dia. Se os três canais falharem no envio do resumo, ele não é reenviado. O resumo guarda no máximo 200 chaves.
