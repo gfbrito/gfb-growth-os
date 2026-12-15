@@ -72,6 +72,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "PUT /api/admin/whatsapp/gateway/chips/:instanceKey/token": ORG(WA_ADMIN),
 
   "POST /api/whatsapp/sendgate/preview": OWN("só pré-visualiza o texto enviado no corpo; não lê nem grava nada do banco"),
+  "POST /api/usage/tab-open": ORG("V0-c: conta aberturas da própria organização (user.organizationId); clientId só aceito se for da organização (client.findFirst com organizationId)"),
 };
 
 type Route = { method: string; path: string; file: string; scoped: boolean; via: string };
