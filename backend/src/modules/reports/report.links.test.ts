@@ -88,3 +88,9 @@ test("DTO do link: sem token/hash, com url só quando passada", () => {
   assert.equal(d.ativo, true);
   assert.equal(L.linkDTO(row, now, "https://x/r/T").url, "https://x/r/T");
 });
+
+test("redige assinaturas de webhooks nos caminhos dos logs", () => {
+  for (const provider of ["evogo", "evolution"]) {
+    assert.equal(L.redactReportPath(`/api/webhooks/whatsapp/${provider}/conta/segredo`), `/api/webhooks/whatsapp/${provider}/conta/[sig]`);
+  }
+});

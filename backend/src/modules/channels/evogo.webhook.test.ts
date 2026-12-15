@@ -21,8 +21,10 @@ test("porta EvoGo autentica antes de consultar e remove segredos antes de gravar
     assert.equal((await post(sig, { instanceName: "outro", instanceToken: "segredo" })).status, 401);
     assert.equal((await post(sig, { instanceName: "chip", instanceToken: "segredo", data: { apikey: "a", nested: { TOKEN: "b" } } })).status, 200);
     assert.deepEqual(salvo, { instanceName: "chip", data: { nested: {} } });
-    for (let i = 0; i < 56; i++) await post("a".repeat(43), {});
-    assert.equal((await post(sig, {})).status, 429); assert.equal(consultas, 3);
+    for (let i = 0; i < 65; i++) assert.equal((await post(sig, { instanceName: "chip", instanceToken: "segredo" })).status, 200);
+    for (let i = 0; i < 57; i++) assert.equal((await post("a".repeat(43), {})).status, 401);
+    assert.equal((await post("a".repeat(43), {})).status, 429);
+    assert.equal((await post(sig, { instanceName: "chip", instanceToken: "segredo" })).status, 200); assert.equal(consultas, 69);
   } finally { server.close(); delete process.env.WEBHOOK_PATH_KEY; }
 });
 

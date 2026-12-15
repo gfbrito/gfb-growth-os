@@ -25,6 +25,10 @@ test("Evolution exige os dois segredos e identidade, limpa o corpo e usa dono da
     assert.equal((await post({ instance: "outro" })).status, 401);
     const body = { instance: "chip", event: "messages.upsert", clientId: "fraude", apikey: "a", data: { key: { remoteJid: "5511999999999@s.whatsapp.net", id: "m1", fromMe: false }, messageTimestamp: 1735689600, message: { conversation: "SAIR", nested: { TOKEN: "b" } } } };
     assert.equal((await post(body)).status, 200);
+    for (let i = 0; i < 65; i++) assert.equal((await post(body)).status, 200);
+    for (let i = 0; i < 57; i++) assert.equal((await post({}, "errado")).status, 401);
+    assert.equal((await post({}, "errado")).status, 429);
+    assert.equal((await post(body)).status, 200);
     assert.equal(saved.apikey, undefined); assert.equal(saved.data.message.nested.TOKEN, undefined);
     const [item] = itensEvolution(saved, conta);
     assert.equal(item.clientId, "cliente"); assert.equal(item.organizationId, "org"); assert.equal(item.optoutCandidate, true); assert.equal(item.state, "recebido");

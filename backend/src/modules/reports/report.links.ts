@@ -34,7 +34,8 @@ export function publicReportUrl(token: string, env: Record<string, string | unde
 
 /** Tira o token de caminhos antes de logar. */
 export function redactReportPath(path: string): string {
-  return path.replace(/^(\/api\/public\/reports\/)[^/]+/i, "$1[token]");
+  return path.replace(/^(\/api\/public\/reports\/)[^/]+/i, "$1[token]")
+    .replace(/^(\/api\/webhooks\/whatsapp\/(?:evogo|evolution)\/[^/]+\/)[^/]+/i, "$1[sig]");
 }
 
 export function prevMonth(mes: string): string {

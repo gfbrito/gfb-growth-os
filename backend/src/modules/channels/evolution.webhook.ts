@@ -1,3 +1,4 @@
+import { logger } from "../../utils/logger.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type Request } from "express";
 import { prisma } from "../../services/db.js";
@@ -41,17 +42,20 @@ export function createEvolutionRouter(deps: EvolutionDeps): Router {
   const limiter = fixedWindowCounter({ windowMs: 60_000, max: 60 });
   router.post(EVOLUTION_PATH, async (req, res) => {
     if (!deps.enabled()) return void res.sendStatus(404);
-    const hit = limiter.hit(req.ip ?? "unknown");
-    if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); return void res.sendStatus(429); }
+    const refuse = () => {
+      const hit = limiter.hit(req.ip ?? "unknown");
+      if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); res.sendStatus(429); }
+      else res.sendStatus(401);
+    };
     const secret = deps.secret();
     const received = req.get("x-webhook-secret");
-    if (!secret || secret.length < 32 || !received || !timingSafeEqual(hash(secret), hash(received)) || !confereAssinatura(`evolution:${req.params.numberId}`, req.params.sig, chavesDoAmbiente())) return void res.sendStatus(401);
+    if (!secret || secret.length < 32 || !received || !timingSafeEqual(hash(secret), hash(received)) || !confereAssinatura(`evolution:${req.params.numberId}`, req.params.sig, chavesDoAmbiente())) return void refuse();
     try {
       const chip = await deps.lookup(req.params.numberId);
-      if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void res.sendStatus(401);
+      if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void refuse();
       await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, chip);
       res.sendStatus(200);
-    } catch { res.sendStatus(500); }
+    } catch { logger.error({ code: "EVOLUTION_WEBHOOK_FAILURE" }, "Falha no webhook evolution"); res.sendStatus(500); }
   });
   return router;
 }
@@ -62,11 +66,12 @@ async function lookup(id: string): Promise<Chip | null> {
 }
 async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
   const items = itensEvolution(body, chip.conta);
+  if (!items.length) return;
   await prisma.$transaction(async tx => {
-    const [event] = await tx.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes) VALUES ('whatsapp', ${JSON.stringify(cleanForPg(body))}::jsonb, ${bytes}) RETURNING id`;
+    const [event] = await tx.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes) VALUES ('whatsapp', ${JSON.stringify(limparSegredos(cleanForPg(body)))}::jsonb, ${bytes}) RETURNING id`;
     let count = 0;
     for (const i of items) count += await tx.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, provider_at) VALUES (${event.id}, 'whatsapp', ${i.channelAccountId}, ${i.externalAccountId}, ${i.senderExternalId}, ${i.clientId}, ${i.organizationId}, ${i.scope}, ${i.kind}, ${i.dedupeKey}, ${i.state}, ${i.optoutCandidate}, ${i.providerAt}) ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
-    if (!count && items.length) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
+    if (!count) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
   });
 }
 export function evolutionDeps(): EvolutionDeps { return { enabled: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_ENABLED === "1", secret: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_SECRET, lookup, save }; }
