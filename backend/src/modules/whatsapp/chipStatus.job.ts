@@ -96,7 +96,7 @@ export async function refreshChipStatuses(
 }
 
 const defaultDeps: RefreshDeps = {
-  load: loadGatewayConfig,
+  load: (organizationId) => loadGatewayConfig(organizationId, { withChipTokens: true }),
   make: (cfg) => createGateway(cfg),
   listChips: async () =>
     prisma.whatsAppInstance.findMany({ select: { instanceKey: true, name: true, clientId: true, status: true }, orderBy: { id: "asc" } }),

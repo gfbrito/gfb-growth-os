@@ -37,6 +37,10 @@ export const MAX_ATTEMPTS = 4;
 export const GATEWAY_LOAD_HOLD = "segurado: erro ao ler a configuração do WhatsApp, nova tentativa em 1 min";
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 const SWITCH_RECHECK_MS = 5 * 60_000;
+/** 1.2-b: chip sem token próprio na EvoGo (WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED=1). */
+export const CHIP_SEM_TOKEN_RETRY_MS = 15 * 60_000;
+export const CHIP_SEM_TOKEN_HOLD = "segurado: o chip não tem token próprio na EvoGo, nova tentativa em 15 min";
+export const CHIP_SEM_TOKEN_NOT_SENT = "não enviado: o chip não tem token próprio na EvoGo";
 
 /** OUTBOX_RESERVE_AFTER_CLAIM=1: reserva no chip depois do claim (dois contêineres no deploy não gastam duas vagas). */
 export const reserveAfterClaim = () => process.env.OUTBOX_RESERVE_AFTER_CLAIM === "1";
@@ -189,6 +193,17 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   if (verdict.action === "NOT_SENT" || verdict.action === "SKIP") {
     await settle(db, row, { status: verdict.action === "SKIP" ? "SKIPPED" : "NOT_SENT", statusReason: verdict.reason }, open);
     return verdict.action;
+  }
+
+  // 1.2-b: chip sem token próprio espera antes da vaga e do claim (não gasta tentativa nem conta falha)
+  if (gateway?.servesChip && !gateway.servesChip(row.instanceKey!)) {
+    const until = new Date(now.getTime() + CHIP_SEM_TOKEN_RETRY_MS);
+    if (until.getTime() > row.expiresAt.getTime()) {
+      await settle(db, row, { status: "NOT_SENT", statusReason: CHIP_SEM_TOKEN_NOT_SENT }, open);
+      return "NOT_SENT";
+    }
+    await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...open }, data: { statusReason: CHIP_SEM_TOKEN_HOLD, nextAttemptAt: until, ...(row.status === "SENDING" ? { status: "RETRY" } : {}) } });
+    return "HOLD";
   }
 
   const lease = new Date(now.getTime() + LEASE_MS);

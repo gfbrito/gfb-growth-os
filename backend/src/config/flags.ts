@@ -61,6 +61,7 @@ export const OTHER_ENV: Record<string, string> = {
   TRAFFIC_SOFT_TIMEOUT_MS: "Prazo curto das consultas de tráfego antes de cair no cache.",
   TRUST_PROXY: "Saltos de proxy; lido em server.ts antes das rotas.",
   WHATSAPP_CLIENT_DAILY_CAP: "Teto diário de envios por cliente (sendGate).",
+  WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED: "\"1\" faz a EvoGo enviar com o token do chip da linha (cadastrado em /api/admin/whatsapp/gateway/chips) e segura a linha cujo chip não tem token; lido em whatsapp/gateway.ts. Ligar só depois de cadastrar o token de todo chip EvoGo em uso.",
   WHATSAPP_MAX_HOLD_HOURS: "Quanto um envio pode ficar segurado (sendGate).",
   WHATSAPP_MAX_INTERVAL_SECONDS: "Teto do intervalo entre envios no mesmo chip (sendGate).",
   WHATSAPP_MAX_RECIPIENTS_PER_ACTION: "Teto de destinatários por ação (sendGate).",

@@ -138,6 +138,7 @@ Outras variáveis lidas direto do ambiente:
 | `WEBHOOK_PATH_KEY` | não | chave que assina o caminho do webhook; a função ainda não é chamada, mas a chave já existe |
 | `WEBHOOK_PATH_KEY_PREV` | não | chave anterior do caminho do webhook, aceita durante a troca |
 | `WHATSAPP_CLIENT_DAILY_CAP` | não | teto diário de envios por cliente (sendGate) |
+| `WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED` | não | "1" faz a EvoGo enviar com o token do chip da linha e segura a linha cujo chip não tem token |
 | `WHATSAPP_MAX_HOLD_HOURS` | não | quanto um envio pode ficar segurado (sendGate) |
 | `WHATSAPP_MAX_INTERVAL_SECONDS` | não | teto do intervalo entre envios no mesmo chip (sendGate) |
 | `WHATSAPP_MAX_RECIPIENTS_PER_ACTION` | não | teto de destinatários por ação (sendGate) |

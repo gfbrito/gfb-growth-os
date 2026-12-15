@@ -633,3 +633,91 @@ test("0.21-a desligando sem a chave: o lote de 20 sai inteiro, como hoje", async
   assert.equal(r.claims, 20);
   assert.deepEqual(r.stats, { SENT: 20 });
 });
+
+// 1.2-b: EvoGo com token por chip (gateway de verdade com fetch falso)
+const { createGateway } = await import("./gateway.js");
+const { CHIP_SEM_TOKEN_HOLD, CHIP_SEM_TOKEN_RETRY_MS, CHIP_SEM_TOKEN_NOT_SENT } = ex;
+
+function evoGoComTokens(chipTokens?: Record<string, string>) {
+  const apikeys: string[] = [];
+  const fetchFn = (async (_url: string, init: RequestInit) => {
+    apikeys.push((init.headers as Record<string, string>).apikey);
+    return new Response(JSON.stringify({ data: { key: { id: "wamid-evogo" } } }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const g = createGateway({ provider: "evogo", url: "https://evogo.teste", token: "tA", instanceKey: "A", ...(chipTokens ? { chipTokens } : {}) }, fetchFn);
+  return { g, apikeys };
+}
+
+function ctxCom(w: World, gateway: unknown) {
+  return {
+    client: async () => (w.calls.push("ctx.client"), { organizationId: "o1", paused: false }),
+    gateway: async () => (w.calls.push("ctx.gateway"), { ok: true, gateway }),
+  } as unknown as TickContext;
+}
+
+test("1.2-b dois chips EvoGo: a linha do chip B reserva em B e sai com o token de B", async () => {
+  const w = world(outboxRow({ instanceKey: "B" }), { instanceKey: "B", status: "CONNECTED", clientId: "c1" });
+  const s = setup(w);
+  const evo = evoGoComTokens({ A: "tA", B: "tB" });
+  assert.equal(await processOutboxRow(input(w), ctxCom(w, evo.g), NOW, s.deps), "SENT");
+  assert.deepEqual(s.reserves, [{ instanceKey: "B", clientId: "c1" }]);
+  assert.deepEqual(evo.apikeys, ["tB"]);
+  assert.deepEqual(s.results, [{ instanceKey: "B", ok: true }]);
+  assert.equal(w.outbox[0].status, "SENT");
+});
+
+test("1.2-b chip sem token: HOLD 15 min sem vaga, claim, tentativa nem falha no chip", async () => {
+  const w = world(outboxRow({ instanceKey: "C", status: "SENDING", attempts: 1 }), { instanceKey: "C", status: "CONNECTED", clientId: "c1" });
+  const s = setup(w);
+  const evo = evoGoComTokens({ A: "tA", B: "tB" });
+  assert.equal(await processOutboxRow(input(w), ctxCom(w, evo.g), NOW, s.deps), "HOLD");
+  const r = w.outbox[0];
+  assert.equal(r.status, "RETRY");
+  assert.equal(r.statusReason, CHIP_SEM_TOKEN_HOLD);
+  assert.equal(r.attempts, 1);
+  assert.equal((r.nextAttemptAt as Date).getTime(), NOW.getTime() + CHIP_SEM_TOKEN_RETRY_MS);
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.results.length, 0);
+  assert.equal(evo.apikeys.length, 0);
+  assert.ok(!w.calls.includes("outbox.updateMany:SENDING"));
+  assert.ok(!String(r.statusReason).includes("tA"));
+});
+
+test("1.2-b chip sem token com a reserva depois do claim: também não pega a linha", async () => {
+  process.env.OUTBOX_RESERVE_AFTER_CLAIM = "1";
+  const w = world(outboxRow({ instanceKey: "C" }), { instanceKey: "C", status: "CONNECTED", clientId: "c1" });
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), ctxCom(w, evoGoComTokens({ A: "tA" }).g), NOW, s.deps), "HOLD");
+  assert.equal(w.outbox[0].status, "PENDING");
+  assert.equal(w.outbox[0].attempts, 0);
+  assert.equal(s.reserves.length, 0);
+  assert.ok(!w.calls.includes("outbox.updateMany:SENDING"));
+});
+
+test("1.2-b chip sem token perto do expiresAt: NOT_SENT com o motivo", async () => {
+  const w = world(outboxRow({ instanceKey: "C", expiresAt: new Date(NOW.getTime() + 10 * 60_000) }), { instanceKey: "C", status: "CONNECTED", clientId: "c1" });
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), ctxCom(w, evoGoComTokens({ A: "tA" }).g), NOW, s.deps), "NOT_SENT");
+  assert.equal(w.outbox[0].status, "NOT_SENT");
+  assert.equal(w.outbox[0].statusReason, CHIP_SEM_TOKEN_NOT_SENT);
+  assert.equal(w.chats[0].status, "NOT_SENT");
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.results.length, 0);
+});
+
+test("1.2-b sem chipTokens (chave desligada): chip C sai pelo token geral, como hoje", async () => {
+  const w = world(outboxRow({ instanceKey: "C" }), { instanceKey: "C", status: "CONNECTED", clientId: "c1" });
+  const s = setup(w);
+  const evo = evoGoComTokens();
+  assert.equal(await processOutboxRow(input(w), ctxCom(w, evo.g), NOW, s.deps), "SENT");
+  assert.deepEqual(evo.apikeys, ["tA"]);
+  assert.deepEqual(s.reserves, [{ instanceKey: "C", clientId: "c1" }]);
+});
+
+test("1.2-b gateway sem servesChip: caminho de hoje", async () => {
+  const w = world();
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.equal(s.reserves.length, 1);
+  assert.equal(s.sends.length, 1);
+});

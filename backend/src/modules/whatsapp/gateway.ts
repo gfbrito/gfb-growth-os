@@ -16,10 +16,11 @@
  */
 import { env } from "../../config/env.js";
 import { prisma } from "../../services/db.js";
-import { GATEWAY_KEY, resolveGatewayConfigCom, type EnvGateway, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
+import { GatewaySemOrganizacaoError, GATEWAY_KEY, evoGoTokenFor, resolveGatewayConfigCom, type EnvGateway, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
+import { loadChipTokens } from "./chipToken.js";
 
 // Parte pura (sem env.ts nem banco) mora em gatewayConfig.ts; daqui segue exportada como antes.
-export { GATEWAY_KEY, gatewayConfigReady, parseGatewayConfig, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
+export { GatewaySemOrganizacaoError, GATEWAY_KEY, evoGoTokenFor, gatewayConfigReady, parseGatewayConfig, type GatewayConfig, type GatewayProvider } from "./gatewayConfig.js";
 export const GATEWAY_TIMEOUT_MS = 30_000;
 
 /** Estado do chip informado pelo gateway (sem QUARANTINED: esse é decisão do Growth OS). */
@@ -57,10 +58,23 @@ export interface WhatsAppGateway {
   updateGroup(instanceKey: string, jid: string, change: GroupChange): Promise<void>;
   /** Estado do chip no gateway (somente leitura). Lança se a resposta não for compreendida. */
   getStatus(instanceKey: string): Promise<ChipStatus>;
+  /** 1.2-b: o gateway tem como enviar por este chip? Ausente = qualquer chip (como antes). */
+  servesChip?(instanceKey: string): boolean;
 }
 
 /** O gateway não faz esta operação: não é falha passageira (não adianta tentar de novo). */
 export class GatewayUnsupportedError extends Error {}
+
+/** 1.2-b: chip sem token próprio na EvoGo. Se escapar do executor, vira NOT_SENT sem contar falha no chip. */
+export class ChipSemTokenError extends GatewayUnsupportedError {
+  constructor() {
+    super("o chip não tem token próprio na EvoGo");
+    this.name = "ChipSemTokenError";
+  }
+}
+
+/** WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED=1: a EvoGo envia com o token do chip da linha. */
+export const evoGoTokenByChipEnabled = () => process.env.WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED === "1";
 
 /**
  * Classe do erro do provedor (0.8). RECIPIENT: o número foi recusado (400 ou 422).
@@ -125,28 +139,30 @@ export function resolveGatewayConfig(
   return resolveGatewayConfigCom(stored, envCfg);
 }
 
-/** Gateway pedido sem organização: não há configuração a procurar. */
-export class GatewaySemOrganizacaoError extends Error {
-  constructor() {
-    super("gateway pedido sem organização");
-    this.name = "GatewaySemOrganizacaoError";
-  }
-}
-
 function exigeOrganizacao(organizationId: unknown): asserts organizationId is string {
   if (typeof organizationId !== "string" || !organizationId.trim()) throw new GatewaySemOrganizacaoError();
 }
 
-export async function loadGatewayConfig(organizationId: string): Promise<GatewayConfig | null> {
+export async function loadGatewayConfig(organizationId: string, opts: { withChipTokens?: boolean } = {}): Promise<GatewayConfig | null> {
   exigeOrganizacao(organizationId);
   const row = await prisma.appSetting.findUnique({
     where: { organizationId_key: { organizationId, key: GATEWAY_KEY } },
   });
-  return resolveGatewayConfig(row?.value);
+  return gatewayConfigWithChipTokens(resolveGatewayConfig(row?.value), opts, () => loadChipTokens(prisma, organizationId));
+}
+
+/** Só busca tokens quando o chamador vai usá-los. */
+export async function gatewayConfigWithChipTokens(
+  cfg: GatewayConfig | null,
+  opts: { withChipTokens?: boolean },
+  load: () => Promise<Record<string, string>>,
+): Promise<GatewayConfig | null> {
+  if (!opts.withChipTokens || !cfg || cfg.provider !== "evogo" || !evoGoTokenByChipEnabled()) return cfg;
+  return { ...cfg, chipTokens: await load() };
 }
 
 export async function loadGateway(organizationId: string): Promise<WhatsAppGateway | null> {
-  const cfg = await loadGatewayConfig(organizationId);
+  const cfg = await loadGatewayConfig(organizationId, { withChipTokens: true });
   return cfg ? createGateway(cfg) : null;
 }
 
@@ -204,8 +220,11 @@ function evoGoGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGatewa
     Promise.reject(new GatewayUnsupportedError(`A EvoGo configurada não ${what} pelo Growth OS (use a Evolution API ou faça no WhatsApp e vincule)`));
   return {
     provider: "evogo",
-    async sendText(_instanceKey, to, text) {
-      const body = await call(fetchFn, "EvoGo", `${cfg.url}/send/text`, cfg.token, {
+    ...(cfg.chipTokens ? { servesChip: (instanceKey: string) => evoGoTokenFor(cfg, instanceKey) !== null } : {}),
+    async sendText(instanceKey, to, text) {
+      const token = evoGoTokenFor(cfg, instanceKey);
+      if (token === null) throw new ChipSemTokenError();
+      const body = await call(fetchFn, "EvoGo", `${cfg.url}/send/text`, token, {
         method: "POST",
         body: { number: gatewayNumber(to), text },
       });
@@ -215,8 +234,10 @@ function evoGoGateway(cfg: GatewayConfig, fetchFn: typeof fetch): WhatsAppGatewa
     createGroup: () => unsupported("cria grupos"),
     listGroups: () => unsupported("lista grupos"),
     updateGroup: () => unsupported("altera grupos"),
-    async getStatus() {
-      return parseEvoGoStatus(await call(fetchFn, "EvoGo", `${cfg.url}/instance/status`, cfg.token, { method: "GET" }));
+    async getStatus(instanceKey) {
+      const token = evoGoTokenFor(cfg, instanceKey);
+      if (token === null) throw new ChipSemTokenError();
+      return parseEvoGoStatus(await call(fetchFn, "EvoGo", `${cfg.url}/instance/status`, token, { method: "GET" }));
     },
   };
 }

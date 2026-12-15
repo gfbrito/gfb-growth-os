@@ -4,7 +4,7 @@
  * Quem chama passa o cliente do banco; loadChipTokens é lido pela 1.2-b.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { GatewaySemOrganizacaoError } from "./gateway.js";
+import { GatewaySemOrganizacaoError } from "./gatewayConfig.js";
 
 export const CHIP_TOKEN_PREFIX = "whatsapp.evogo.chip:";
 

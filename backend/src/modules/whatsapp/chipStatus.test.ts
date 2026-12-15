@@ -83,10 +83,10 @@ test("chipsToProbe: EvoGo só o chip do token", () => {
 
 test("refreshChipStatuses: grava, alerta a queda, mantém manual e erro", async () => {
   const rows = [
+    { instanceKey: "e", name: "E", clientId: null, status: "CONNECTED" },
     { instanceKey: "a", name: "A", clientId: null, status: "CONNECTED" },
     { instanceKey: "b", name: "B", clientId: null, status: "DISCONNECTED" },
     { instanceKey: "q", name: "Q", clientId: null, status: "QUARANTINED" },
-    { instanceKey: "e", name: "E", clientId: null, status: "CONNECTED" },
   ];
   const saved: string[] = [];
   const down: string[] = [];
