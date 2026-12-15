@@ -24,7 +24,8 @@ async function cenario(comGateway = true) {
   const org = await f.organizacao();
   const cli = await f.cliente(org);
   const usr = await f.usuario({ role: "ADMIN", clientIds: [cli.id] });
-  const conv = await f.conversa(cli);
+  const chip = await f.chip(cli);
+  const conv = await f.conversa(cli, { chipKey: chip.instanceKey });
   if (comGateway) {
     await prisma.appSetting.create({
       data: { organizationId: org.id, key: "whatsapp.gateway", value: { provider: "evolution", url: "http://127.0.0.1:1", token: "t-teste" } },
@@ -41,7 +42,10 @@ async function enviar(user: { id: string; clientId?: string }, body: Record<stri
     status(c: number) { status = c; return res; },
     json(j: unknown) { json = j; return res; },
   };
-  await sendChatMessage({ body, user } as any, res);
+  const { prisma } = await import("../../services/db.js");
+  const conv = await prisma.chatConversation.findUniqueOrThrow({ where: { id: String(body.conversationId) } });
+  const client = await prisma.client.findUniqueOrThrow({ where: { id: conv.clientId } });
+  await sendChatMessage({ body, user: { ...user, organizationId: client.organizationId } } as any, res);
   return { status, json };
 }
 

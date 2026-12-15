@@ -39,10 +39,10 @@ async function cenario() {
   return { prisma, a, b };
 }
 
-async function compartilhado() {
+async function compartilhado(organizationId: string) {
   const { prisma } = await import("../../services/db.js");
   const k = `${f.prefixo}-chip-0`;
-  return prisma.whatsAppInstance.create({ data: { id: k, instanceKey: k, clientId: null, name: k, status: "CONNECTED" } });
+  return prisma.whatsAppInstance.create({ data: { id: k, instanceKey: k, clientId: null, organizationId, name: k, status: "CONNECTED" } });
 }
 
 async function abrir(clientId: string, extra: Record<string, unknown> = {}) {
@@ -54,7 +54,9 @@ async function abrir(clientId: string, extra: Record<string, unknown> = {}) {
     json(j: unknown) { json = j; return res; },
   };
   const phone = `+5511${String(910000000 + ++n)}`;
-  await openChat({ body: { clientId, phone, ...extra }, user: { id: "agencia", access: null } } as any, res);
+  const { prisma } = await import("../../services/db.js");
+  const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+  await openChat({ body: { clientId, phone, ...extra }, user: { id: "agencia", organizationId: client.organizationId, access: null } } as any, res);
   return { status, json };
 }
 
@@ -82,7 +84,7 @@ test("instanceKey do chip de B numa conversa de A dá 409", { skip }, async () =
 test("chip de A e compartilhado com id menor: nasce com o chip de A", { skip }, async () => {
   assertTestDatabase(process.env.DATABASE_URL);
   const { a } = await cenario();
-  const comum = await compartilhado();
+  const comum = await compartilhado(a.organizationId);
   const chipA = await f.chip(a, { status: "CONNECTED" });
   assert.ok(comum.id < chipA.id);
   const r = await abrir(a.id);
@@ -94,7 +96,7 @@ test("só o compartilhado conectado: nasce com ele", { skip }, async () => {
   assertTestDatabase(process.env.DATABASE_URL);
   const { a, b } = await cenario();
   await f.chip(b, { status: "CONNECTED" });
-  const comum = await compartilhado();
+  const comum = await compartilhado(a.organizationId);
   const r = await abrir(a.id);
   assert.equal(r.status, 201);
   assert.equal(r.json.conversation.chipKey, comum.instanceKey);
@@ -108,7 +110,7 @@ test("conversa existente do mesmo telefone volta sem trocar o chip", { skip }, a
   const { openChat } = await import("./whatsapp.controller.js");
   let json: any;
   const res: any = { status() { return res; }, json(j: unknown) { json = j; return res; } };
-  await openChat({ body: { clientId: a.id, phone: conv.phone }, user: { id: "agencia", access: null } } as any, res);
+  await openChat({ body: { clientId: a.id, phone: conv.phone }, user: { id: "agencia", organizationId: a.organizationId, access: null } } as any, res);
   assert.equal(json.conversation.id, conv.id);
   assert.equal(json.conversation.chipKey, "chip-antigo");
 });

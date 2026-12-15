@@ -185,13 +185,14 @@ function isUniqueViolation(err: unknown): boolean {
  * ou para um chip compartilhado da agência (sem cliente).
  */
 async function instanceUsableBy(req: Request, clientId: string, instanceKey: unknown): Promise<boolean> {
-  if (!isScopedUser(req.user)) return true;
   if (instanceKey === undefined || instanceKey === null || instanceKey === "") return true;
   const inst = await prisma.whatsAppInstance.findUnique({
     where: { instanceKey: String(instanceKey) },
-    select: { clientId: true },
+    select: { clientId: true, organizationId: true },
   });
-  return Boolean(inst) && (inst!.clientId === null || inst!.clientId === clientId);
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+  return Boolean(inst && client && client.organizationId === req.user?.organizationId &&
+    (inst.clientId === clientId ? !inst.organizationId || inst.organizationId === client.organizationId : inst.clientId === null && inst.organizationId === client.organizationId));
 }
 
 export async function listLaunches(req: Request, res: Response): Promise<void> {

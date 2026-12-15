@@ -1,3 +1,4 @@
+import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { validateAutomationPatch } from "./automationRule.validate.js";
 import { Prisma } from "@prisma/client";
@@ -536,7 +537,7 @@ export async function listAutomations(req: Request, res: Response): Promise<void
     }),
     // Chip conectado do próprio cliente ou chip compartilhado da agência (sem clientId)
     prisma.whatsAppInstance.findFirst({
-      where: { status: "CONNECTED", OR: [{ clientId }, { clientId: null }] },
+      where: { status: "CONNECTED", AND: [await instanceScope(req), { OR: [{ clientId }, { clientId: null }] }] },
       orderBy: { clientId: { sort: "asc", nulls: "last" } },
     }),
   ]);

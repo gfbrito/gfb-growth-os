@@ -93,7 +93,9 @@ const INSTANCE_KEY_RE = /^[A-Za-z0-9_-]{3,64}$/;
 
 /** Chip: o pedido (do cliente ou compartilhado) ou o primeiro conectado, preferindo o do próprio cliente. */
 async function pickChip(clientId: string, requested: unknown) {
-  const scope: Prisma.WhatsAppInstanceWhereInput = { OR: [{ clientId }, { clientId: null }] };
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+  const org = client?.organizationId ?? "__none__";
+  const scope: Prisma.WhatsAppInstanceWhereInput = { OR: [{ clientId, OR: [{ organizationId: null }, { organizationId: org }] }, { clientId: null, organizationId: org }] };
   const select = { instanceKey: true, name: true, status: true, dailySendCap: true, sentTodayCount: true, sentCountDay: true } as const;
   if (typeof requested === "string" && requested) {
     if (!INSTANCE_KEY_RE.test(requested)) return { chip: null, requestedMissing: true };

@@ -54,8 +54,8 @@ export interface ChipResult {
 export interface RefreshDeps {
   load: (organizationId: string) => Promise<GatewayConfig | null>;
   make: (cfg: GatewayConfig) => WhatsAppGateway;
-  listChips: (clientId?: string) => Promise<ChipRow[]>;
-  save: (instanceKey: string, from: string, to: string) => Promise<boolean>;
+  listChips: (organizationId: string) => Promise<ChipRow[]>;
+  save: (instanceKey: string, from: string, to: string, organizationId: string) => Promise<boolean>;
   onDown: (chip: ChipRow, detail: string) => Promise<void>;
   onUp: (chip: ChipRow) => Promise<void>;
 }
@@ -67,7 +67,7 @@ export async function refreshChipStatuses(
   deps: RefreshDeps = defaultDeps,
 ): Promise<ChipResult[]> {
   const cfg = await deps.load(organizationId);
-  const all = await deps.listChips();
+  const all = await deps.listChips(organizationId);
   const scoped = opts.only ? all.filter((c) => opts.only!.includes(c.instanceKey)) : all;
   if (!cfg) return scoped.map((c) => ({ instanceKey: c.instanceKey, status: c.status, source: "manual", changed: false, detail: "WhatsApp não configurado" }));
   const gw = deps.make(cfg);
@@ -83,7 +83,7 @@ export async function refreshChipStatuses(
       const d = decideChipStatus(chip.status, rep.state);
       let changed = false;
       if (d.next) {
-        changed = await deps.save(chip.instanceKey, chip.status, d.next);
+        changed = await deps.save(chip.instanceKey, chip.status, d.next, organizationId);
         if (changed && d.transition === "down") await deps.onDown(chip, rep.detail);
         if (changed && d.transition === "up") await deps.onUp(chip);
       }
@@ -95,13 +95,21 @@ export async function refreshChipStatuses(
   return out;
 }
 
+async function chipScope(organizationId: string) {
+  const clients = await prisma.client.findMany({ where: { organizationId }, select: { id: true } });
+  return { OR: [
+    { clientId: { in: clients.map((c) => c.id) }, OR: [{ organizationId: null }, { organizationId }] },
+    { clientId: null, organizationId },
+  ] };
+}
+
 const defaultDeps: RefreshDeps = {
   load: (organizationId) => loadGatewayConfig(organizationId, { withChipTokens: true }),
   make: (cfg) => createGateway(cfg),
-  listChips: async () =>
-    prisma.whatsAppInstance.findMany({ select: { instanceKey: true, name: true, clientId: true, status: true }, orderBy: { id: "asc" } }),
+  listChips: async (organizationId) =>
+    prisma.whatsAppInstance.findMany({ where: await chipScope(organizationId), select: { instanceKey: true, name: true, clientId: true, status: true }, orderBy: { id: "asc" } }),
   // Só grava se o status ainda é o lido (não atropela quarentena ou ação manual no meio da consulta)
-  save: async (instanceKey, from, to) => (await prisma.whatsAppInstance.updateMany({ where: { instanceKey, status: from }, data: { status: to } })).count > 0,
+  save: async (instanceKey, from, to, organizationId) => (await prisma.whatsAppInstance.updateMany({ where: { instanceKey, status: from, AND: [await chipScope(organizationId)] }, data: { status: to } })).count > 0,
   onDown: async (chip, detail) => {
     await ensureSystemTask({
       clientId: chip.clientId,

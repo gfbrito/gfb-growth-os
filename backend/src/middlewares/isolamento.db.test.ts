@@ -23,6 +23,12 @@ const digitos = () => `55119${String(Math.floor(Math.random() * 1e8)).padStart(8
 /** Valores semeados. Tudo que é de B começa com `${P}-B` (ou é o telefone de B). */
 const S = {
   org: `${P}-org`,
+  org2: `${P}-org2`,
+  owner: `${P}-owner`,
+  admin: `${P}-admin`,
+  cli2: `${P}-cli2`,
+  chip2: `${P}-chip2`,
+  chipOrfao: `${P}-orphan`,
   A: `${P}-A`,
   B: `${P}-B`,
   C: `${P}-C`,
@@ -126,7 +132,7 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
   let prisma: typeof import("../services/prisma.js").prisma;
   let server: http.Server;
   let base = "";
-  const tokens: Record<"ua" | "uac", string> = { ua: "", uac: "" };
+  const tokens: Record<"ua" | "uac" | "owner" | "admin", string> = { ua: "", uac: "", owner: "", admin: "" };
   const foraDaRede: string[] = [];
   const fetchOriginal = globalThis.fetch;
 
@@ -172,6 +178,14 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
         },
       });
     }
+    await prisma.organization.create({ data: { id: S.org2, name: S.org2, slug: S.org2 } });
+    await prisma.client.create({ data: { id: S.cli2, organizationId: S.org2, name: S.cli2, slug: S.cli2, createdAt: agora, updatedAt: agora } });
+    await prisma.user.create({ data: { id: S.owner, email: `${S.owner}@teste.invalid`, name: S.owner, passwordHash: "x" } });
+    await prisma.organizationMember.create({ data: { organizationId: S.org2, userId: S.owner, role: "OWNER" } });
+    tokens.owner = jwt.sign({ sub: S.owner, sv: 0 }, env.JWT_ACCESS_SECRET, { algorithm: "HS256", expiresIn: 600 });
+    await prisma.user.create({ data: { id: S.admin, email: `${S.admin}@teste.invalid`, name: S.admin, passwordHash: "x" } });
+    await prisma.organizationMember.create({ data: { organizationId: S.org2, userId: S.admin, role: "ADMIN" } });
+    tokens.admin = jwt.sign({ sub: S.admin, sv: 0 }, env.JWT_ACCESS_SECRET, { algorithm: "HS256", expiresIn: 600 });
     const modulos = ["whatsapp", "reports", "organic", "tasks", "crm"];
     for (const [id, clientes] of [[S.ua, [S.A]], [S.uac, [S.A, S.C]]] as const) {
       await prisma.user.create({ data: { id, email: `${id}@teste.invalid`, name: id, passwordHash: "x" } });
@@ -184,7 +198,9 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
       data: [
         { instanceKey: S.chipA, clientId: S.A, name: `${P}-A-chip`, phone: `+${S.telA}`, status: "CONNECTED" },
         { instanceKey: S.chipB, clientId: S.B, name: `${S.nomeB} chip`, phone: `+${S.telB}`, status: "DISCONNECTED" },
-        { instanceKey: S.chipComum, clientId: null, name: `${P}-comum`, status: "CONNECTED" },
+        { instanceKey: S.chipOrfao, clientId: null, name: S.chipOrfao, status: "CONNECTED" },
+        { instanceKey: S.chip2, clientId: S.cli2, name: S.chip2, status: "CONNECTED" },
+        { instanceKey: S.chipComum, clientId: null, organizationId: S.org, name: `${P}-comum`, status: "CONNECTED" },
       ],
     });
     const conv = (id: string, clientId: string, tel: string, chipKey: string, extra = {}) => ({
@@ -225,7 +241,7 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
     }
     globalThis.fetch = fetchOriginal;
     if (!prisma) return;
-    const clientes = [S.A, S.B, S.C];
+    const clientes = [S.A, S.B, S.C, S.cli2];
     const convs = await prisma.chatConversation.findMany({ where: { clientId: { in: clientes } }, select: { id: true } });
     await prisma.chatMessage.deleteMany({ where: { conversationId: { in: convs.map((c) => c.id) } } });
     await prisma.chatConversation.deleteMany({ where: { clientId: { in: clientes } } });
@@ -235,10 +251,10 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
     await prisma.task.deleteMany({ where: { clientId: { in: clientes } } });
     await prisma.lead.deleteMany({ where: { clientId: { in: clientes } } });
     await prisma.clientReportLink.deleteMany({ where: { clientId: { in: clientes } } });
-    await prisma.whatsAppInstance.deleteMany({ where: { instanceKey: { in: [S.chipA, S.chipB, S.chipComum] } } });
-    await prisma.user.deleteMany({ where: { id: { in: [S.ua, S.uac] } } });
+    await prisma.whatsAppInstance.deleteMany({ where: { instanceKey: { in: [S.chipA, S.chipB, S.chipComum, S.chip2, S.chipOrfao] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [S.ua, S.uac, S.owner, S.admin] } } });
     await prisma.client.deleteMany({ where: { id: { in: clientes } } });
-    await prisma.organization.deleteMany({ where: { id: S.org } });
+    await prisma.organization.deleteMany({ where: { id: { in: [S.org, S.org2] } } });
     await prisma.$disconnect();
   });
 
@@ -270,6 +286,75 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
       assert.deepEqual(await estado(), antes, "o banco de B mudou");
     });
   }
+
+  test("OWNER isolado por organização nas rotas do WhatsApp", async () => {
+    async function chamada(path: string, method = "GET", body?: unknown) {
+      return fetchOriginal(base + path, { method, headers: { Authorization: `Bearer ${tokens.owner}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    }
+    const lista = await chamada("/api/whatsapp/instances");
+    const texto = await lista.text();
+    assert.equal(lista.status, 200);
+    assert.ok(texto.includes(S.chip2));
+    assert.ok(!texto.includes(S.chipA) && !texto.includes(S.chipComum) && !texto.includes(S.chipOrfao));
+    const { refreshChipStatuses } = await import("../modules/whatsapp/chipStatus.job.js");
+    const resultados = await refreshChipStatuses(S.org2);
+    assert.deepEqual(resultados.map((r) => r.instanceKey), [S.chip2]);
+    for (const [path, method, body] of [
+      [`/api/whatsapp/instances/${S.chipA}`, "PATCH", { status: "QUARANTINED" }],
+      [`/api/whatsapp/connect/${S.chipA}`, "GET", undefined],
+      [`/api/whatsapp/chats?clientId=${S.A}`, "GET", undefined],
+      ["/api/whatsapp/chats/open", "POST", { clientId: S.A, phone: S.telA }],
+      [`/api/whatsapp/chats/${S.convA}/messages`, "GET", undefined],
+      ["/api/whatsapp/chats/send", "POST", { conversationId: S.convA, text: "oi" }],
+    ] as const) assert.equal((await chamada(path, method, body)).status, 404, path);
+    const refresh = await chamada("/api/whatsapp/instances/refresh-status", "POST");
+    const refreshTexto = await refresh.text();
+    assert.equal(refresh.status, 200);
+    assert.ok(refreshTexto.includes(S.chip2) && !refreshTexto.includes(S.chipA) && !refreshTexto.includes(S.chipOrfao));
+    assert.equal((await chamada(`/api/whatsapp/instances/${S.chip2}`, "PATCH", { status: "CONNECTED" })).status, 200);
+    const aberta = await chamada("/api/whatsapp/chats/open", "POST", { clientId: S.cli2, phone: S.telA });
+    assert.equal(aberta.status, 201);
+    const conversa = (await aberta.json() as any).conversation;
+    assert.equal(conversa.chipKey, S.chip2);
+    assert.equal(conversa.messages, undefined);
+    const repetida = await chamada("/api/whatsapp/chats/open", "POST", { clientId: S.cli2, phone: S.telA });
+    assert.equal((await repetida.json() as any).conversation.messages, undefined);
+    assert.equal((await chamada("/api/whatsapp/chats/send", "POST", { conversationId: conversa.id, text: "oi" })).status, 200);
+    assert.equal((await chamada("/api/whatsapp/chats/open", "POST", { clientId: S.cli2, phone: S.telA, leadId: S.leadB })).status, 404);
+  });
+
+  test("ADMIN isolado por organização nas rotas do WhatsApp", async () => {
+    const r = await fetchOriginal(`${base}/api/whatsapp/instances`, { headers: { Authorization: `Bearer ${tokens.admin}` } });
+    const texto = await r.text();
+    assert.equal(r.status, 200);
+    assert.ok(texto.includes(S.chip2));
+    assert.ok(!texto.includes(S.chipA) && !texto.includes(S.chipComum) && !texto.includes(S.chipOrfao));
+    const outro = await fetchOriginal(`${base}/api/whatsapp/instances/${S.chipA}`, { method: "PATCH", headers: { Authorization: `Bearer ${tokens.admin}`, "Content-Type": "application/json" }, body: JSON.stringify({ status: "QUARANTINED" }) });
+    assert.equal(outro.status, 404);
+  });
+
+  test("automações e painel não incluem chips de outra organização", async () => {
+    const get = (path: string, token: string) => fetchOriginal(base + path, { headers: { Authorization: `Bearer ${token}` } });
+    // Só sobra conectado o chip compartilhado da outra organização (e o órfão).
+    await prisma.whatsAppInstance.update({ where: { instanceKey: S.chip2 }, data: { status: "DISCONNECTED" } });
+    try {
+      const automacoes = await get(`/api/crm/automations?clientId=${S.cli2}`, tokens.admin);
+      assert.equal(automacoes.status, 200);
+      const corpo = await automacoes.json() as any;
+      assert.equal(corpo.isWhatsAppConnected, false);
+      assert.equal(corpo.connectedChip, null);
+      const painel = await get("/api/dashboard/agency", tokens.admin);
+      assert.equal(painel.status, 200);
+      assert.equal((await painel.json() as any).whatsappHealth.totalInstances, 1);
+      // O middleware bloqueia esta rota para restritos; verifica o controller diretamente.
+      const { getAgencyDashboard } = await import("../modules/dashboard/dashboard.controller.js");
+      let resultado: any;
+      await getAgencyDashboard({ user: { role: "GESTOR", organizationId: S.org, clientId: S.A, access: {} } } as any, { json: (body: any) => { resultado = body; } } as any);
+      assert.equal(resultado.whatsappHealth.totalInstances, 2);
+    } finally {
+      await prisma.whatsAppInstance.update({ where: { instanceKey: S.chip2 }, data: { status: "CONNECTED" } });
+    }
+  });
 
   test("chip com chave escolhida pelo restrito não foi gravado", async () => {
     assert.equal(await prisma.whatsAppInstance.findUnique({ where: { instanceKey: S.chipEscolhido } }), null);

@@ -1,3 +1,4 @@
+import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
@@ -41,7 +42,7 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
       where: { deletedAt: null },
       _count: { _all: true },
     }),
-    prisma.whatsAppInstance.findMany({ select: { status: true, warmingScore: true, banRiskScore: true } }),
+    prisma.whatsAppInstance.findMany({ where: await instanceScope(req), select: { status: true, warmingScore: true, banRiskScore: true } }),
   ]);
 
   const gestorIds = [...new Set(dbClients.map((c) => c.assignedGestorId).filter((id): id is string => !!id))];
