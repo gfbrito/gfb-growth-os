@@ -82,8 +82,6 @@ export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
   ads_lead_stage_events: "lead_id (id do lead na Meta), note, value e reason: o histórico de etapa do lead de anúncio fica sem o lead",
   organic_comments: "username, user_id e text de quem comentou no Instagram (fica para a 0.1d)",
-  speakers: "name e voice_embedding (biometria de voz)",
-  media_jobs: "INFERÊNCIA: title e transcript_sample podem ter fala de pessoa",
 };
 
 /** Mensagem de reprovação de cada tabela com client_id fora das três listas. */

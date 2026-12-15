@@ -81,7 +81,6 @@ model Organization {
 
   members  OrganizationMember[]
   clients  Client[]
-  services ServiceCatalog[]
   reportTemplates ReportTemplate[]
   channelAccounts ChannelAccount[]
   channelContacts        ChannelContact[]
@@ -128,21 +127,6 @@ model ClientMember {
 
   @@unique([clientId, userId])
   @@map("client_members")
-}
-
-model ServiceCatalog {
-  id                String   @id @default(cuid())
-  organizationId    String   @map("organization_id")
-  name              String
-  description       String?
-  defaultPriceCents BigInt   @default(0) @map("default_price_cents")
-  isActive          Boolean  @default(true) @map("is_active")
-  createdAt         DateTime @default(now()) @map("created_at")
-
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  @@unique([organizationId, name])
-  @@map("service_catalog")
 }
 
 // -----------------------------------------------------------------------------
@@ -1192,22 +1176,6 @@ model OrganicComment {
   @@map("organic_comments")
 }
 
-/// Legado do protótipo de mídia (jobs simulados). Sem uso no código; tabela mantida (migrations aditivas).
-model MediaJob {
-  id               String  @id @default(cuid())
-  clientId         String? @map("client_id")
-  type             String // CAPTION_REEL_916 | AUDIO_EVENT_DIARIZATION
-  status           String  @default("QUEUED") // QUEUED | PROCESSING | COMPLETED | FAILED
-  title            String
-  progress         Int     @default(0)
-  durationSeconds  Float   @default(0) @map("duration_seconds")
-  outputVideoUrl   String? @map("output_video_url")
-  transcriptSample Json?   @map("transcript_sample")
-  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
-
-  @@map("media_jobs")
-}
-
 /// Biblioteca de mídia do cliente. Arquivo em STORAGE_LOCAL_PATH/<storagePath> (media/<clientId>/<id>.<ext>);
 /// o nome no disco nunca vem do usuário. Download só pela rota autenticada /api/media/files/:id/raw.
 model MediaAsset {
@@ -1366,37 +1334,6 @@ model CheckoutIntent {
   @@index([fbc])
   @@index([createdAt])
   @@map("checkout_intents")
-}
-
-// -----------------------------------------------------------------------------
-// 10. MÍDIA — Speakers (diarização) — mantido
-// -----------------------------------------------------------------------------
-
-model Speaker {
-  id             String   @id @default(cuid())
-  clientId       String   @map("client_id")
-  name           String
-  avatarUrl      String?  @map("avatar_url")
-  voiceEmbedding Float[]  @map("voice_embedding")
-  sampleCount    Int      @default(0) @map("sample_count")
-  createdAt      DateTime @default(now()) @map("created_at")
-
-  samples SpeakerSample[]
-
-  @@map("speakers")
-}
-
-model SpeakerSample {
-  id              String   @id @default(cuid())
-  speakerId       String   @map("speaker_id")
-  filePath        String   @map("file_path")
-  durationSeconds Float    @map("duration_seconds")
-  sampleEmbedding Float[]  @map("sample_embedding")
-  createdAt       DateTime @default(now()) @map("created_at")
-
-  speaker Speaker @relation(fields: [speakerId], references: [id], onDelete: Cascade)
-
-  @@map("speaker_samples")
 }
 
 // -----------------------------------------------------------------------------
