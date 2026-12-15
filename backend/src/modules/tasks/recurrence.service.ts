@@ -152,6 +152,8 @@ export async function handleTaskCompletionRecurrence(
 
   const nextTask: MockTask = {
     id: genId("tsk"),
+    // A próxima ocorrência herda a organização da série
+    organizationId: task.organizationId ?? null,
     title: task.title,
     clientId: task.clientId,
     assignedUserId: task.assignedUserId,

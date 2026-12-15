@@ -1,6 +1,8 @@
 import { MockTask, TaskArea, TaskPriority } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
 import { toTask, taskCreateData, historyData } from "./task.mapper.js";
+import { taskOrganizationFor } from "./taskOrg.js";
+import type { Prisma } from "@prisma/client";
 
 export interface EnsureSystemTaskParams {
   clientId?: string | null;
@@ -10,6 +12,24 @@ export interface EnsureSystemTaskParams {
   priority: TaskPriority;
   link?: string | null;
   descriptionMarkdown?: string;
+  /** Organização explícita; sem ela vale a do cliente e, sem cliente, a do chip (instanceKey). */
+  organizationId?: string | null;
+  /** Chip que originou a tarefa (chip compartilhado, sem cliente, define a organização). */
+  instanceKey?: string | null;
+}
+
+/** Organização da tarefa de sistema: explícita → cliente → chip; senão nula (regra antiga). */
+async function systemTaskOrganization(
+  tx: Prisma.TransactionClient,
+  clientId: string | null | undefined,
+  explicit: string | null | undefined,
+  instanceKey: string | null | undefined
+): Promise<string | null> {
+  if (explicit) return explicit;
+  const instanceOrg = instanceKey
+    ? (await tx.whatsAppInstance.findUnique({ where: { instanceKey }, select: { organizationId: true } }))?.organizationId ?? null
+    : null;
+  return taskOrganizationFor(tx, clientId, instanceOrg);
 }
 
 /**
@@ -20,7 +40,7 @@ export interface EnsureSystemTaskParams {
  * - link é guardado na tarefa e vira no detalhe o botão "Abrir onde resolver".
  */
 export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<MockTask> {
-  const { clientId, sourceRef, title, area, priority, link, descriptionMarkdown } = params;
+  const { clientId, sourceRef, title, area, priority, link, descriptionMarkdown, instanceKey } = params;
 
   return prisma.$transaction(async (tx) => {
     // Se já existe tarefa aberta com o mesmo sourceRef, retorna ela sem duplicar
@@ -34,6 +54,7 @@ export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<
     const now = nowIso();
     const newTask: MockTask = {
       id: genId("tsk"),
+      organizationId: await systemTaskOrganization(tx, clientId, params.organizationId, instanceKey),
       clientId: clientId || null,
       title,
       descriptionMarkdown: descriptionMarkdown || `Tarefa gerada automaticamente pelo sistema (${sourceRef}).`,

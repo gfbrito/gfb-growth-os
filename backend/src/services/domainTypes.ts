@@ -75,6 +75,8 @@ export interface MockRoutineTemplate {
 
 export interface MockTaskRoutine {
   id: string;
+  /** Organização dona (S-org4); null = rotina antiga, visível como antes até o backfill. */
+  organizationId?: string | null;
   name: string;
   description?: string;
   templates: MockRoutineTemplate[];
@@ -106,6 +108,7 @@ export interface MockTaskAttachment {
 }
 
 export interface MockTask {
+  organizationId?: string | null;
   id: string;
   clientId?: string | null;
   title: string;

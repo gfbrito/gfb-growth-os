@@ -55,6 +55,7 @@ export function toTask(row: TaskRow): MockTask {
 export function taskCreateData(task: MockTask): Prisma.TaskCreateManyInput {
   return {
     id: task.id,
+    organizationId: task.organizationId ?? null,
     clientId: task.clientId ?? null,
     title: task.title,
     descriptionMarkdown: task.descriptionMarkdown ?? null,
@@ -165,6 +166,7 @@ export function normalizeTemplate(tpl: any, idx: number): MockRoutineTemplate {
 export function toRoutine(row: TaskRoutineRow): MockTaskRoutine {
   return {
     id: row.id,
+    organizationId: row.organizationId ?? null,
     name: row.name,
     description: row.description ?? "",
     // Modelos antigos só têm weekday: devolve sempre com weekdays

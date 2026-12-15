@@ -291,6 +291,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
         logger.error({ instanceKey: row.instanceKey }, "WhatsApp: chip em quarentena por falhas seguidas");
         await deps.ensureSystemTask({
           clientId: usableInstance?.clientId ?? null,
+          instanceKey: row.instanceKey,
           sourceRef: `instance-quarantine:${row.instanceKey}`,
           title: `Chip ${row.instanceKey} em quarentena (falhas seguidas no envio)`,
           area: "WHATSAPP",

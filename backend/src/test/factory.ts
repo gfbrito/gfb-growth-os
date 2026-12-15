@@ -180,6 +180,9 @@ export function novaFabrica(dbPassado?: PrismaClient) {
       ["users", () => d.user.deleteMany({ where: { id: p } })],
       // FK RESTRICT para clients e organizations: sai antes deles
       ["privacy_requests", () => d.privacyRequest.deleteMany({ where: { OR: [{ id: p }, { clientId: p }, { organizationId: p }] } })],
+      // S-org4: tarefas e rotinas com organization_id (FK RESTRICT) saem antes da organização
+      ["tasks", () => d.task.deleteMany({ where: { OR: [{ id: p }, { clientId: p }, { organizationId: p }] } })],
+      ["task_routines", () => d.taskRoutine.deleteMany({ where: { OR: [{ id: p }, { organizationId: p }] } })],
       ["clients", () => d.client.deleteMany({ where: { id: p } })],
       ["organizations", () => d.organization.deleteMany({ where: { id: p } })],
     ];

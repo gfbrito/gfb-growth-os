@@ -1,5 +1,5 @@
 import { orgScope, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
-import { internalTaskWhere } from "./taskOrg.js";
+import { routineOrgWhere, taskOrgFilter, taskOrganizationFor } from "./taskOrg.js";
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { MockTask, MockTaskRoutine, MockRoutineTemplate, TaskRecurrence } from "../../services/domainTypes.js";
@@ -26,7 +26,7 @@ export const AGENCY_SUBSCRIPTION_KEY = "__agency__";
  */
 export async function listTaskRoutines(req: Request, res: Response): Promise<void> {
   if (!requireOrganization(req, res)) return;
-  const rows = await prisma.taskRoutine.findMany({ orderBy: { createdAt: "asc" } });
+  const rows = await prisma.taskRoutine.findMany({ where: routineOrgWhere(orgScope(req).organizationId), orderBy: { createdAt: "asc" } });
   res.json({ routines: rows.map(toRoutine) });
 }
 
@@ -47,6 +47,7 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
   const row = await prisma.taskRoutine.create({
     data: {
       id: genId("rtn"),
+      organizationId: (req.user as any)?.organizationId ?? null,
       name: String(name).trim(),
       description: description ? String(description).trim().slice(0, 2000) : "",
       templates: toJson(Array.isArray(templates) ? templates.map(normalizeTemplate) : []),
@@ -81,7 +82,7 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
   const result = await prisma.$transaction(
     async (tx) => {
       // Mesma ordem em todo lugar: rotina → inscrições → séries
-      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${id} FOR UPDATE`;
+      const locked = await lockRoutine(tx, id, orgScope(req).organizationId, "UPDATE");
       if (locked.length === 0) return null;
       const before = toRoutine((await tx.taskRoutine.findUnique({ where: { id } }))!);
 
@@ -160,7 +161,7 @@ export async function deleteTaskRoutine(req: Request, res: Response): Promise<vo
 
   const found = await prisma.$transaction(async (tx) => {
     // Mesma ordem da edição: rotina → inscrições
-    const routine = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${id} FOR UPDATE`;
+    const routine = await lockRoutine(tx, id, orgScope(req).organizationId, "UPDATE");
     if (routine.length === 0) return false;
     await tx.$queryRaw`SELECT 1 FROM client_routine_subscriptions WHERE routine_id = ${id} FOR UPDATE`;
     const subs = await tx.clientRoutineSubscription.findMany({ where: { routineId: id } });
@@ -203,8 +204,22 @@ export async function listRoutinesOfClient(req: Request, res: Response): Promise
 /** GET /api/agency/task-routines — inscrições de rotinas da própria agência. */
 export async function listAgencyRoutines(req: Request, res: Response): Promise<void> {
   if (!requireOrganization(req, res)) return;
-  const rows = await prisma.clientRoutineSubscription.findMany({ where: { clientId: AGENCY_SUBSCRIPTION_KEY } });
+  const visible = await prisma.taskRoutine.findMany({ where: routineOrgWhere(orgScope(req).organizationId), select: { id: true } });
+  const rows = await prisma.clientRoutineSubscription.findMany({
+    where: { clientId: AGENCY_SUBSCRIPTION_KEY, routineId: { in: visible.map((r) => r.id) } },
+  });
   res.json({ subscriptions: rows.map(toSubscription) });
+}
+
+/**
+ * Trava a rotina se ela é visível para a organização (dela ou antiga, sem organization_id).
+ * Rotina de outra organização volta vazia = 404, como se não existisse.
+ */
+async function lockRoutine(tx: Db, id: string, organizationId: string | undefined, mode: "UPDATE" | "SHARE") {
+  const org = organizationId ?? null;
+  return (tx as any).$queryRaw(Prisma.sql`SELECT id FROM task_routines WHERE id = ${id}
+    AND (${org}::text IS NULL OR organization_id IS NULL OR organization_id = ${org}::text)
+    FOR ${Prisma.raw(mode)}`) as Promise<{ id: string }[]>;
 }
 
 /**
@@ -307,7 +322,7 @@ async function applyRoutineSubscription(
     | { kind: "done"; row: Awaited<ReturnType<typeof prisma.clientRoutineSubscription.update>>; summary: ReconcileSummary };
 
   const outcome: Outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
-    const routineLock = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM task_routines WHERE id = ${routineId} FOR SHARE`;
+    const routineLock = await lockRoutine(tx, routineId, orgScope(req).organizationId, "SHARE");
     if (routineLock.length === 0) return { kind: "not_found" };
     const routine = toRoutine((await tx.taskRoutine.findUnique({ where: { id: routineId } }))!);
     const newOverrides = hasOverrides ? normalizeOverrides(req.body.scheduleOverrides, routine.templates) : undefined;
@@ -500,7 +515,7 @@ export async function loadExistingSeries(db: Db, seriesIds: string[]): Promise<E
 
 /** Monta a 1ª ocorrência de uma série nova da rotina. */
 function buildSeriesTask(
-  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any },
+  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any; organizationId: string | null },
   c: PlannedCreate,
   now: string
 ): MockTask {
@@ -513,6 +528,7 @@ function buildSeriesTask(
   };
   return {
     id: genId("tsk"),
+    organizationId: ctx.organizationId,
     title: template.title,
     clientId: ctx.clientId,
     assignedUserId: ctx.assignedUserId,
@@ -565,7 +581,11 @@ async function applyReconcilePlan(
   await stopSeries(tx, endedIds, authorName);
 
   const now = nowIso();
-  const tasks = plan.create.map((c) => buildSeriesTask(ctx, c, now));
+  // Organização do cliente; rotina da agência: a da rotina ou, se antiga, a de quem ativou
+  const organizationId = plan.create.length
+    ? await taskOrganizationFor(tx, ctx.clientId, ctx.routine.organizationId ?? ctx.user?.organizationId)
+    : null;
+  const tasks = plan.create.map((c) => buildSeriesTask({ ...ctx, organizationId }, c, now));
   if (tasks.length > 0) {
     await tx.task.createMany({ data: tasks.map(taskCreateData) });
     await tx.taskHistoryEvent.createMany({
@@ -603,6 +623,15 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
  */
 export async function setAgencyRoutine(req: Request, res: Response): Promise<void> {
   if (!requireOrganization(req, res)) return;
+  // A inscrição da agência só vale para rotina visível (dela ou antiga): rotina de outra organização = 404
+  const visible = await prisma.taskRoutine.findFirst({
+    where: { AND: [{ id: String(req.params.routineId) }, routineOrgWhere(orgScope(req).organizationId)] },
+    select: { id: true },
+  });
+  if (!visible) {
+    res.status(404).json({ error: "Rotina não encontrada" });
+    return;
+  }
   return applyRoutineSubscription(req, res, { clientId: null });
 }
 
@@ -616,7 +645,7 @@ export async function endSeriesController(req: Request, res: Response): Promise<
   const { organizationId } = orgScope(req);
   if (organizationId) {
     const clients = await scopedClientIds(req);
-    const task = await prisma.task.findFirst({ where: { id, deletedAt: null, OR: [{ clientId: { in: clients } }, await internalTaskWhere(organizationId)] } });
+    const task = await prisma.task.findFirst({ where: { AND: [{ id, deletedAt: null }, await taskOrgFilter(organizationId, clients)] } });
     if (!task) { res.status(404).json({ error: "Tarefa não encontrada" }); return; }
   }
   const result = await prisma.$transaction((tx) => endTaskSeries(id, user?.name || "Usuário", tx));

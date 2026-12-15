@@ -113,6 +113,7 @@ const defaultDeps: RefreshDeps = {
   onDown: async (chip, detail) => {
     await ensureSystemTask({
       clientId: chip.clientId,
+      instanceKey: chip.instanceKey,
       sourceRef: `instance-down:${chip.instanceKey}`,
       title: `Reconectar chip ${chip.name || chip.instanceKey}`,
       area: "WHATSAPP",

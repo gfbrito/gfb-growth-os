@@ -80,6 +80,8 @@ model Organization {
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
+  tasks Task[]
+  taskRoutines TaskRoutine[]
   members  OrganizationMember[]
   clients  Client[]
   reportTemplates ReportTemplate[]
@@ -283,6 +285,8 @@ model Client {
 // -----------------------------------------------------------------------------
 
 model Task {
+  organizationId String? @map("organization_id")
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   id                  String  @id @default(cuid())
   clientId            String? @map("client_id")
   title               String
@@ -320,6 +324,7 @@ model Task {
   comments TaskComment[]
   history  TaskHistoryEvent[]
 
+  @@index([organizationId])
   @@index([deletedAt, dueDate])
   @@index([deletedAt, status])
   @@index([deletedAt, createdAt])
@@ -360,6 +365,8 @@ model TaskHistoryEvent {
 }
 
 model TaskRoutine {
+  organizationId String? @map("organization_id")
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   id          String  @id @default(cuid())
   name        String
   description String?
@@ -368,6 +375,7 @@ model TaskRoutine {
   createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
 
+  @@index([organizationId])
   @@map("task_routines")
 }
 

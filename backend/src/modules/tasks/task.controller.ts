@@ -1,5 +1,5 @@
 import { orgScope, clientWhere, requireOrganization } from "../../middlewares/orgScope.js";
-import { internalTaskWhere } from "./taskOrg.js";
+import { taskOrgFilter, taskOrganizationFor } from "./taskOrg.js";
 import { Request, Response } from "express";
 import { pushApprovalPending, pushTaskAssigned } from "../push/push.events.js";
 import { Prisma } from "@prisma/client";
@@ -106,7 +106,7 @@ export async function taskOrgWhere(req: Request): Promise<Prisma.TaskWhereInput>
   const { organizationId } = orgScope(req);
   if (!organizationId) return {};
   const clients = await prisma.client.findMany({ where: clientWhere(req), select: { id: true } });
-  return { OR: [{ clientId: { in: clients.map((c) => c.id) } }, await internalTaskWhere(organizationId)] };
+  return taskOrgFilter(organizationId, clients.map((c) => c.id));
 }
 
 async function findActiveTask(req: Request, id: string): Promise<MockTask | null> {
@@ -310,6 +310,8 @@ export async function createTask(req: Request, res: Response): Promise<void> {
   const now = nowIso();
   const newTask: MockTask = {
     id: genId("tsk"),
+    // Organização do cliente; tarefa interna fica com a de quem cria
+    organizationId: await taskOrganizationFor(prisma, clientId, orgId),
     title,
     descriptionMarkdown: parseOptionalText(body.descriptionMarkdown, "Descrição") ?? "",
     status,

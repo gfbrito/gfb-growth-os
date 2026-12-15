@@ -174,6 +174,7 @@ export async function toggleInstanceStatus(req: Request, res: Response): Promise
     await ensureSystemTask({
       // Chip compartilhado (sem cliente) gera tarefa interna da agência
       clientId: inst.clientId ?? null,
+      instanceKey,
       sourceRef: `instance-down:${instanceKey}`,
       title: `Reconectar chip ${inst.name || instanceKey}`,
       area: "WHATSAPP",
