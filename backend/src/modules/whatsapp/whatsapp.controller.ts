@@ -12,7 +12,7 @@ import { planToggle } from "./instanceToggle.js";
 import { chipDaOrganizacao } from "./chipToken.js";
 import { chaveDaOrg, gerarChaveChip } from "./instanceKey.js";
 import { instanceScope } from "./instanceScope.js";
-import { acharOuCriarConversa, chatIdentityEnabled, marcarSaida, novoIdConversa } from "./chatIdentity.js";
+import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
 
 
@@ -460,7 +460,7 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
   const conv = conversationId
     ? await prisma.chatConversation.findUnique({
         where: { id: String(conversationId) },
-        select: { id: true, chipKey: true, contactName: true, clientId: true, phone: true, contactPhone: true },
+        select: { id: true, chipKey: true, contactName: true, clientId: true, phone: true, contactPhone: true, numberId: true },
       })
     : null;
   // Restrito só envia em conversas do cliente-alvo
@@ -545,6 +545,10 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
           statusReason: gateway ? (sendsGloballyDisabled() ? "envios de WhatsApp desligados no momento" : null) : NOT_CONFIGURED,
           outboxId: gateway ? outboxId : null,
           createdByUserId: req.user?.id ?? null,
+          // 1.8-c: colunas novas só com a chave ligada (desligada, ficam nulas como hoje)
+          ...(chatIdentityEnabled()
+            ? colunasMensagem({ direction: "OUT", origin: "PANEL", clientId: target.clientId, numberId: target.numberId })
+            : {}),
         },
       });
       await tx.chatConversation.update({

@@ -197,3 +197,26 @@ test("lista: chave ligada ordena por lastMessageAt (sem data no fim) e devolve n
   assert.deepEqual(desligada.conversations.map((c: any) => c.id), [velha.id, semData.id, nova.id]);
   assert.equal("nextCursor" in desligada, false);
 });
+
+test("1.8-c chave ligada: mensagem enviada pela tela grava direction, numberId, kind, origin e clientId; status como antes", { skip }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
+  process.env[FLAG] = "1";
+  const { prisma, org, cli, chip, conta } = await cenario();
+  const conv = await f.conversa(cli, { chipKey: chip.instanceKey, numberId: conta, contactKey: `${f.prefixo}-k` });
+  const semGateway = await f.conversa(cli, { chipKey: chip.instanceKey });
+  const { sendChatMessage } = await import("./whatsapp.controller.js");
+  const user = { id: "agencia", organizationId: org.id, access: null };
+  await sendChatMessage({ body: { conversationId: semGateway.id, text: "Oi" }, user } as any, resposta());
+  await prisma.appSetting.create({ data: { organizationId: org.id, key: "whatsapp.gateway", value: { provider: "evolution", url: "http://127.0.0.1:1", token: "t" } } });
+  await sendChatMessage({ body: { conversationId: conv.id, text: "Oi" }, user } as any, resposta());
+  const m = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId: conv.id } });
+  assert.deepEqual(
+    { clientId: m.clientId, numberId: m.numberId, direction: m.direction, kind: m.kind, origin: m.origin, status: m.status, sender: m.sender },
+    { clientId: cli.id, numberId: conta, direction: "OUT", kind: "text", origin: "PANEL", status: "QUEUED", sender: "AGENT" },
+  );
+  const s = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId: semGateway.id } });
+  assert.deepEqual(
+    { numberId: s.numberId, direction: s.direction, origin: s.origin, status: s.status },
+    { numberId: null, direction: "OUT", origin: "PANEL", status: "NOT_SENT" },
+  );
+});
