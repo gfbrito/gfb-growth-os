@@ -47,6 +47,7 @@ export const OTHER_ENV: Record<string, string> = {
   WEBHOOK_PATH_KEY_PREV: "Chave anterior do caminho EvoGo durante rotação.",
   WHATSAPP_EVOLUTION_WEBHOOK_ENABLED: "\"1\" habilita a porta Evolution; ausente mantém fechada (404).",
   WHATSAPP_EVOLUTION_WEBHOOK_SECRET: "Segredo dedicado do cabeçalho x-webhook-secret, mínimo 32 caracteres; vazio recusa pedidos.",
+  WHATSAPP_EVOGO_QUARANTINE_ENABLED: "\"1\" põe em quarentena o chip ao receber banimento ou logout da EvoGo e abre tarefa urgente; desligado por padrão.",
   WHATSAPP_EVOGO_WEBHOOK_ENABLED: "\"1\" habilita a porta EvoGo; ausente mantém fechada (404).",
   WHATSAPP_CLOUD_WEBHOOK_ENABLED: "\"1\" habilita a porta oficial do WhatsApp; ausente mantém a porta fechada (404).",
   META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",

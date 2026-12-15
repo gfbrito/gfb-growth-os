@@ -253,5 +253,6 @@ A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, ju
 | `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED` | não | Habilita a porta Evolution com valor 1. |
 | `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` | não | Segredo dedicado do cabeçalho, com pelo menos 32 caracteres. |
 | `WHATSAPP_EVOGO_WEBHOOK_ENABLED` | não | Liga a porta EvoGo quando vale 1. |
+| `WHATSAPP_EVOGO_QUARANTINE_ENABLED` | não | Com valor 1, eventos de banimento temporário ou logout da EvoGo põem o chip em quarentena e abrem tarefa urgente. |
 
 A porta provisória Evolution fica desligada até `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED=1` e depende também de `PUBLIC_INGEST_ENABLED` com `meta_webhooks`. Configure `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` com pelo menos 32 caracteres e envie-o em `x-webhook-secret`; o caminho `/api/webhooks/whatsapp/evolution/:numberId/:sig` usa HMAC de `evolution:<numberId>` com `WEBHOOK_PATH_KEY`. N12 e a compatibilidade do cabeçalho com o gateway ainda precisam de decisão e verificação antes da ativação.
