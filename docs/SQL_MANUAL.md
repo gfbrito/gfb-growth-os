@@ -101,6 +101,8 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | instagram_outbox | instagram_outbox_status_chk | CHECK | `status` só PENDING, SENDING, RETRY, SENT, FAILED, NOT_SENT, SKIPPED ou CANCELED | 20261219130000_ig_6_a_instagram_outbox |
 | instagram_outbox | instagram_outbox_attempts_chk | CHECK | `attempts` não negativo | 20261219130000_ig_6_a_instagram_outbox |
 
+| chat_conversations | chat_conversations_client_number_contact_key | índice único parcial | identidade por `(client_id, number_id, contact_key)` quando número e contato não são nulos | 20261220110100_1_7_e2_conversa_chave_idx |
+
 ## contact_suppressions: chave do hash
 
 `contact_hash` é HMAC-SHA256 com chave do ambiente (L385, L392 b; INFERÊNCIA: derivada de `APP_ENCRYPTION_KEY`, como `utils/ipHash.ts`, decisão da IG.4a-c). Trocar a chave invalida todos os hashes: o descadastro antigo deixa de bater com o contato. Troca de chave exige plano de recálculo antes.

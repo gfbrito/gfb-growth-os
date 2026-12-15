@@ -696,6 +696,7 @@ model ChatConversation {
   lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
   lastInboundAt   DateTime? @map("last_inbound_at") @db.Timestamptz(3)
   contactKey      String?   @map("contact_key")
+  numberId        String?   @map("number_id")
   tags            String[] @default([])
   notes           String   @default("")
   /// Legado (só leitura): as mensagens agora ficam em chat_messages

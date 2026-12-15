@@ -1,0 +1,11 @@
+-- Índice parcial em migração própria: CONCURRENTLY não pode rodar em transação.
+-- Sem lock_timeout e sem IF NOT EXISTS: uma tentativa interrompida pode deixar índice inválido.
+-- Conferir após aplicar:
+-- SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"chat_conversations_client_number_contact_key"'::regclass;
+-- Recuperação se falhar ou indisvalid = false:
+-- 1. DROP INDEX CONCURRENTLY IF EXISTS "chat_conversations_client_number_contact_key";
+-- 2. npx prisma migrate resolve --rolled-back 20261220110100_1_7_e2_conversa_chave_idx
+-- 3. Aplicar novamente as migrações e conferir indisvalid = true.
+-- Volta:
+-- DROP INDEX CONCURRENTLY IF EXISTS "chat_conversations_client_number_contact_key";
+CREATE UNIQUE INDEX CONCURRENTLY "chat_conversations_client_number_contact_key" ON "chat_conversations" ("client_id", "number_id", "contact_key") WHERE "number_id" IS NOT NULL AND "contact_key" IS NOT NULL;
