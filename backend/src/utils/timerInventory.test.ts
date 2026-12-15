@@ -18,6 +18,7 @@ const FREE = new Set(["modules/ops/heartbeat.ts", "utils/shutdown.ts"]);
 const ALLOWED: Record<string, number> = {
   "modules/auth/auth.controller.ts": 2,
   "modules/capi/capi.outbox.ts": 2,
+  "modules/inbox/sse.ts": 1, // batimento do SSE, um por conexão (3.2a2)
   "modules/launches/launch.executor.ts": 1,
   "modules/launches/launch.publicPage.ts": 1,
   "modules/media/media.cleanup.ts": 2,

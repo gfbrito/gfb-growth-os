@@ -100,4 +100,21 @@ describe("SSE com banco: escopo por organização e cliente", { skip: enabled ? 
       ac.abort();
     }
   });
+
+  test("6 conexões do mesmo usuário: a 6ª recebe 429 SSE_LIMIT", async () => {
+    process.env.INBOX_SSE_ENABLED = "1";
+    const { conexoesAbertas } = await import("./sse.js");
+    // o teste anterior abortou as dele; espera o servidor liberar as vagas
+    for (let i = 0; i < 100 && conexoesAbertas() > 0; i++) await new Promise((r) => setTimeout(r, 10));
+    const ac = new AbortController();
+    try {
+      for (let i = 0; i < 5; i++) await abrir(S.ua, ac);
+      const r = await fetch(`${base}/api/inbox/events`, { headers: { Cookie: `access_token=${tokens[S.ua]}` } });
+      assert.equal(r.status, 429);
+      assert.equal(r.headers.get("retry-after"), "30");
+      assert.deepEqual(await r.json(), { error: "Muitas conexões abertas. Feche outras abas e tente de novo.", code: "SSE_LIMIT" });
+    } finally {
+      ac.abort();
+    }
+  });
 });
