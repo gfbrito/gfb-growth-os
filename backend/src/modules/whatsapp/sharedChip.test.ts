@@ -10,7 +10,7 @@ process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
 process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
-const { chipCompartilhadoServe, clientesDoChipCompartilhado, SHARED_CHIP_REFUSED, TIPOS_DE_SISTEMA } = await import("./sharedChip.js");
+const { chipCompartilhadoServe, chipPertenceAoCliente, clientesDoChipCompartilhado, SHARED_CHIP_REFUSED, TIPOS_DE_SISTEMA } = await import("./sharedChip.js");
 const { processOutboxRow } = await import("./outbox.executor.js");
 const { notSentText, NOT_SENT_WHY } = await import("./sendGate.js");
 type OutboxDeps = import("./outbox.executor.js").OutboxDeps;
@@ -31,6 +31,16 @@ const ligar = (lista?: string) => {
   process.env.WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED = "1";
   if (lista !== undefined) process.env.WHATSAPP_SHARED_CHIP_CLIENTS = lista;
 };
+
+test("chip compartilhado exige a organização do cliente", () => {
+  const client = { organizationId: "org1" };
+  assert.equal(chipPertenceAoCliente({ clientId: null, organizationId: "org1" }, client), true);
+  assert.equal(chipPertenceAoCliente({ clientId: null, organizationId: "org2" }, client), false);
+  assert.equal(chipPertenceAoCliente({ clientId: null, organizationId: null }, client), false);
+  assert.equal(chipPertenceAoCliente({ clientId: "A", organizationId: null }, client), true);
+  assert.equal(chipPertenceAoCliente({ clientId: "A", organizationId: "org2" }, client), false);
+  assert.equal(chipPertenceAoCliente({ clientId: null, organizationId: "org1" }, null), false);
+});
 
 test("regra pura: chip com cliente só serve o mesmo cliente, com a chave ligada ou não", () => {
   for (const on of [false, true]) {
@@ -81,7 +91,7 @@ test("motivo próprio, diferente de chip não cadastrado", () => {
 });
 
 // Executor com Prisma falso: só o que processOutboxRow usa
-function cenario(chipClientId: string | null, rowClientId = "A", o: { chipStatus?: string; expiresAt?: Date } = {}) {
+function cenario(chipClientId: string | null, rowClientId = "A", o: { chipStatus?: string; expiresAt?: Date; chipOrg?: string | null } = {}) {
   const calls: string[] = [];
   const row: Row = {
     id: "ob1", clientId: rowClientId, instanceKey: "agencia", sourceType: "CHAT", sourceId: "m1", recipient: "+5564999998888",
@@ -98,7 +108,7 @@ function cenario(chipClientId: string | null, rowClientId = "A", o: { chipStatus
         return { count: 1 };
       },
     },
-    whatsAppInstance: { findUnique: async () => ({ status: o.chipStatus ?? "CONNECTED", clientId: chipClientId }) },
+    whatsAppInstance: { findUnique: async () => ({ status: o.chipStatus ?? "CONNECTED", clientId: chipClientId, organizationId: o.chipOrg === undefined ? "o1" : o.chipOrg }) },
     chatMessage: { updateMany: async () => ({ count: 1 }) },
     launchInboxMessage: { updateMany: async () => ({ count: 0 }) },
   };
@@ -122,6 +132,15 @@ function cenario(chipClientId: string | null, rowClientId = "A", o: { chipStatus
   };
   return { run: () => processOutboxRow({ ...row } as never, ctx, NOW, deps), row, calls };
 }
+
+test("executor recusa chip compartilhado de outra organização com gateway por chip desligado", async () => {
+  delete process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED;
+  for (const chipOrg of ["o2", null]) {
+    const c = cenario(null, "A", { chipOrg });
+    assert.equal(await c.run(), "NOT_SENT");
+    assert.deepEqual(c.calls, ["outbox:NOT_SENT"]);
+  }
+});
 
 test("executor, chave ligada e lista vazia: chip da agência vira NOT_SENT sem envio, sem vaga e sem falha no chip", async () => {
   ligar("");

@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 import { Router, Request, Response, NextFunction, RequestHandler } from "express";
 import { Prisma, Client } from "@prisma/client";
 import { triggerClientSync } from "../organic/organic.sync.js";
@@ -28,8 +29,7 @@ const asyncHandler =
 
 interface ClientScope {
   orgId: string;
-  /** Preenchido para usuário restrito: só pode acessar estes clientIds. */
-  restrictToClientIds?: string[];
+  req: Request;
   /** Usuário restrito (GESTOR/CLIENT/COLLABORATOR): não cadastra nem edita clientes. */
   isClientUser: boolean;
 }
@@ -37,23 +37,18 @@ interface ClientScope {
 /** Resolve o escopo multi-tenant do request. Responde 401 se não houver organização. */
 function resolveScope(req: Request, res: Response): ClientScope | null {
   const orgId = req.user?.organizationId;
-  if (!orgId) {
-    res.status(401).json({ error: "Autenticação necessária", code: "UNAUTHORIZED" });
-    return null;
-  }
+  if (!requireOrganization(req, res)) return null;
   const scoped = isScopedUser(req.user);
   return {
-    orgId,
+    orgId: orgId || "",
+    req,
     isClientUser: scoped,
-    // Restrito sem nenhum cliente não enxerga nenhum
-    restrictToClientIds: scoped ? Object.keys(req.user!.access ?? {}) : undefined,
   };
 }
 
 /** Busca um cliente respeitando organização e restrição de usuário-cliente. */
 async function findScopedClient(scope: ClientScope, id: string): Promise<Client | null> {
-  if (scope.restrictToClientIds && !scope.restrictToClientIds.includes(id)) return null;
-  return prisma.client.findFirst({ where: { id, organizationId: scope.orgId } });
+  return scopedClient(scope.req, id);
 }
 
 /**
@@ -265,8 +260,7 @@ router.get("/api/clients", asyncHandler(async (req: Request, res: Response) => {
 
   const filtered = await prisma.client.findMany({
     where: {
-      organizationId: scope.orgId,
-      ...(scope.restrictToClientIds ? { id: { in: scope.restrictToClientIds } } : {}),
+      ...clientWhere(req),
     },
     orderBy: { createdAt: "asc" }, // mesma ordem de inserção do antigo array
   });
@@ -321,6 +315,7 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
     return res.status(403).json({ error: "Sem permissão para cadastrar clientes" });
   }
   const orgId = scope.orgId;
+  if (!orgId) return res.status(401).json({ error: "Organização necessária" });
   const body = req.body || {};
 
   if (!body.name || !String(body.name).trim()) {
@@ -443,16 +438,16 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
   if (!scope) return;
   if (scope.isClientUser) return forbidClientUser(res);
 
+  const existing = await findScopedClient(scope, String(req.params.id));
+  if (!existing) {
+    return res.status(404).json({ error: "Cliente não encontrado" });
+  }
+
   const body: Record<string, any> = req.body || {};
   const igError = invalidInstagramIds(body);
   if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
   const goals = parseGoalFields(body);
   if ("error" in goals) return res.status(400).json({ error: goals.error, code: "METRICA_PRINCIPAL_INVALIDA" });
-
-  const existing = await findScopedClient(scope, String(req.params.id));
-  if (!existing) {
-    return res.status(404).json({ error: "Cliente não encontrado" });
-  }
 
   // Modo simulação das conversões (AUTO-7): só OWNER/ADMIN, modo real só com alvo da Meta
   // resolvido (mesma regra de PATCH /api/conversions/config) e quem mudou fica em conversion_config_audits.

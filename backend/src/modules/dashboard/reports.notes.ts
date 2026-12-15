@@ -1,3 +1,4 @@
+import { requireOrganization, requireScopedClient } from "../../middlewares/orgScope.js";
 import type { Request, Response } from "express";
 import { UserRole } from "@prisma/client";
 import { prisma } from "../../services/prisma.js";
@@ -71,8 +72,9 @@ function paramsOf(req: Request, res: Response): { clientId: string; mes: string;
 }
 
 export async function getReportNote(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const p = paramsOf(req, res);
-  if (!p) return;
+  if (!p || !(await requireScopedClient(req, res, p.clientId))) return;
   const note = await prisma.clientReportNote.findUnique({ where: { clientId_mes_secao: { clientId: p.clientId, mes: p.mes, secao: p.secao } } });
   res.json({
     mes: p.mes,
@@ -85,15 +87,11 @@ export async function getReportNote(req: Request, res: Response): Promise<void> 
 }
 
 export async function putReportNote(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const p = paramsOf(req, res);
-  if (!p) return;
+  if (!p || !(await requireScopedClient(req, res, p.clientId))) return;
   if (!canWriteReportNote(req.user?.role)) {
     res.status(403).json({ error: "Seu perfil só lê o comentário da agência.", code: "ACESSO_NEGADO" });
-    return;
-  }
-  const client = await prisma.client.findUnique({ where: { id: p.clientId }, select: { id: true } });
-  if (!client) {
-    res.status(404).json({ error: "Client not found" });
     return;
   }
   const parsed = parseNoteText(req.body);

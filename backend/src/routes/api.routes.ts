@@ -35,7 +35,7 @@ import {
   endSeriesController,
 } from "../modules/tasks/routine.controller.js";
 import {
-  handleLaunchRedirect,
+  requireScopedLaunch, handleLaunchRedirect,
   listLaunches,
   createLaunch,
   getLaunchById,
@@ -228,49 +228,49 @@ router.get("/api/launches/groups", listLaunchGroups);
 router.patch("/api/launches/groups/:id", toggleGroupStatus);
 router.post("/api/launches/participant-webhook", handleGroupParticipantWebhook);
 
-router.get("/api/launches/:id", getLaunchById);
-router.patch("/api/launches/:id", updateLaunch);
-router.delete("/api/launches/:id", deleteLaunch);
-router.get("/api/launches/:id/dashboard", getLaunchDashboard);
+router.get("/api/launches/:id", requireScopedLaunch, getLaunchById);
+router.patch("/api/launches/:id", requireScopedLaunch, updateLaunch);
+router.delete("/api/launches/:id", requireScopedLaunch, deleteLaunch);
+router.get("/api/launches/:id/dashboard", requireScopedLaunch, getLaunchDashboard);
 
 // Launch Groups
-router.get("/api/launches/:id/groups", listGroups);
-router.post("/api/launches/:id/groups", enqueueGroups);
-router.post("/api/launches/:id/groups/link", linkExistingGroup);
-router.get("/api/launches/:id/groups/linkable", getLinkableGroups);
-router.post("/api/launches/:id/groups/sync", syncGroups);
-router.patch("/api/launches/:id/groups/:groupId", updateGroup);
-router.delete("/api/launches/:id/groups/:groupId", removeGroup);
-router.get("/api/launches/:id/groups/:groupId/participants", getGroupParticipants);
-router.get("/api/launches/:id/groups-queue", listGroupQueue);
+router.get("/api/launches/:id/groups", requireScopedLaunch, listGroups);
+router.post("/api/launches/:id/groups", requireScopedLaunch, enqueueGroups);
+router.post("/api/launches/:id/groups/link", requireScopedLaunch, linkExistingGroup);
+router.get("/api/launches/:id/groups/linkable", requireScopedLaunch, getLinkableGroups);
+router.post("/api/launches/:id/groups/sync", requireScopedLaunch, syncGroups);
+router.patch("/api/launches/:id/groups/:groupId", requireScopedLaunch, updateGroup);
+router.delete("/api/launches/:id/groups/:groupId", requireScopedLaunch, removeGroup);
+router.get("/api/launches/:id/groups/:groupId/participants", requireScopedLaunch, getGroupParticipants);
+router.get("/api/launches/:id/groups-queue", requireScopedLaunch, listGroupQueue);
 
 // Launch Leads
-router.get("/api/launches/:id/leads", listLaunchLeads);
-router.post("/api/launches/:id/leads/enrich", enrichLeads);
-router.get("/api/launches/:id/leads/export.csv", exportLeadsCsv);
+router.get("/api/launches/:id/leads", requireScopedLaunch, listLaunchLeads);
+router.post("/api/launches/:id/leads/enrich", requireScopedLaunch, enrichLeads);
+router.get("/api/launches/:id/leads/export.csv", requireScopedLaunch, exportLeadsCsv);
 
 // Launch Messages
-router.get("/api/launches/:id/messages", listLaunchMessages);
-router.post("/api/launches/:id/messages", createLaunchMessage);
-router.delete("/api/launches/:id/messages/:messageId", cancelLaunchMessage);
-router.get("/api/launches/:id/private-messages", listPrivateMessages);
-router.post("/api/launches/:id/private-messages", createPrivateMessage);
+router.get("/api/launches/:id/messages", requireScopedLaunch, listLaunchMessages);
+router.post("/api/launches/:id/messages", requireScopedLaunch, createLaunchMessage);
+router.delete("/api/launches/:id/messages/:messageId", requireScopedLaunch, cancelLaunchMessage);
+router.get("/api/launches/:id/private-messages", requireScopedLaunch, listPrivateMessages);
+router.post("/api/launches/:id/private-messages", requireScopedLaunch, createPrivateMessage);
 
 // Launch Scheduled Actions
-router.get("/api/launches/:id/actions", listLaunchActions);
-router.post("/api/launches/:id/actions", createLaunchAction);
-router.delete("/api/launches/:id/actions/:actionId", cancelLaunchAction);
+router.get("/api/launches/:id/actions", requireScopedLaunch, listLaunchActions);
+router.post("/api/launches/:id/actions", requireScopedLaunch, createLaunchAction);
+router.delete("/api/launches/:id/actions/:actionId", requireScopedLaunch, cancelLaunchAction);
 
 // Launch Analytics, Inbox IA, Webhooks
-router.get("/api/launches/:id/analytics", getLaunchAnalytics);
-router.get("/api/launches/:id/inbox", listLaunchInbox);
-router.post("/api/launches/:id/inbox/:inboxId/send", sendInboxReply);
-router.post("/api/launches/:id/inbox/:inboxId/reject", rejectInboxReply);
-router.post("/api/launches/:id/inbox/:inboxId/ignore", ignoreInboxReply);
-router.get("/api/launches/:id/webhooks", listWebhooks);
-router.post("/api/launches/:id/webhooks", createWebhook);
-router.post("/api/launches/:id/webhooks/:webhookId/test", testWebhook);
-router.get("/api/launches/:id/webhooks/:webhookId/deliveries", listWebhookDeliveries);
+router.get("/api/launches/:id/analytics", requireScopedLaunch, getLaunchAnalytics);
+router.get("/api/launches/:id/inbox", requireScopedLaunch, listLaunchInbox);
+router.post("/api/launches/:id/inbox/:inboxId/send", requireScopedLaunch, sendInboxReply);
+router.post("/api/launches/:id/inbox/:inboxId/reject", requireScopedLaunch, rejectInboxReply);
+router.post("/api/launches/:id/inbox/:inboxId/ignore", requireScopedLaunch, ignoreInboxReply);
+router.get("/api/launches/:id/webhooks", requireScopedLaunch, listWebhooks);
+router.post("/api/launches/:id/webhooks", requireScopedLaunch, createWebhook);
+router.post("/api/launches/:id/webhooks/:webhookId/test", requireScopedLaunch, testWebhook);
+router.get("/api/launches/:id/webhooks/:webhookId/deliveries", requireScopedLaunch, listWebhookDeliveries);
 
 
 // WhatsApp Routes

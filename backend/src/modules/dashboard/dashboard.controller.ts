@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
@@ -28,22 +29,29 @@ function safePct(part: number, total: number): number {
  * Foco: Prioridade, Saúde das Contas, Tarefas ClickUp e Alertas
  */
 export async function getAgencyDashboard(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const user = req.user as any;
   const organizationId: string | undefined = user?.organizationId;
-  const clientWhere = organizationId ? { organizationId } : {};
 
-  const [organization, dbClients, taskGroups, instances] = await Promise.all([
+  const [organization, dbClients, instances] = await Promise.all([
     organizationId
       ? prisma.organization.findUnique({ where: { id: organizationId } })
       : prisma.organization.findFirst({ orderBy: { createdAt: "asc" } }),
-    prisma.client.findMany({ where: clientWhere, orderBy: { name: "asc" } }),
-    prisma.task.groupBy({
-      by: ["clientId", "status", "priority"],
-      where: { deletedAt: null },
-      _count: { _all: true },
-    }),
+    prisma.client.findMany({ where: clientWhere(req), orderBy: { name: "asc" } }),
     prisma.whatsAppInstance.findMany({ where: await instanceScope(req), select: { status: true, warmingScore: true, banRiskScore: true } }),
   ]);
+  // Tarefa interna da agência (sem cliente) conta se quem criou ou quem faz é da organização
+  const memberIds = organizationId
+    ? (await prisma.organizationMember.findMany({ where: { organizationId }, select: { userId: true } })).map((m) => m.userId)
+    : null;
+  const internas = memberIds
+    ? { clientId: null, OR: [{ createdByUserId: { in: memberIds } }, { assignedUserId: { in: memberIds } }] }
+    : { clientId: null };
+  const taskGroups = await prisma.task.groupBy({
+    by: ["clientId", "status", "priority"],
+    where: { deletedAt: null, OR: [{ clientId: { in: dbClients.map((c) => c.id) } }, internas] },
+    _count: { _all: true },
+  });
 
   const gestorIds = [...new Set(dbClients.map((c) => c.assignedGestorId).filter((id): id is string => !!id))];
   const gestores = gestorIds.length
@@ -135,6 +143,7 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
  * Sem dado: devolve `revenue.source = "none"` e a tela mostra estado vazio.
  */
 export async function getClientDashboard(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const user = req.user as any;
   let clientId = req.params.clientId || user?.clientId || (req.query.clientId as string) || "";
   if (!clientId) {
@@ -151,7 +160,7 @@ export async function getClientDashboard(req: Request, res: Response): Promise<v
     clientId = user.clientId;
   }
 
-  const client = await prisma.client.findFirst({ where: { OR: [{ id: clientId }, { slug: clientId }] } });
+  const client = await prisma.client.findFirst({ where: { AND: [{ OR: [{ id: clientId }, { slug: clientId }] }, clientWhere(req)] } });
 
   if (!client) {
     res.status(404).json({ error: "Client not found" });
@@ -230,10 +239,11 @@ const fmtDateBRT = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "Ameri
  * saem dessas mesmas linhas. Sem venda confirmada no mês: 409 em vez de um arquivo vazio.
  */
 export async function exportExecutiveReport(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   // Usuário restrito exporta só o cliente-alvo
   const clientId = isScopedUser(req.user) ? req.user?.clientId || "" : (req.query.clientId as string) || "";
   const format = (req.params.format || req.query.format || "csv") as string;
-  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId } }) : null;
+  const client = clientId ? await scopedClient(req, clientId) : null;
 
   if (!client) {
     res.status(404).json({ error: "Client not found" });

@@ -28,7 +28,7 @@ import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gatew
 import { runLote, LOTE_TAMANHO } from "./outboxLote.js";
 import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
-import { chipCompartilhadoServe, SHARED_CHIP_REFUSED } from "./sharedChip.js";
+import { chipCompartilhadoServe, chipPertenceAoCliente, SHARED_CHIP_REFUSED } from "./sharedChip.js";
 import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
@@ -200,10 +200,10 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     return "NOT_SENT";
   }
   const instance = row.instanceKey
-    ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
+    ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true, organizationId: true } })
     : null;
   // Chip de outro cliente não serve; o da agência (sem cliente) segue sharedChip.ts
-  const usableInstance = instance && (!chipGatewayEnabled() || chip !== null) && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
+  const usableInstance = instance && chipPertenceAoCliente(instance, client) && (!chipGatewayEnabled() || chip !== null) && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
   const sharedRefused = !!instance && instance.clientId === null && !chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType });
   const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 

@@ -29,10 +29,6 @@ beforeEach(async () => {
 
 async function cenario() {
   const { prisma } = await import("../../services/db.js");
-  const alheios = await prisma.whatsAppInstance.count({
-    where: { status: "CONNECTED", clientId: null, NOT: { instanceKey: { startsWith: f.prefixo } } },
-  });
-  assert.equal(alheios, 0, "banco de teste com chip compartilhado conectado de fora deste teste");
   const org = await f.organizacao();
   const a = await f.cliente(org);
   const b = await f.cliente(org);

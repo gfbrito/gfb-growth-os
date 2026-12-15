@@ -110,7 +110,7 @@ function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "e
   const chats: Row[] = [{ outboxId: "ob1", status: "PENDING" }];
   const db = {
     whatsAppOutbox: { updateMany: upd("outbox", [row]) },
-    whatsAppInstance: { findUnique: async () => (calls.push("instance.findUnique"), (o.instanceExists ?? o.chip !== null) ? { status: "CONNECTED", clientId: "c1" } : null) },
+    whatsAppInstance: { findUnique: async () => (calls.push("instance.findUnique"), (o.instanceExists ?? o.chip !== null) ? { status: "CONNECTED", clientId: "c1", organizationId: "oA" } : null) },
     chatMessage: { updateMany: upd("chat", chats) },
     launchInboxMessage: { updateMany: upd("inbox", []) },
   };
@@ -147,7 +147,7 @@ const HOJE = [
   "gateway.sendText", "recordInstanceResult:true", "outbox:SENT", "chat:SENT",
 ];
 
-test("chave desligada: não lê o chip e o caminho é o de hoje, mesmo com chip de outra organização", async () => {
+test("chave desligada: não lê a conta do chip e usa o gateway do cliente", async () => {
   const h = harness({ chip: chip({ organization_id: "oB", provider: "evolution" }) });
   assert.equal(await h.run(), "SENT");
   assert.equal(h.chipLoads(), 0);

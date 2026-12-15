@@ -1,3 +1,4 @@
+import { requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 /**
  * Pixels do site por cliente (ClientPixel, TRK-3): criar, editar, ativar/desativar e copiar o snippet.
  *
@@ -90,10 +91,8 @@ async function guard(req: Request, res: Response): Promise<{ id: string } | null
     res.status(403).json({ error: "Apenas OWNER ou ADMIN configura o pixel do site.", code: "FORBIDDEN" });
     return null;
   }
-  const client = await prisma.client.findFirst({
-    where: { id: String(req.params.id), organizationId: req.user.organizationId || "__none__" },
-    select: { id: true },
-  });
+  if (!requireOrganization(req, res)) return null;
+  const client = await scopedClient(req, String(req.params.id));
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return null;

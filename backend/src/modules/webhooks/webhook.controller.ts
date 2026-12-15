@@ -1,3 +1,4 @@
+import { requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 /**
  * GFB Growth OS — Webhooks de Pagamento & Recuperação em Tempo Real
  * Processa eventos oficiais da Kiwify, Hotmart, Eduzz e dispara o cruzamento
@@ -7,7 +8,6 @@
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
 import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
-import { prisma } from "../../services/db.js";
 import { centsToBigInt } from "../../utils/money.js";
 import { authenticateSalesWebhook, type SalesPlatform } from "./webhookAuth.js";
 import { parseEduzz, parseHotmart, parseKiwify, validateSaleEvent, type SaleEvent } from "./platforms.js";
@@ -54,12 +54,13 @@ export const handleEduzzWebhook = salesWebhookHandler("EDUZZ", parseEduzz);
  * status TEST, que não entra em receita, não soma no LTV e não vai para a Meta (PAY-10, IAM-3).
  */
 export const simulateWebhook = async (req: Request, res: Response) => {
+  if (!requireOrganization(req, res)) return;
   if (!req.user || isScopedUser(req.user) || !isUnrestrictedRole(req.user.role)) {
     return res.status(403).json({ success: false, error: "Só a agência (dono ou administrador) pode simular vendas." });
   }
   const clientId = resolveSimulationClientId(req);
   if (!clientId) return res.status(400).json({ success: false, error: "Informe o cliente (?clientId=...)" });
-  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } });
+  const client = await scopedClient(req, clientId);
   if (!client) return res.status(404).json({ success: false, error: "Cliente não encontrado" });
 
   const b = req.body || {};
@@ -103,6 +104,7 @@ export const simulateWebhook = async (req: Request, res: Response) => {
  * Retorna perfil 360° completo e Timeline de um Lead
  */
 export const getLeadTimeline = async (req: Request, res: Response) => {
+  if (!requireOrganization(req, res)) return;
   try {
     const id = String(req.params.id);
     const profile = await identityService.getLeadProfile(id);
@@ -110,7 +112,7 @@ export const getLeadTimeline = async (req: Request, res: Response) => {
     // Usuário de cliente só enxerga leads do próprio cliente
     const user = req.user;
     // Usuário restrito (inclusive GESTOR) só enxerga leads do cliente-alvo
-    if (!profile || (isScopedUser(user) && profile.lead.clientId !== user?.clientId)) {
+    if (!profile || !(await scopedClient(req, profile.lead.clientId)) || (isScopedUser(user) && profile.lead.clientId !== user?.clientId)) {
       return res.status(404).json({ success: false, message: "Lead não encontrado" });
     }
 

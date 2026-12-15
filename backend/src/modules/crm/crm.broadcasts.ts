@@ -1,3 +1,4 @@
+import { requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 /**
  * Mensagens em massa do CRM.
  *
@@ -39,18 +40,15 @@ type ClientRow = { id: string; organizationId: string; whatsappSendsPausedAt: Da
 
 /** Cliente do caminho, conferido contra o acesso do usuário (o enforceAccess também confere). */
 async function resolveClient(req: Request, res: Response): Promise<ClientRow | null> {
+  if (!requireOrganization(req, res)) return null;
   const clientId = String(req.params.clientId || "");
   const user = req.user;
   if (!user || !clientId || !canAccessClient(user, clientId) || !hasModule(user, clientId, ["crm"])) {
     res.status(403).json({ error: "Acesso negado a este cliente.", code: "CLIENT_ACCESS_DENIED" });
     return null;
   }
-  const client = await prisma.client.findUnique({
-    where: { id: clientId },
-    select: { id: true, organizationId: true, whatsappSendsPausedAt: true },
-  });
-  // Irrestrito só enxerga clientes da própria organização
-  if (!client || (!isScopedUser(user) && user.organizationId && client.organizationId !== user.organizationId)) {
+  const client = await scopedClient(req, clientId);
+  if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return null;
   }

@@ -65,7 +65,7 @@ function fakeDb(w: World) {
       findUnique: async (a: { where: { instanceKey: string }; select: Record<string, boolean> }) => {
         w.calls.push("instance.findUnique");
         const r = w.instances.find((i) => i.instanceKey === a.where.instanceKey);
-        return r ? Object.fromEntries(Object.keys(a.select).map((k) => [k, r[k]])) : null;
+        return r ? Object.fromEntries(Object.keys(a.select).map((k) => [k, k === "organizationId" ? (r[k] ?? "o1") : r[k]])) : null;
       },
     },
     chatMessage: { updateMany: updateMany("chat", w.chats, (d) => String(d.status)) },

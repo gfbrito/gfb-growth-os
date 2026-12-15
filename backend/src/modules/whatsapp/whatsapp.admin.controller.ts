@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 /**
  * Configuração do envio de WhatsApp e freio de emergência.
  *
@@ -21,14 +22,19 @@ import { encryptionKeyRing, isEncrypted } from "../../utils/crypto.js";
 const last4 = (s: string) => (s.length >= 8 ? s.slice(-4) : null);
 
 export async function getWhatsAppStatus(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const org = req.user?.organizationId;
   const clientId = isScopedUser(req.user) ? req.user?.clientId : (req.query.clientId as string | undefined);
   const [row, client] = await Promise.all([
     org ? prisma.appSetting.findUnique({ where: { organizationId_key: { organizationId: org, key: GATEWAY_KEY } } }) : null,
     clientId
-      ? prisma.client.findFirst({ where: { id: clientId, organizationId: org }, select: { whatsappSendsPausedAt: true } })
+      ? scopedClient(req, clientId)
       : null,
   ]);
+  if (clientId && !client) {
+    res.status(404).json({ error: "Cliente não encontrado" });
+    return;
+  }
   const cfg = resolveGatewayConfig(row?.value);
   res.json({
     gatewayConfigured: !!cfg,
@@ -41,7 +47,9 @@ export async function getWhatsAppStatus(req: Request, res: Response): Promise<vo
 }
 
 export async function getGatewaySettings(req: Request, res: Response): Promise<void> {
-  const org = req.user!.organizationId!;
+  if (!requireOrganization(req, res)) return;
+  const org = req.user?.organizationId;
+  if (!org) { res.status(403).json({ error: "Organização necessária" }); return; }
   const row = await prisma.appSetting.findUnique({ where: { organizationId_key: { organizationId: org, key: GATEWAY_KEY } } });
   const stored = row ? parseGatewayConfig(row.value) : null;
   const effective = resolveGatewayConfig(row?.value);
@@ -57,7 +65,9 @@ export async function getGatewaySettings(req: Request, res: Response): Promise<v
 }
 
 export async function putGatewaySettings(req: Request, res: Response): Promise<void> {
-  const org = req.user!.organizationId!;
+  if (!requireOrganization(req, res)) return;
+  const org = req.user?.organizationId;
+  if (!org) { res.status(403).json({ error: "Organização necessária" }); return; }
   const b = req.body || {};
   const row = await prisma.appSetting.findUnique({ where: { organizationId_key: { organizationId: org, key: GATEWAY_KEY } } });
   const cur = row ? parseGatewayConfig(row.value) : null;
@@ -139,6 +149,7 @@ export async function putGatewayChipToken(req: Request, res: Response): Promise<
 }
 
 export async function setClientSendsPaused(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   if (isScopedUser(req.user) || (req.user?.role !== UserRole.OWNER && req.user?.role !== UserRole.ADMIN && req.user?.role !== UserRole.SUPER_ADMIN)) {
     res.status(403).json({ error: "Só a agência (OWNER/ADMIN) aciona o freio de envios", code: "FORBIDDEN" });
     return;
@@ -146,7 +157,7 @@ export async function setClientSendsPaused(req: Request, res: Response): Promise
   const clientId = String(req.params.clientId);
   const paused = req.body?.paused === true;
   const r = await prisma.client.updateMany({
-    where: { id: clientId, organizationId: req.user!.organizationId },
+    where: { AND: [{ id: clientId }, clientWhere(req)] },
     data: paused ? { whatsappSendsPausedAt: new Date(), whatsappSendsPausedBy: req.user!.id } : { whatsappSendsPausedAt: null, whatsappSendsPausedBy: req.user!.id },
   });
   if (!r.count) {

@@ -1,3 +1,4 @@
+import { scopedClient, scopedClientIds, requireScopedClient } from "../../middlewares/orgScope.js";
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
 import { prisma, genId, toJson, compact } from "../../services/db.js";
@@ -199,10 +200,12 @@ export async function listLaunches(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const queryClientId = req.query.clientId as string;
 
-  const where: Prisma.LaunchWhereInput = {};
+  if (queryClientId && !(await requireScopedClient(req, res, queryClientId))) return;
+  const allowedClientIds = await scopedClientIds(req);
+  const where: Prisma.LaunchWhereInput = { clientId: { in: allowedClientIds } };
   if (isScopedUser(user)) {
     // RBAC: usuário restrito (cliente ou GESTOR) só vê lançamentos do cliente-alvo (B6.1)
-    where.clientId = user.clientId || "__none__";
+    where.clientId = allowedClientIds.includes(user.clientId) ? user.clientId : "__none__";
   } else if (queryClientId) {
     where.clientId = queryClientId;
   }
@@ -250,6 +253,7 @@ export async function createLaunch(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: "clientId é obrigatório" });
     return;
   }
+  if (!(await requireScopedClient(req, res, effectiveClientId))) return;
   if (!(await instanceUsableBy(req, effectiveClientId, instanceKey))) {
     res.status(403).json({ error: "Chip de WhatsApp de outro cliente", code: "CLIENT_ACCESS_DENIED" });
     return;
@@ -335,8 +339,16 @@ async function findScopedLaunch(req: Request, id: string): Promise<Launch | null
   const user = req.user as any;
   const launch = await prisma.launch.findUnique({ where: { id } });
   if (!launch) return null;
-  if (isScopedUser(user) && launch.clientId !== user.clientId) return null;
+  if (!(await scopedClient(req, launch.clientId)) || (isScopedUser(user) && launch.clientId !== user.clientId)) return null;
   return launch;
+}
+
+export async function requireScopedLaunch(req: Request, res: Response, next: import("express").NextFunction): Promise<void> {
+  if (!(await findScopedLaunch(req, String(req.params.id)))) {
+    res.status(404).json({ error: "Lançamento não encontrado" });
+    return;
+  }
+  next();
 }
 
 export async function getLaunchById(req: Request, res: Response): Promise<void> {
@@ -1432,6 +1444,8 @@ export async function listLaunchGroups(req: Request, res: Response): Promise<voi
     res.status(400).json({ error: "launchId ou clientId é obrigatório" });
     return;
   }
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  if (launchId && !(await findScopedLaunch(req, String(launchId)))) { res.status(404).json({ error: "Lançamento não encontrado" }); return; }
   let launchIds: string[] | undefined;
   if (clientId) {
     const launches = await prisma.launch.findMany({ where: { clientId }, select: { id: true } });
@@ -1450,7 +1464,7 @@ export async function listLaunchGroups(req: Request, res: Response): Promise<voi
 export async function toggleGroupStatus(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const group = await prisma.launchGroup.findUnique({ where: { id } });
-  if (!group) {
+  if (!group || !(await findScopedLaunch(req, group.launchId))) {
     res.status(404).json({ error: "Grupo não encontrado" });
     return;
   }

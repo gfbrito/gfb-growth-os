@@ -12,6 +12,14 @@ export const SHARED_CHIP_REFUSED = notSentText("o chip da agência não atende e
 
 export const sharedChipOnlyListed = () => process.env.WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED === "1";
 
+/** A propriedade do chip é sempre conferida, inclusive com gateway por chip desligado. */
+export function chipPertenceAoCliente(chip: { clientId: string | null; organizationId: string | null }, client: { organizationId: string } | null): boolean {
+  if (!client?.organizationId) return false;
+  return chip.clientId === null
+    ? chip.organizationId === client.organizationId
+    : chip.organizationId === null || chip.organizationId === client.organizationId;
+}
+
 /** Ids da lista, sem espaços nem itens vazios. Vazia = nenhum cliente. */
 export function clientesDoChipCompartilhado(): Set<string> {
   return new Set((process.env.WHATSAPP_SHARED_CHIP_CLIENTS ?? "").split(",").map((s) => s.trim()).filter(Boolean));

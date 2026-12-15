@@ -57,6 +57,7 @@ async function enqueueMessage(gateway: boolean): Promise<string> {
   const fakes: Array<[string, string | null, unknown]> = [
     ["launch", "findUnique", async () => ({ id: "l1", clientId: "c1" })],
     ["client", "findUnique", async () => ({ organizationId: "o1" })],
+    ["client", "findFirst", async () => ({ id: "c1", organizationId: "o1" })],
     ["appSetting", "findUnique", async () => (gateway ? { value: { provider: "evogo", url: "http://evo", token: "t" } } : null)],
     ["$transaction", null, async (fn: (t: typeof tx) => unknown) => fn(tx)],
   ];
@@ -68,7 +69,7 @@ async function enqueueMessage(gateway: boolean): Promise<string> {
   let body: { message?: string } = {};
   const res = { status: () => res, json: (b: typeof body) => ((body = b), res) };
   try {
-    await enqueueGroups({ params: { id: "l1" }, body: { count: 2 }, user: { id: "u1" } } as never, res as never);
+    await enqueueGroups({ params: { id: "l1" }, body: { count: 2 }, user: { id: "u1", role: "OWNER", organizationId: "o1" } } as never, res as never);
   } finally {
     fakes.forEach(([m, f], i) => {
       if (f) model(m)[f] = saved[i];

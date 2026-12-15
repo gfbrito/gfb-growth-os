@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
 import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { validateAutomationPatch } from "./automationRule.validate.js";
@@ -26,14 +27,6 @@ const isLegalBasis = (v: unknown): v is LegalBasis => typeof v === "string" && (
 /** Agência irrestrita (OWNER/ADMIN). */
 function isFullAccess(req: Request): boolean {
   return !!req.user && !isScopedUser(req.user) && isUnrestrictedRole((req.user as any).role);
-}
-
-/**
- * Organização do usuário (achado 9). Sem organização, nada é encontrado: o `where` recebe um id
- * impossível em vez de `undefined` (que o Prisma ignoraria, liberando todas as organizações).
- */
-function orgIdOf(req: Request): string {
-  return (req.user as any)?.organizationId || "__none__";
 }
 
 /** Venda manual: status e plataformas aceitos (o resto é recusado, nada de valor livre). */
@@ -93,16 +86,19 @@ function denyNotFullAccess(req: Request, res: Response, what: string): boolean {
 }
 
 /** Registro de outro cliente vira "não encontrado" para usuário restrito. */
-function outOfScope(req: Request, recordClientId: string | null | undefined): boolean {
-  return isClientUser(req) && recordClientId !== (req.user as any)?.clientId;
+async function outOfScope(req: Request, recordClientId: string | null | undefined): Promise<boolean> {
+  if (!recordClientId || (isClientUser(req) && recordClientId !== req.user?.clientId)) return true;
+  return !(await prisma.client.findFirst({ where: { AND: [{ id: recordClientId }, clientWhere(req)] }, select: { id: true } }));
 }
 
 
 export async function listLeads(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const { temperature, stage, origin, search, tag } = req.query;
 
-  const where: Prisma.LeadWhereInput = {};
+  const where: Prisma.LeadWhereInput = { clientId: { in: await scopedClientIds(req) } };
   if (clientId) where.clientId = clientId;
   if (temperature && temperature !== "ALL") where.temperature = String(temperature);
   if (stage && stage !== "ALL") where.stage = String(stage);
@@ -144,6 +140,7 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
 }
 
 export async function createLead(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   try {
     const {
       clientId: bodyClientId,
@@ -161,12 +158,13 @@ export async function createLead(req: Request, res: Response): Promise<void> {
       customFields = {},
     } = req.body;
 
+    const clientId = getWriteClientId(req, bodyClientId);
+    if (!(await requireScopedClient(req, res, clientId))) return;
     if (!name || !email || !phone) {
       res.status(400).json({ error: "Nome, e-mail e telefone são obrigatórios" });
       return;
     }
 
-    const clientId = getWriteClientId(req, bodyClientId);
     const now = new Date();
     if (!normalizePhoneE164(String(phone))) {
       res.status(400).json({ error: "Telefone inválido" });
@@ -222,10 +220,11 @@ export async function createLead(req: Request, res: Response): Promise<void> {
 }
 
 export async function updateLead(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const existing = await prisma.lead.findUnique({ where: { id } });
 
-  if (!existing || outOfScope(req, existing.clientId)) {
+  if (!existing || await outOfScope(req, existing.clientId)) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
@@ -291,9 +290,10 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
  */
 export async function deleteLead(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "excluir leads")) return;
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const lead = await prisma.lead.findUnique({ where: { id }, select: { clientId: true } });
-  if (!lead || outOfScope(req, lead.clientId)) {
+  if (!lead || await outOfScope(req, lead.clientId)) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
@@ -311,8 +311,9 @@ export async function exportLeadData(req: Request, res: Response): Promise<void>
     res.status(403).json({ error: "Só a agência (dono ou administrador) exporta os dados de um titular." });
     return;
   }
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
-  const lead = await prisma.lead.findFirst({ where: { id, client: { organizationId: orgIdOf(req) } }, select: { clientId: true } });
+  const lead = await prisma.lead.findFirst({ where: { id, client: clientWhere(req) }, select: { clientId: true } });
   const data = lead ? await exportSubject(lead.clientId, id) : null;
   if (!data) {
     res.status(404).json({ error: "Lead não encontrado" });
@@ -331,8 +332,9 @@ export async function offboardClientData(req: Request, res: Response): Promise<v
     res.status(403).json({ error: "Só a agência (dono ou administrador) pode apagar os dados de um cliente." });
     return;
   }
+  if (!requireOrganization(req, res)) return;
   const clientId = typeof req.body?.clientId === "string" ? req.body.clientId : "";
-  const client = clientId ? await prisma.client.findFirst({ where: { id: clientId, organizationId: orgIdOf(req) }, select: { id: true, name: true, status: true } }) : null;
+  const client = clientId ? await prisma.client.findFirst({ where: { AND: [{ id: clientId }, clientWhere(req)] }, select: { id: true, name: true, status: true } }) : null;
   if (!client) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -350,11 +352,13 @@ export async function offboardClientData(req: Request, res: Response): Promise<v
 }
 
 export async function listSales(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const { status, period } = req.query;
 
   // Período em dias de calendário de Brasília (DB-1, KPI-8); simulações (TEST) fora de tudo
-  const base: Prisma.OrderWhereInput = { status: { not: "TEST" } };
+  const base: Prisma.OrderWhereInput = { status: { not: "TEST" }, clientId: { in: await scopedClientIds(req) } };
   if (clientId) base.clientId = clientId;
   const since = salesPeriodStart(period);
   if (since) base.createdAt = { gte: new Date(since) };
@@ -392,6 +396,7 @@ export async function listSales(req: Request, res: Response): Promise<void> {
 }
 
 export async function createSale(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   try {
     const {
       clientId: bodyClientId,
@@ -406,6 +411,8 @@ export async function createSale(req: Request, res: Response): Promise<void> {
       adCampaignName,
     } = req.body;
 
+    const clientId = getWriteClientId(req, bodyClientId);
+    if (!(await requireScopedClient(req, res, clientId))) return;
     if (!leadName || !leadEmail || !productName || amount === undefined) {
       res.status(400).json({ error: "Nome, e-mail, produto e valor são obrigatórios" });
       return;
@@ -424,7 +431,6 @@ export async function createSale(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const clientId = getWriteClientId(req, bodyClientId);
     const { order } = await prisma.$transaction((tx) =>
       recordSaleTx(tx, {
         clientId,
@@ -446,9 +452,11 @@ export async function createSale(req: Request, res: Response): Promise<void> {
 }
 
 export async function listProducts(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const products = await prisma.product.findMany({
-    where: clientId ? { clientId } : {},
+    where: { clientId: clientId || { in: await scopedClientIds(req) } },
   });
   const enriched = products.map((p) => ({
     ...p,
@@ -458,10 +466,12 @@ export async function listProducts(req: Request, res: Response): Promise<void> {
 }
 
 export async function listRecovery(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const { type, status } = req.query;
 
-  const where: Prisma.RecoveryItemWhereInput = {};
+  const where: Prisma.RecoveryItemWhereInput = { clientId: { in: await scopedClientIds(req) } };
   if (clientId) where.clientId = clientId;
   if (type) where.type = String(type);
   if (status) where.status = String(status);
@@ -483,11 +493,12 @@ export async function listRecovery(req: Request, res: Response): Promise<void> {
 }
 
 export async function updateRecoveryStatus(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const { status } = req.body;
 
   let item = await prisma.recoveryItem.findUnique({ where: { id } });
-  if (!item || outOfScope(req, item.clientId)) {
+  if (!item || await outOfScope(req, item.clientId)) {
     res.status(404).json({ error: "Item de recuperação não encontrado" });
     return;
   }
@@ -501,8 +512,11 @@ export async function updateRecoveryStatus(req: Request, res: Response): Promise
 
 export async function importCsv(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "importar leads")) return;
+  if (!requireOrganization(req, res)) return;
   try {
     const { rows, clientId: bodyClientId, legalBasis } = req.body;
+    const clientId = getWriteClientId(req, bodyClientId);
+    if (!(await requireScopedClient(req, res, clientId))) return;
     if (!isLegalBasis(legalBasis)) {
       res.status(400).json({ error: "Informe a base legal dos contatos da planilha (contrato, consentimento ou legítimo interesse)." });
       return;
@@ -517,7 +531,6 @@ export async function importCsv(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const clientId = getWriteClientId(req, bodyClientId);
     const summary = await csvImporterService.processStreamBatch(rows, clientId, legalBasis);
     res.json({ success: true, ...summary });
   } catch (err: any) {
@@ -529,10 +542,12 @@ export async function importCsv(req: Request, res: Response): Promise<void> {
 // SUBTAB 6: AUTOMATIONS
 // ----------------------------------------------------------------------
 export async function listAutomations(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const [rules, connectedInstance] = await Promise.all([
     prisma.automationRule.findMany({
-      where: { clientId },
+      where: { clientId: clientId || { in: await scopedClientIds(req) } },
       orderBy: { createdAt: { sort: "asc", nulls: "first" } },
     }),
     // Chip conectado do próprio cliente ou chip compartilhado da agência (sem clientId)
@@ -551,17 +566,17 @@ export async function listAutomations(req: Request, res: Response): Promise<void
 
 export async function updateAutomation(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "configurar automações")) return;
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const { isActive, templateMessage } = req.body;
+  const rule = await prisma.automationRule.findUnique({ where: { id } });
+  if (!rule || await outOfScope(req, rule.clientId)) {
+    res.status(404).json({ error: "Regra de automação não encontrada" });
+    return;
+  }
   const patch = validateAutomationPatch(req.body);
   if ("erro" in patch) {
     res.status(400).json({ error: `${patch.campo} inválido`, code: "INVALID_FIELD" });
-    return;
-  }
-
-  const rule = await prisma.automationRule.findUnique({ where: { id } });
-  if (!rule || outOfScope(req, rule.clientId)) {
-    res.status(404).json({ error: "Regra de automação não encontrada" });
     return;
   }
 
@@ -582,7 +597,9 @@ export async function updateAutomation(req: Request, res: Response): Promise<voi
  * 3. Anti-duplicação: verifica se já foi enviado no mesmo ano civil.
  */
 export async function checkBirthdayLeads(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
 
   // Dia de hoje em Brasília (o container roda em UTC; DB-1)
   const { year: currentYear, month: currentMonth, day: currentDay } = brtMonthDay();
@@ -596,7 +613,7 @@ export async function checkBirthdayLeads(req: Request, res: Response): Promise<v
 
   const leads = await prisma.lead.findMany({
     // Opt-out nunca entra em lista de envio (LGPD-4, AUTO-5)
-    where: { clientId, NOT: { whatsappOptOut: true }, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
+    where: { clientId: clientId || { in: await scopedClientIds(req) }, NOT: { whatsappOptOut: true }, OR: suffixes.map((s) => ({ birthDate: { endsWith: s } })) },
   });
 
   const birthdayLeads = leads.filter((l) => {
@@ -634,8 +651,10 @@ export async function checkBirthdayLeads(req: Request, res: Response): Promise<v
 // SUBTAB 10: SUBSCRIPTIONS
 // ----------------------------------------------------------------------
 export async function listSubscriptions(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
-  const items = await prisma.subscriptionItem.findMany({ where: { clientId } });
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  const items = await prisma.subscriptionItem.findMany({ where: { clientId: clientId || { in: await scopedClientIds(req) } } });
 
   const enriched = items.map((s) => ({
     ...s,
@@ -660,9 +679,11 @@ export async function listSubscriptions(req: Request, res: Response): Promise<vo
 // SUBTAB 11: NOTIFICATIONS
 // ----------------------------------------------------------------------
 export async function listNotifications(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   const notifs = await prisma.operationalNotification.findMany({
-    where: { clientId },
+    where: { clientId: clientId || { in: await scopedClientIds(req) } },
     orderBy: { createdAt: "desc" },
   });
   const unreadCount = notifs.filter((n) => !n.isRead).length;
@@ -674,10 +695,11 @@ export async function listNotifications(req: Request, res: Response): Promise<vo
 }
 
 export async function markNotificationRead(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const existing = await prisma.operationalNotification.findUnique({ where: { id } });
 
-  if (!existing || outOfScope(req, existing.clientId)) {
+  if (!existing || await outOfScope(req, existing.clientId)) {
     res.status(404).json({ error: "Notificação não encontrada" });
     return;
   }
@@ -708,7 +730,9 @@ function defaultCrmSettings(clientId: string): MockCrmSettings {
 }
 
 export async function getCrmSettings(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   if (!clientId) {
     res.status(400).json({ error: "Informe o cliente (?clientId=...)" });
     return;
@@ -720,7 +744,9 @@ export async function getCrmSettings(req: Request, res: Response): Promise<void>
 
 export async function updateCrmSettings(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "alterar as configurações do CRM")) return;
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
   if (!clientId) {
     res.status(400).json({ error: "Informe o cliente" });
     return;
@@ -769,9 +795,9 @@ export function salesWebhookUrls(clientId: string, secret: string): { kiwify: st
   };
 }
 
-async function webhookConfigFor(clientId: string, organizationId: string, regenerate: boolean) {
+async function webhookConfigFor(req: Request, clientId: string, regenerate: boolean) {
   const client = await prisma.client.findFirst({
-    where: { id: clientId, organizationId },
+    where: { AND: [{ id: clientId }, clientWhere(req)] },
     select: { id: true, salesWebhookSecret: true, kiwifyWebhookToken: true, hotmartHottok: true, eduzzWebhookKey: true },
   });
   if (!client) return null;
@@ -793,8 +819,10 @@ async function webhookConfigFor(clientId: string, organizationId: string, regene
 /** GET /api/crm/webhooks?clientId= — URLs (gera o segredo na primeira vez) e quais tokens estão cadastrados. */
 export async function getSalesWebhooks(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "ver a configuração dos webhooks de venda")) return;
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req);
-  const cfg = clientId ? await webhookConfigFor(clientId, orgIdOf(req), false) : null;
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  const cfg = clientId ? await webhookConfigFor(req, clientId, false) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -806,8 +834,10 @@ export async function getSalesWebhooks(req: Request, res: Response): Promise<voi
 /** POST /api/crm/webhooks/regenerate — troca o segredo; as URLs antigas param de funcionar na hora. */
 export async function regenerateSalesWebhookSecret(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "gerar um novo segredo de webhook")) return;
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
-  const cfg = clientId ? await webhookConfigFor(clientId, orgIdOf(req), true) : null;
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  const cfg = clientId ? await webhookConfigFor(req, clientId, true) : null;
   if (!cfg) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -819,8 +849,10 @@ export async function regenerateSalesWebhookSecret(req: Request, res: Response):
 /** PATCH /api/crm/webhooks — grava os tokens oficiais (texto vazio apaga). Nunca devolve o token. */
 export async function updateSalesWebhookTokens(req: Request, res: Response): Promise<void> {
   if (denyNotFullAccess(req, res, "cadastrar os tokens dos webhooks de venda")) return;
+  if (!requireOrganization(req, res)) return;
   const clientId = getEffectiveClientId(req, typeof req.body?.clientId === "string" ? req.body.clientId : "");
-  const exists = clientId ? await prisma.client.findFirst({ where: { id: clientId, organizationId: orgIdOf(req) }, select: { id: true } }) : null;
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  const exists = clientId ? await prisma.client.findFirst({ where: { AND: [{ id: clientId }, clientWhere(req)] }, select: { id: true } }) : null;
   if (!exists) {
     res.status(404).json({ error: "Cliente não encontrado" });
     return;
@@ -849,6 +881,6 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
     await prisma.client.update({ where: { id: clientId }, data: { ...data, updatedAt: new Date() } });
     audit("webhook.tokens.updated", { userId: (req.user as any)?.id ?? null, clientId, platforms: Object.keys(data) });
   }
-  const cfg = await webhookConfigFor(clientId, orgIdOf(req), false);
+  const cfg = await webhookConfigFor(req, clientId, false);
   res.json({ success: true, ...cfg });
 }

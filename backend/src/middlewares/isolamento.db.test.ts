@@ -103,7 +103,7 @@ const CASOS: Caso[] = [
   { nome: "GET launches/groups/:id de B", caminho: `/api/launches/groups/${S.grupoB}`, espera: GUARDA },
   { nome: "PATCH launches/groups/:id de B", metodo: "PATCH", caminho: `/api/launches/groups/${S.grupoB}`, corpo: { status: "PAUSED" }, espera: GUARDA },
   { nome: "GET launches/groups?clientId=B", caminho: `/api/launches/groups?clientId=${S.B}`, espera: ACESSO },
-  { nome: "GET launches/groups?launchId de B volta vazio", caminho: `/api/launches/groups?launchId=${S.launchB}`, espera: { status: 200 }, contem: ['"groups":[]'] },
+  { nome: "GET launches/groups?launchId de B", caminho: `/api/launches/groups?launchId=${S.launchB}`, espera: { status: 404 } },
   { nome: "GET organic/B", caminho: `/api/organic/${S.B}`, espera: GUARDA },
   { nome: "GET organic/B/visao-geral", caminho: `/api/organic/${S.B}/visao-geral`, espera: GUARDA },
   { nome: "GET reports/B/links", caminho: `/api/reports/${S.B}/links`, espera: GUARDA },
