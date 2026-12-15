@@ -22,6 +22,7 @@ import {
 import { LoginThrottle, Semaphore, ipKey } from "./loginThrottle.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { audit, emailRef } from "../../utils/audit.js";
+import { usageCountEnabled } from "../usage/usage.js";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -160,6 +161,12 @@ export async function login(req: Request, res: Response): Promise<void> {
 
     issueSession(res, user.id, user.sessionVersion);
     audit("auth.login.ok", { userId: user.id, ip });
+    // Último login: sem esperar a gravação; falha só vira aviso
+    if (usageCountEnabled()) {
+      prisma.user
+        .update({ where: { id: user.id }, data: { lastLoginAt: new Date() }, select: { id: true } })
+        .catch((err: any) => logger.warn({ code: err?.code }, "Falha ao gravar last_login_at"));
+    }
 
     // O token fica só no cookie httpOnly (nada no corpo, fora do alcance de script)
     res.json({ user: await buildUserPayload(authUser) });

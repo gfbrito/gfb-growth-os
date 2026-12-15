@@ -42,6 +42,8 @@ const envSchema = z.object({
   HEALTH_READY_METAS_503: z.string().optional(),
   // "1" liga GET /api/inbox/events (canal SSE da caixa de entrada).
   INBOX_SSE_ENABLED: z.string().optional(),
+  // "1" grava last_login_at no login e conta aberturas de aba por dia (POST /api/usage/tab-open).
+  USAGE_COUNT_ENABLED: z.string().optional(),
 });
 
 const checkedSchema = envSchema.refine((e) => e.SHUTDOWN_DRAIN_MS < e.SHUTDOWN_TIMEOUT_MS, {

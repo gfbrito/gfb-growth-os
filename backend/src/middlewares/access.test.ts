@@ -117,8 +117,8 @@ test("hasTabAccess corta por aba só quem tem abas escolhidas", () => {
 });
 
 // ---------- enforceAccess (fim a fim no middleware) ----------
-function run(user: any, method: string, path: string): { status: number; code?: string } {
-  const req = { method, path, query: {}, body: undefined, user } as unknown as Request;
+function run(user: any, method: string, path: string, body?: unknown): { status: number; code?: string } {
+  const req = { method, path, query: {}, body, user } as unknown as Request;
   let out: { status: number; code?: string } = { status: 200 };
   const res = {
     status(s: number) { out.status = s; return this; },
@@ -211,4 +211,12 @@ test("canal SSE /api/inbox/events: atendente restrito com whatsapp passa no port
   assert.equal(run(user(), "GET", "/api/inbox/events/").status, 200);
   assert.deepEqual(run(user(), "POST", "/api/inbox/events"), { status: 403, code: "ACESSO_NEGADO" });
   assert.equal(run(user(), "GET", "/api/inbox/events/x").status, 403);
+});
+
+test("POST /api/usage/tab-open: restrito passa com o cliente dele e leva 403 com cliente alheio", () => {
+  const user = () => ({ id: "u", role: "COLLABORATOR", clientId: "c1", access: { c1: ["whatsapp"] } });
+  assert.equal(run(user(), "POST", "/api/usage/tab-open", { clientId: "c1" }).status, 200);
+  assert.equal(run(user(), "POST", "/api/usage/tab-open").status, 200);
+  assert.equal(run(user(), "POST", "/api/usage/tab-open", { clientId: "c2" }).status, 403);
+  assert.equal(run(user(), "GET", "/api/usage/tab-open").status, 403);
 });

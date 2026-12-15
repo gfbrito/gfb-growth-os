@@ -23,6 +23,7 @@ import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
 import { ROTAS, abasVisiveis, urlDaAba } from './routes';
 import { type EstadoNav, lerNav, montarNav, aplicarNav, lerEntrada } from './nav';
+import { chaveDaAbertura, deveContar, contarAbertura, type ChaveAbertura } from './usoAba';
 import { readStored, writeStored } from './storage';
 import { toast } from './components/ui/Toast';
 import { usePortfolio } from './portfolio';
@@ -247,6 +248,15 @@ export function App({ user }: { user: AuthUser }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClient?.id, visibleTabsKey, clientTab]);
+
+  // Conta a abertura de aba (o servidor descarta se a contagem estiver desligada)
+  const ultimaAbertura = useRef<ChaveAbertura | null>(null);
+  useEffect(() => {
+    const chave = chaveDaAbertura(activeClient?.id ?? null, shownTab, agencyView);
+    if (deveContar(ultimaAbertura.current, chave) && chave) contarAbertura(chave);
+    // Tela sem chave zera o ref: voltar a uma tela contada conta de novo
+    ultimaAbertura.current = chave;
+  }, [activeClient?.id, shownTab, agencyView]);
 
   // Lembra a última aba usada em cada cliente
   useEffect(() => {

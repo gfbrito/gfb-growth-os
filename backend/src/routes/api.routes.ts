@@ -366,6 +366,10 @@ router.post("/api/webhooks/simulate", simulateWebhook);
 // Biblioteca de mídia por cliente (upload em partes, download autenticado)
 router.use(mediaRoutes);
 
+// Contagem de aberturas de aba (desligada sem USAGE_COUNT_ENABLED)
+import { usageRoutes } from "../modules/usage/usage.routes.js";
+router.use(usageRoutes);
+
 export const apiRoutes = router;
 
 

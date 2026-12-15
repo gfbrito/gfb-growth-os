@@ -161,6 +161,8 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/push(\/|$)/i, methods: ["GET", "POST", "PUT", "DELETE"] },
   // Canal SSE da caixa de entrada: o handler filtra cada evento por organização e módulo whatsapp
   { pattern: /^\/api\/inbox\/events\/?$/i, methods: ["GET"] },
+  // Contagem de abertura de aba: o enforceAccess recusa clientId fora do acesso do usuário
+  { pattern: /^\/api\/usage\/tab-open\/?$/i, methods: ["POST"] },
 ];
 
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {
