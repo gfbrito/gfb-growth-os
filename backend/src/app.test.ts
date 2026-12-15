@@ -78,6 +78,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["requireApiAuth", "/^\\/?(?=\\/|$)/i"],
   ["clientResourceGuard", "/^\\/?(?=\\/|$)/i"],
   ["enforceAccess", "/^\\/?(?=\\/|$)/i"],
+  ["rejectEncryptedInput", "/^\\/?(?=\\/|$)/i"],
   ["bound dispatch", "/health"],
   ["bound dispatch", "/health/ready"],
   ["router", "/^\\/api\\/auth\\/?(?=\\/|$)/i"],

@@ -63,8 +63,8 @@ export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
     const authorized = !!token && req.query["hub.mode"] === "subscribe" && typeof supplied === "string" && timingSafeEqual(digest(token), digest(supplied));
     const validChallenge = typeof challenge === "string" && /^[\w.-]{1,256}$/.test(challenge);
     if (!authorized || !validChallenge) {
-      const { limited, retryAfterS } = abuse.hit(`ip:${req.ip ?? "unknown"}`);
-      logger.warn({ tipo: "whatsapp_cloud_verificacao_recusada" }, "Verificação do webhook WhatsApp recusada");
+      const { limited, retryAfterS, firstLimited } = abuse.hit(`ip:${req.ip ?? "unknown"}`);
+      if (!limited || firstLimited) logger.warn({ tipo: "whatsapp_cloud_verificacao_recusada" }, "Verificação do webhook WhatsApp recusada");
       if (limited) { res.setHeader("Retry-After", String(retryAfterS)); return void res.sendStatus(429); }
       return void res.sendStatus(authorized ? 400 : 403);
     }

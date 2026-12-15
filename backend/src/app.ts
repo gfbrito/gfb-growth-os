@@ -1,3 +1,4 @@
+import { rejectEncryptedInput } from "./middlewares/rejectEncryptedInput.js";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -129,6 +130,7 @@ export function buildApp(): express.Express {
   // O guard de recurso roda antes: ele define o cliente-alvo quando o id do recurso vem na URL
   app.use(clientResourceGuard);
   app.use(enforceAccess);
+  app.use(rejectEncryptedInput);
 
   // Health: /health é liveness público (só {ok}, sem tocar no banco: um soluço do Postgres não recicla
   // o container); /health/ready tem banco, heartbeats e última sync, protegido por HEALTH_TOKEN (P1-01).

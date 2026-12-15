@@ -17,7 +17,7 @@ const SWEEP_EVERY_MS = 60_000;
 
 export interface FixedWindowCounter {
   /** Soma 1 na chave; `limited` quando passou de `max` dentro da janela. */
-  hit(key: string, now?: number): { limited: boolean; retryAfterS: number };
+  hit(key: string, now?: number): { limited: boolean; retryAfterS: number; firstLimited: boolean };
 }
 
 /** Contador de janela fixa em memória (por processo). Não sobrevive a reinício nem vale entre réplicas. */
@@ -41,7 +41,7 @@ export function fixedWindowCounter(opts: { windowMs: number; max: number }): Fix
       }
       bucket.count += 1;
       const retryAfterS = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-      return { limited: bucket.count > opts.max, retryAfterS };
+      return { limited: bucket.count > opts.max, retryAfterS, firstLimited: bucket.count === opts.max + 1 };
     },
   };
 }

@@ -66,6 +66,8 @@ test("segredo anterior exige atual; recusas de verificação têm limite por IP"
     const limited = await fetch(url + "?hub.verify_token=incorreto");
     assert.equal(limited.status, 429);
     assert.ok(limited.headers.get("retry-after"));
+    for (let i = 0; i < 3; i++) assert.equal((await fetch(url + "?hub.verify_token=incorreto")).status, 429);
+    assert.equal(warnings.filter(w => JSON.stringify(w).includes("whatsapp_cloud_verificacao_recusada")).length, 61);
     assert.ok(warnings.some(w => JSON.stringify(w).includes("whatsapp_cloud_verificacao_recusada")));
     assert.ok(!JSON.stringify(warnings).includes("incorreto"));
     assert.equal((await fetch(url + "?hub.mode=subscribe&hub.verify_token=fake-token&hub.challenge=ok")).status, 200);

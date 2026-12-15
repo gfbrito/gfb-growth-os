@@ -6,7 +6,7 @@
  * transação. O 200 só sai depois do commit; falha de gravação dá 500 e a Meta reenvia. Sem rede.
  *
  * Desligada por padrão: sem `meta_webhooks` em PUBLIC_INGEST_ENABLED o portão dá 401, e sem
- * META_APP_SECRET_INSTAGRAM (nem o _PREV) o guard dá 401. Nomes provisórios (D92).
+ * META_APP_SECRET_INSTAGRAM atual o guard dá 401, mesmo com _PREV. Nomes provisórios (D92).
  * SAIR (IG.4a-c): item novo com optout_candidate grava a supressão pending_review e cancela as
  * execuções abertas do contato, na mesma transação. Sem confirmação para a pessoa (D27, L657).
  * Log: só ids e contagens. Nunca corpo, texto, id de remetente, hash, token ou segredo.
