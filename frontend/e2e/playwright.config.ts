@@ -32,7 +32,7 @@ if (useExternalServer) {
   assertTestDatabase(process.env.DATABASE_URL);
 }
 
-// Todas as 18 flags de backend/src/config/flags.ts desligadas no E2E:
+// Todas as 19 flags de backend/src/config/flags.ts desligadas no E2E:
 // nenhum agendador sobe e nenhum envio externo (Meta, EvoGo, SMTP ou push) sai.
 const DISABLED_FLAGS: Record<string, string> = {
   CAPI_OUTBOX_DISABLED: '1',
@@ -51,6 +51,7 @@ const DISABLED_FLAGS: Record<string, string> = {
   TRACKING_RETENTION_DISABLED: '1',
   TRAFFIC_DIGEST_DISABLED: '1',
   TRAFFIC_SYNC_DISABLED: '1',
+  WHATSAPP_CLOUD_WEBHOOK_DISABLED: '1',
   WHATSAPP_EXECUTOR_DISABLED: '1',
   WHATSAPP_SENDS_DISABLED: '1',
 };
@@ -60,6 +61,9 @@ function buildBackendEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
   }
+  // Remove qualquer gateway de ambiente herdado do shell para nunca apontar para fora.
+  delete env.EVOLUTION_API_URL;
+  delete env.EVOLUTION_API_KEY;
   return {
     ...env,
     NODE_ENV: 'test',
