@@ -1,4 +1,5 @@
 import { rejectEncryptedInput } from "./middlewares/rejectEncryptedInput.js";
+import { EncryptedInputError } from "./utils/crypto.js";
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -173,28 +174,47 @@ export function buildApp(): express.Express {
 
   // Global Error Handler
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-    // 4xx (validação, conflito) não é falha do servidor: warn, para não poluir os alertas de erro.
-    const httpStatus = Number(err?.status || err?.statusCode || 500);
-    req.log[httpStatus < 500 ? "warn" : "error"](
-      {
-        status: httpStatus,
-        err: err.message,
-        stack: env.NODE_ENV === "development" ? err.stack : undefined,
-        path: redactReportPath(req.path),
-        method: req.method,
-      },
-      httpStatus < 500 ? "Requisição recusada" : "Unhandled Exception"
-    );
-
-    // Handler que já respondeu (ex.: webhook que dá 200 antes de processar): só loga
-    if (res.headersSent) return next(err);
-    const status = err.status || err.statusCode || 500;
-    res.status(status).json({
-      // Erros 4xx são de validação e podem ser mostrados; 5xx não vazam detalhes em produção
-      error: status < 500 || env.NODE_ENV !== "production" ? err.message : "Internal server error",
-      code: err.code || "INTERNAL_SERVER_ERROR",
-    });
+    globalErrorHandler(err, req, res, next);
   });
 
   return app;
+}
+
+/** Tratamento global de erros do Express (exportado para testes sem acessar a pilha interna). */
+export function globalErrorHandler(err: any, req: Request, res: Response, next: NextFunction): void {
+  if (err instanceof EncryptedInputError) {
+    req.log.warn(
+      {
+        status: 400,
+        err: err.message,
+        path: redactReportPath(req.path),
+        method: req.method,
+      },
+      "Requisição recusada"
+    );
+    if (res.headersSent) return next(err);
+    res.status(400).json({ error: "valor inválido" });
+    return;
+  }
+  // 4xx (validação, conflito) não é falha do servidor: warn, para não poluir os alertas de erro.
+  const httpStatus = Number(err?.status || err?.statusCode || 500);
+  req.log[httpStatus < 500 ? "warn" : "error"](
+    {
+      status: httpStatus,
+      err: err.message,
+      stack: env.NODE_ENV === "development" ? err.stack : undefined,
+      path: redactReportPath(req.path),
+      method: req.method,
+    },
+    httpStatus < 500 ? "Requisição recusada" : "Unhandled Exception"
+  );
+
+  // Handler que já respondeu (ex.: webhook que dá 200 antes de processar): só loga
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({
+    // Erros 4xx são de validação e podem ser mostrados; 5xx não vazam detalhes em produção
+    error: status < 500 || env.NODE_ENV !== "production" ? err.message : "Internal server error",
+    code: err.code || "INTERNAL_SERVER_ERROR",
+  });
 }

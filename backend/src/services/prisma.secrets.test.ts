@@ -6,7 +6,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { setEncryptionKeyForTests, isEncrypted, decryptSecret, encryptSecret } from "../utils/crypto.js";
+import { setEncryptionKeyForTests, isEncrypted, decryptSecret, encryptSecret, EncryptedInputError, SecretKeyError } from "../utils/crypto.js";
 import { decryptDeep, encryptWriteArgs, secretsQueryHook } from "./prisma.secrets.js";
 
 beforeEach(() => setEncryptionKeyForTests(randomBytes(32).toString("base64")));
@@ -269,4 +269,74 @@ test("JSON comum e resultados sem modelo preservam textos cifrados", () => {
   const result = decryptDeep({ services: structuredClone(services) }, "Client");
   assert.deepEqual(result.services, services);
   assert.equal(decryptDeep({ metaToken: v2 }).metaToken, v2);
+});
+
+test("escrita pela extensão recusa valor já cifrado com EncryptedInputError (SecretKeyError) e cifra valor normal", async () => {
+  const db = fakeDb();
+  const v1 = "enc:v1:abc:def:ghi";
+  const v2 = encryptSecret("segredo", undefined, "Client.metaToken");
+  const v3 = "enc:v3:k1:Q2xpZW50Lm1ldGFUb2tlbg:iv:tag:ct";
+  const semValor = (valor: string) => (e: unknown) =>
+    e instanceof EncryptedInputError && e instanceof SecretKeyError && !e.message.includes(valor);
+
+  for (const enc of [v1, v2, v3]) {
+    await assert.rejects(
+      secretsQueryHook({ model: "Client", operation: "create", args: { data: { name: "X", metaToken: enc } }, query: db.query }),
+      semValor(enc),
+    );
+    await assert.rejects(
+      secretsQueryHook({ model: "Client", operation: "update", args: { where: { id: "c1" }, data: { metaToken: { set: enc } } }, query: db.query }),
+      semValor(enc),
+    );
+  }
+  assert.equal(db.stored.length, 0);
+
+  // Valor normal cifra normalmente
+  const out = (await secretsQueryHook({ model: "Client", operation: "create", args: { data: { name: "X", metaToken: "tok-normal" } }, query: db.query })) as any;
+  assert.equal(db.stored.length, 1);
+  assert.ok(isEncrypted((db.stored[0] as any).data.metaToken));
+  assert.equal(out.metaToken, "tok-normal");
+});
+
+test("AppSetting.value: escrita recusa propriedade secreta já cifrada (direto e { set }) e cifra valor normal", async () => {
+  const db = fakeDb();
+  const enc = "enc:v1:abc:def:ghi";
+  const semValor = (e: unknown) =>
+    e instanceof EncryptedInputError && e instanceof SecretKeyError && !e.message.includes(enc);
+
+  for (const prop of ["token", "pass", "privateKey"] as const) {
+    await assert.rejects(
+      secretsQueryHook({ model: "AppSetting", operation: "upsert", args: { where: {}, create: { value: { [prop]: enc } }, update: {} }, query: db.query }),
+      semValor,
+    );
+    await assert.rejects(
+      secretsQueryHook({ model: "AppSetting", operation: "update", args: { where: {}, data: { value: { set: { [prop]: enc } } } }, query: db.query }),
+      semValor,
+    );
+  }
+  assert.equal(db.stored.length, 0);
+
+  const out = (await secretsQueryHook({
+    model: "AppSetting",
+    operation: "create",
+    args: { data: { key: "smtp", value: { host: "smtp.x", pass: "senha-normal" } } },
+    query: db.query,
+  })) as any;
+  assert.equal(db.stored.length, 1);
+  assert.ok(isEncrypted((db.stored[0] as any).data.value.pass));
+  assert.equal(out.value.pass, "senha-normal");
+});
+
+test("sem chave: escrita ainda recusa valor já cifrado em coluna secreta e em Json secreto", () => {
+  setEncryptionKeyForTests(null);
+  assert.throws(() => encryptWriteArgs("Client", "update", { data: { metaToken: "enc:v1:abc" } }), EncryptedInputError);
+  assert.throws(() => encryptWriteArgs("AppSetting", "create", { data: { value: { token: "enc:v2:abc" } } }), EncryptedInputError);
+});
+
+test("erro de decifragem continua SecretKeyError comum (não EncryptedInputError)", () => {
+  const w = encryptWriteArgs("LaunchWebhook", "create", { data: { secret: "whsec" } }) as any;
+  assert.throws(
+    () => decryptDeep({ metaToken: w.data.secret }, "Client"),
+    (e: unknown) => e instanceof SecretKeyError && !(e instanceof EncryptedInputError),
+  );
 });

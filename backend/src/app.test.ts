@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 // Import dinâmico: o import estático rodaria antes das variáveis acima (config/env valida no import).
-const { buildApp } = await import("./app.js");
+const { buildApp, globalErrorHandler } = await import("./app.js");
 
 async function withServer(fn: (url: string) => Promise<void>): Promise<void> {
   const server = http.createServer(buildApp());
@@ -120,4 +120,37 @@ test("porta real respeita habilitação e rota antiga responde 404", async () =>
       assert.equal((await fetch(url + "/api/webhooks/whatsapp/meta/org123", { method: "POST" })).status, 404);
     });
   } finally { delete process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED; delete process.env.WHATSAPP_CLOUD_WEBHOOK_DISABLED; setPublicIngestForTests(undefined); }
+});
+
+test("EncryptedInputError responde 400; SecretKeyError comum (leitura) continua 500", async () => {
+  const { default: express } = await import("express");
+  const { requestIdMiddleware } = await import("./middlewares/requestId.js");
+  const { EncryptedInputError, SecretKeyError } = await import("./utils/crypto.js");
+  const app = express();
+  app.use(requestIdMiddleware);
+  app.get("/encrypted-input", () => {
+    throw new EncryptedInputError("Client.metaToken não aceita valor já cifrado");
+  });
+  app.get("/decrypt-failure", () => {
+    throw new SecretKeyError("Não foi possível decifrar um segredo");
+  });
+  app.use(globalErrorHandler);
+
+  const server = http.createServer(app);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const r400 = await fetch(`${base}/encrypted-input`);
+    assert.equal(r400.status, 400);
+    assert.deepEqual(await r400.json(), { error: "valor inválido" });
+
+    const r500 = await fetch(`${base}/decrypt-failure`);
+    assert.equal(r500.status, 500);
+    assert.equal((await r500.json()).code, "INTERNAL_SERVER_ERROR");
+  } finally {
+    await new Promise<void>((r) => {
+      server.close(() => r());
+      server.closeAllConnections();
+    });
+  }
 });

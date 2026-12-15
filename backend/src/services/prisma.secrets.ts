@@ -23,7 +23,8 @@
  * Hoje: WhatsAppCloudAccount.accessToken (V3.11a-s).
  */
 import { Prisma } from "@prisma/client";
-import { decryptSecret, encryptionKeyRing, encryptSecret, isEncrypted, secretHeader, SecretKeyError } from "../utils/crypto.js";
+import { decryptSecret, EncryptedInputError, encryptionKeyRing, encryptSecret, isEncrypted, secretHeader, SecretKeyError } from "../utils/crypto.js";
+export { EncryptedInputError };
 
 /** Colunas texto cifradas, por modelo (nome do model no schema.prisma). */
 export const SECRET_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -59,9 +60,15 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> => {
 };
 
 function encryptValue(v: unknown, aad: string): unknown {
-  if (typeof v === "string") return encryptSecret(v, undefined, aad);
+  if (typeof v === "string") {
+    if (isEncrypted(v)) throw new EncryptedInputError(`${aad} não aceita valor já cifrado`);
+    return encryptSecret(v, undefined, aad);
+  }
   // Forma { set: "..." } do Prisma
-  if (isPlainObject(v) && typeof v.set === "string") return { ...v, set: encryptSecret(v.set, undefined, aad) };
+  if (isPlainObject(v) && typeof v.set === "string") {
+    if (isEncrypted(v.set)) throw new EncryptedInputError(`${aad} não aceita valor já cifrado`);
+    return { ...v, set: encryptSecret(v.set, undefined, aad) };
+  }
   return v;
 }
 
@@ -69,10 +76,10 @@ function encryptJsonProps(v: unknown, props: readonly string[], aad: string): un
   if (!isPlainObject(v)) return v;
   let out: Record<string, unknown> | null = null;
   for (const p of props) {
-    if (typeof v[p] === "string" && v[p] !== "" && !isEncrypted(v[p])) {
-      out ??= { ...v };
-      out[p] = encryptSecret(v[p] as string, undefined, `${aad}.${p}`);
-    }
+    if (typeof v[p] !== "string" || v[p] === "") continue;
+    if (isEncrypted(v[p])) throw new EncryptedInputError(`${aad}.${p} não aceita valor já cifrado`);
+    out ??= { ...v };
+    out[p] = encryptSecret(v[p] as string, undefined, `${aad}.${p}`);
   }
   return out ?? v;
 }
@@ -86,7 +93,7 @@ function encryptRowBound(model: string, col: string, v: unknown, rowId: unknown)
   if (!encryptionKeyRing().current?.kid) {
     throw new SecretKeyError(`${model}.${col} é presa à linha e exige APP_ENCRYPTION_KEY_ID definida`);
   }
-  if (isEncrypted(raw)) throw new SecretKeyError(`${model}.${col} não aceita valor já cifrado`);
+  if (isEncrypted(raw)) throw new EncryptedInputError(`${model}.${col} não aceita valor já cifrado`);
   const enc = encryptSecret(raw, undefined, rowLabel(model, col, rowId));
   return isPlainObject(v) && "set" in v ? { ...v, set: enc } : enc;
 }

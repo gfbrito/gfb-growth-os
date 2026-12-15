@@ -35,6 +35,14 @@ export class SecretKeyError extends Error {
   }
 }
 
+/** Valor que já chega cifrado na escrita (entrada inválida do chamador). */
+export class EncryptedInputError extends SecretKeyError {
+  constructor(message: string) {
+    super(message);
+    this.name = "EncryptedInputError";
+  }
+}
+
 /** Lê a chave (32 bytes em base64). Vazio → null. Formato inválido → lança (sem mostrar o valor). */
 export function parseEncryptionKey(raw: string | undefined, name = "APP_ENCRYPTION_KEY"): Buffer | null {
   const v = (raw ?? "").trim();
