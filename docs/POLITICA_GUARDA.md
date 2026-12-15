@@ -69,3 +69,5 @@ DECISAO PROVISÓRIA: D17 = texto das conversas enquanto o cliente existir, mídi
 - O valor 90 dias é provisório. O dono pode trocar por outro número sem mudar o resto.
 - A decisão não entra em `docs/DECISOES.md` por esta tarefa. Lá a D17 continua aberta.
 - Nada aqui muda produção: nenhum prazo novo é aplicado.
+
+A porta provisória da Evolution limpa recursivamente `apikey`, `token` e `instanceToken` antes de guardar o corpo em `inbound_events`; os itens usam o vínculo da conta no banco. A limpeza de corpos segue o ciclo inbound existente.

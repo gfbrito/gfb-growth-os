@@ -61,3 +61,5 @@ O dono escolhe. Este roteiro não escolhe.
 - (c) O Growth OS fica com a URL global e repassa ao Grupos só as instâncias dele.
 
 Lembrete da D102: o aviso ao lead vale pelos dois caminhos, chip não oficial (EvoGo ou Evolution) e número oficial da Meta, tudo atrás de chave desligada.
+
+A porta de entrada Evolution é provisória e fica fechada por padrão. Para uso futuro, exige URL assinada para a conta e cabeçalho `x-webhook-secret` dedicado; a compatibilidade dessa configuração com o gateway real ainda precisa ser confirmada na N12. A identificação do cliente vem da conta no banco.

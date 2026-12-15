@@ -15,6 +15,7 @@ export const PUBLIC_INGEST_BODY_PATHS = [
   "/api/whatsapp/click-redirect",
   "/api/whatsapp/inbound-webhook",
   "/api/webhooks/whatsapp/evogo",
+  "/api/webhooks/whatsapp/evolution",
 ];
 
 /** Teto do corpo nos webhooks da Meta. Decisão do plano, sem fonte oficial da Meta (N26). */

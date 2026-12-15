@@ -5,6 +5,7 @@ import { createLeadgenRouter, leadgenDeps } from "../../traffic/leadgen.webhook.
 import { createWhatsAppCloudRouter, whatsappCloudDeps } from "../../channels/whatsappCloud.webhook.js";
 import { createInstagramRouter, instagramDeps } from "../../instagram/instagram.webhook.js";
 
+import { createEvolutionRouter, evolutionDeps } from "../../channels/evolution.webhook.js";
 import { createEvogoRouter, evogoDeps } from "../../channels/evogo.webhook.js";
 
 // Erros async (rejeições) vão para o handler global em vez de derrubar o processo
@@ -20,5 +21,6 @@ router.use(createLeadgenRouter(leadgenDeps()));
 router.use(createInstagramRouter(instagramDeps()));
 router.use(createWhatsAppCloudRouter(whatsappCloudDeps()));
 router.use(createEvogoRouter(evogoDeps()));
+router.use(createEvolutionRouter(evolutionDeps()));
 
 export const webhookRoutes = router;

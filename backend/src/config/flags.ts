@@ -44,6 +44,8 @@ export const OTHER_ENV: Record<string, string> = {
   META_WEBHOOK_VERIFY_TOKEN_WHATSAPP: "Token da verificação (hub.verify_token) do webhook do WhatsApp; vazio recusa a verificação (403).",
   WEBHOOK_PATH_KEY: "Chave HMAC do caminho EvoGo; mínimo 32 caracteres.",
   WEBHOOK_PATH_KEY_PREV: "Chave anterior do caminho EvoGo durante rotação.",
+  WHATSAPP_EVOLUTION_WEBHOOK_ENABLED: "\"1\" habilita a porta Evolution; ausente mantém fechada (404).",
+  WHATSAPP_EVOLUTION_WEBHOOK_SECRET: "Segredo dedicado do cabeçalho x-webhook-secret, mínimo 32 caracteres; vazio recusa pedidos.",
   WHATSAPP_EVOGO_WEBHOOK_ENABLED: "\"1\" habilita a porta EvoGo; ausente mantém fechada (404).",
   WHATSAPP_CLOUD_WEBHOOK_ENABLED: "\"1\" habilita a porta oficial do WhatsApp; ausente mantém a porta fechada (404).",
   META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",

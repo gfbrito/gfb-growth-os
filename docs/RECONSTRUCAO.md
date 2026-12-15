@@ -136,7 +136,7 @@ Outras variáveis lidas direto do ambiente:
 | `TRAFFIC_LEADS_FAST_CLIENTS` | não | ids de cliente, separados por vírgula, que usam TRAFFIC_LEADS_EVERY_MIN |
 | `TRAFFIC_SOFT_TIMEOUT_MS` | não | prazo curto das consultas de tráfego antes de cair no cache |
 | `TRUST_PROXY` | não | saltos de proxy |
-| `WEBHOOK_PATH_KEY` | não | chave que assina o caminho do webhook; a função ainda não é chamada, mas a chave já existe |
+| `WEBHOOK_PATH_KEY` | não | chave que assina o caminho dos webhooks de chip |
 | `WEBHOOK_PATH_KEY_PREV` | não | chave anterior do caminho do webhook, aceita durante a troca |
 | `WHATSAPP_CLIENT_DAILY_CAP` | não | teto diário de envios por cliente (sendGate) |
 | `WHATSAPP_EVOGO_TOKEN_BY_CHIP_ENABLED` | não | "1" faz a EvoGo enviar com o token do chip da linha e segura a linha cujo chip não tem token |
@@ -247,4 +247,8 @@ A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, ju
 |---|---|---|
 | `WEBHOOK_PATH_KEY` | não | Chave HMAC do caminho EvoGo. |
 | `WEBHOOK_PATH_KEY_PREV` | não | Chave anterior durante a rotação. |
+| `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED` | não | Habilita a porta Evolution com valor 1. |
+| `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` | não | Segredo dedicado do cabeçalho, com pelo menos 32 caracteres. |
 | `WHATSAPP_EVOGO_WEBHOOK_ENABLED` | não | Liga a porta EvoGo quando vale 1. |
+
+A porta provisória Evolution fica desligada até `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED=1` e depende também de `PUBLIC_INGEST_ENABLED` com `meta_webhooks`. Configure `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` com pelo menos 32 caracteres e envie-o em `x-webhook-secret`; o caminho `/api/webhooks/whatsapp/evolution/:numberId/:sig` usa HMAC de `evolution:<numberId>` com `WEBHOOK_PATH_KEY`. N12 e a compatibilidade do cabeçalho com o gateway ainda precisam de decisão e verificação antes da ativação.

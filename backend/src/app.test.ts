@@ -65,7 +65,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["cookieParser", "/^\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/crm\\/import-csv\\/?(?=\\/|$)|^\\/api\\/crm\\/leads\\/import-csv\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/api\\/webhooks\\/meta\\/instagram\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/whatsapp\\/?(?=\\/|$)|^\\/api\\/webhooks\\/meta\\/leadgen\\/?(?=\\/|$)/i"],
-  ["jsonParser", "/^\\/api\\/webhook\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)|^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)|^\\/api\\/launches\\/participant-webhook\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/click-redirect\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/inbound-webhook\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/evogo\\/?(?=\\/|$)/i"],
+  ["jsonParser", "/^\\/api\\/webhook\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)|^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)|^\\/api\\/launches\\/participant-webhook\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/click-redirect\\/?(?=\\/|$)|^\\/api\\/whatsapp\\/inbound-webhook\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/evogo\\/?(?=\\/|$)|^\\/api\\/webhooks\\/whatsapp\\/evolution\\/?(?=\\/|$)/i"],
   ["textParser", "/^\\/api\\/events\\/?(?=\\/|$)|^\\/api\\/checkout-intent\\/?(?=\\/|$)/i"],
   ["urlencodedParser", "/^\\/api\\/webhooks\\/kiwify\\/?(?=\\/|$)|^\\/api\\/webhooks\\/hotmart\\/?(?=\\/|$)|^\\/api\\/webhooks\\/eduzz\\/?(?=\\/|$)/i"],
   ["jsonParser", "/^\\/?(?=\\/|$)/i"],

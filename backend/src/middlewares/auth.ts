@@ -255,6 +255,7 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   // WhatsApp: clique rastreado do site. /api/whatsapp/inbound-webhook fica fechada até a Fase 1 (autenticação própria).
   { method: "POST", pattern: /^\/api\/whatsapp\/click-redirect$/i, group: "whatsapp_click" },
   { method: "POST", pattern: /^\/api\/webhooks\/whatsapp\/evogo\/[^/]+\/[^/]+$/i, group: "meta_webhooks" },
+  { method: "POST", pattern: /^\/api\/webhooks\/whatsapp\/evolution\/[^/]+\/[^/]+$/i, group: "meta_webhooks" },
   // Webhooks da Meta: GET é a verificação do hub.challenge, POST são os eventos.
   { method: "GET", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },
   { method: "POST", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },

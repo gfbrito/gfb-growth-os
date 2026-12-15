@@ -1,0 +1,72 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { Router, type Request } from "express";
+import { prisma } from "../../services/db.js";
+import { fixedWindowCounter } from "../../middlewares/rateLimit.js";
+import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { cleanForPg } from "../instagram/instagram.webhook.js";
+import { chavesDoAmbiente, confereAssinatura } from "../webhooks/pathSignature.js";
+import { itensDoEvento, limparSegredos, type ContaDoChip } from "./evogoInbound.js";
+
+export const EVOLUTION_PATH = "/api/webhooks/whatsapp/evolution/:numberId/:sig";
+type Chip = { instanceKey: string; conta: ContaDoChip };
+export interface EvolutionDeps {
+  enabled: () => boolean;
+  secret: () => string | undefined;
+  lookup: (id: string) => Promise<Chip | null>;
+  save: (body: unknown, bytes: number, chip: Chip) => Promise<void>;
+}
+const hash = (s: string) => createHash("sha256").update(s).digest();
+const obj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Adapta mensagens e atualizações de estado ao processador comum de inbound. */
+export function itensEvolution(body: unknown, conta: ContaDoChip) {
+  if (!obj(body)) return [];
+  const event = String(body.event).toLowerCase().replace(/_/g, ".");
+  if (event !== "messages.upsert" && event !== "messages.update") return [];
+  const dados = Array.isArray(body.data) ? body.data : [body.data];
+  return dados.flatMap((d: unknown) => {
+    if (!obj(d) || !obj(d.key) || typeof d.key.remoteJid !== "string") return [];
+    const seconds = Number(d.messageTimestamp);
+    const timestamp = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : null;
+    if (timestamp && Number.isNaN(timestamp.getTime())) return [];
+    const converted = event === "messages.upsert"
+      ? { event: "Message", data: { Info: { Chat: d.key.remoteJid, ID: d.key.id, IsFromMe: d.key.fromMe === true, Timestamp: timestamp?.toISOString() }, Message: d.message } }
+      : { event: "Receipt", state: typeof d.status === "string" ? d.status : "", data: { Chat: d.key.remoteJid, MessageIDs: [d.key.id], IsFromMe: d.key.fromMe === true, Timestamp: timestamp?.toISOString() } };
+    return itensDoEvento(converted, conta).items;
+  });
+}
+
+export function createEvolutionRouter(deps: EvolutionDeps): Router {
+  const router = wrapAsyncRouter(Router());
+  const limiter = fixedWindowCounter({ windowMs: 60_000, max: 60 });
+  router.post(EVOLUTION_PATH, async (req, res) => {
+    if (!deps.enabled()) return void res.sendStatus(404);
+    const hit = limiter.hit(req.ip ?? "unknown");
+    if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); return void res.sendStatus(429); }
+    const secret = deps.secret();
+    const received = req.get("x-webhook-secret");
+    if (!secret || secret.length < 32 || !received || !timingSafeEqual(hash(secret), hash(received)) || !confereAssinatura(`evolution:${req.params.numberId}`, req.params.sig, chavesDoAmbiente())) return void res.sendStatus(401);
+    try {
+      const chip = await deps.lookup(req.params.numberId);
+      if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void res.sendStatus(401);
+      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, chip);
+      res.sendStatus(200);
+    } catch { res.sendStatus(500); }
+  });
+  return router;
+}
+async function lookup(id: string): Promise<Chip | null> {
+  const rows = await prisma.$queryRaw<Array<ContaDoChip & { instance_key: string }>>`SELECT c.id, c.external_id, c.client_id, c.organization_id, c.scope, c.active_since, i.instance_key FROM channel_accounts c JOIN whatsapp_instances i ON i.channel_account_id = c.id WHERE c.id = ${id} AND c.channel = 'whatsapp' AND c.status = 'active' AND i.provider = 'evolution' AND i.organization_id = c.organization_id AND i.client_id IS NOT DISTINCT FROM c.client_id AND i.scope = c.scope`;
+  const c = rows[0];
+  return c ? { instanceKey: c.instance_key, conta: c } : null;
+}
+async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
+  const items = itensEvolution(body, chip.conta);
+  await prisma.$transaction(async tx => {
+    const [event] = await tx.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes) VALUES ('whatsapp', ${JSON.stringify(cleanForPg(body))}::jsonb, ${bytes}) RETURNING id`;
+    let count = 0;
+    for (const i of items) count += await tx.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, provider_at) VALUES (${event.id}, 'whatsapp', ${i.channelAccountId}, ${i.externalAccountId}, ${i.senderExternalId}, ${i.clientId}, ${i.organizationId}, ${i.scope}, ${i.kind}, ${i.dedupeKey}, ${i.state}, ${i.optoutCandidate}, ${i.providerAt}) ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
+    if (!count && items.length) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
+  });
+}
+export function evolutionDeps(): EvolutionDeps { return { enabled: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_ENABLED === "1", secret: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_SECRET, lookup, save }; }
