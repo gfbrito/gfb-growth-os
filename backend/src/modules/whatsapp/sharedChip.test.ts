@@ -151,7 +151,7 @@ test("executor, chave ligada: linha vencida mantém o motivo de vencida", async 
   ligar("");
   const c = cenario(null, "A", { expiresAt: new Date(NOW.getTime() - 1000) });
   assert.equal(await c.run(), "NOT_SENT");
-  assert.notEqual(c.row.statusReason, SHARED_CHIP_REFUSED);
+  assert.equal(c.row.statusReason, "não enviado: ficou segurado até expirar");
 });
 
 test("executor: chip do cliente B numa linha de A continua recusado como chip não cadastrado (chave ligada ou não)", async () => {

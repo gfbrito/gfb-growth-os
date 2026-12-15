@@ -12,7 +12,7 @@ export type ChipResult = { ok: true; chip: ChipConta | null } | { ok: false };
 export class TickContext {
   private clients = new Map<string, { organizationId: string; paused: boolean } | null>();
   private gateways = new Map<string, WhatsAppGateway | null>();
-  private chips = new Map<string, ChipConta | null>();
+  private chips = new Map<string, ChipConta>();
   constructor(
     private load: (organizationId: string) => Promise<WhatsAppGateway | null> = loadGateway,
     private loadChip: (instanceKey: string) => Promise<ChipConta | null> = (k) => lerChipConta(prisma, k),
@@ -36,12 +36,12 @@ export class TickContext {
       return { ok: false };
     }
   }
-  /** Mesma regra do gateway: erro de leitura não entra no cache. */
+  /** Erros e ausência do chip não entram no cache. */
   async chip(instanceKey: string): Promise<ChipResult> {
     if (this.chips.has(instanceKey)) return { ok: true, chip: this.chips.get(instanceKey)! };
     try {
       const chip = await this.loadChip(instanceKey);
-      this.chips.set(instanceKey, chip);
+      if (chip) this.chips.set(instanceKey, chip);
       return { ok: true, chip };
     } catch (err) {
       logger.warn({ instanceKey, err: err instanceof Error ? err.message : String(err) }, "Chip: erro ao ler organização e provedor");

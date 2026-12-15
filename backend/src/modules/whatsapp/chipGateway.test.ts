@@ -37,10 +37,10 @@ test("chave: só \"1\" liga", () => {
   assert.equal(chipGatewayEnabled(), true);
 });
 
-test("org do chip: organization_id, depois a da conta, depois a do cliente", () => {
+test("org do chip: organization_id, depois a da conta", () => {
   assert.deepEqual(decidirGatewayDoChip({ chip: chip({ organization_id: "o1", conta_org: "o1" }), clientOrg: "o1" }), { ok: true, org: "o1" });
   assert.deepEqual(decidirGatewayDoChip({ chip: chip({ conta_org: "o1", conta_status: "active" }), clientOrg: "o1" }), { ok: true, org: "o1" });
-  assert.deepEqual(decidirGatewayDoChip({ chip: chip(), clientOrg: "o1" }), { ok: true, org: "o1" });
+  assert.deepEqual(decidirGatewayDoChip({ chip: chip(), clientOrg: "o1" }), { ok: false, motivo: MOTIVOS_CHIP.SEM_ORG });
 });
 
 test("chip de outra organização: recusa, venha a org do chip ou da conta", () => {
@@ -87,7 +87,7 @@ test("TickContext.chip: cache por instance_key; erro não entra no cache; chips 
 
 const NOW = new Date("2026-12-10T15:00:00Z"); // 12h BRT
 
-function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "evolution"; expired?: boolean } = {}) {
+function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "evolution"; expired?: boolean; paused?: boolean; instanceExists?: boolean } = {}) {
   const row: Row = {
     id: "ob1", clientId: "c1", instanceKey: "chip1", sourceType: "CHAT", sourceId: "m1", recipient: "+5564999998888",
     recipientKind: "CONTACT", recipientName: "Ana", text: "Oi", mediaUrl: null, mediaType: null, status: "PENDING", attempts: 0,
@@ -110,7 +110,7 @@ function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "e
   const chats: Row[] = [{ outboxId: "ob1", status: "PENDING" }];
   const db = {
     whatsAppOutbox: { updateMany: upd("outbox", [row]) },
-    whatsAppInstance: { findUnique: async () => (calls.push("instance.findUnique"), { status: "CONNECTED", clientId: "c1" }) },
+    whatsAppInstance: { findUnique: async () => (calls.push("instance.findUnique"), (o.instanceExists ?? o.chip !== null) ? { status: "CONNECTED", clientId: "c1" } : null) },
     chatMessage: { updateMany: upd("chat", chats) },
     launchInboxMessage: { updateMany: upd("inbox", []) },
   };
@@ -119,7 +119,7 @@ function harness(o: { chip?: ChipConta | null | Error; gwProvider?: "evogo" | "e
     sendText: async (k: string) => (calls.push("gateway.sendText"), sends.push(k), { providerMessageId: "w1" }),
   };
   const ctx = {
-    client: async () => (calls.push("ctx.client"), { organizationId: "oA", paused: false }),
+    client: async () => (calls.push("ctx.client"), { organizationId: "oA", paused: !!o.paused }),
     gateway: async (org: string) => (calls.push("ctx.gateway"), gatewayOrgs.push(org), { ok: true, gateway: gw }),
     chip: async () => {
       calls.push("ctx.chip");
@@ -213,9 +213,48 @@ test("chave ligada, erro ao ler o chip com a linha vencida: o portão encerra, s
   assert.deepEqual(h.sends, []);
 });
 
-test("chave ligada, leitura sem linha do chip: usa a org do cliente; o portão decide o resto", async () => {
+test("chave ligada, leitura sem linha do chip: portão recusa", async () => {
   process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
   const h = harness({ chip: null });
-  assert.equal(await h.run(), "SENT");
-  assert.deepEqual(h.gatewayOrgs, ["oA"]);
+  assert.equal(await h.run(), "NOT_SENT");
+  assert.equal(h.row.statusReason, "não enviado: chip não cadastrado");
+  assert.deepEqual(h.sends, []);
 });
+
+test("TickContext não guarda ausência de chip em cache", async () => {
+  let calls = 0;
+  const ctx = new TickContext(async () => null, async () => ++calls === 1 ? null : chip({ organization_id: "oA" }));
+  assert.deepEqual(await ctx.chip("A"), { ok: true, chip: null });
+  assert.deepEqual(await ctx.chip("A"), { ok: true, chip: chip({ organization_id: "oA" }) });
+  assert.equal(calls, 2);
+});
+
+test("leitura divergente: chip ausente e instância encontrada nunca envia", async () => {
+  process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
+  const h = harness({ chip: null, instanceExists: true });
+  assert.equal(await h.run(), "NOT_SENT");
+  assert.equal(h.row.statusReason, "não enviado: chip não cadastrado");
+  assert.deepEqual(h.sends, []);
+});
+
+test("executor recusa chip sem organização", async () => {
+  process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
+  const h = harness({ chip: chip() });
+  assert.equal(await h.run(), "NOT_SENT");
+  assert.equal(h.row.statusReason, MOTIVOS_CHIP.SEM_ORG);
+  assert.deepEqual(h.sends, []);
+});
+
+for (const [nome, c] of [["conta desligada", chip({ organization_id: "oA", conta_status: "released" })], ["provedor divergente", chip({ organization_id: "oA", provider: "evolution" })]] as const) {
+  for (const freio of ["global", "pausa", "vencida"] as const) {
+    test(`${nome}: respeita ${freio}`, async () => {
+      process.env.WHATSAPP_GATEWAY_BY_CHIP_ENABLED = "1";
+      if (freio === "global") process.env.WHATSAPP_SENDS_DISABLED = "1";
+      const h = harness({ chip: c, paused: freio === "pausa", expired: freio === "vencida" });
+      assert.equal(await h.run(), freio === "vencida" ? "NOT_SENT" : "HOLD");
+      if (freio === "vencida") assert.equal(h.row.statusReason, "não enviado: ficou segurado até expirar");
+      else assert.equal(h.row.status, "PENDING");
+      assert.deepEqual(h.sends, []);
+    });
+  }
+}

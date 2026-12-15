@@ -43,7 +43,7 @@ export type DecisaoChip = { ok: true; org: string } | { ok: false; motivo: strin
 export function decidirGatewayDoChip({ chip, clientOrg }: { chip: ChipConta; clientOrg: string | null }): DecisaoChip {
   // Chip e conta discordando da organização: recusa em vez de escolher uma.
   if (chip.organization_id && chip.conta_org && chip.organization_id !== chip.conta_org) return { ok: false, motivo: MOTIVOS_CHIP.OUTRA_ORG };
-  const org = chip.organization_id || chip.conta_org || clientOrg;
+  const org = chip.organization_id || chip.conta_org || null;
   if (!org) return { ok: false, motivo: MOTIVOS_CHIP.SEM_ORG };
   if (org !== clientOrg) return { ok: false, motivo: MOTIVOS_CHIP.OUTRA_ORG };
   if (chip.conta_status === "released") return { ok: false, motivo: MOTIVOS_CHIP.CONTA_DESLIGADA };

@@ -180,11 +180,11 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     } else if (lido.chip) {
       chip = lido.chip;
       const d = decidirGatewayDoChip({ chip, clientOrg: client.organizationId });
-      if (!d.ok) {
+      if (!d.ok && live && !sendsGloballyDisabled() && !client.paused) {
         await settle(db, row, { status: "NOT_SENT", statusReason: d.motivo }, open);
         return "NOT_SENT";
       }
-      org = d.org;
+      if (d.ok) org = d.org;
     }
   }
 
@@ -192,7 +192,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   // Erro passageiro ao carregar: espera 1 min e tenta de novo. Vencida a linha, o portão encerra.
   if (loaded && !loaded.ok && live) return holdLoadError();
   const gateway = loaded && loaded.ok ? loaded.gateway : null;
-  if (chip && gateway && !provedorConfere(chip.provider, gateway.provider)) {
+  if (chip && gateway && live && !sendsGloballyDisabled() && !client?.paused && !provedorConfere(chip.provider, gateway.provider)) {
     await settle(db, row, { status: "NOT_SENT", statusReason: MOTIVOS_CHIP.OUTRO_PROVEDOR }, open);
     return "NOT_SENT";
   }
@@ -200,8 +200,8 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     ? await db.whatsAppInstance.findUnique({ where: { instanceKey: row.instanceKey }, select: { status: true, clientId: true } })
     : null;
   // Chip de outro cliente não serve; o da agência (sem cliente) segue sharedChip.ts
-  const usableInstance = instance && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
-  const sharedRefused = !!instance && instance.clientId === null && !usableInstance;
+  const usableInstance = instance && (!chipGatewayEnabled() || chip !== null) && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
+  const sharedRefused = !!instance && instance.clientId === null && !chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType });
   const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 
   const gateVerdict = gateDecision({
