@@ -44,7 +44,7 @@ export interface Ignorado {
 
 type Parsed = Pick<EvogoItem, "senderExternalId" | "kind" | "dedupeKey" | "optoutCandidate" | "providerAt" | "fromMe" | "grupo">;
 
-const SEGREDOS = new Set(["instancetoken", "apikey", "token"]);
+const SEGREDOS = new Set(["instancetoken", "apikey", "token", "access_token", "accesstoken", "authorization"]);
 const EVENTO_RE = /^[A-Za-z]{1,40}$/;
 const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const ESTADO_RE = /^[A-Za-z_-]{1,32}$/;

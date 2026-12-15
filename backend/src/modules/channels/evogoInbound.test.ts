@@ -225,3 +225,12 @@ test("evento anterior ao início da conta ativa é ignorado", () => {
   assert.equal(itensDoEvento(body, { ...CONTA_CLIENTE, active_since: new Date("2025-01-02T00:00:00Z") }).items[0]!.state, "ignorado");
   assert.equal(itensDoEvento(body, { ...CONTA_CLIENTE, active_since: new Date("2024-12-31T00:00:00Z") }).items[0]!.state, "recebido");
 });
+
+test("limparSegredos tira access_token, accessToken e Authorization em qualquer nível", () => {
+  const limpo = limparSegredos({ access_token: "a", data: { accessToken: "b", headers: { Authorization: "Bearer c" }, ok: 1 } }) as any;
+  assert.equal(JSON.stringify(limpo).includes("\"a\""), false);
+  assert.equal(limpo.access_token, undefined);
+  assert.equal(limpo.data.accessToken, undefined);
+  assert.equal(limpo.data.headers.Authorization, undefined);
+  assert.equal(limpo.data.ok, 1);
+});
