@@ -42,3 +42,12 @@ test("Evolution desligada não consulta banco", async () => {
   const server = app.listen(0);
   try { const a = server.address(); assert.ok(a && typeof a !== "string"); assert.equal((await fetch(`http://127.0.0.1:${a.port}/api/webhooks/whatsapp/evolution/a/b`, { method: "POST" })).status, 404); assert.equal(calls, 0); } finally { server.close(); }
 });
+
+test("lote de atualizações cria um item por mudança válida, mesmo com item inválido", () => {
+  const body = { event: "messages.update", data: [
+    { remoteJid: "5511999999999@s.whatsapp.net", keyId: "m1", status: "READ" },
+    { remoteJid: "5511999999999@s.whatsapp.net", status: "READ" },
+    { remoteJid: "5511888888888@s.whatsapp.net", keyId: "m2", status: "DELIVERY_ACK" },
+  ] };
+  assert.deepEqual(itensEvolution(body, conta).map(i => i.dedupeKey), ["status:m1:READ", "status:m2:DELIVERY_ACK"]);
+});

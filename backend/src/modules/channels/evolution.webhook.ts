@@ -26,13 +26,17 @@ export function itensEvolution(body: unknown, conta: ContaDoChip) {
   if (event !== "messages.upsert" && event !== "messages.update") return [];
   const dados = Array.isArray(body.data) ? body.data : [body.data];
   return dados.flatMap((d: unknown) => {
-    if (!obj(d) || !obj(d.key) || typeof d.key.remoteJid !== "string") return [];
+    if (!obj(d)) return [];
+    // DECISAO PROVISÓRIA N12: aceitar também o formato de atualização com campos no topo.
+    // A porta Evolution permanece desligada por padrão até validação com fixture real.
+    const key = obj(d.key) ? d.key : event === "messages.update" ? { remoteJid: d.remoteJid, id: d.keyId, fromMe: d.fromMe } : null;
+    if (!key || typeof key.remoteJid !== "string") return [];
     const seconds = Number(d.messageTimestamp);
     const timestamp = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : null;
     if (timestamp && Number.isNaN(timestamp.getTime())) return [];
     const converted = event === "messages.upsert"
-      ? { event: "Message", data: { Info: { Chat: d.key.remoteJid, ID: d.key.id, IsFromMe: d.key.fromMe === true, Timestamp: timestamp?.toISOString() }, Message: d.message } }
-      : { event: "Receipt", state: typeof d.status === "string" ? d.status : "", data: { Chat: d.key.remoteJid, MessageIDs: [d.key.id], IsFromMe: d.key.fromMe === true, Timestamp: timestamp?.toISOString() } };
+      ? { event: "Message", data: { Info: { Chat: key.remoteJid, ID: key.id, IsFromMe: key.fromMe === true, Timestamp: timestamp?.toISOString() }, Message: d.message } }
+      : { event: "Receipt", state: typeof d.status === "string" ? d.status : "", data: { Chat: key.remoteJid, MessageIDs: [key.id], IsFromMe: key.fromMe === true, Timestamp: timestamp?.toISOString() } };
     return itensDoEvento(converted, conta).items;
   });
 }
