@@ -269,6 +269,7 @@ model Client {
   automationTriggers     AutomationTrigger[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
+  instagramOutbox InstagramOutbox[]
 
   termsAcceptances TermsAcceptance[]
 
@@ -2039,6 +2040,7 @@ model ChannelAccount {
   whatsappCloudAccount WhatsAppCloudAccount?
   whatsappInstance WhatsAppInstance?
   outboxRows       WhatsAppOutbox[]
+  instagramOutbox  InstagramOutbox[]
 
   /// alvo da FK composta de channel_contacts: o contato herda o cliente da conta
   @@unique([id, clientId])
@@ -2151,8 +2153,9 @@ model ChannelContact {
 
   channelAccount ChannelAccount  @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
   client         Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  runs           AutomationRun[]
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  runs            AutomationRun[]
+  instagramOutbox InstagramOutbox[]
 
   @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
   @@unique([id, clientId])
@@ -2456,4 +2459,49 @@ model CostRate {
 
   @@unique([provider, category, country, currency, validFrom])
   @@map("cost_rates")
+}
+
+/// Fila persistente de envios do Instagram; o worker só opera com automations.run ligada.
+/// CHECKs em docs/SQL_MANUAL.md.
+model InstagramOutbox {
+  id                String    @id @default(cuid())
+  clientId          String    @map("client_id")
+  channelAccountId  String    @map("channel_account_id")
+  channelContactId  String    @map("channel_contact_id")
+  /// AUTOMATION (IG.6/a)
+  sourceType        String    @map("source_type")
+  /// valor de stepKey (L663); nunca montado à mão
+  sourceId          String    @unique @map("source_id")
+  /// comentário alvo da resposta privada; nulo em Direct futuro (IG.6/b)
+  commentId         String?   @map("comment_id")
+  text              String
+  /// PENDING | SENDING | RETRY | SENT | FAILED | NOT_SENT | SKIPPED | CANCELED
+  status            String    @default("PENDING")
+  attempts          Int       @default(0)
+  attemptTimes      DateTime[] @default([]) @map("attempt_times") @db.Timestamptz(3)
+  ambiguous         Boolean   @default(false)
+  presumed          Boolean   @default(false)
+  /// 'ambiguous' quando reenvio vem de resultado ambíguo (L904 rodada 3 j)
+  retryReason       String?   @map("retry_reason")
+  providerMessageId String?   @map("provider_message_id")
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(3)
+  lockOwner         String?   @map("lock_owner")
+  lastAttemptAt     DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  lastError         String?   @map("last_error")
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client         Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  channelAccount ChannelAccount @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
+  channelContact ChannelContact @relation(fields: [channelContactId, channelAccountId], references: [id, channelAccountId], onDelete: Restrict)
+
+  @@index([clientId])
+  @@index([status, nextAttemptAt])
+  @@index([channelAccountId, lastAttemptAt])
+  @@index([channelAccountId, sentAt])
+  @@index([channelContactId])
+  @@map("instagram_outbox")
 }

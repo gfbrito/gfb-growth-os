@@ -320,6 +320,14 @@ export async function listManagedPages(clientId: string, opts: CallOpts = {}): P
   return [...map.entries()].map(([id, v]) => ({ id, name: v.name }));
 }
 
+/** Token da Página gerenciada pelo cliente; mantém a mesma consulta e cache dos GETs. */
+export async function getPageToken(clientId: string, pageId: string, opts: CallOpts = {}): Promise<string> {
+  await listManagedPages(clientId, opts);
+  const token = pageTokens.get(clientId)?.tokens.get(pageId)?.token;
+  if (!token) throw new AdsGraphError(`Página ${pageId} não está acessível com o token do cliente`, { code: 10 });
+  return token;
+}
+
 // ---------------------------------------------------------------------------
 // Requests
 // ---------------------------------------------------------------------------

@@ -60,7 +60,7 @@ async function clientInfo(clientId: string) {
 }
 
 /** Token da Meta inválido (tráfego ou orgânico). */
-export function pushTokenInvalid(clientId: string, origem: "tráfego" | "orgânico"): void {
+export function pushTokenInvalid(clientId: string, origem: "tráfego" | "orgânico" | "Instagram"): void {
   if (pushDisabled()) return;
   run("alerta_conta", (async () => {
     const c = await clientInfo(clientId);
@@ -72,7 +72,7 @@ export function pushTokenInvalid(clientId: string, origem: "tráfego" | "orgâni
       payload: {
         title: `${nome}: token da Meta inválido`,
         body: `O sync de ${origem} parou. Reconecte o token no cadastro do cliente.`,
-        url: origem === "orgânico" ? pushUrls.organic(clientId) : pushUrls.trafficStatus(clientId),
+        url: origem === "tráfego" ? pushUrls.trafficStatus(clientId) : pushUrls.organic(clientId),
         tag: `alerta-token-${clientId}`,
       },
       opts: { ttl: DAY_MS / 1000, urgency: "normal" },
@@ -94,7 +94,7 @@ export function pushSyncError(clientId: string, origem: "tráfego" | "orgânico"
       payload: {
         title: `${nome}: sincronização com erro`,
         body: `O sync de ${origem} está falhando: ${detail}`.slice(0, 200),
-        url: origem === "orgânico" ? pushUrls.organic(clientId) : pushUrls.trafficStatus(clientId),
+        url: origem === "tráfego" ? pushUrls.trafficStatus(clientId) : pushUrls.organic(clientId),
         tag: `alerta-sync-${clientId}`,
       },
       opts: { ttl: DAY_MS / 1000, urgency: "normal" },

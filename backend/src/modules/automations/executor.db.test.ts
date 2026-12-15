@@ -57,7 +57,11 @@ after(async () => {
 });
 
 async function limparExecucoes() {
-  if (f) await (await db()).$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${`${f.prefixo}%`}`;
+  if (!f) return;
+  const p = await db();
+  const like = `${f.prefixo}%`;
+  await p.$executeRaw`DELETE FROM instagram_outbox WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${like}`;
 }
 
 // Execução de um teste não pode cair no ciclo do seguinte; chave volta a ligada só para quem pedir.
@@ -292,6 +296,9 @@ test("mensagem, etiqueta, mensagem: um envio aguardando por vez, chaves diferent
     "enviar:m2:aguardando",
   ]);
   assert.equal(new Set(s.map((x) => x.idempotency_key)).size, 3);
+  const outbox = await p.$queryRaw<Array<{ source_id: string; comment_id: string | null }>>`SELECT source_id, comment_id FROM instagram_outbox WHERE source_id IN (${s[0].idempotency_key}, ${s[2].idempotency_key})`;
+  assert.ok(outbox.find((x) => x.source_id === s[0].idempotency_key)?.comment_id);
+  assert.equal(outbox.find((x) => x.source_id === s[2].idempotency_key)?.comment_id, null);
 
   // Nova tentativa da mesma passagem (estado de antes): ON CONFLICT, nada duplica.
   await relatar(s[2].idempotency_key, "feito");

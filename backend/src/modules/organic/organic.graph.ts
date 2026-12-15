@@ -25,13 +25,25 @@ export type GraphErrorKind = "token" | "rate_limit" | "permission" | "not_found"
 export class GraphError extends Error {
   code?: number;
   subcode?: number;
+  httpStatus?: number;
+  timedOut?: boolean;
+  networkError?: boolean;
   kind: GraphErrorKind;
-  constructor(message: string, kind: GraphErrorKind, code?: number, subcode?: number) {
+  constructor(
+    message: string,
+    kind: GraphErrorKind,
+    code?: number,
+    subcode?: number,
+    extra?: { httpStatus?: number; timedOut?: boolean; networkError?: boolean },
+  ) {
     super(redact(message));
     this.name = "GraphError";
     this.kind = kind;
     this.code = code;
     this.subcode = subcode;
+    this.httpStatus = extra?.httpStatus;
+    this.timedOut = extra?.timedOut;
+    this.networkError = extra?.networkError;
   }
 }
 
@@ -41,6 +53,7 @@ export function redact(s: string): string {
   return s
     .replace(/(access_token|input_token|appsecret_proof|client_secret)=[^&\s"'<>]+/gi, "$1=[redacted]")
     .replace(/("?(?:access_token|input_token)"?\s*:\s*")[^"]+"/gi, '$1[redacted]"')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[redacted]")
     .replace(/EAA[A-Za-z0-9]{20,}/g, "EAA[redacted]")
     .replace(/IGQV[A-Za-z0-9_-]{20,}/g, "IGQV[redacted]");
 }
@@ -155,32 +168,71 @@ function buildUrl(path: string): URL {
   return url;
 }
 
-async function requestOnce<T>(method: "GET" | "POST", path: string, token: string, params: Record<string, string | number>): Promise<T> {
+export interface GraphWriteOpts {
+  /** 1 tentativa por chamada, sem espera interna (a fila é dona do retry). */
+  singleAttempt?: boolean;
+  /** Não divide o throttle global do Orgânico (o envio do Instagram tem throttle por conta). */
+  skipGlobalThrottle?: boolean;
+  /** Envia JSON com Authorization: Bearer (ex.: POST /{page-id}/messages). */
+  jsonBody?: boolean;
+  /** Timeout em ms (padrão 30 s). */
+  timeoutMs?: number;
+  /** Fetch injetável para testes (sem rede real). */
+  fetchFn?: typeof fetch;
+  /** Recebe a leitura de uso desta chamada sem alterar o throttle global do Orgânico. */
+  onUsage?: (usage: { pct: number | null; regainMin: number }) => void;
+}
+
+async function requestOnce<T>(
+  method: "GET" | "POST",
+  path: string,
+  token: string,
+  params: Record<string, unknown>,
+  opts?: GraphWriteOpts,
+): Promise<T> {
   const url = buildUrl(path);
-  let body: URLSearchParams | undefined;
+  let body: URLSearchParams | string | undefined;
+  let headers: Record<string, string> | undefined;
   if (method === "GET") {
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+    for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, String(v));
     if (!url.searchParams.has("access_token")) url.searchParams.set("access_token", token);
+  } else if (opts?.jsonBody) {
+    url.searchParams.delete("access_token");
+    body = JSON.stringify(params);
+    headers = {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    };
   } else {
-    body = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) body.set(k, String(v));
-    if (!url.searchParams.has("access_token")) body.set("access_token", token);
+    const form = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined) continue;
+      form.set(k, typeof v === "object" && v !== null ? JSON.stringify(v) : String(v));
+    }
+    if (!url.searchParams.has("access_token")) form.set("access_token", token);
+    body = form;
+    headers = { "content-type": "application/x-www-form-urlencoded" };
   }
-  await waitTurn();
+  if (!opts?.skipGlobalThrottle) await waitTurn();
   let res: Response;
   try {
-    res = await fetch(url, {
+    const fn = opts?.fetchFn ?? fetch;
+    res = await fn(url, {
       method,
       body,
-      headers: body ? { "content-type": "application/x-www-form-urlencoded" } : undefined,
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      headers,
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? CALL_TIMEOUT_MS),
     });
   } catch (err) {
     const e = err as Error;
-    const msg = e?.name === "TimeoutError" ? "Tempo esgotado ao chamar a Meta (30 s)" : `Falha de rede ao chamar a Meta: ${e?.message || String(err)}`;
-    throw new GraphError(msg, "transient");
+    const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+    const msg = timedOut ? "Tempo esgotado ao chamar a Meta (30 s)" : `Falha de rede ao chamar a Meta: ${e?.message || String(err)}`;
+    throw new GraphError(msg, "transient", undefined, undefined, { timedOut, networkError: !timedOut });
   }
-  applyUsage(res.headers);
+  if (opts?.onUsage) {
+    opts.onUsage(parseUsageHeaders(res.headers.get("x-app-usage"), res.headers.get("x-business-use-case-usage")));
+  }
+  if (!opts?.skipGlobalThrottle) applyUsage(res.headers);
   const text = await res.text().catch(() => "");
   let json: any;
   try {
@@ -189,7 +241,9 @@ async function requestOnce<T>(method: "GET" | "POST", path: string, token: strin
     json = null;
   }
   if (res.ok && (json === null || typeof json !== "object")) {
-    throw new GraphError(`Resposta inválida da Meta (HTTP ${res.status}, corpo não é JSON)`, "other");
+    throw new GraphError(`Resposta inválida da Meta (HTTP ${res.status}, corpo não é JSON)`, "other", undefined, undefined, {
+      httpStatus: res.status,
+    });
   }
   json = json || {};
   if (!res.ok || json?.error) {
@@ -197,15 +251,23 @@ async function requestOnce<T>(method: "GET" | "POST", path: string, token: strin
     const message = String(e.error_user_msg || e.message || `HTTP ${res.status}`);
     const code = typeof e.code === "number" ? e.code : undefined;
     const subcode = typeof e.error_subcode === "number" ? e.error_subcode : undefined;
-    throw new GraphError(message, classifyGraphError(code, subcode, message, res.status), code, subcode);
+    throw new GraphError(message, classifyGraphError(code, subcode, message, res.status), code, subcode, {
+      httpStatus: res.status,
+    });
   }
   return json as T;
 }
 
-async function request<T>(method: "GET" | "POST", path: string, token: string, params: Record<string, string | number>): Promise<T> {
+async function request<T>(
+  method: "GET" | "POST",
+  path: string,
+  token: string,
+  params: Record<string, unknown>,
+  opts?: GraphWriteOpts,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestOnce<T>(method, path, token, params);
+      return await requestOnce<T>(method, path, token, params, opts);
     } catch (err) {
       const ms = retryDelayMs(err, method, attempt);
       if (ms !== null && err instanceof GraphError) {
@@ -233,9 +295,11 @@ export async function graphWrite<T = any>(
   _tipo: GraphWriteKind,
   path: string,
   token: string,
-  params: Record<string, string | number> = {},
+  params: Record<string, unknown> = {},
+  opts?: GraphWriteOpts,
 ): Promise<T> {
-  return request<T>("POST", path, token, params);
+  if (opts?.singleAttempt) return requestOnce<T>("POST", path, token, params, opts);
+  return request<T>("POST", path, token, params, opts);
 }
 
 /** Follows paging.next (host-checked) until `limit` items. */

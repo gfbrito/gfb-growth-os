@@ -160,7 +160,7 @@ export async function alertOps(key: string, message: string): Promise<void> {
 }
 
 /** Token da Meta marcado inválido (tráfego ou orgânico): uma chave por cliente, nos dois módulos. Também vira push (alerta_conta). */
-export async function alertMetaTokenInvalid(clientId: string, origem: "tráfego" | "orgânico"): Promise<void> {
+export async function alertMetaTokenInvalid(clientId: string, origem: "tráfego" | "orgânico" | "Instagram"): Promise<void> {
   try {
     // Push para a equipe que acessa o cliente (preferência alerta_conta; 1x a cada 24 h por cliente)
     pushTokenInvalid(clientId, origem);

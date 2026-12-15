@@ -10,13 +10,14 @@ export interface ChannelCounts {
   contacts: number;
   items: number;
   eventBodies: number;
+  outbox: number;
 }
 
 async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike): Promise<ChannelCounts> {
   const tx = txIn as PrivacyTx;
   if (!clientId) throw new Error("privacy: clientId vazio");
   const f = contactFilters(ref);
-  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0 };
+  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0 };
 
   let contatos: Array<{ id: string; channel_account_id: string; external_id: string }> = [];
   if (await tableExists(tx, "channel_contacts")) {
@@ -51,8 +52,15 @@ async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike
   }
 
   if (contatos.length) {
+    const ids = contatos.map((c) => c.id);
+    if (await tableExists(tx, "instagram_outbox")) {
+      const [o] = await tx.$queryRaw<Array<{ n: number }>>`
+        WITH d AS (DELETE FROM instagram_outbox WHERE client_id = ${clientId} AND channel_contact_id = ANY(${ids}::text[]) RETURNING 1)
+        SELECT count(*)::int AS n FROM d`;
+      out.outbox = o?.n ?? 0;
+    }
     const [d] = await tx.$queryRaw<Array<{ n: number }>>`
-      WITH d AS (DELETE FROM channel_contacts WHERE client_id = ${clientId} AND id = ANY(${contatos.map((c) => c.id)}::text[]) RETURNING 1)
+      WITH d AS (DELETE FROM channel_contacts WHERE client_id = ${clientId} AND id = ANY(${ids}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`;
     out.contacts = d?.n ?? 0;
   }
@@ -62,7 +70,13 @@ async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike
 async function eraseClient(txIn: unknown, clientId: string): Promise<ChannelCounts> {
   const tx = txIn as PrivacyTx;
   if (!clientId) throw new Error("privacy: clientId vazio");
-  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0 };
+  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0 };
+  if (await tableExists(tx, "instagram_outbox")) {
+    const [o] = await tx.$queryRaw<Array<{ n: number }>>`
+      WITH d AS (DELETE FROM instagram_outbox WHERE client_id = ${clientId} RETURNING 1)
+      SELECT count(*)::int AS n FROM d`;
+    out.outbox = o?.n ?? 0;
+  }
   if ((await tableExists(tx, "inbound_items")) && (await tableExists(tx, "inbound_events"))) {
     const [r] = await tx.$queryRaw<Array<{ items: number; bodies: number }>>`
       WITH itens AS (
@@ -88,7 +102,7 @@ async function eraseClient(txIn: unknown, clientId: string): Promise<ChannelCoun
 export const channelsPrivacy = {
   name: "channels",
   privacy: {
-    tables: ["channel_contacts", "inbound_items", "inbound_events"] as const,
+    tables: ["instagram_outbox", "channel_contacts", "inbound_items", "inbound_events"] as const,
     eraseContact,
     eraseClient,
   },

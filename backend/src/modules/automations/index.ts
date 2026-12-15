@@ -45,7 +45,13 @@ export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada:
  * Resultado de um passo que ficou aguardando (ex.: envio da fila da IG.6). Só grava, sem rede
  * (L901 rodada 4 (b)). Chave desconhecida ou passo já final: devolve false.
  */
-export async function reportStepOutcome(tx: Sql, idempotencyKey: string, outcome: "feito" | "falhou", agora: Date): Promise<boolean> {
+export async function reportStepOutcome(
+  tx: Sql,
+  idempotencyKey: string,
+  outcome: "feito" | "falhou",
+  agora: Date,
+  motivo?: string,
+): Promise<boolean> {
   const [p] = await tx.$queryRaw<Array<{ run_id: string }>>`
     UPDATE automation_run_steps SET state = ${outcome}, outcome = ${outcome}, done_at = ${agora}, updated_at = ${agora}
     WHERE idempotency_key = ${idempotencyKey} AND state IN ('pendente', 'aguardando')
@@ -56,8 +62,9 @@ export async function reportStepOutcome(tx: Sql, idempotencyKey: string, outcome
       UPDATE automation_runs SET status = 'esperando', next_run_at = ${agora}, reason = NULL, updated_at = ${agora}
       WHERE id = ${p.run_id} AND status = 'aguardando'`;
   } else {
+    const razao = motivo && motivo.trim() ? motivo.trim().slice(0, 200) : "envio falhou";
     await tx.$executeRaw`
-      UPDATE automation_runs SET status = 'parada', reason = 'envio falhou', next_run_at = NULL, finished_at = ${agora}, updated_at = ${agora}
+      UPDATE automation_runs SET status = 'parada', reason = ${razao}, next_run_at = NULL, finished_at = ${agora}, updated_at = ${agora}
       WHERE id = ${p.run_id} AND status = 'aguardando'`;
   }
   return true;

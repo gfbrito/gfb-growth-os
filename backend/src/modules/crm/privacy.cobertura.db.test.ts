@@ -31,6 +31,7 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   operational_notifications: "notifications",
   leads: "leads",
   channel_contacts: "channels.contacts",
+  instagram_outbox: "channels.outbox",
   automation_runs: "automations.runs",
   automation_run_steps: "automations.steps",
   inbound_items: "channels.items",
@@ -195,6 +196,8 @@ async function semearCliente(p: Prisma, cid: string) {
       await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at)
         VALUES (${`${cid}-cc`}, ${`${cid}-ca`}, ${cid}, ${ORG}, 'instagram', '17841400000009', now())`;
     },
+    instagram_outbox: () => p.$executeRaw`INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, expires_at)
+      VALUES (${`${cid}-igo`}, ${cid}, ${`${cid}-ca`}, ${`${cid}-cc`}, 'AUTOMATION', ${`${cid}:r:n:1`}, '1789000001', 'oi', ${agora})`,
     automation_runs: async () => {
       await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, name, status, updated_at)
         VALUES (${`${cid}-fl`}, ${cid}, ${ORG}, 'Fluxo', 'no_ar', now())`;
@@ -237,8 +240,8 @@ async function limpar(p: Prisma): Promise<void> {
   await p.launchParticipant.deleteMany({ where: { launchId: { in: launches } } });
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
   await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
-  // Filhas antes das mães (FK RESTRICT): execução, fluxo, contato, item, conta.
-  for (const t of ["automation_runs", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
+  // Filhas antes das mães (FK RESTRICT): execução, fila IG, fluxo, contato, item, conta.
+  for (const t of ["automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
   await p.$executeRaw`DELETE FROM inbound_events WHERE id = ANY(${eventos}::bigint[])`;
