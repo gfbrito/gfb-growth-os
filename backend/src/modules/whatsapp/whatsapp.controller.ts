@@ -248,23 +248,56 @@ function chatMessageView(m: { id: string; sender: string; text: string; status: 
   };
 }
 
+export const CHATS_POR_PAGINA = 200;
+
+/**
+ * 1.7-c (WHATSAPP_CHAT_IDENTITY_ENABLED=1): página da lista por keyset explícito na tupla
+ * ((last_message_at IS NULL), last_message_at DESC, id DESC): mais recente primeiro, sem data no fim.
+ * O cursor é opaco (base64url do id da última linha); a tupla sai da linha do cursor.
+ * Conversa que recebe mensagem durante a paginação pode trocar de página.
+ */
+async function paginaDeConversas(clientIds: string[], rawCursor: unknown) {
+  let filtro = Prisma.empty;
+  if (rawCursor !== undefined && rawCursor !== "") {
+    if (typeof rawCursor !== "string") return "CURSOR_INVALIDO" as const;
+    const id = Buffer.from(rawCursor, "base64url").toString("utf8");
+    const linha = id && clientIds.length
+      ? await prisma.chatConversation.findFirst({ where: { id, clientId: { in: clientIds } }, select: { id: true, lastMessageAt: true } })
+      : null;
+    if (!linha) return "CURSOR_INVALIDO" as const;
+    filtro = linha.lastMessageAt
+      ? Prisma.sql`AND (last_message_at IS NULL OR last_message_at < ${linha.lastMessageAt} OR (last_message_at = ${linha.lastMessageAt} AND id < ${linha.id}))`
+      : Prisma.sql`AND last_message_at IS NULL AND id < ${linha.id}`;
+  }
+  const ids = (await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM chat_conversations
+    WHERE client_id = ANY(${clientIds}::text[]) ${filtro}
+    ORDER BY (last_message_at IS NULL), last_message_at DESC, id DESC
+    LIMIT ${CHATS_POR_PAGINA}`).map((r) => r.id);
+  const porId = new Map((await prisma.chatConversation.findMany({ where: { id: { in: ids } }, omit: { messages: true } })).map((c) => [c.id, c]));
+  const rows = ids.map((id) => porId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const ultima = ids[ids.length - 1];
+  return { rows, nextCursor: ids.length === CHATS_POR_PAGINA && ultima ? Buffer.from(ultima, "utf8").toString("base64url") : null };
+}
+
 export async function listChats(req: Request, res: Response): Promise<void> {
   const clientId = scopedClientId(req, req.query.clientId);
   if (clientId && !(await clientAllowed(req, clientId))) { res.status(404).json({ error: "Cliente não encontrado" }); return; }
   const org = orgDoUsuario(req);
   const clients = await prisma.client.findMany({ where: { organizationId: org ?? "__none__" }, select: { id: true } });
   const scope = await instanceScope(req);
-  // 1.7-c (WHATSAPP_CHAT_IDENTITY_ENABLED=1): mais recente por lastMessageAt (sem data vai para o fim), com cursor
   const identidade = chatIdentityEnabled();
-  const cursor = identidade && typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : null;
+  const allowedClients = clientId ? [clientId] : isScopedUser(req.user) ? [] : clients.map((c) => c.id);
+  const lida = identidade ? await paginaDeConversas(allowedClients, req.query.cursor) : null;
+  if (lida === "CURSOR_INVALIDO") { res.status(400).json({ error: "Cursor inválido" }); return; }
+  const pagina = lida;
   const [disconnected, conversations] = await Promise.all([
     prisma.whatsAppInstance.findFirst({ where: { status: "DISCONNECTED", ...scope }, orderBy: { id: "asc" } }),
-    prisma.chatConversation.findMany({
+    pagina ? pagina.rows : prisma.chatConversation.findMany({
       where: { clientId: clientId || (isScopedUser(req.user) ? "__none__" : { in: clients.map((c) => c.id) }) },
       // ids "chat_<timestamp>": desc = mais recentes primeiro (o mock fazia unshift)
-      orderBy: identidade ? [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { id: "desc" }] : { id: "desc" },
+      orderBy: { id: "desc" },
       take: 200,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       // Sem o histórico (coluna JSON legada): as mensagens vêm de /api/whatsapp/chats/:id/messages
       omit: { messages: true },
     }),
@@ -279,7 +312,7 @@ export async function listChats(req: Request, res: Response): Promise<void> {
 
   res.json({
     conversations: enriched,
-    ...(identidade ? { nextCursor: conversations.length === 200 ? conversations[199].id : null } : {}),
+    ...(pagina ? { nextCursor: pagina.nextCursor } : {}),
     disconnectedAlert: disconnected
       ? {
           hasDisconnected: true,

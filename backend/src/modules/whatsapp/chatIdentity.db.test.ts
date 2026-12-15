@@ -85,7 +85,7 @@ test("acharOuCriarConversa adota a conversa antiga do contato sem número", { sk
   assertTestDatabase(process.env.DATABASE_URL);
   const { prisma, cli, chip, conta } = await cenario();
   const { acharOuCriarConversa } = await import("./chatIdentity.js");
-  const antiga = await f.conversa(cli, { contactKey: "5511977776666" });
+  const antiga = await f.conversa(cli, { contactKey: "5511977776666", chipKey: chip.instanceKey });
   const chave = { clientId: cli.id, numberId: conta!, contactKey: "5511977776666" };
   const [a, b] = await Promise.all([acharOuCriarConversa(prisma, chave, dados(chip.instanceKey)), acharOuCriarConversa(prisma, chave, dados(chip.instanceKey))]);
   assert.equal(a.id, antiga.id);
@@ -219,4 +219,67 @@ test("1.8-c chave ligada: mensagem enviada pela tela grava direction, numberId, 
     { numberId: s.numberId, direction: s.direction, origin: s.origin, status: s.status },
     { numberId: null, direction: "OUT", origin: "PANEL", status: "NOT_SENT" },
   );
+});
+
+test("adoção só pelo mesmo chip: a conversa antiga do chip A não é adotada pelo número B", { skip }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
+  const { prisma, org, cli, chip: chipA, conta: contaA } = await cenario();
+  const contaB = `${f.prefixo}-ca-${++n}`;
+  await prisma.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+    VALUES (${contaB}, 'whatsapp', ${contaB}, ${cli.id}, ${org.id}, 'CLIENT', 'nenhum', 'evogo')`;
+  const chipB = await f.chip(cli, { status: "CONNECTED", organizationId: org.id, channelAccountId: contaB });
+  const { acharOuCriarConversa } = await import("./chatIdentity.js");
+  const antiga = await f.conversa(cli, { contactKey: "5511966665555", chipKey: chipA.instanceKey });
+  const b = await acharOuCriarConversa(prisma, { clientId: cli.id, numberId: contaB, contactKey: "5511966665555" }, dados(chipB.instanceKey));
+  assert.equal(b.criada, true);
+  assert.notEqual(b.id, antiga.id);
+  assert.equal((await prisma.chatConversation.findUniqueOrThrow({ where: { id: antiga.id } })).numberId, null);
+  const a = await acharOuCriarConversa(prisma, { clientId: cli.id, numberId: contaA!, contactKey: "5511966665555" }, dados(chipA.instanceKey));
+  assert.deepEqual({ id: a.id, adotada: a.adotada }, { id: antiga.id, adotada: true });
+  assert.equal(await prisma.chatConversation.count({ where: { clientId: cli.id } }), 2);
+});
+
+test("lista com a chave ligada: 450 conversas (com data e sem) em páginas de 200, nada pula nem repete; cursor inexistente = 400", { skip }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
+  const { prisma, cli } = await cenario();
+  const base = Date.parse("2026-06-01T00:00:00Z");
+  const linhas = Array.from({ length: 450 }, (_, i) => ({
+    id: `${f.prefixo}-pg-${String(i).padStart(4, "0")}`,
+    clientId: cli.id, phone: `5511${String(800000000 + i)}`, contactName: "C", contactPhone: "C", chipKey: "k", stage: "LEAD",
+    // 1/3 sem data; datas repetidas de propósito (empate resolvido pelo id)
+    lastMessageAt: i % 3 === 0 ? null : new Date(base + Math.floor(i / 7) * 60_000),
+  }));
+  await prisma.chatConversation.createMany({ data: linhas });
+  const { listChats } = await import("./whatsapp.controller.js");
+  const listar = async (cursor?: string) => {
+    const res = resposta();
+    await listChats({ query: { clientId: cli.id, ...(cursor !== undefined ? { cursor } : {}) }, user: { id: "agencia", organizationId: cli.organizationId, access: null } } as any, res);
+    return res;
+  };
+  process.env[FLAG] = "1";
+  const vistos: string[] = [];
+  let cursor: string | undefined;
+  let paginas = 0;
+  do {
+    const r = await listar(cursor);
+    assert.equal(r.statusCode, 200);
+    vistos.push(...r.body.conversations.map((c: any) => c.id));
+    cursor = r.body.nextCursor ?? undefined;
+    paginas++;
+  } while (cursor && paginas < 10);
+  assert.equal(paginas, 3);
+  assert.equal(vistos.length, 450);
+  assert.equal(new Set(vistos).size, 450);
+  const esperado = [...linhas].sort((x, y) => {
+    if ((x.lastMessageAt === null) !== (y.lastMessageAt === null)) return x.lastMessageAt === null ? 1 : -1;
+    const dt = (y.lastMessageAt?.getTime() ?? 0) - (x.lastMessageAt?.getTime() ?? 0);
+    return dt !== 0 ? dt : (x.id < y.id ? 1 : -1);
+  }).map((x) => x.id);
+  assert.deepEqual(vistos, esperado);
+
+  for (const ruim of [Buffer.from("nao-existe").toString("base64url"), "%%%"]) {
+    const r = await listar(ruim);
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.body.error, "Cursor inválido");
+  }
 });

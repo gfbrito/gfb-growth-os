@@ -7,7 +7,8 @@
  * Conversa: chave (client_id, number_id, contact_key), com number_id = channel_accounts.id do chip e
  * contact_key = utils/phone.contactKey. Índice único parcial chat_conversations_client_number_contact_key
  * (1.7-e2). Achar ou criar é seguro em corrida: INSERT ... ON CONFLICT DO NOTHING e releitura.
- * Antes de criar, adota a conversa antiga do mesmo contato sem número (plano L1106), uma linha por vez.
+ * Antes de criar, adota a conversa antiga do mesmo contato e do mesmo chip (chip_key) ainda sem número
+ * (plano L1106), uma linha por vez. A adoção não roda na mesma transação da criação (23505 só relê).
  *
  * Mensagem: direction IN | OUT, kind "text", origin (ORIGENS), client_id e number_id da conversa.
  * D18 provisória: origin nulo continua sendo "histórico ou indefinido"; o código novo nunca grava nulo.
@@ -69,6 +70,7 @@ export async function acharOuCriarConversa(db: Raw, k: ChaveConversa, d: DadosCo
       UPDATE chat_conversations SET number_id = ${k.numberId}
       WHERE id = (SELECT id FROM chat_conversations
                   WHERE client_id = ${k.clientId} AND contact_key = ${k.contactKey} AND number_id IS NULL
+                    AND chip_key = ${d.chipKey}
                   ORDER BY id LIMIT 1 FOR UPDATE)
         AND number_id IS NULL
       RETURNING id`;
