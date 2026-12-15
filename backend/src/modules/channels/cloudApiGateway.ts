@@ -1,0 +1,427 @@
+/**
+ * Adaptador de envio de modelos (templates) pela WhatsApp Cloud API da Meta (V3.11b).
+ * - Usa sempre a versão única da Graph API do projeto (`env.META_GRAPH_API_VERSION`, padrão `v22.0`).
+ * - Lê o token já decifrado pelo Prisma em `WhatsAppCloudAccount` (sempre selecionando `id` junto).
+ * - Timeout curto por padrão (`CLOUD_API_TIMEOUT_MS = 10_000`) via `AbortSignal.timeout`.
+ * - Nunca registra o token nem o telefone completo em logs ou mensagens de erro.
+ * - Ainda desacoplado do executor e das rotas (ligação fica para a V3.15b).
+ */
+import { env } from "../../config/env.js";
+import { prisma } from "../../services/db.js";
+import { logger } from "../../utils/logger.js";
+import { normalizePhoneDigits } from "../../utils/phone.js";
+
+export const CLOUD_API_GRAPH_ORIGIN = "https://graph.facebook.com";
+/** Versão única da Graph API configurada no projeto (`META_GRAPH_API_VERSION`, padrão `v22.0`). */
+export const CLOUD_API_GRAPH_VERSION: string = env.META_GRAPH_API_VERSION;
+/** Timeout curto padrão para chamadas de envio à Meta (10 s). */
+export const CLOUD_API_TIMEOUT_MS = 10_000;
+
+const PHONE_NUMBER_ID_RE = /^\d{5,30}$/;
+const GRAPH_VERSION_RE = /^v\d+\.\d+$/;
+const TEMPLATE_NAME_RE = /^[a-zA-Z0-9_-]{1,512}$/;
+const LANGUAGE_CODE_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
+
+export interface CloudApiAccount {
+  id: string;
+  channelAccountId?: string;
+  phoneNumberId: string;
+  wabaId?: string | null;
+  /** Token em texto plano já decifrado pela extensão Prisma (`prisma.secrets.ts`). */
+  accessToken: string | null;
+  status?: string | null;
+}
+
+export type TemplateParameter =
+  | { type: "text"; text: string; parameter_name?: string }
+  | { type: "currency"; currency: { fallback_value: string; code: string; amount_1000: number } }
+  | { type: "date_time"; date_time: { fallback_value: string } }
+  | { type: "image"; image: { link?: string; id?: string } }
+  | { type: "document"; document: { link?: string; id?: string; filename?: string } }
+  | { type: "video"; video: { link?: string; id?: string } };
+
+export interface TemplateComponent {
+  type: "header" | "body" | "button";
+  sub_type?: "quick_reply" | "url";
+  index?: string;
+  parameters?: readonly TemplateParameter[];
+}
+
+export interface SendTemplateInput {
+  to: string;
+  templateName: string;
+  languageCode: string;
+  components?: readonly TemplateComponent[];
+}
+
+export interface SendTemplatePayload {
+  messaging_product: "whatsapp";
+  to: string;
+  type: "template";
+  template: {
+    name: string;
+    language: { code: string };
+    components?: readonly TemplateComponent[];
+  };
+}
+
+export interface CloudApiSuccess {
+  ok: true;
+  httpStatus: number;
+  providerMessageId: string;
+  waId: string | null;
+  messageStatus: string | null;
+}
+
+export interface CloudApiFailure {
+  ok: false;
+  httpStatus: number | null;
+  code: number | null;
+  subcode: number | null;
+  type: string | null;
+  fbtraceId: string | null;
+  message: string;
+  isTimeout: boolean;
+  isNetworkError: boolean;
+}
+
+export type SendTemplateResult = CloudApiSuccess | CloudApiFailure;
+
+export interface CloudApiLogger {
+  info: (obj: Record<string, unknown>, msg: string) => void;
+  warn: (obj: Record<string, unknown>, msg: string) => void;
+}
+
+export interface CloudApiDeps {
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  graphVersion?: string;
+  log?: CloudApiLogger;
+}
+
+export interface CloudAccountRow {
+  id: string;
+  channelAccountId: string;
+  wabaId: string | null;
+  accessToken: string | null;
+  status: string | null;
+  channelAccount: {
+    id: string;
+    externalId: string;
+    channel: string;
+    status: string;
+  } | null;
+}
+
+export interface CloudAccountDb {
+  whatsAppCloudAccount: {
+    findUnique: (args: {
+      where: { channelAccountId: string };
+      select: {
+        id: true;
+        channelAccountId: true;
+        wabaId: true;
+        accessToken: true;
+        status: true;
+        channelAccount: {
+          select: {
+            id: true;
+            externalId: true;
+            channel: true;
+            status: true;
+          };
+        };
+      };
+    }) => Promise<CloudAccountRow | null>;
+  };
+}
+
+/** Mascara telefone para log: mantém só os 4 últimos dígitos (nunca o número completo). */
+export function maskPhone(raw: string | null | undefined): string {
+  const digits = String(raw ?? "").replace(/\D+/g, "");
+  if (digits.length < 4) return "[invalido]";
+  return `***${digits.slice(-4)}`;
+}
+
+/** Remove tokens e telefones completos de qualquer texto de erro ou diagnóstico. */
+export function redactCloudApiText(raw: string, secrets: readonly string[] = []): string {
+  let out = typeof raw === "string" ? raw : String(raw ?? "");
+  for (const s of secrets) {
+    if (s && s.length >= 4) out = out.split(s).join("[redacted]");
+  }
+  return out
+    .replace(/Bearer\s+[^\s"'<>]+/gi, "Bearer [redacted]")
+    .replace(/(access_token|input_token|appsecret_proof|client_secret)=[^&\s"'<>]+/gi, "$1=[redacted]")
+    .replace(/("?(?:access_token|input_token)"?\s*:\s*")[^"]+"/gi, '$1[redacted]"')
+    .replace(/EAA[A-Za-z0-9_-]{12,}/g, "EAA[redacted]")
+    .replace(/\+?\d{8,15}/g, (m) => maskPhone(m));
+}
+
+/** Monta a URL fixa na Graph API (`https://graph.facebook.com/<versão>/<phoneNumberId>/messages`). */
+export function buildMessagesUrl(phoneNumberId: string, graphVersion: string = CLOUD_API_GRAPH_VERSION): string {
+  if (!PHONE_NUMBER_ID_RE.test(phoneNumberId)) {
+    throw new Error("phoneNumberId inválido para a WhatsApp Cloud API");
+  }
+  if (!GRAPH_VERSION_RE.test(graphVersion)) {
+    throw new Error("versão da Graph API inválida");
+  }
+  return `${CLOUD_API_GRAPH_ORIGIN}/${graphVersion}/${phoneNumberId}/messages`;
+}
+
+/** Monta e valida o corpo JSON de envio de template da WhatsApp Cloud API. */
+export function buildTemplatePayload(input: SendTemplateInput): SendTemplatePayload {
+  const to = normalizePhoneDigits(input.to);
+  if (!to) throw new Error("número de destino inválido");
+
+  const name = input.templateName.trim();
+  if (!TEMPLATE_NAME_RE.test(name)) throw new Error("nome do modelo inválido");
+
+  const code = input.languageCode.trim();
+  if (!LANGUAGE_CODE_RE.test(code)) throw new Error("código de idioma do modelo inválido");
+
+  const template: SendTemplatePayload["template"] = {
+    name,
+    language: { code },
+  };
+  if (input.components && input.components.length > 0) {
+    template.components = input.components;
+  }
+
+  return {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template,
+  };
+}
+
+/**
+ * Carrega a `WhatsAppCloudAccount` pelo `channelAccountId`, sempre selecionando `id`
+ * junto com `accessToken` para a extensão Prisma (`prisma.secrets.ts`) decifrar `enc:v3`.
+ */
+export async function loadCloudAccountForSend(
+  channelAccountId: string,
+  db: CloudAccountDb = prisma as unknown as CloudAccountDb,
+): Promise<CloudApiAccount | null> {
+  const row = await db.whatsAppCloudAccount.findUnique({
+    where: { channelAccountId },
+    select: {
+      id: true,
+      channelAccountId: true,
+      wabaId: true,
+      accessToken: true,
+      status: true,
+      channelAccount: {
+        select: {
+          id: true,
+          externalId: true,
+          channel: true,
+          status: true,
+        },
+      },
+    },
+  });
+  if (!row || !row.channelAccount || row.channelAccount.channel !== "whatsapp") return null;
+  if (row.channelAccount.status !== "active") return null;
+  return {
+    id: row.id,
+    channelAccountId: row.channelAccountId,
+    phoneNumberId: row.channelAccount.externalId,
+    wabaId: row.wabaId,
+    accessToken: row.accessToken,
+    status: row.status,
+  };
+}
+
+function failure(partial: Partial<CloudApiFailure> & { message: string }): CloudApiFailure {
+  return {
+    ok: false,
+    httpStatus: null,
+    code: null,
+    subcode: null,
+    type: null,
+    fbtraceId: null,
+    isTimeout: false,
+    isNetworkError: false,
+    ...partial,
+  };
+}
+
+function asObject(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/**
+ * Envia um modelo (template) pela WhatsApp Cloud API usando o token já decifrado da conta.
+ * Não lança erro em falhas HTTP/rede/timeout: devolve `CloudApiFailure` com dados redigidos.
+ */
+export async function sendTemplate(
+  account: CloudApiAccount,
+  input: SendTemplateInput,
+  deps: CloudApiDeps = {},
+): Promise<SendTemplateResult> {
+  const log = deps.log ?? logger;
+  const timeoutMs = deps.timeoutMs ?? CLOUD_API_TIMEOUT_MS;
+  const graphVersion = deps.graphVersion ?? CLOUD_API_GRAPH_VERSION;
+  const httpFetch = deps.fetch ?? globalThis.fetch;
+
+  const token = typeof account.accessToken === "string" ? account.accessToken.trim() : "";
+  const toMasked = maskPhone(input.to);
+  const secrets = token ? [token] : [];
+
+  if (!token || token.startsWith("enc:")) {
+    log.warn(
+      { tipo: "whatsapp_cloud_send_template_sem_token", accountId: account.id, toMasked, templateName: input.templateName },
+      "WhatsApp Cloud: conta sem token válido para envio de modelo",
+    );
+    return failure({ message: "conta sem token de acesso válido" });
+  }
+
+  let url: string;
+  let payload: SendTemplatePayload;
+  try {
+    url = buildMessagesUrl(account.phoneNumberId, graphVersion);
+    payload = buildTemplatePayload(input);
+  } catch (err) {
+    const msg = redactCloudApiText(err instanceof Error ? err.message : String(err), secrets);
+    log.warn(
+      { tipo: "whatsapp_cloud_send_template_invalido", accountId: account.id, toMasked, templateName: input.templateName },
+      "WhatsApp Cloud: parâmetros inválidos para envio de modelo",
+    );
+    return failure({ message: msg });
+  }
+
+  let res: Response;
+  try {
+    res = await httpFetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const e = err as { name?: string; message?: string };
+    const isTimeout = e?.name === "TimeoutError" || e?.name === "AbortError";
+    const message = isTimeout
+      ? "tempo esgotado ao chamar a WhatsApp Cloud API"
+      : `falha de rede na WhatsApp Cloud API: ${redactCloudApiText(String(e?.message || err), secrets)}`;
+    log.warn(
+      {
+        tipo: "whatsapp_cloud_send_template_erro_rede",
+        accountId: account.id,
+        phoneNumberId: account.phoneNumberId,
+        toMasked,
+        templateName: payload.template.name,
+        isTimeout,
+      },
+      isTimeout ? "WhatsApp Cloud: timeout no envio de modelo" : "WhatsApp Cloud: falha de rede no envio de modelo",
+    );
+    return failure({ message, isTimeout, isNetworkError: !isTimeout });
+  }
+
+  const rawText = await res.text().catch(() => "");
+  let parsed: unknown = null;
+  try {
+    parsed = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    parsed = null;
+  }
+  const body = asObject(parsed);
+  const errObj = asObject(body?.error);
+
+  if (!res.ok || !body || errObj) {
+    const code = typeof errObj?.code === "number" ? errObj.code : null;
+    const subcode = typeof errObj?.error_subcode === "number" ? errObj.error_subcode : null;
+    const type = typeof errObj?.type === "string" ? errObj.type : null;
+    const fbtraceId = typeof errObj?.fbtrace_id === "string" ? errObj.fbtrace_id : null;
+    const rawMsg =
+      typeof errObj?.error_user_msg === "string"
+        ? errObj.error_user_msg
+        : typeof errObj?.message === "string"
+          ? errObj.message
+          : `HTTP ${res.status}`;
+    const message = redactCloudApiText(rawMsg, secrets);
+
+    log.warn(
+      {
+        tipo: "whatsapp_cloud_send_template_erro",
+        accountId: account.id,
+        phoneNumberId: account.phoneNumberId,
+        toMasked,
+        templateName: payload.template.name,
+        httpStatus: res.status,
+        code,
+        subcode,
+        fbtraceId,
+      },
+      "WhatsApp Cloud: envio de modelo recusado pela Meta",
+    );
+    return failure({ httpStatus: res.status, code, subcode, type, fbtraceId, message });
+  }
+
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const firstMsg = asObject(messages[0]);
+  const providerMessageId = typeof firstMsg?.id === "string" && firstMsg.id.trim() ? firstMsg.id.trim() : null;
+  if (!providerMessageId) {
+    log.warn(
+      {
+        tipo: "whatsapp_cloud_send_template_resposta_invalida",
+        accountId: account.id,
+        phoneNumberId: account.phoneNumberId,
+        toMasked,
+        templateName: payload.template.name,
+        httpStatus: res.status,
+      },
+      "WhatsApp Cloud: resposta sem identificador de mensagem",
+    );
+    return failure({ httpStatus: res.status, message: "resposta da Meta sem id da mensagem" });
+  }
+
+  const contacts = Array.isArray(body.contacts) ? body.contacts : [];
+  const firstContact = asObject(contacts[0]);
+  const waId = typeof firstContact?.wa_id === "string" ? firstContact.wa_id : null;
+  const messageStatus = typeof firstMsg?.message_status === "string" ? firstMsg.message_status : null;
+
+  log.info(
+    {
+      tipo: "whatsapp_cloud_send_template_ok",
+      accountId: account.id,
+      phoneNumberId: account.phoneNumberId,
+      toMasked,
+      templateName: payload.template.name,
+      httpStatus: res.status,
+      providerMessageId,
+      messageStatus,
+    },
+    "WhatsApp Cloud: modelo enviado",
+  );
+
+  return {
+    ok: true,
+    httpStatus: res.status,
+    providerMessageId,
+    waId,
+    messageStatus,
+  };
+}
+
+/** Carrega a `WhatsAppCloudAccount` no banco (token já decifrado pelo Prisma) e chama `sendTemplate`. */
+export async function sendTemplateByChannelAccount(
+  channelAccountId: string,
+  input: SendTemplateInput,
+  deps: CloudApiDeps & { db?: CloudAccountDb } = {},
+): Promise<SendTemplateResult> {
+  const account = await loadCloudAccountForSend(channelAccountId, deps.db);
+  if (!account) {
+    const log = deps.log ?? logger;
+    log.warn(
+      { tipo: "whatsapp_cloud_conta_nao_encontrada", channelAccountId, toMasked: maskPhone(input.to), templateName: input.templateName },
+      "WhatsApp Cloud: conta oficial não encontrada ou inativa",
+    );
+    return failure({ message: "conta oficial do WhatsApp não encontrada ou inativa" });
+  }
+  return sendTemplate(account, input, deps);
+}
