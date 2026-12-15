@@ -19,7 +19,7 @@ export const CLOUD_API_TIMEOUT_MS = 10_000;
 
 const PHONE_NUMBER_ID_RE = /^\d{5,30}$/;
 const GRAPH_VERSION_RE = /^v\d+\.\d+$/;
-const TEMPLATE_NAME_RE = /^[a-zA-Z0-9_-]{1,512}$/;
+const TEMPLATE_NAME_RE = /^[a-z0-9_]{1,512}$/;
 const LANGUAGE_CODE_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
 
 export interface CloudApiAccount {
@@ -83,6 +83,12 @@ export interface CloudApiFailure {
   message: string;
   isTimeout: boolean;
   isNetworkError: boolean;
+  /**
+   * `true` quando a mensagem pode ter sido entregue/aceita pela Meta sem confirmação segura
+   * (timeout, erro de rede após envio, falha ao ler corpo 2xx ou 2xx sem `messages[0].id`).
+   * O chamador não deve reenviar às cegas nesse estado.
+   */
+  ambiguo: boolean;
 }
 
 export type SendTemplateResult = CloudApiSuccess | CloudApiFailure;
@@ -223,6 +229,7 @@ export async function loadCloudAccountForSend(
   });
   if (!row || !row.channelAccount || row.channelAccount.channel !== "whatsapp") return null;
   if (row.channelAccount.status !== "active") return null;
+  if (row.status !== "CONNECTED") return null;
   return {
     id: row.id,
     channelAccountId: row.channelAccountId,
@@ -243,6 +250,7 @@ function failure(partial: Partial<CloudApiFailure> & { message: string }): Cloud
     fbtraceId: null,
     isTimeout: false,
     isNetworkError: false,
+    ambiguo: false,
     ...partial,
   };
 }
@@ -269,12 +277,26 @@ export async function sendTemplate(
   const toMasked = maskPhone(input.to);
   const secrets = token ? [token] : [];
 
+  if (account.status !== "CONNECTED") {
+    log.warn(
+      {
+        tipo: "whatsapp_cloud_send_template_conta_indisponivel",
+        accountId: account.id,
+        status: account.status ?? null,
+        toMasked,
+        templateName: input.templateName,
+      },
+      "WhatsApp Cloud: conta oficial não está conectada para envio de modelo",
+    );
+    return failure({ message: "conta oficial do WhatsApp não está conectada", ambiguo: false });
+  }
+
   if (!token || token.startsWith("enc:")) {
     log.warn(
       { tipo: "whatsapp_cloud_send_template_sem_token", accountId: account.id, toMasked, templateName: input.templateName },
       "WhatsApp Cloud: conta sem token válido para envio de modelo",
     );
-    return failure({ message: "conta sem token de acesso válido" });
+    return failure({ message: "conta sem token de acesso válido", ambiguo: false });
   }
 
   let url: string;
@@ -288,7 +310,7 @@ export async function sendTemplate(
       { tipo: "whatsapp_cloud_send_template_invalido", accountId: account.id, toMasked, templateName: input.templateName },
       "WhatsApp Cloud: parâmetros inválidos para envio de modelo",
     );
-    return failure({ message: msg });
+    return failure({ message: msg, ambiguo: false });
   }
 
   let res: Response;
@@ -316,13 +338,39 @@ export async function sendTemplate(
         toMasked,
         templateName: payload.template.name,
         isTimeout,
+        ambiguo: true,
       },
       isTimeout ? "WhatsApp Cloud: timeout no envio de modelo" : "WhatsApp Cloud: falha de rede no envio de modelo",
     );
-    return failure({ message, isTimeout, isNetworkError: !isTimeout });
+    return failure({ message, isTimeout, isNetworkError: !isTimeout, ambiguo: true });
   }
 
-  const rawText = await res.text().catch(() => "");
+  let rawText: string;
+  try {
+    rawText = await res.text();
+  } catch (err) {
+    const is2xx = res.status >= 200 && res.status < 300;
+    const e = err as { name?: string; message?: string };
+    const isTimeout = e?.name === "TimeoutError" || e?.name === "AbortError";
+    const message = is2xx
+      ? `falha ao ler corpo da resposta ${res.status} da Meta: ${redactCloudApiText(String(e?.message || err), secrets)}`
+      : `falha ao ler corpo do erro HTTP ${res.status} da Meta: ${redactCloudApiText(String(e?.message || err), secrets)}`;
+    log.warn(
+      {
+        tipo: "whatsapp_cloud_send_template_erro_leitura",
+        accountId: account.id,
+        phoneNumberId: account.phoneNumberId,
+        toMasked,
+        templateName: payload.template.name,
+        httpStatus: res.status,
+        isTimeout,
+        ambiguo: is2xx,
+      },
+      "WhatsApp Cloud: falha ao ler corpo da resposta da Meta",
+    );
+    return failure({ httpStatus: res.status, message, isTimeout, isNetworkError: !isTimeout, ambiguo: is2xx });
+  }
+
   let parsed: unknown = null;
   try {
     parsed = rawText ? JSON.parse(rawText) : null;
@@ -332,7 +380,7 @@ export async function sendTemplate(
   const body = asObject(parsed);
   const errObj = asObject(body?.error);
 
-  if (!res.ok || !body || errObj) {
+  if (!res.ok || errObj) {
     const code = typeof errObj?.code === "number" ? errObj.code : null;
     const subcode = typeof errObj?.error_subcode === "number" ? errObj.error_subcode : null;
     const type = typeof errObj?.type === "string" ? errObj.type : null;
@@ -356,16 +404,17 @@ export async function sendTemplate(
         code,
         subcode,
         fbtraceId,
+        ambiguo: false,
       },
       "WhatsApp Cloud: envio de modelo recusado pela Meta",
     );
-    return failure({ httpStatus: res.status, code, subcode, type, fbtraceId, message });
+    return failure({ httpStatus: res.status, code, subcode, type, fbtraceId, message, ambiguo: false });
   }
 
-  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
   const firstMsg = asObject(messages[0]);
   const providerMessageId = typeof firstMsg?.id === "string" && firstMsg.id.trim() ? firstMsg.id.trim() : null;
-  if (!providerMessageId) {
+  if (!body || !providerMessageId) {
     log.warn(
       {
         tipo: "whatsapp_cloud_send_template_resposta_invalida",
@@ -374,10 +423,15 @@ export async function sendTemplate(
         toMasked,
         templateName: payload.template.name,
         httpStatus: res.status,
+        ambiguo: true,
       },
-      "WhatsApp Cloud: resposta sem identificador de mensagem",
+      "WhatsApp Cloud: resposta 2xx sem identificador de mensagem",
     );
-    return failure({ httpStatus: res.status, message: "resposta da Meta sem id da mensagem" });
+    return failure({
+      httpStatus: res.status,
+      message: !body ? "resposta 2xx da Meta sem JSON válido" : "resposta da Meta sem id da mensagem",
+      ambiguo: true,
+    });
   }
 
   const contacts = Array.isArray(body.contacts) ? body.contacts : [];

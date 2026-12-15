@@ -65,6 +65,50 @@ test("cobre todos os códigos das fixtures e do plano (131048, 131051, 131052, 1
   }
 });
 
+test("confere individualmente 131049, 132000, 132001, 132015, 132016, 133010 e 131031", () => {
+  const e131049 = assertKnownMetaError(131049);
+  assert.equal(e131049.tipo, "permanente");
+  assert.equal(e131049.reenviar, false);
+  assert.equal(e131049.pausarConta, false);
+  assert.equal(e131049.abrirTarefa, false);
+
+  const e132000 = assertKnownMetaError(132000);
+  assert.equal(e132000.tipo, "permanente");
+  assert.equal(e132000.reenviar, false);
+  assert.equal(e132000.pausarConta, false);
+  assert.equal(e132000.abrirTarefa, true);
+
+  const e132001 = assertKnownMetaError(132001);
+  assert.equal(e132001.tipo, "permanente");
+  assert.equal(e132001.reenviar, false);
+  assert.equal(e132001.pausarConta, false);
+  assert.equal(e132001.abrirTarefa, true);
+
+  const e132015 = assertKnownMetaError(132015);
+  assert.equal(e132015.tipo, "conta");
+  assert.equal(e132015.reenviar, false);
+  assert.equal(e132015.pausarConta, false);
+  assert.equal(e132015.abrirTarefa, true);
+
+  const e132016 = assertKnownMetaError(132016);
+  assert.equal(e132016.tipo, "conta");
+  assert.equal(e132016.reenviar, false);
+  assert.equal(e132016.pausarConta, false);
+  assert.equal(e132016.abrirTarefa, true);
+
+  const e133010 = assertKnownMetaError(133010);
+  assert.equal(e133010.tipo, "conta");
+  assert.equal(e133010.reenviar, false);
+  assert.equal(e133010.pausarConta, true);
+  assert.equal(e133010.abrirTarefa, true);
+
+  const e131031 = assertKnownMetaError(131031);
+  assert.equal(e131031.tipo, "conta");
+  assert.equal(e131031.reenviar, false);
+  assert.equal(e131031.pausarConta, true);
+  assert.equal(e131031.abrirTarefa, true);
+});
+
 test("código desconhecido reprova (nunca cai em reenviar=true e assertKnownMetaError lança)", () => {
   for (const unknown of [999999, 131999, 0, -5, null, undefined, Number.NaN, 131048.5]) {
     assert.equal(lookupMetaError(unknown), null, `lookup de ${String(unknown)}`);

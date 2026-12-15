@@ -123,6 +123,7 @@ test("sendTemplate trata todos os erros HTTP das fixtures (131048, 131051, 13102
       assert.equal(result.type, "OAuthException", `type ${code}`);
       assert.equal(result.isTimeout, false);
       assert.equal(result.isNetworkError, false);
+      assert.equal(result.ambiguo, false, `erro HTTP explícito ${code} não é ambíguo`);
       assert.ok(!result.message.includes(FAKE_TOKEN), `token vazou na mensagem (${code})`);
       assert.ok(!result.message.includes(FAKE_RECIPIENT), `telefone vazou na mensagem (${code})`);
     }
@@ -131,10 +132,10 @@ test("sendTemplate trata todos os erros HTTP das fixtures (131048, 131051, 13102
   }
 });
 
-test("sendTemplate aplica timeout curto e redige token e número em erro de rede", async () => {
+test("sendTemplate marca ambiguo=true em timeout, erro de rede (ECONNRESET), falha ao ler corpo 2xx e 2xx sem messages[0].id", async () => {
   assert.ok(CLOUD_API_TIMEOUT_MS <= 15_000, "timeout padrão deve ser curto (<= 15 s)");
 
-  // Timeout real via AbortSignal.timeout curto (15 ms)
+  // 1. Timeout real via AbortSignal.timeout curto (15 ms)
   const { log: timeoutLog, serialized: timeoutSerialized } = makeLogCapture();
   const slowFetch: typeof fetch = (_input, init) =>
     new Promise((_resolve, reject) => {
@@ -152,25 +153,29 @@ test("sendTemplate aplica timeout curto e redige token e número em erro de rede
   if (!timeoutRes.ok) {
     assert.equal(timeoutRes.isTimeout, true);
     assert.equal(timeoutRes.isNetworkError, false);
+    assert.equal(timeoutRes.ambiguo, true);
     assert.equal(timeoutRes.httpStatus, null);
   }
   assert.ok(!timeoutSerialized().includes(FAKE_TOKEN));
   assert.ok(!timeoutSerialized().includes(FAKE_RECIPIENT));
 
-  // Erro de rede contendo token e telefone na mensagem da exceção
+  // 2. Erro de rede depois da requisição sair (ECONNRESET) contendo token e telefone
   const { log: netLog, serialized: netSerialized } = makeLogCapture();
-  const leakingFetch: typeof fetch = async () => {
-    throw new TypeError(`connect failed Bearer ${FAKE_TOKEN} to ${FAKE_RECIPIENT}`);
+  const econnresetFetch: typeof fetch = async () => {
+    const err = new Error(`read ECONNRESET Bearer ${FAKE_TOKEN} to ${FAKE_RECIPIENT}`) as Error & { code?: string };
+    err.code = "ECONNRESET";
+    throw err;
   };
   const netRes = await sendTemplate(
     ACCOUNT,
     { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
-    { fetch: leakingFetch, log: netLog },
+    { fetch: econnresetFetch, log: netLog },
   );
   assert.equal(netRes.ok, false);
   if (!netRes.ok) {
     assert.equal(netRes.isNetworkError, true);
     assert.equal(netRes.isTimeout, false);
+    assert.equal(netRes.ambiguo, true);
     assert.ok(!netRes.message.includes(FAKE_TOKEN), "token não pode vazar no erro de rede");
     assert.ok(!netRes.message.includes(FAKE_RECIPIENT), "telefone não pode vazar no erro de rede");
     assert.ok(netRes.message.includes("[redacted]"));
@@ -178,6 +183,104 @@ test("sendTemplate aplica timeout curto e redige token e número em erro de rede
   }
   assert.ok(!netSerialized().includes(FAKE_TOKEN));
   assert.ok(!netSerialized().includes(FAKE_RECIPIENT));
+
+  // 3. Falha ao ler o corpo (res.text() rejeita) de uma resposta 2xx -> ambiguo=true
+  const { log: read2xxLog, serialized: read2xxSerialized } = makeLogCapture();
+  const broken2xxFetch = (async () => ({
+    ok: true,
+    status: 200,
+    text: async () => {
+      throw new Error(`stream aborted ECONNRESET ${FAKE_TOKEN} ${FAKE_RECIPIENT}`);
+    },
+  })) as unknown as typeof fetch;
+
+  const read2xxRes = await sendTemplate(
+    ACCOUNT,
+    { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+    { fetch: broken2xxFetch, log: read2xxLog },
+  );
+  assert.equal(read2xxRes.ok, false);
+  if (!read2xxRes.ok) {
+    assert.equal(read2xxRes.httpStatus, 200);
+    assert.equal(read2xxRes.ambiguo, true);
+    assert.equal(read2xxRes.isNetworkError, true);
+    assert.ok(!read2xxRes.message.includes(FAKE_TOKEN));
+    assert.ok(!read2xxRes.message.includes(FAKE_RECIPIENT));
+  }
+  assert.ok(!read2xxSerialized().includes(FAKE_TOKEN));
+  assert.ok(!read2xxSerialized().includes(FAKE_RECIPIENT));
+
+  // 3b. Falha ao ler o corpo de uma resposta 4xx -> ambiguo=false
+  const broken400Fetch = (async () => ({
+    ok: false,
+    status: 400,
+    text: async () => {
+      throw new Error("socket closed");
+    },
+  })) as unknown as typeof fetch;
+  const read400Res = await sendTemplate(
+    ACCOUNT,
+    { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+    { fetch: broken400Fetch, log: makeLogCapture().log },
+  );
+  assert.equal(read400Res.ok, false);
+  if (!read400Res.ok) {
+    assert.equal(read400Res.httpStatus, 400);
+    assert.equal(read400Res.ambiguo, false);
+  }
+
+  // 4. Resposta 2xx sem messages[0].id ou sem JSON válido -> ambiguo=true
+  for (const rawBody of [JSON.stringify({ messaging_product: "whatsapp", messages: [] }), "not-json", ""]) {
+    const { log: noIdLog } = makeLogCapture();
+    const noIdFetch: typeof fetch = async () => new Response(rawBody, { status: 200 });
+    const noIdRes = await sendTemplate(
+      ACCOUNT,
+      { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+      { fetch: noIdFetch, log: noIdLog },
+    );
+    assert.equal(noIdRes.ok, false, `esperava falha para corpo 200=${rawBody}`);
+    if (!noIdRes.ok) {
+      assert.equal(noIdRes.httpStatus, 200);
+      assert.equal(noIdRes.ambiguo, true, `2xx sem messages[0].id deve ser ambíguo (${rawBody})`);
+    }
+  }
+});
+
+test("resposta de erro HTTP com token e telefone completo em error.message não vaza nenhum dos dois no resultado nem no log", async () => {
+  const { log, serialized } = makeLogCapture();
+  const leakingErrorBody = {
+    error: {
+      message: `Falha ao enviar para ${FAKE_RECIPIENT} usando Bearer ${FAKE_TOKEN} e access_token=${FAKE_TOKEN}`,
+      type: "OAuthException",
+      code: 190,
+      fbtrace_id: "fbtrace-leak-http-001",
+    },
+  };
+  const fakeFetch: typeof fetch = async () =>
+    new Response(JSON.stringify(leakingErrorBody), {
+      status: 401,
+      headers: { "content-type": "application/json" },
+    });
+
+  const result = await sendTemplate(
+    ACCOUNT,
+    { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+    { fetch: fakeFetch, log },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.httpStatus, 401);
+    assert.equal(result.code, 190);
+    assert.equal(result.ambiguo, false);
+    assert.ok(result.message.includes("[redacted]"));
+    assert.ok(result.message.includes("***0001"));
+  }
+  const resultJson = JSON.stringify(result);
+  assert.ok(!resultJson.includes(FAKE_TOKEN), "token vazou no resultado");
+  assert.ok(!resultJson.includes(FAKE_RECIPIENT), "telefone completo vazou no resultado");
+  assert.ok(!serialized().includes(FAKE_TOKEN), "token vazou no log");
+  assert.ok(!serialized().includes(FAKE_RECIPIENT), "telefone completo vazou no log");
 });
 
 test("sendTemplate recusa sem chamar fetch quando falta token ou token ainda está cifrado (enc:v3)", async () => {
@@ -195,6 +298,7 @@ test("sendTemplate recusa sem chamar fetch quando falta token ou token ainda est
       { fetch: spyFetch, log },
     );
     assert.equal(res.ok, false);
+    if (!res.ok) assert.equal(res.ambiguo, false);
     assert.equal(called, 0, "não deve chamar fetch sem token decifrado");
     if (badToken && badToken.trim()) {
       assert.ok(!serialized().includes(badToken), "token cifrado não deve aparecer no log");
@@ -254,11 +358,88 @@ test("loadCloudAccountForSend e sendTemplateByChannelAccount selecionam id junto
   assert.equal(missingRes.ok, false);
 });
 
-test("helpers validam phoneNumberId, payload e mascaramento de telefone e segredos", () => {
+test("loadCloudAccountForSend exige channelAccount.status=active e WhatsAppCloudAccount.status=CONNECTED", async () => {
+  const rows: Record<string, { cloudStatus: string | null; channelStatus: string }> = {
+    ca_connected: { cloudStatus: "CONNECTED", channelStatus: "active" },
+    ca_token_invalid: { cloudStatus: "TOKEN_INVALID", channelStatus: "active" },
+    ca_needs_payment: { cloudStatus: "NEEDS_PAYMENT", channelStatus: "active" },
+    ca_disabled: { cloudStatus: "DISABLED", channelStatus: "active" },
+    ca_null_status: { cloudStatus: null, channelStatus: "active" },
+    ca_inactive_channel: { cloudStatus: "CONNECTED", channelStatus: "inactive" },
+  };
+  const fakeDb = {
+    whatsAppCloudAccount: {
+      findUnique: async (args: { where: { channelAccountId: string } }) => {
+        const entry = rows[args.where.channelAccountId];
+        if (!entry) return null;
+        return {
+          id: `wca_${args.where.channelAccountId}`,
+          channelAccountId: args.where.channelAccountId,
+          wabaId: "100000000000001",
+          accessToken: FAKE_TOKEN,
+          status: entry.cloudStatus,
+          channelAccount: {
+            id: args.where.channelAccountId,
+            externalId: FAKE_PHONE_ID,
+            channel: "whatsapp",
+            status: entry.channelStatus,
+          },
+        };
+      },
+    },
+  };
+
+  let fetchCalls = 0;
+  const spyFetch: typeof fetch = async () => {
+    fetchCalls++;
+    return new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200 });
+  };
+
+  for (const id of ["ca_token_invalid", "ca_needs_payment", "ca_disabled", "ca_null_status", "ca_inactive_channel"]) {
+    assert.equal(await loadCloudAccountForSend(id, fakeDb), null, `${id} deve ser recusada`);
+    const res = await sendTemplateByChannelAccount(
+      id,
+      { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+      { db: fakeDb, fetch: spyFetch, log: makeLogCapture().log },
+    );
+    assert.equal(res.ok, false, `${id} não pode enviar`);
+    if (!res.ok) assert.equal(res.ambiguo, false);
+  }
+  assert.equal(fetchCalls, 0, "contas não conectadas nunca chamam a Meta");
+
+  // Também recusa chamada direta a sendTemplate se account.status !== CONNECTED
+  for (const badStatus of ["TOKEN_INVALID", "NEEDS_PAYMENT", "DISABLED", null]) {
+    const directRes = await sendTemplate(
+      { ...ACCOUNT, status: badStatus },
+      { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+      { fetch: spyFetch, log: makeLogCapture().log },
+    );
+    assert.equal(directRes.ok, false);
+    if (!directRes.ok) assert.equal(directRes.ambiguo, false);
+  }
+  assert.equal(fetchCalls, 0);
+
+  // Conta ativa + CONNECTED funciona
+  const okAccount = await loadCloudAccountForSend("ca_connected", fakeDb);
+  assert.ok(okAccount);
+  const okRes = await sendTemplateByChannelAccount(
+    "ca_connected",
+    { to: FAKE_RECIPIENT, templateName: "aviso_novo_lead", languageCode: "pt_BR" },
+    { db: fakeDb, fetch: spyFetch, log: makeLogCapture().log },
+  );
+  assert.equal(okRes.ok, true);
+  assert.equal(fetchCalls, 1);
+});
+
+test("helpers validam phoneNumberId, payload (nome só minúsculas/números/_) e mascaramento de telefone e segredos", () => {
   assert.throws(() => buildMessagesUrl("../evil", "v22.0"), /phoneNumberId/);
   assert.throws(() => buildMessagesUrl(FAKE_PHONE_ID, "22.0"), /versão/);
   assert.throws(() => buildTemplatePayload({ to: "123", templateName: "ok", languageCode: "pt_BR" }), /número/);
   assert.throws(() => buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "com espaco", languageCode: "pt_BR" }), /modelo/);
+  assert.throws(() => buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "Aviso_Lead", languageCode: "pt_BR" }), /modelo/);
+  assert.throws(() => buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "aviso-lead", languageCode: "pt_BR" }), /modelo/);
+  assert.throws(() => buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "aviso.lead", languageCode: "pt_BR" }), /modelo/);
+  assert.equal(buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "aviso_novo_lead_2", languageCode: "pt_BR" }).template.name, "aviso_novo_lead_2");
   assert.throws(() => buildTemplatePayload({ to: FAKE_RECIPIENT, templateName: "ok", languageCode: "pt-BR" }), /idioma/);
 
   assert.equal(maskPhone(FAKE_RECIPIENT), "***0001");

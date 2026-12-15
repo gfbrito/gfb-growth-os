@@ -75,7 +75,7 @@ test("fixtures de erro HTTP da Graph API cobrem 131048, 131051, 131026, 470, 131
 });
 
 test("fixtures de webhook de status (sent, delivered, read, failed e erros) passam no parser do webhook", () => {
-  const statusCases: Array<[keyof typeof metaFixtures.webhooks, string, number | null]> = [
+  const statusCases = [
     ["statusSent", "sent", null],
     ["statusDelivered", "delivered", null],
     ["statusRead", "read", null],
@@ -85,7 +85,7 @@ test("fixtures de webhook de status (sent, delivered, read, failed e erros) pass
     ["error131026", "failed", 131026],
     ["error470", "failed", 470],
     ["error131047", "failed", 131047],
-  ];
+  ] as const;
   for (const [name, expectedStatus, expectedErrorCode] of statusCases) {
     const payload = metaFixtures.webhooks[name];
     assert.equal(payload.object, "whatsapp_business_account", name);
