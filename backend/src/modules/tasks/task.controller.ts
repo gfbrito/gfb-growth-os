@@ -1,10 +1,12 @@
+import { orgScope, clientWhere, requireOrganization } from "../../middlewares/orgScope.js";
+import { internalTaskWhere } from "./taskOrg.js";
 import { Request, Response } from "express";
 import { pushApprovalPending, pushTaskAssigned } from "../push/push.events.js";
 import { Prisma } from "@prisma/client";
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson, isoOrNull, toDateOrNull } from "../../services/db.js";
 import { handleTaskCompletionRecurrence, validateCanReopen, lockSeries } from "./recurrence.service.js";
-import { toTask, taskCreateData, historyData, toHistoryEvent, findActiveTask } from "./task.mapper.js";
+import { toTask, taskCreateData, historyData, toHistoryEvent } from "./task.mapper.js";
 import {
   TASK_STATUSES,
   TASK_PRIORITIES,
@@ -86,13 +88,13 @@ function isHiddenFromClient(user: any, task: MockTask): boolean {
   return user?.growthRole === "CLIENT_OWNER" && (task.clientId !== user.clientId || task.visibility !== "CLIENT");
 }
 
-/** Organização das configurações de tarefas: a do usuário ou, na falta, a primeira. */
+/** Organização das configurações; apenas o administrador global pode usar a primeira. */
 async function resolveOrganization(user: any) {
   if (user?.organizationId) {
     const org = await prisma.organization.findUnique({ where: { id: user.organizationId } });
     if (org) return org;
   }
-  return prisma.organization.findFirst({ orderBy: { createdAt: "asc" } });
+  return user?.role === "SUPER_ADMIN" ? prisma.organization.findFirst({ orderBy: { createdAt: "asc" } }) : null;
 }
 
 /**
@@ -100,6 +102,18 @@ async function resolveOrganization(user: any) {
  * Suporta filtros: clientId, status, priority, kind, area, assignedUserId, overdue, q
  * Resposta: { tasks, counts: { open, overdue, awaitingApproval, dueToday } }
  */
+export async function taskOrgWhere(req: Request): Promise<Prisma.TaskWhereInput> {
+  const { organizationId } = orgScope(req);
+  if (!organizationId) return {};
+  const clients = await prisma.client.findMany({ where: clientWhere(req), select: { id: true } });
+  return { OR: [{ clientId: { in: clients.map((c) => c.id) } }, await internalTaskWhere(organizationId)] };
+}
+
+async function findActiveTask(req: Request, id: string): Promise<MockTask | null> {
+  const row = await prisma.task.findFirst({ where: { AND: [{ id, deletedAt: null }, await taskOrgWhere(req)] } });
+  return row ? toTask(row) : null;
+}
+
 export async function listTasks(req: Request, res: Response): Promise<void> {
   const user = req.user as any;
   const today = todayDate();
@@ -116,7 +130,7 @@ export async function listTasks(req: Request, res: Response): Promise<void> {
   const { clientId, status, priority, kind, area, assignedUserId, overdue, q, seriesId, source } = req.query;
 
   // Escopo de acesso conforme papel (sempre só tarefas não excluídas)
-  const scope: Prisma.TaskWhereInput = { deletedAt: null };
+  const scope: Prisma.TaskWhereInput = { deletedAt: null, AND: [await taskOrgWhere(req)] };
 
   if (user?.growthRole === "CLIENT_OWNER") {
     // Cliente só vê tarefas do seu próprio clientId E com visibility = 'CLIENT'
@@ -191,7 +205,7 @@ export async function getTaskById(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const task = await findActiveTask(id);
+  const task = await findActiveTask(req, id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
@@ -251,6 +265,7 @@ function assertApprovalVisibility(task: MockTask): void {
  * Valida campos de 5.1 e grava createdByUserId
  */
 export async function createTask(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const user = req.user as any;
   const today = todayDate();
   const body = req.body ?? {};
@@ -358,7 +373,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const original = await findActiveTask(id);
+  const original = await findActiveTask(req, id);
   if (!original) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
@@ -599,7 +614,7 @@ async function loadForApproval(req: Request, res: Response): Promise<MockTask | 
     res.status(403).json({ error: "Acesso negado" });
     return null;
   }
-  const task = await findActiveTask(String(req.params.id));
+  const task = await findActiveTask(req, String(req.params.id));
   if (!task || isHiddenFromClient(user, task)) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return null;
@@ -743,7 +758,7 @@ export async function toggleChecklistItem(req: Request, res: Response): Promise<
   }
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const task = await findActiveTask(id);
+    const task = await findActiveTask(req, id);
     if (!task || !task.checklists || isHiddenFromClient(user, task)) {
       res.status(404).json({ error: "Tarefa ou checklist não encontrado" });
       return;
@@ -788,7 +803,7 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const scope = { id, deletedAt: null, ...(isScopedUser(user) ? { clientId: user.clientId || "" } : {}) };
+  const scope: Prisma.TaskWhereInput = { id, deletedAt: null, AND: [await taskOrgWhere(req)], ...(isScopedUser(user) ? { clientId: user.clientId || "" } : {}) };
   const task = await prisma.task.findFirst({ where: scope, select: { seriesId: true, seriesEndedAt: true, status: true } });
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
@@ -826,7 +841,7 @@ export async function listTaskComments(req: Request, res: Response): Promise<voi
     return;
   }
 
-  const task = await findActiveTask(id);
+  const task = await findActiveTask(req, id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
@@ -858,7 +873,7 @@ export async function createTaskComment(req: Request, res: Response): Promise<vo
     return;
   }
 
-  const task = await findActiveTask(id);
+  const task = await findActiveTask(req, id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;
@@ -909,7 +924,7 @@ export async function listTaskHistory(req: Request, res: Response): Promise<void
     return;
   }
 
-  const task = await findActiveTask(id);
+  const task = await findActiveTask(req, id);
   if (!task) {
     res.status(404).json({ error: "Tarefa não encontrada" });
     return;

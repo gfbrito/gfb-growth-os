@@ -1,3 +1,4 @@
+import { requireOrganization } from "../middlewares/orgScope.js";
 import { Router, Request, Response, NextFunction } from "express";
 import { isScopedUser } from "../middlewares/access.js";
 import { prisma } from "../services/prisma.js";
@@ -220,6 +221,11 @@ router.get("/api/users", requireGrowthRoles("MASTER_AGENCY", "AGENCY_OPERATOR"),
 });
 
 // Launches (SendFlow style - Partes 6, 7, 8, 9)
+// Webhook público é autenticado pela própria chave; não há usuário de organização.
+router.use("/api/launches", (req, res, next) => {
+  if (req.method === "POST" && req.path === "/participant-webhook") return next();
+  if (requireOrganization(req, res)) next();
+});
 router.get("/api/launches", listLaunches);
 router.post("/api/launches", createLaunch);
 

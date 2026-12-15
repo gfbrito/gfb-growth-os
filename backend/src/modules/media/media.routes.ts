@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization } from "../../middlewares/orgScope.js";
 /**
  * Biblioteca de mídia por cliente (imagem, vídeo, áudio, PDF).
  *
@@ -44,6 +45,7 @@ import {
 import { getTranscribeProvider, transcribeStatus } from "./media.transcribe.js";
 
 const router = wrapAsyncRouter(Router());
+router.use("/api/media", (req, res, next) => { if (requireOrganization(req, res)) next(); });
 
 /** Folga de disco exigida além do tamanho do arquivo. */
 const DISK_MARGIN_BYTES = 1024 * 1024 * 1024;
@@ -60,8 +62,7 @@ function fail(res: Response, status: number, code: string, error: string): void 
 
 /** O cliente existe e é da organização do usuário? */
 async function clientInOrg(req: Request, clientId: string): Promise<boolean> {
-  const orgId = req.user?.organizationId;
-  const n = await prisma.client.count({ where: { id: clientId, ...(orgId ? { organizationId: orgId } : {}) } });
+  const n = await prisma.client.count({ where: { AND: [{ id: clientId }, clientWhere(req)] } });
   return n > 0;
 }
 
@@ -88,6 +89,7 @@ async function loadUpload(req: Request) {
   if (!isSafeId(id)) return null;
   const up = await prisma.mediaUpload.findUnique({ where: { id } });
   if (!up || up.userId !== req.user?.id || !canUseClientMedia(req.user, up.clientId)) return null;
+  if (!(await clientInOrg(req, up.clientId))) return null;
   return up;
 }
 

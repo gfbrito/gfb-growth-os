@@ -1,4 +1,5 @@
 import { clientWhere, requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
+import { internalTaskWhere } from "../tasks/taskOrg.js";
 import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { prisma, isClientActive } from "../../services/db.js";
@@ -40,13 +41,8 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
     prisma.client.findMany({ where: clientWhere(req), orderBy: { name: "asc" } }),
     prisma.whatsAppInstance.findMany({ where: await instanceScope(req), select: { status: true, warmingScore: true, banRiskScore: true } }),
   ]);
-  // Tarefa interna da agência (sem cliente) conta se quem criou ou quem faz é da organização
-  const memberIds = organizationId
-    ? (await prisma.organizationMember.findMany({ where: { organizationId }, select: { userId: true } })).map((m) => m.userId)
-    : null;
-  const internas = memberIds
-    ? { clientId: null, OR: [{ createdByUserId: { in: memberIds } }, { assignedUserId: { in: memberIds } }] }
-    : { clientId: null };
+  // Tarefa interna da agência (sem cliente): mesma regra da tela de tarefas
+  const internas = organizationId ? await internalTaskWhere(organizationId) : { clientId: null };
   const taskGroups = await prisma.task.groupBy({
     by: ["clientId", "status", "priority"],
     where: { deletedAt: null, OR: [{ clientId: { in: dbClients.map((c) => c.id) } }, internas] },

@@ -1,3 +1,5 @@
+import { orgScope, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
+import { internalTaskWhere } from "./taskOrg.js";
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { MockTask, MockTaskRoutine, MockRoutineTemplate, TaskRecurrence } from "../../services/domainTypes.js";
@@ -23,6 +25,7 @@ export const AGENCY_SUBSCRIPTION_KEY = "__agency__";
  * Lista todas as rotinas operacionais
  */
 export async function listTaskRoutines(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const rows = await prisma.taskRoutine.findMany({ orderBy: { createdAt: "asc" } });
   res.json({ routines: rows.map(toRoutine) });
 }
@@ -32,6 +35,7 @@ export async function listTaskRoutines(req: Request, res: Response): Promise<voi
  * Cria uma nova rotina com modelos
  */
 export async function createTaskRoutine(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const { name, description, templates } = req.body ?? {};
 
   if (!name || !String(name).trim() || String(name).trim().length > 140) {
@@ -62,6 +66,7 @@ export async function createTaskRoutine(req: Request, res: Response): Promise<vo
  * mantido → nada. `?dryRun=1` só devolve a prévia (nada é gravado).
  */
 export async function updateTaskRoutine(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const user = req.user as any;
   const dryRun = isDryRun(req);
@@ -149,6 +154,7 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
  * nenhuma tela para desligá-las.
  */
 export async function deleteTaskRoutine(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const user = req.user as any;
 
@@ -178,7 +184,7 @@ export async function deleteTaskRoutine(req: Request, res: Response): Promise<vo
  */
 export async function listClientRoutines(req: Request, res: Response): Promise<void> {
   const rows = await prisma.clientRoutineSubscription.findMany({
-    where: { clientId: { not: AGENCY_SUBSCRIPTION_KEY } },
+    where: { clientId: { in: await scopedClientIds(req) } },
   });
   res.json({ subscriptions: rows.map(toSubscription) });
 }
@@ -189,12 +195,14 @@ export async function listClientRoutines(req: Request, res: Response): Promise<v
  */
 export async function listRoutinesOfClient(req: Request, res: Response): Promise<void> {
   const clientId = String(req.params.clientId);
+  if (!await requireScopedClient(req, res, clientId)) return;
   const rows = await prisma.clientRoutineSubscription.findMany({ where: { clientId } });
   res.json({ subscriptions: rows.map(toSubscription) });
 }
 
 /** GET /api/agency/task-routines — inscrições de rotinas da própria agência. */
 export async function listAgencyRoutines(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   const rows = await prisma.clientRoutineSubscription.findMany({ where: { clientId: AGENCY_SUBSCRIPTION_KEY } });
   res.json({ subscriptions: rows.map(toSubscription) });
 }
@@ -585,6 +593,7 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
     res.status(400).json({ error: "Use /api/agency/task-routines para rotinas da agência" });
     return;
   }
+  if (!await requireScopedClient(req, res, clientId)) return;
   return applyRoutineSubscription(req, res, { clientId });
 }
 
@@ -593,6 +602,7 @@ export async function setClientRoutine(req: Request, res: Response): Promise<voi
  * Ativa ou desativa uma rotina para a própria agência (tarefas internas, sem cliente).
  */
 export async function setAgencyRoutine(req: Request, res: Response): Promise<void> {
+  if (!requireOrganization(req, res)) return;
   return applyRoutineSubscription(req, res, { clientId: null });
 }
 
@@ -603,6 +613,12 @@ export async function setAgencyRoutine(req: Request, res: Response): Promise<voi
 export async function endSeriesController(req: Request, res: Response): Promise<void> {
   const id = String(req.params.id);
   const user = req.user as any;
+  const { organizationId } = orgScope(req);
+  if (organizationId) {
+    const clients = await scopedClientIds(req);
+    const task = await prisma.task.findFirst({ where: { id, deletedAt: null, OR: [{ clientId: { in: clients } }, await internalTaskWhere(organizationId)] } });
+    if (!task) { res.status(404).json({ error: "Tarefa não encontrada" }); return; }
+  }
   const result = await prisma.$transaction((tx) => endTaskSeries(id, user?.name || "Usuário", tx));
 
   if (!result.success) {

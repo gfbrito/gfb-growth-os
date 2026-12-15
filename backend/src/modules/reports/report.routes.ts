@@ -1,3 +1,4 @@
+import { clientWhere, requireOrganization } from "../../middlewares/orgScope.js";
 /**
  * Rotas internas do relatório v2 (aba Relatórios). Montadas em api.routes.ts, atrás do login.
  *
@@ -53,11 +54,11 @@ function requireWriter(req: Request, res: Response): boolean {
 async function clientOf(req: Request, res: Response): Promise<{ id: string; organizationId: string } | null> {
   const clientId = String(req.params.clientId || "");
   const user = req.user;
-  const client = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { id: true, organizationId: true } }) : null;
+  if (!requireOrganization(req, res)) return null;
+  const client = clientId ? await prisma.client.findFirst({ where: { AND: [{ id: clientId }, clientWhere(req)] }, select: { id: true, organizationId: true } }) : null;
   const ok =
     !!client &&
     !!user &&
-    (!user.organizationId || user.organizationId === client.organizationId) &&
     (!isScopedUser(user) || (canAccessClient(user, client.id) && hasModule(user, client.id, ["reports"])));
   if (!ok) {
     fail(res, 404, "NOT_FOUND", "Cliente não encontrado.");
