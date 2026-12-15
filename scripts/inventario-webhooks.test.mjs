@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./inventario-webhooks.mjs", import.meta.url));
-const CHAVE = "chave-secreta-xyz";
+const CHAVE = "fake-key-inventario-0000000000";
 const TOKEN_CHIP = "tok-chip-9f8e7d";
 const NUM_CHEIO = "5511987653763";
 const pedidos = [];
