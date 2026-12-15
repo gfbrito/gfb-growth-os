@@ -129,7 +129,11 @@ async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus
 /** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
 async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null, providerMessageId?: string | null) {
   if (row.sourceType === "CHAT") {
-    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" && chatIdentityEnabled() ? { providerMessageId: providerMessageId ?? null } : {}) } });
+    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
+    // 1.8a: só copia id que veio e só onde ainda não há id (o eco/Receipt da 1.9 também grava)
+    if (status === "SENT" && providerMessageId && chatIdentityEnabled()) {
+      await db.chatMessage.updateMany({ where: { outboxId: row.id, providerMessageId: null }, data: { providerMessageId } });
+    }
   } else if (row.sourceType === "LAUNCH_INBOX") {
     const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
     await db.launchInboxMessage.updateMany({

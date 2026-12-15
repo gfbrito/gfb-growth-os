@@ -30,7 +30,7 @@ function matches(row: Row, where: Row): boolean {
     const v = row[k];
     if (cond instanceof Date) {
       if (!(v instanceof Date) || v.getTime() !== cond.getTime()) return false;
-    } else if (v !== cond) return false;
+    } else if (cond === null ? v != null : v !== cond) return false;
   }
   return true;
 }
@@ -845,5 +845,9 @@ test("1.8a copia o id ao chat somente com a chave ligada e envio aceito", async 
     const w = world(); const s = setup(w, { gateway: "none" });
     assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
     assert.equal(w.chats[0].providerMessageId, undefined);
+    // id já gravado (eco/Receipt) não é sobrescrito
+    const w2 = world(); w2.chats[0].providerMessageId = "wamid-eco"; const s2 = setup(w2);
+    assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "SENT");
+    assert.equal(w2.chats[0].providerMessageId, "wamid-eco");
   } finally { if (previous === undefined) delete process.env.WHATSAPP_CHAT_IDENTITY_ENABLED; else process.env.WHATSAPP_CHAT_IDENTITY_ENABLED = previous; }
 });
