@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
-import { createEvogoRouter } from "./evogo.webhook.js";
+process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
+process.env.JWT_ACCESS_SECRET ||= "x".repeat(40);
+process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
+process.env.COOKIE_SECRET ||= "z".repeat(20);
+const { createEvogoRouter } = await import("./evogo.webhook.js");
 import { assinarCaminho } from "../webhooks/pathSignature.js";
 
 test("porta EvoGo autentica antes de consultar e remove segredos antes de gravar", async () => {
