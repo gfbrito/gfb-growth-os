@@ -1,0 +1,55 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { Router, type Request } from "express";
+import { prisma } from "../../services/db.js";
+import { fixedWindowCounter } from "../../middlewares/rateLimit.js";
+import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
+import { cleanForPg } from "../instagram/instagram.webhook.js";
+import { chavesDoAmbiente, confereAssinatura } from "../webhooks/pathSignature.js";
+import { chipTokenKey } from "../whatsapp/chipToken.js";
+import { eventoDoChip, itensDoEvento, limparSegredos, tokenDoCorpo, type ContaDoChip } from "./evogoInbound.js";
+
+export const EVOGO_PATH = "/api/webhooks/whatsapp/evogo/:numberId/:sig";
+type Chip = { instanceKey: string; providerInstanceId: string | null; conta: ContaDoChip; token: string };
+export interface EvogoDeps {
+  enabled: () => boolean;
+  lookup: (id: string) => Promise<Chip | null>;
+  save: (body: unknown, bytes: number, chip: Chip) => Promise<void>;
+}
+const hash = (s: string) => createHash("sha256").update(s).digest();
+export function createEvogoRouter(deps: EvogoDeps): Router {
+  const router = wrapAsyncRouter(Router());
+  const limiter = fixedWindowCounter({ windowMs: 60_000, max: 60 });
+  router.post(EVOGO_PATH, async (req, res) => {
+    if (!deps.enabled()) return void res.sendStatus(404);
+    const hit = limiter.hit(req.ip ?? "unknown");
+    if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); return void res.sendStatus(429); }
+    if (!confereAssinatura(req.params.numberId, req.params.sig, chavesDoAmbiente())) return void res.sendStatus(401);
+    try {
+      const chip = await deps.lookup(req.params.numberId);
+      const token = tokenDoCorpo(req.body);
+      if (!chip || !token || !timingSafeEqual(hash(chip.token), hash(token)) || !eventoDoChip(req.body, chip)) return void res.sendStatus(401);
+      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, chip);
+      res.sendStatus(200);
+    } catch { res.sendStatus(500); }
+  });
+  return router;
+}
+async function lookup(id: string): Promise<Chip | null> {
+  const rows = await prisma.$queryRaw<Array<ContaDoChip & { instance_key: string }>>`SELECT c.id, c.external_id, c.client_id, c.organization_id, c.scope, c.active_since, i.instance_key FROM channel_accounts c JOIN whatsapp_instances i ON i.channel_account_id = c.id WHERE c.id = ${id} AND c.channel = 'whatsapp' AND c.status = 'active' AND i.provider = 'evogo' AND i.organization_id = c.organization_id AND i.client_id IS NOT DISTINCT FROM c.client_id AND i.scope = c.scope`;
+  const c = rows[0];
+  if (!c) return null;
+  const setting = await prisma.appSetting.findFirst({ where: { organizationId: c.organization_id, key: chipTokenKey(c.instance_key) }, select: { value: true } });
+  const value = setting?.value as { token?: unknown } | undefined;
+  if (typeof value?.token !== "string" || !value.token) return null;
+  return { instanceKey: c.instance_key, providerInstanceId: c.external_id, conta: c, token: value.token };
+}
+async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
+  const { items } = itensDoEvento(body, chip.conta);
+  await prisma.$transaction(async tx => {
+    const [event] = await tx.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes) VALUES ('whatsapp', ${JSON.stringify(cleanForPg(body))}::jsonb, ${bytes}) RETURNING id`;
+    let count = 0;
+    for (const i of items) count += await tx.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, provider_at) VALUES (${event.id}, 'whatsapp', ${i.channelAccountId}, ${i.externalAccountId}, ${i.senderExternalId}, ${i.clientId}, ${i.organizationId}, ${i.scope}, ${i.kind}, ${i.dedupeKey}, ${i.state}, ${i.optoutCandidate}, ${i.providerAt}) ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
+    if (!count && items.length) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
+  });
+}
+export function evogoDeps(): EvogoDeps { return { enabled: () => process.env.WHATSAPP_EVOGO_WEBHOOK_ENABLED === "1", lookup, save }; }

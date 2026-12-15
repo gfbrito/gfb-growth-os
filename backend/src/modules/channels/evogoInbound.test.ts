@@ -219,3 +219,9 @@ test("evogoInbound.ts não importa banco nem log", () => {
   const src = readFileSync(new URL("./evogoInbound.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /services\/db|prisma|logger|console\./i);
 });
+
+test("evento anterior ao início da conta ativa é ignorado", () => {
+  const body = mensagem({ Timestamp: "2025-01-01T00:00:00Z" });
+  assert.equal(itensDoEvento(body, { ...CONTA_CLIENTE, active_since: new Date("2025-01-02T00:00:00Z") }).items[0]!.state, "ignorado");
+  assert.equal(itensDoEvento(body, { ...CONTA_CLIENTE, active_since: new Date("2024-12-31T00:00:00Z") }).items[0]!.state, "recebido");
+});

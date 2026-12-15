@@ -17,6 +17,7 @@ export interface ContaDoChip {
   client_id: string | null;
   organization_id: string;
   scope: string;
+  active_since?: Date;
 }
 
 export interface EvogoItem {
@@ -175,7 +176,7 @@ function comDono(it: Parsed, account: string, conta: ContaDoChip | null | undefi
   if (conta.scope !== "CLIENT" || !conta.client_id) {
     return { ...base, channelAccountId: conta.id, clientId: null, organizationId: conta.organization_id, scope: "UNKNOWN", state: "ignorado" };
   }
-  return { ...base, channelAccountId: conta.id, clientId: conta.client_id, organizationId: conta.organization_id, scope: "CLIENT", state: "recebido" };
+  return { ...base, channelAccountId: conta.id, clientId: conta.client_id, organizationId: conta.organization_id, scope: "CLIENT", state: it.providerAt && conta.active_since && it.providerAt < conta.active_since ? "ignorado" : "recebido" };
 }
 
 /**

@@ -62,6 +62,7 @@ const PUSH_RULE = "findRule busca por organizationId e confere o cliente do auto
 
 const EXCEPTIONS: Record<string, Exception> = {
   "GET /s/:pixel_key.js": PUB("script de rastreio do site do cliente, sem login"),
+  "POST /api/webhooks/whatsapp/evogo/:numberId/:sig": PUB("webhook com assinatura do caminho e token do chip"),
   "POST /api/webhook/kiwify/:pixel_key": PUB("webhook da Kiwify, identificado pela chave do pixel"),
   "GET /l/:slug": PUB("redirecionamento do link do lançamento, sem login"),
   "GET /api/public/reports/:token": PUB("relatório público por token revogável"),

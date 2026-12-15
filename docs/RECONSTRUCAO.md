@@ -240,3 +240,11 @@ Para o ensaio da 0.39-b. Preencher na hora; hoje está vazio.
 
 - Grupos, Mautic e os outros sistemas da mesma VPS.
 - Os chips do WhatsApp: reconectar é ação do dono.
+
+A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, junto ao grupo `meta_webhooks` de `PUBLIC_INGEST_ENABLED`. Configure `WEBHOOK_PATH_KEY` com pelo menos 32 caracteres; `WEBHOOK_PATH_KEY_PREV` aceita a chave anterior durante a rotação. A URL usa o id da conta e HMAC-SHA256 em base64url. O token próprio do chip precisa estar cadastrado. Não altere webhooks dos provedores antes das decisões D26 e D58.
+
+| Variável | Obrigatória | Uso |
+|---|---|---|
+| `WEBHOOK_PATH_KEY` | não | Chave HMAC do caminho EvoGo. |
+| `WEBHOOK_PATH_KEY_PREV` | não | Chave anterior durante a rotação. |
+| `WHATSAPP_EVOGO_WEBHOOK_ENABLED` | não | Liga a porta EvoGo quando vale 1. |
