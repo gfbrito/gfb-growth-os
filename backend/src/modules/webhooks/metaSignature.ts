@@ -39,7 +39,8 @@ export type MetaSignatureGuardOptions = GuardLimits &
 
 function secretsOf(opts: MetaSignatureGuardOptions): string[] {
   const list = opts.getSecrets ? opts.getSecrets() : [opts.getSecret()];
-  return list.filter((s): s is string => typeof s === "string" && s.length > 0);
+  if (typeof list[0] !== "string" || !list[0].trim()) return [];
+  return list.filter((s): s is string => typeof s === "string" && s.trim().length > 0);
 }
 
 function rawBodyOf(req: Request): Buffer | undefined {

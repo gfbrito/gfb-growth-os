@@ -253,3 +253,17 @@ test("corrida: valor mudado entre a leitura e o UPDATE não é sobrescrito e con
   assert.ok(r.colunas["client_pixels.capi_token"].corrida >= 1);
   assert.equal((await valores()).capi, novo);
 });
+
+test("inventário inclui conta oficial e amostras de cada kid", { skip }, async () => {
+  const { secretsInventory } = await import("../modules/ops/secrets.boot.js");
+  await db.$executeRawUnsafe(`UPDATE whatsapp_cloud_accounts SET access_token = $1 WHERE id = $2`, encryptSecret(OFICIAL, ringA, rotuloConta(ids.wa1)), ids.wa1);
+  const novo = encryptSecret("novo", ringTroca(), "Client.metaToken");
+  await db.$executeRawUnsafe(`UPDATE clients SET meta_token = $1 WHERE id = $2`, novo, ids.cli2);
+  try {
+    const inv = await secretsInventory();
+    assert.ok(inv.samples.some(s => s.label === rotuloConta(ids.wa1) && secretHeader(s.value)?.kid === KID_A));
+    assert.ok(inv.samples.some(s => secretHeader(s.value)?.kid === KID_B));
+  } finally {
+    await db.$executeRawUnsafe(`UPDATE clients SET meta_token = NULL WHERE id = $1`, ids.cli2);
+  }
+});

@@ -17,8 +17,8 @@ import { logger } from "../../utils/logger.js";
 export interface SecretsInventory {
   encrypted: number;
   plaintext: number;
-  /** Um valor cifrado qualquer, para provar que a chave decifra. */
-  sample: string | null;
+  /** Uma amostra por versão e kid, inclusive colunas presas à linha. */
+  samples: Array<{ value: string; label: string | null }>;
 }
 
 export type BootDecision = { level: "ok" | "warn" | "fatal"; message: string };
@@ -66,25 +66,42 @@ export function keyRingBootError(e: KeyRingEnv): string | null {
 /** Conta valores cifrados e em texto puro nas colunas de segredo (SQL cru: lê o que está gravado). */
 export async function secretsInventory(): Promise<SecretsInventory> {
   const like = `${ENC_ANY_PREFIX}%`;
-  const rows = await prismaBase.$queryRaw<Array<{ enc: bigint; plain: bigint; sample: string | null }>>`
+  const rows = await prismaBase.$queryRaw<Array<{ enc: bigint; plain: bigint; samples: Array<{ value: string; label: string | null }> }>>`
     WITH v AS (
-      SELECT meta_token AS s FROM clients WHERE meta_token IS NOT NULL AND meta_token <> ''
-      UNION ALL SELECT sales_webhook_secret FROM clients WHERE coalesce(sales_webhook_secret, '') <> ''
-      UNION ALL SELECT kiwify_webhook_token FROM clients WHERE coalesce(kiwify_webhook_token, '') <> ''
-      UNION ALL SELECT hotmart_hottok FROM clients WHERE coalesce(hotmart_hottok, '') <> ''
-      UNION ALL SELECT eduzz_webhook_key FROM clients WHERE coalesce(eduzz_webhook_key, '') <> ''
-      UNION ALL SELECT capi_token FROM client_pixels WHERE capi_token <> ''
-      UNION ALL SELECT secret FROM launch_webhooks WHERE secret <> ''
-      UNION ALL SELECT value->>'token' FROM app_settings WHERE coalesce(value->>'token', '') <> ''
-      UNION ALL SELECT value->>'pass' FROM app_settings WHERE coalesce(value->>'pass', '') <> ''
-      UNION ALL SELECT value->>'privateKey' FROM app_settings WHERE coalesce(value->>'privateKey', '') <> ''
+      SELECT meta_token AS s, NULL::text AS label FROM clients WHERE meta_token IS NOT NULL AND meta_token <> ''
+      UNION ALL SELECT sales_webhook_secret, NULL::text FROM clients WHERE coalesce(sales_webhook_secret, '') <> ''
+      UNION ALL SELECT kiwify_webhook_token, NULL::text FROM clients WHERE coalesce(kiwify_webhook_token, '') <> ''
+      UNION ALL SELECT hotmart_hottok, NULL::text FROM clients WHERE coalesce(hotmart_hottok, '') <> ''
+      UNION ALL SELECT eduzz_webhook_key, NULL::text FROM clients WHERE coalesce(eduzz_webhook_key, '') <> ''
+      UNION ALL SELECT capi_token, NULL::text FROM client_pixels WHERE capi_token <> ''
+      UNION ALL SELECT secret, NULL::text FROM launch_webhooks WHERE secret <> ''
+      UNION ALL SELECT value->>'token', NULL::text FROM app_settings WHERE coalesce(value->>'token', '') <> ''
+      UNION ALL SELECT value->>'pass', NULL::text FROM app_settings WHERE coalesce(value->>'pass', '') <> ''
+      UNION ALL SELECT value->>'privateKey', NULL::text FROM app_settings WHERE coalesce(value->>'privateKey', '') <> ''
+      UNION ALL SELECT access_token, 'WhatsAppCloudAccount.accessToken#' || id FROM whatsapp_cloud_accounts WHERE coalesce(access_token, '') <> ''
+    ), samples AS (
+      SELECT DISTINCT ON (split_part(s, ':', 2), CASE WHEN s LIKE 'enc:v3:%' THEN split_part(s, ':', 3) ELSE '' END, label IS NOT NULL) s, label
+      FROM v WHERE s LIKE ${like}
+      ORDER BY split_part(s, ':', 2), CASE WHEN s LIKE 'enc:v3:%' THEN split_part(s, ':', 3) ELSE '' END, label IS NOT NULL
     )
     SELECT count(*) FILTER (WHERE s LIKE ${like}) AS enc,
            count(*) FILTER (WHERE s NOT LIKE ${like}) AS plain,
-           (SELECT s FROM v WHERE s LIKE ${like} LIMIT 1) AS sample
+           (SELECT coalesce(json_agg(json_build_object('value', s, 'label', label)), '[]'::json) FROM samples) AS samples
     FROM v`;
   const r = rows[0];
-  return { encrypted: Number(r?.enc ?? 0), plaintext: Number(r?.plain ?? 0), sample: r?.sample ?? null };
+  return { encrypted: Number(r?.enc ?? 0), plaintext: Number(r?.plain ?? 0), samples: r?.samples ?? [] };
+}
+
+/** Confere todas as amostras sem expor seus valores. */
+export function samplesDecrypt(samples: SecretsInventory["samples"], ring: KeyRing): boolean | null {
+  if (!samples.length) return null;
+  try {
+    for (const sample of samples) decryptSecret(sample.value, ring, sample.label ?? undefined);
+    return true;
+  } catch (err) {
+    if (!(err instanceof SecretKeyError)) throw err;
+    return false;
+  }
 }
 
 /** Roda no boot (server.ts). Devolve false se o processo NÃO deve subir. */
@@ -105,16 +122,7 @@ export async function checkSecretsAtBoot(): Promise<boolean> {
       logger.warn({ err: (err as Error)?.message }, "Segredos: falha ao inventariar no boot");
     }
   }
-  let sampleOk: boolean | null = null;
-  if (key && inv?.sample) {
-    try {
-      decryptSecret(inv.sample, ring!);
-      sampleOk = true;
-    } catch (err) {
-      if (!(err instanceof SecretKeyError)) throw err;
-      sampleOk = false;
-    }
-  }
+  const sampleOk = key && inv ? samplesDecrypt(inv.samples, ring!) : null;
   const d = secretsBootDecision({ production: process.env.NODE_ENV === "production", keyError, hasKey: !!key, inv, sampleOk });
   const info = { encrypted: inv?.encrypted, plaintext: inv?.plaintext };
   if (d.level === "fatal") logger.fatal(info, `Segredos: ${d.message}. Encerrando.`);

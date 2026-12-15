@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { logger } from "../../utils/logger.js";
+import { fixedWindowCounter } from "../../middlewares/rateLimit.js";
 import { metaSignatureGuard } from "../webhooks/metaSignature.js";
 import { cleanForPg, type ChannelAccountRow } from "../instagram/instagram.webhook.js";
 import { dedupeKey } from "./dedupeKey.js";
@@ -56,10 +57,17 @@ const digest = (s: string) => createHash("sha256").update(s).digest();
 export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
   const router = wrapAsyncRouter(Router());
   router.use(WHATSAPP_CLOUD_PATH, (_req, res, next) => deps.enabled() ? next() : res.sendStatus(404));
+  const abuse = fixedWindowCounter({ windowMs: 60_000, max: 60 });
   router.get(WHATSAPP_CLOUD_PATH, (req, res) => {
     const token = deps.token(), supplied = req.query["hub.verify_token"], challenge = req.query["hub.challenge"];
-    if (!token || req.query["hub.mode"] !== "subscribe" || typeof supplied !== "string" || !timingSafeEqual(digest(token), digest(supplied))) return void res.sendStatus(403);
-    if (typeof challenge !== "string" || !/^[\w.-]{1,256}$/.test(challenge)) return void res.sendStatus(400);
+    const authorized = !!token && req.query["hub.mode"] === "subscribe" && typeof supplied === "string" && timingSafeEqual(digest(token), digest(supplied));
+    const validChallenge = typeof challenge === "string" && /^[\w.-]{1,256}$/.test(challenge);
+    if (!authorized || !validChallenge) {
+      const { limited, retryAfterS } = abuse.hit(`ip:${req.ip ?? "unknown"}`);
+      logger.warn({ tipo: "whatsapp_cloud_verificacao_recusada" }, "Verificação do webhook WhatsApp recusada");
+      if (limited) { res.setHeader("Retry-After", String(retryAfterS)); return void res.sendStatus(429); }
+      return void res.sendStatus(authorized ? 400 : 403);
+    }
     res.type("text/plain").send(challenge);
   });
   router.post(WHATSAPP_CLOUD_PATH, metaSignatureGuard({ getSecrets: deps.secrets }), async (req, res) => {
@@ -102,5 +110,5 @@ async function save(body: unknown, bytes: number, items: Item[], invalidos: numb
   });
 }
 export function whatsappCloudDeps(): WhatsAppCloudDeps {
-  return { enabled: () => process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED === "1", secrets: () => [process.env.META_APP_SECRET_WHATSAPP, process.env.META_APP_SECRET_WHATSAPP_PREV], token: () => process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP, save };
+  return { enabled: () => process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED === "1", secrets: () => process.env.META_APP_SECRET_WHATSAPP?.trim() ? [process.env.META_APP_SECRET_WHATSAPP, process.env.META_APP_SECRET_WHATSAPP_PREV] : [], token: () => process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP, save };
 }

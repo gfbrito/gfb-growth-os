@@ -200,8 +200,8 @@ test("getSecrets: vale o atual ou o anterior; nenhum preenchido dá 401 sem_segr
     assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY) })).status, 200);
     assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY, PREV) })).status, 200);
     assert.equal((await post(dois.base, BODY, { "x-hub-signature-256": sign(BODY, "outro") })).status, 401);
-    // vazio na lista é pulado, não vira segredo ""
-    assert.equal((await post(soAnterior.base, BODY, { "x-hub-signature-256": sign(BODY, PREV) })).status, 200);
+    // Sem segredo atual, o anterior não é aceito.
+    assert.equal((await post(soAnterior.base, BODY, { "x-hub-signature-256": sign(BODY, PREV) })).status, 401);
     assert.equal((await post(soAnterior.base, BODY, { "x-hub-signature-256": sign(BODY, "") })).status, 401);
     calls.length = 0;
     assert.equal((await post(nenhum.base, BODY, { "x-hub-signature-256": sign(BODY, "") })).status, 401);

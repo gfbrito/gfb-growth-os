@@ -4,8 +4,7 @@
  * O resto do código continua lendo e gravando texto puro:
  * - escrita (create, update, upsert, createMany, updateMany e variantes *AndReturn): as colunas abaixo
  *   são cifradas antes de ir ao banco (utils/crypto.ts, "enc:v2:..." ou "enc:v3:...");
- * - leitura (qualquer operação de modelo): todo texto "enc:v..." no resultado é decifrado,
- *   inclusive em relações aninhadas (include/select de outro modelo) e dentro de colunas Json.
+ * - leitura: apenas segredos declarados são decifrados, inclusive em relações aninhadas.
  *
  * Campos cifrados:
  *   Client.metaToken · Client.salesWebhookSecret · Client.kiwifyWebhookToken · Client.hotmartHottok ·
@@ -166,52 +165,31 @@ function decryptField(o: Record<string, unknown>, k: string, v: string, model: s
     if (h.label !== rowLabel(model, k, o.id)) throw new SecretKeyError(`${model}.${k}: valor de outra linha ou coluna`);
     return decryptSecret(v, undefined, h.label);
   }
-  if (!isEncrypted(v)) return v;
-  const h = secretHeader(v);
-  const hash = h?.label?.lastIndexOf("#") ?? -1;
-  if (hash >= 0) {
-    // Valor preso à linha fora do lugar conhecido: só abre com o mesmo campo e o id da própria linha
-    const base = h!.label!.slice(0, hash);
-    const id = h!.label!.slice(hash + 1);
-    // Com modelo conhecido, coluna por linha já foi tratada acima: aqui é lugar errado
-    const sameField = !model && base.endsWith(`.${k}`);
-    if (!sameField || typeof o.id !== "string" || o.id !== id) throw new SecretKeyError(`Segredo preso a outra linha ou coluna lido em ${k}`);
-    return decryptSecret(v, undefined, h!.label!);
-  }
-  return decryptSecret(v, undefined, k); // v2/v3: confere que é desta coluna
+  return isEncrypted(v) ? decryptSecret(v, undefined, `${model}.${k}`) : v;
 }
 
-/**
- * Decifra no lugar todo texto cifrado do resultado (objetos simples e arrays; Date, Decimal e
- * Buffer ficam como estão). O resultado é um objeto novo do Prisma, então mudar no lugar é seguro.
- * `model` (o da operação) liga as regras das colunas por linha, seguindo as relações pelo DMMF.
- */
+/** Decifra somente campos declarados e percorre relações reais do DMMF. */
 export function decryptDeep<T>(value: T, model?: string): T {
-  if (typeof value === "string") return (isEncrypted(value) ? decryptLoose(value) : value) as T;
+  if (!model) return value;
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const v = value[i];
-      if (typeof v === "string") {
-        if (isEncrypted(v)) value[i] = decryptLoose(v);
-      } else if (v !== null && typeof v === "object") decryptDeep(v, model);
-    }
-    return value;
-  }
-  if (isPlainObject(value)) {
-    const o: Record<string, unknown> = value;
-    for (const k of Object.keys(o)) {
-      const v = o[k];
-      if (typeof v === "string") o[k] = decryptField(o, k, v, model);
-      else if (v !== null && typeof v === "object") decryptDeep(v, relationTarget(model, k));
+    for (const item of value) decryptDeep(item, model);
+  } else if (isPlainObject(value)) {
+    const row: Record<string, unknown> = value;
+    for (const [k, v] of Object.entries(row)) {
+      if (typeof v === "string" && (SECRET_COLUMNS[model]?.includes(k) || ROW_BOUND_COLUMNS[model]?.includes(k))) {
+        row[k] = decryptField(row, k, v, model);
+      } else if (isPlainObject(v) && SECRET_JSON_PROPS[model]?.[k]) {
+        for (const prop of SECRET_JSON_PROPS[model][k]) {
+          const secret = v[prop];
+          if (typeof secret === "string" && isEncrypted(secret)) v[prop] = decryptSecret(secret, undefined, `${model}.${k}.${prop}`);
+        }
+      } else {
+        const target = relationTarget(model, k);
+        if (target) decryptDeep(v, target);
+      }
     }
   }
   return value;
-}
-
-/** Valor solto (sem objeto em volta): valor preso à linha não abre. */
-function decryptLoose(v: string): string {
-  if (secretHeader(v)?.label?.includes("#")) throw new SecretKeyError("Segredo preso à linha lido sem a linha");
-  return decryptSecret(v);
 }
 
 /** O gancho de $allOperations, exportado para teste com um `query` falso. */

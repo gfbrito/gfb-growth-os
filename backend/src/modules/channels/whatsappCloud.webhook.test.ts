@@ -43,3 +43,31 @@ test("flag, HMAC, verificação e gravação antes da resposta", async () => {
     assert.equal((await response).status, 200);
   } finally { release(); await new Promise<void>(r => server.close(() => r())); }
 });
+
+test("segredo anterior exige atual; recusas de verificação têm limite por IP", async () => {
+  let current: string | undefined;
+  const { logger } = await import("../../utils/logger.js");
+  const originalWarn = logger.warn;
+  const warnings: unknown[][] = [];
+  logger.warn = ((...args: unknown[]) => { warnings.push(args); }) as typeof logger.warn;
+  const app = express();
+  app.use(WHATSAPP_CLOUD_PATH, express.json({ verify: keepRawBodyForWebhooks }));
+  app.use(createWhatsAppCloudRouter({ enabled: () => true, secrets: () => [current, "fake-secret"], token: () => "fake-token", save: async () => 0 }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(r => server.once("listening", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${WHATSAPP_CLOUD_PATH}`;
+  const post = () => fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": signature }, body });
+  try {
+    assert.equal((await post()).status, 401);
+    current = "novo";
+    assert.equal((await post()).status, 200);
+    assert.equal((await fetch(url + "?hub.mode=subscribe&hub.verify_token=fake-token&hub.challenge=%20")).status, 400);
+    for (let i = 0; i < 59; i++) assert.equal((await fetch(url + "?hub.verify_token=incorreto")).status, 403);
+    const limited = await fetch(url + "?hub.verify_token=incorreto");
+    assert.equal(limited.status, 429);
+    assert.ok(limited.headers.get("retry-after"));
+    assert.ok(warnings.some(w => JSON.stringify(w).includes("whatsapp_cloud_verificacao_recusada")));
+    assert.ok(!JSON.stringify(warnings).includes("incorreto"));
+    assert.equal((await fetch(url + "?hub.mode=subscribe&hub.verify_token=fake-token&hub.challenge=ok")).status, 200);
+  } finally { logger.warn = originalWarn; await new Promise<void>(r => server.close(() => r())); }
+});

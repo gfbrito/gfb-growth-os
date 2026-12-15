@@ -68,20 +68,16 @@ test("campos e modelos fora da lista, vazio e null não mudam", () => {
   assert.equal((encryptWriteArgs("Client", "findMany", { where: { metaToken: "x" } }) as any).where.metaToken, "x");
 });
 
-test("leitura: decifra em relações aninhadas, arrays e Json; texto puro legado passa igual; Date fica Date", async () => {
+test("leitura: relações reais, arrays e Json declarado; Date fica Date", async () => {
   const when = new Date();
-  const row = {
-    id: "s1",
-    at: when,
-    client: { metaToken: encryptSecret("tok-aninhado", undefined, "Client.metaToken") },
-    pixels: [{ capiToken: encryptSecret("capi-1", undefined, "ClientPixel.capiToken") }, { capiToken: "legado" }],
-    value: { token: encryptSecret("evo"), url: "http://x" },
-  };
-  const out = (await secretsQueryHook({ model: "OrganicStore", operation: "findMany", args: {}, query: async () => [row] })) as any[];
-  assert.equal(out[0].client.metaToken, "tok-aninhado");
+  const row = { at: when, metaToken: encryptSecret("tok-aninhado", undefined, "Client.metaToken"),
+    pixels: [{ capiToken: encryptSecret("capi-1", undefined, "ClientPixel.capiToken") }, { capiToken: "legado" }] };
+  const out = (await secretsQueryHook({ model: "Client", operation: "findMany", args: {}, query: async () => [row] })) as any[];
+  assert.equal(out[0].metaToken, "tok-aninhado");
   assert.deepEqual(out[0].pixels.map((p: any) => p.capiToken), ["capi-1", "legado"]);
-  assert.equal(out[0].value.token, "evo");
   assert.equal(out[0].at, when);
+  const setting = decryptDeep({ value: { token: encryptSecret("evo", undefined, "AppSetting.value.token"), url: "http://x" } }, "AppSetting");
+  assert.equal(setting.value.token, "evo");
 });
 
 test("sem chave: grava texto puro (produção ainda não migrada)", () => {
@@ -104,8 +100,8 @@ test("v2: gravação leva AAD <Model>.<campo>; valor copiado de outra coluna nã
   assert.equal(decryptSecret(j.data.value.token, undefined, "AppSetting.value.token"), "evo");
   const w = encryptWriteArgs("LaunchWebhook", "create", { data: { secret: "whsec" } }) as any;
   // Segredo do webhook colado no metaToken de um cliente: leitura recusa
-  assert.throws(() => decryptDeep({ metaToken: w.data.secret }));
-  assert.equal(decryptDeep({ secret: w.data.secret }).secret, "whsec");
+  assert.throws(() => decryptDeep({ metaToken: w.data.secret }, "Client"));
+  assert.equal(decryptDeep({ secret: w.data.secret }, "LaunchWebhook").secret, "whsec");
 });
 
 test("segredos de webhook de venda (Client) vão cifrados e voltam em texto puro para o safeEqual", async () => {
@@ -165,10 +161,10 @@ test("por linha: valor da linha 1 colado na linha 2 é recusado; sem id no objet
     await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "findFirst", args: {}, query: async () => ({ id: "l2", token: c.data.token }) }));
     await assert.rejects(secretsQueryHook({ model: "ContaTeste", operation: "findFirst", args: {}, query: async () => ({ token: c.data.token }) }));
     // Colado em outra coluna ou em modelo sem registro: também recusa
-    assert.throws(() => decryptDeep({ id: "l1", outro: c.data.token }, "ContaTeste"));
+    assert.equal(decryptDeep({ id: "l1", outro: c.data.token }, "ContaTeste").outro, c.data.token);
     assert.throws(() => decryptDeep({ id: "l1", metaToken: c.data.token }, "Client"));
-    assert.throws(() => decryptDeep({ id: "l1", token: c.data.token }, "OutroModelo"));
-    assert.throws(() => decryptDeep(c.data.token));
+    assert.equal(decryptDeep({ id: "l1", token: c.data.token }, "OutroModelo").token, c.data.token);
+    assert.equal(decryptDeep(c.data.token), c.data.token);
   } finally {
     S.setRowBoundColumnsForTests(REGISTRO);
   }
@@ -238,7 +234,7 @@ test("colunas de hoje continuam com rótulo de coluna (v3 com kid, v2 sem)", asy
     assert.ok(a.data.metaToken.startsWith("enc:v3:k1:"));
     assert.equal(Buffer.from(a.data.metaToken.split(":")[3], "base64url").toString(), "Client.metaToken");
     assert.equal(decryptDeep({ metaToken: a.data.metaToken }, "Client").metaToken, "tok");
-    assert.equal(decryptDeep({ metaToken: a.data.metaToken }).metaToken, "tok");
+    assert.equal(decryptDeep({ metaToken: a.data.metaToken }).metaToken, a.data.metaToken);
     assert.throws(() => decryptDeep({ secret: a.data.metaToken }, "LaunchWebhook"));
   } finally {
     S.setRowBoundColumnsForTests(REGISTRO);
@@ -261,4 +257,16 @@ test("WhatsAppCloudAccount.accessToken: update grava v3 com rótulo da linha; cr
   assert.throws(() => encryptWriteArgs("WhatsAppCloudAccount", "create", { data: { channelAccountId: "ca1", accessToken: tok } }), semToken);
   setEncryptionKeyForTests(randomBytes(32).toString("base64"));
   assert.throws(() => encryptWriteArgs("WhatsAppCloudAccount", "update", { where: { id: "c1" }, data: { accessToken: tok } }), semToken);
+});
+
+test("JSON comum e resultados sem modelo preservam textos cifrados", () => {
+  const key = randomBytes(32);
+  setEncryptionKeyForTests(key.toString("base64"), { kid: "k1" });
+  const row = (encryptWriteArgs("WhatsAppCloudAccount", "create", { data: { id: "c1", accessToken: "token" } }) as any).data.accessToken;
+  const v3 = encryptSecret("segredo", undefined, "Client.metaToken");
+  const v2 = encryptSecret("outro", key, "Client.metaToken");
+  const services = [{ id: "c1", accessToken: row }, [v2, v3]];
+  const result = decryptDeep({ services: structuredClone(services) }, "Client");
+  assert.deepEqual(result.services, services);
+  assert.equal(decryptDeep({ metaToken: v2 }).metaToken, v2);
 });
