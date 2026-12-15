@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { chatIdentityEnabled } from "./chatIdentity.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
@@ -121,14 +122,14 @@ export const defaultOutboxDeps = (): OutboxDeps => ({
 /** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
 async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null; attempts?: number }, where: Record<string, unknown> = {}) {
   const r = await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...where }, data });
-  if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(db, row, data.status, data.statusReason);
+  if (r.count && TERMINAL_OUTBOX.includes(data.status)) await syncSource(db, row, data.status, data.statusReason, data.providerMessageId);
   return r.count > 0;
 }
 
 /** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
-async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null) {
+async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null, providerMessageId?: string | null) {
   if (row.sourceType === "CHAT") {
-    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
+    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" && chatIdentityEnabled() ? { providerMessageId: providerMessageId ?? null } : {}) } });
   } else if (row.sourceType === "LAUNCH_INBOX") {
     const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
     await db.launchInboxMessage.updateMany({

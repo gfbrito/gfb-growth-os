@@ -830,3 +830,20 @@ test("ordem da fila respeita a chave nas duas rotas", () => {
     if (parallel === undefined) delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED; else process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = parallel;
   }
 });
+
+test("1.8a copia o id ao chat somente com a chave ligada e envio aceito", async () => {
+  const previous = process.env.WHATSAPP_CHAT_IDENTITY_ENABLED;
+  try {
+    for (const enabled of [false, true]) {
+      if (enabled) process.env.WHATSAPP_CHAT_IDENTITY_ENABLED = "1"; else delete process.env.WHATSAPP_CHAT_IDENTITY_ENABLED;
+      const w = world(); const s = setup(w);
+      assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+      assert.equal(w.outbox[0].providerMessageId, "wamid-1");
+      assert.equal(w.chats[0].providerMessageId, enabled ? "wamid-1" : undefined);
+    }
+    process.env.WHATSAPP_CHAT_IDENTITY_ENABLED = "1";
+    const w = world(); const s = setup(w, { gateway: "none" });
+    assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+    assert.equal(w.chats[0].providerMessageId, undefined);
+  } finally { if (previous === undefined) delete process.env.WHATSAPP_CHAT_IDENTITY_ENABLED; else process.env.WHATSAPP_CHAT_IDENTITY_ENABLED = previous; }
+});
