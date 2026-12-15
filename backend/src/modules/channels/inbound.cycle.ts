@@ -288,6 +288,7 @@ export interface InboundCycleOptions {
   perAccount?: number;
   batch?: number;
   db?: Db;
+  handlers?: ReadonlyMap<InboundChannel, InboundHandler>;
 }
 
 /** Uma rodada: teto de 24 h, aluguel, processadores um a um, limpeza do corpo. */
@@ -295,7 +296,8 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
   const now = opts.now ?? new Date();
   const db = opts.db ?? prisma;
   const out = zero();
-  const channels = [...handlers.keys()];
+  const activeHandlers = opts.handlers ?? handlers;
+  const channels = [...activeHandlers.keys()];
 
   if (channels.length > 0) {
     out.falhouDeVez += await expireStuck(db, channels, now);
@@ -304,7 +306,7 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
       out.alugados = items.length;
       out.pulados = pulados;
       for (const it of items) {
-        const fn = handlers.get(it.channel);
+        const fn = activeHandlers.get(it.channel);
         let outcome: InboundResult | { error: string };
         try {
           if (!fn) throw new Error("sem processador");

@@ -64,7 +64,7 @@ async function contaCanal(ext: string, cli: { id: string; organizationId: string
 type ItemOpts = {
   ext: string; cli: { id: string; organizationId: string }; sender?: string | null; caId?: string | null;
   providerAt?: Date | null; optout?: boolean; state?: string; attempts?: number; lockedUntil?: Date | null;
-  createdAt?: Date; eventId?: bigint | null;
+  createdAt?: Date; eventId?: bigint | null; channel?: "instagram" | "whatsapp";
 };
 
 async function item(o: ItemOpts): Promise<string> {
@@ -72,7 +72,7 @@ async function item(o: ItemOpts): Promise<string> {
   const [r] = await p.$queryRaw<Array<{ id: bigint }>>`
     INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id,
       organization_id, scope, kind, dedupe_key, state, optout_candidate, provider_at, attempts, locked_until, created_at)
-    VALUES (${o.eventId ?? null}, 'instagram', ${o.caId ?? null}, ${o.ext}, ${o.sender === undefined ? "s1" : o.sender}, ${o.cli.id},
+    VALUES (${o.eventId ?? null}, ${o.channel ?? 'instagram'}, ${o.caId ?? null}, ${o.ext}, ${o.sender === undefined ? "s1" : o.sender}, ${o.cli.id},
       ${o.cli.organizationId}, 'CLIENT', 'dm', ${`k${++seq}`}, ${o.state ?? "recebido"}, ${o.optout ?? false},
       ${o.providerAt === undefined ? T0 : o.providerAt}, ${o.attempts ?? 0}, ${o.lockedUntil ?? null}, ${o.createdAt ?? T0})
     RETURNING id`;
@@ -383,4 +383,25 @@ test("stopClaiming: com o desligamento em curso nada é alugado", { skip }, asyn
   }
   await c.runInboundCycleOnce({ now: at(0) });
   assert.equal((await linha(id)).state, "feito");
+});
+
+
+test("WhatsApp processa itens do mesmo evento independentemente, sem processar Instagram", { skip }, async () => {
+  const p = await db();
+  const cli = await cliente();
+  const ext = novaConta();
+  const [ev] = await p.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes) VALUES ('whatsapp', '{}'::jsonb, 2) RETURNING id`;
+  eventos.push(ev.id);
+  const bad = await item({ ext, cli, sender: "a", eventId: ev.id, channel: "whatsapp" });
+  const good = await item({ ext, cli, sender: "b", eventId: ev.id, channel: "whatsapp" });
+  const ig = await item({ ext, cli, sender: "c" });
+  const { runWhatsAppInboundOnce } = await import("./whatsappInbound.cycle.js");
+  process.env.WHATSAPP_INBOUND_CYCLE_ENABLED = "1";
+  try {
+    await runWhatsAppInboundOnce(async it => { if (it.id === bad) throw new Error("erro"); return "feito"; });
+    assert.equal((await linha(bad)).state, "recebido");
+    assert.equal((await linha(bad)).attempts, 1);
+    assert.equal((await linha(good)).state, "feito");
+    assert.equal((await linha(ig)).state, "recebido");
+  } finally { delete process.env.WHATSAPP_INBOUND_CYCLE_ENABLED; }
 });
