@@ -2038,6 +2038,8 @@ model ChannelAccount {
   releasedAt     DateTime? @map("released_at") @db.Timestamptz(3)
   metaAppKey     String    @map("meta_app_key")
   loginType      String    @map("login_type")
+  /// user_id do app da Meta de quem conectou (o do signed_request); a rota de deauthorize (IG.6b c) acha a conta por (meta_app_key, meta_user_id)
+  metaUserId     String?   @map("meta_user_id")
   pageId         String?   @map("page_id")
   subscribedAt   DateTime? @map("subscribed_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2058,6 +2060,7 @@ model ChannelAccount {
   @@unique([id, clientId])
   @@index([clientId])
   @@index([organizationId])
+  @@index([metaAppKey, metaUserId])
   @@map("channel_accounts")
 }
 
