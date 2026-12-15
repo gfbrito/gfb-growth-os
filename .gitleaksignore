@@ -1,0 +1,3 @@
+# Falsos positivos confirmados, um por linha (commit:arquivo:regra:linha). Nunca use para segredo real: revogue na origem.
+# 14/12/2026: chave inventada do teste do inventário 0.15 (servidor falso local); valor trocado para fake-key-... em 12da692.
+f297edd0971ff4374026a19cad18459ad5ae7140:scripts/inventario-webhooks.test.mjs:generic-api-key:12
