@@ -130,6 +130,13 @@ test("contato: UPDATE de dono falha com a mensagem do gatilho; last_inbound_at m
   await assert.rejects(p.$executeRaw`UPDATE channel_contacts SET client_id = ${outro.id} WHERE id = ${id}`, TROCA);
   await assert.rejects(p.$executeRaw`UPDATE channel_contacts SET channel_account_id = ${b} WHERE id = ${id}`, TROCA);
   await p.$executeRaw`UPDATE channel_contacts SET last_inbound_at = now(), username = 'ana' WHERE id = ${id}`;
+  // IG.4b-e: etiquetas, campos e origem nascem vazios; origem e campos fora do formato são recusados
+  const [novo] = await p.$queryRaw<Array<{ tags: string[]; custom_fields: unknown; origin_kind: string | null }>>`
+    SELECT tags, custom_fields, origin_kind FROM channel_contacts WHERE id = ${id}`;
+  assert.deepEqual(novo, { tags: [], custom_fields: {}, origin_kind: null });
+  await p.$executeRaw`UPDATE channel_contacts SET tags = ARRAY['vip'], custom_fields = '{"email":"a@b.c"}'::jsonb, origin_kind = 'post', origin_ref = 'm1', origin_at = now() WHERE id = ${id}`;
+  await assert.rejects(p.$executeRaw`UPDATE channel_contacts SET origin_kind = 'outro' WHERE id = ${id}`, /channel_contacts_origin_kind_chk/);
+  await assert.rejects(p.$executeRaw`UPDATE channel_contacts SET custom_fields = '[]'::jsonb WHERE id = ${id}`, /channel_contacts_custom_fields_obj_chk/);
   const [r] = await p.$queryRaw<Array<{ ok: boolean; client_id: string }>>`
     SELECT last_inbound_at IS NOT NULL AS ok, client_id FROM channel_contacts WHERE id = ${id}`;
   assert.deepEqual(r, { ok: true, client_id: c.id });
@@ -356,7 +363,9 @@ test("pg_indexes, pg_constraint e pg_trigger têm os objetos", { skip }, async (
     SELECT k.conname::text AS conname, k.convalidated FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
     WHERE c.relname = ANY(${tabelas}) AND k.contype = 'c' ORDER BY 1`;
   // CHECKs acrescentados depois em tabela já existente entram NOT VALID (docs/MIGRACOES.md, N-1).
-  const depois = new Set(["automation_runs_mode_chk", "automation_triggers_kind_v2_chk"]);
+  const depois = new Set([
+    "automation_runs_mode_chk", "automation_triggers_kind_v2_chk", "channel_contacts_custom_fields_obj_chk", "channel_contacts_origin_kind_chk",
+  ]);
   const daIg3a = chk.filter((k) => !depois.has(k.conname));
   // o kind_chk da IG.3a virou automation_triggers_kind_v2_chk (4.3-e)
   assert.equal(daIg3a.length, 8);

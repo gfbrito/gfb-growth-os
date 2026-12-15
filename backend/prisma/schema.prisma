@@ -2158,6 +2158,15 @@ model ChannelContact {
   humanTakeoverUntil DateTime? @map("human_takeover_until") @db.Timestamptz(3)
   /// sem FK até a leadIntake escolher o alvo (L461)
   leadRef            String?   @map("lead_ref")
+  /// etiquetas do contato (IG.4b); a primeira automação não lê
+  tags               String[]  @default([])
+  /// campos personalizados coletados (IG.4b): objeto chave -> valor; sai na exportação do titular
+  customFields       Json      @default("{}") @map("custom_fields")
+  /// origem do contato (IG.4b): post | ref | anuncio; o lead ligado mostra pela lead_ref
+  originKind         String?   @map("origin_kind")
+  /// id do post, valor do ref ou id do anúncio
+  originRef          String?   @map("origin_ref")
+  originAt           DateTime? @map("origin_at") @db.Timestamptz(3)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
