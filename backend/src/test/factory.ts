@@ -178,6 +178,8 @@ export function novaFabrica(dbPassado?: PrismaClient) {
       ["client_members", () => d.clientMember.deleteMany({ where: { OR: [{ id: p }, { clientId: p }, { userId: p }] } })],
       ["organization_members", () => d.organizationMember.deleteMany({ where: { OR: [{ id: p }, { userId: p }, { organizationId: p }] } })],
       ["users", () => d.user.deleteMany({ where: { id: p } })],
+      // FK RESTRICT para clients e organizations: sai antes deles
+      ["privacy_requests", () => d.privacyRequest.deleteMany({ where: { OR: [{ id: p }, { clientId: p }, { organizationId: p }] } })],
       ["clients", () => d.client.deleteMany({ where: { id: p } })],
       ["organizations", () => d.organization.deleteMany({ where: { id: p } })],
     ];

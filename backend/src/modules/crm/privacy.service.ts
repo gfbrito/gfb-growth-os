@@ -6,7 +6,7 @@
  * - exportSubject: tudo o que temos do titular, em JSON (LGPD-10, art. 18, II e V).
  * - eraseClientData: offboarding do cliente da agência (LGPD-12).
  * - maskCpf / canMessageLead: CPF mascarado na listagem (LGPD-5) e opt-out aplicado (LGPD-4, AUTO-5).
- * Os logs levam ids e contagens, nunca PII.
+ * Os logs levam ids e contagens, nunca PII. Cada pedido atendido grava em privacy_requests (0.29).
  */
 import { createHash, randomUUID } from "node:crypto";
 import type { Lead, Prisma } from "@prisma/client";
@@ -15,7 +15,7 @@ import { identityService } from "../../services/identityService.js";
 import { contactKey, normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
 import { getPrivacyHandlers, type ContactRef, type PrivacyHandler } from "../registry/index.js";
-
+import { linhaDoPedido, registrarPedido, type KindPedido, type PedidoOpts } from "./privacyRequests.js";
 // Nome gravado no lugar do titular excluído. A busca de leads (traffic.sync) não atualiza linha com esse nome.
 export const ERASED_NAME = "[removido]";
 
@@ -169,10 +169,10 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
 }
 
 /** Exclusão do titular. Devolve contagens por tabela (sem PII) para o registro. */
-export async function eraseSubject(clientId: string, leadId: string, db: Db = prisma): Promise<Record<string, number> | null> {
+export async function eraseSubject(clientId: string, leadId: string, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number> | null> {
   const counts = await db.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, clientId } });
-    return lead ? eraseLeadTx(tx, clientId, lead) : null;
+    return lead ? gravarPedido(tx, clientId, "apagar_titular", lead.id, await eraseLeadTx(tx, clientId, lead), pedido) : null;
   }, ERASE_TX);
   if (!counts) return null;
   identityService.forgetTimeline(leadId);
@@ -257,7 +257,7 @@ async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Rec
  * Instagram: só os módulos (não há tabela do Instagram com dado pessoal no CRM).
  * Chave inválida lança SubjectKeyError antes de abrir a transação.
  */
-export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: Db = prisma): Promise<Record<string, number>> {
+export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number>> {
   const { key, e164 } = normalizeChannelKey(ref);
   const leadIds: string[] = [];
   const counts = await db.$transaction(async (tx) => {
@@ -269,13 +269,13 @@ export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: D
           leadIds.push(lead.id);
           for (const [t, n] of Object.entries(await eraseLeadTx(tx, clientId, lead))) c[t] = (c[t] ?? 0) + n;
         }
-        return c;
+        return gravarPedido(tx, clientId, "apagar_titular", leads[0].id, c, pedido);
       }
       Object.assign(c, await erasePhoneTx(tx, clientId, e164));
       c.leads = 0;
     }
     await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, key));
-    return c;
+    return gravarPedido(tx, clientId, "apagar_titular", null, c, pedido); // sem Lead: a chave do canal não vai para o registro
   }, ERASE_TX);
   for (const id of leadIds) identityService.forgetTimeline(id);
   logger.info({ clientId, channel: key.channel, leadIds, counts }, "LGPD: titular excluído pela chave do canal");
@@ -283,7 +283,7 @@ export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: D
 }
 
 /** Tudo do titular em JSON (para atender ao pedido de acesso/portabilidade). */
-export async function exportSubject(clientId: string, leadId: string, db: Db = prisma): Promise<Record<string, unknown> | null> {
+export async function exportSubject(clientId: string, leadId: string, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, unknown> | null> {
   const lead = await db.lead.findFirst({ where: { id: leadId, clientId }, include: { identities: true } });
   if (!lead) return null;
   const k = await subjectKeys(db as unknown as Tx, lead);
@@ -305,7 +305,7 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
         orderBy: { createdAt: "asc" },
       })
     : [];
-  return {
+  return exportado(db, clientId, lead.id, pedido, {
     geradoEm: new Date().toISOString(),
     titular: lead,
     pedidos: orders,
@@ -315,7 +315,7 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
     participacoesEmLancamentos: launchParticipants,
     leadsDeAnuncio: adsLeads,
     conversoesEnviadas: conversionLogs,
-  };
+  });
 }
 
 /**
@@ -324,7 +324,7 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
  * anúncio, registros de mídia, conversões, fila da Meta) e os segredos de webhook. Arquivos de mídia no
  * disco ficam. Exige o cliente já CANCELADO. Exporte antes (CSV de leads / export por titular).
  */
-export async function eraseClientData(clientId: string, db: Db = prisma): Promise<Record<string, number>> {
+export async function eraseClientData(clientId: string, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number>> {
   const c: Record<string, number> = {};
   await db.$transaction(async (tx) => {
     c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId } })).count;
@@ -354,7 +354,37 @@ export async function eraseClientData(clientId: string, db: Db = prisma): Promis
       where: { id: clientId },
       data: { salesWebhookSecret: null, kiwifyWebhookToken: null, hotmartHottok: null, eduzzWebhookKey: null, metaToken: null, metaTokenValid: false },
     });
+    await gravarPedido(tx, clientId, "apagar_cliente", null, c, pedido);
   }, ERASE_TX);
   logger.info({ clientId, counts: c }, "LGPD: dados do CRM do cliente apagados (offboarding)");
   return c;
+}
+
+/** Grava o pedido atendido e devolve result. A organização é lida na mesma transação. */
+async function gravarPedido<T extends Record<string, unknown>>(
+  tx: Tx,
+  clientId: string,
+  kind: KindPedido,
+  subjectRef: string | null,
+  result: T,
+  pedido?: PedidoOpts,
+): Promise<T> {
+  const cli = await tx.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+  if (!cli) throw new Error("LGPD: cliente não encontrado para registrar o pedido");
+  await registrarPedido(
+    tx,
+    linhaDoPedido({ kind, organizationId: cli.organizationId, clientId, subjectRef, result, requestedByUserId: pedido?.requestedByUserId, agora: new Date() }),
+  );
+  return result;
+}
+
+const SECOES_EXPORT = ["pedidos", "recuperacao", "assinaturas", "conversasWhatsApp", "participacoesEmLancamentos", "leadsDeAnuncio", "conversoesEnviadas"] as const;
+
+/** Registra a exportação com quantos itens saíram em cada seção e devolve o JSON sem mudança. */
+async function exportado(db: Db, clientId: string, leadId: string, pedido: PedidoOpts | undefined, out: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const itens: Record<string, number> = {};
+  for (const k of SECOES_EXPORT) itens[k] = (out[k] as unknown[]).length;
+  itens.mensagens = (out.conversasWhatsApp as Array<{ mensagens: unknown[] }>).reduce((n, x) => n + x.mensagens.length, 0);
+  await db.$transaction((tx) => gravarPedido(tx, clientId, "exportar_titular", leadId, itens, pedido));
+  return out;
 }

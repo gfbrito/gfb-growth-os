@@ -107,6 +107,7 @@ after(async () => {
     await tx.$executeRawUnsafe(`ALTER TABLE contact_suppressions ENABLE TRIGGER contact_suppressions_no_delete`);
   });
   await p.lead.deleteMany({ where: { clientId: { in: clientes } } });
+  await p.$executeRaw`DELETE FROM privacy_requests WHERE client_id = ANY(${clientes})`;
   await p.client.deleteMany({ where: { id: { in: clientes } } });
   await p.organization.deleteMany({ where: { id: ORG } });
   await p.$disconnect();

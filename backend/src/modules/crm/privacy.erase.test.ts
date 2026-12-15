@@ -53,6 +53,15 @@ function table(rows: Row[]) {
       const r = rows.find((x) => matches(x, a.where));
       return r ? { ...r, identities: [] } : null;
     },
+    findUnique: async (a: { where: Row }) => {
+      const r = rows.find((x) => matches(x, a.where));
+      return r ? { ...r } : null;
+    },
+    create: async (a: { data: Row }) => {
+      const r = { id: `PR${rows.length + 1}`, ...a.data };
+      rows.push(r);
+      return { ...r };
+    },
     findMany: async (a: { where?: Row } = {}) => rows.filter((x) => matches(x, a.where)).map((x) => ({ ...x })),
     updateMany: async (a: { where: Row; data: Row }) => {
       let count = 0;
@@ -84,7 +93,8 @@ const MODELS = [
   "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
 ] as const;
 type Model = (typeof MODELS)[number];
-type FakeDb = Record<Model, ReturnType<typeof table>> & { $transaction: (fn: (tx: unknown) => Promise<unknown>, opts?: unknown) => Promise<unknown> };
+// privacyRequest fica fora de MODELS: os retratos de antes e depois comparam só os dados do titular.
+type FakeDb = Record<Model | "privacyRequest", ReturnType<typeof table>> & { $transaction: (fn: (tx: unknown) => Promise<unknown>, opts?: unknown) => Promise<unknown> };
 
 const PHONE = "+5564999990001";
 // Mesmo telefone nos dois clientes: a exclusão em A não pode tocar em B.
@@ -97,7 +107,7 @@ function seed(): FakeDb {
     const lid = `L-${cid}`;
     const other = `L2-${cid}`;
     const launch = `LA-${cid}`;
-    data.client.push({ id: cid, salesWebhookSecret: "s", metaToken: "t" });
+    data.client.push({ id: cid, organizationId: `org-${cid}`, salesWebhookSecret: "s", metaToken: "t" });
     data.lead.push({ id: lid, clientId: cid, email: "Ana@Ex.com", secondaryEmails: [], phone: PHONE });
     data.lead.push({ id: other, clientId: cid, email: "outro@ex.com", secondaryEmails: [], phone: "+5511988887777" });
     data.launch.push({ id: launch, clientId: cid });
@@ -132,6 +142,7 @@ function seed(): FakeDb {
     data.mediaUpload.push({ id: `MU-${cid}`, clientId: cid });
   }
   const db = Object.fromEntries(MODELS.map((m) => [m, table(data[m])])) as unknown as FakeDb;
+  db.privacyRequest = table([]);
   db.$transaction = async (fn) => fn(db);
   return db;
 }
@@ -556,4 +567,99 @@ test("0.1d caso 4: chave inválida dá erro de validação e não apaga nada", a
   }
   assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
   assert.equal(mod.calls.length, 0);
+});
+
+// 0.29-s: cada pedido atendido grava uma linha em privacy_requests, na mesma transação.
+
+const pedidos = (db: FakeDb) => db.privacyRequest.rows;
+const SEM_PII = ["ana@ex.com", PHONE_DIGITS, PHONE_SEM_55, "17841400000000000", "@fulano"];
+
+function semPii(r: Row): void {
+  const txt = JSON.stringify(r).toLowerCase();
+  for (const x of SEM_PII) assert.ok(!txt.includes(x.toLowerCase()), `dado pessoal na linha: ${x}`);
+}
+
+function confere(r: Row, kind: string, subjectRef: string | null): void {
+  assert.equal(r.kind, kind);
+  assert.equal(r.organizationId, "org-cA");
+  assert.equal(r.clientId, "cA");
+  assert.equal(r.subjectRef, subjectRef);
+  assert.equal(r.status, "concluido");
+  assert.equal(r.requestedByUserId, null);
+  assert.equal((r.dueAt as Date).getTime() - (r.requestedAt as Date).getTime(), 15 * 86_400_000);
+  assert.ok(Object.values(r.result as Row).every((v) => typeof v === "number"));
+  semPii(r);
+}
+
+test("0.29-s: eraseSubject grava apagar_titular com o leadId e as contagens devolvidas", async () => {
+  const db = freshDb();
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  assert.equal(pedidos(db).length, 1);
+  confere(pedidos(db)[0], "apagar_titular", "L-cA");
+  assert.deepEqual(pedidos(db)[0].result, c);
+});
+
+test("0.29-s: eraseSubjectByKey grava apagar_titular com o primeiro leadId ou nulo", async () => {
+  const db = freshDb();
+  await eraseSubjectByKey("cA", { channel: "whatsapp", key: PHONE }, asDb(db));
+  seedSemLead(db);
+  await eraseSubjectByKey("cA", { channel: "whatsapp", key: SEM_LEAD }, asDb(db));
+  await eraseSubjectByKey("cA", { channel: "instagram", key: "17841400000000000" }, asDb(db));
+  await eraseSubjectByKey("cA", { channel: "instagram", key: "@fulano" }, asDb(db));
+  const rs = pedidos(db);
+  assert.equal(rs.length, 4);
+  confere(rs[0], "apagar_titular", "L-cA");
+  for (const r of rs.slice(1)) confere(r, "apagar_titular", null);
+  assert.ok(!JSON.stringify(rs).includes(SEM_LEAD_DIGITS));
+});
+
+test("0.29-s: exportSubject grava exportar_titular com quantos itens em cada seção", async () => {
+  const db = freshDb();
+  const out = await exportSubject("cA", "L-cA", asDb(db));
+  assert.ok(out);
+  assert.equal(pedidos(db).length, 1);
+  confere(pedidos(db)[0], "exportar_titular", "L-cA");
+  assert.deepEqual(pedidos(db)[0].result, {
+    pedidos: 1, recuperacao: 1, assinaturas: 1, conversasWhatsApp: 2, mensagens: 4,
+    participacoesEmLancamentos: 1, leadsDeAnuncio: 1, conversoesEnviadas: 1,
+  });
+});
+
+test("0.29-s: eraseClientData grava apagar_cliente sem subjectRef", async () => {
+  const db = freshDb();
+  const c = await eraseClientData("cA", asDb(db));
+  assert.equal(pedidos(db).length, 1);
+  confere(pedidos(db)[0], "apagar_cliente", null);
+  assert.deepEqual(pedidos(db)[0].result, c);
+});
+
+test("0.29-s: quem pediu entra quando passado", async () => {
+  const db = freshDb();
+  await eraseSubject("cA", "L-cA", asDb(db), { requestedByUserId: "U1" });
+  assert.equal(pedidos(db)[0].requestedByUserId, "U1");
+});
+
+test("0.29-s: titular não achado e chave inválida não gravam", async () => {
+  const db = freshDb();
+  assert.equal(await eraseSubject("cA", "L-cB", asDb(db)), null);
+  assert.equal(await exportSubject("cA", "L-cB", asDb(db)), null);
+  await assert.rejects(eraseSubjectByKey("cA", { channel: "whatsapp", key: "123" }, asDb(db)));
+  assert.equal(pedidos(db).length, 0);
+});
+
+test("0.29-s: erro ao gravar o pedido desfaz a exclusão", async () => {
+  const runs = [
+    (db: FakeDb) => eraseSubject("cA", "L-cA", asDb(db)),
+    (db: FakeDb) => eraseSubjectByKey("cA", { channel: "whatsapp", key: PHONE }, asDb(db)),
+    (db: FakeDb) => eraseClientData("cA", asDb(db)),
+  ];
+  for (const run of runs) {
+    const db = freshDb();
+    db.privacyRequest.create = async () => {
+      throw new Error("falha ao gravar");
+    };
+    const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
+    await assert.rejects(run(db), /falha ao gravar/);
+    assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
+  }
 });
