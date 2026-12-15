@@ -8,6 +8,7 @@ import { MAX_HOLD_MS, NOT_CONFIGURED, previewText, sendsGloballyDisabled } from 
 import { ensureSystemTask, resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { denyAttendant, isScopedUser } from "../../middlewares/access.js";
 import { planToggle } from "./instanceToggle.js";
+import { chaveDaOrg, gerarChaveChip } from "./instanceKey.js";
 
 /**
  * Chips visíveis ao usuário: irrestrito vê todos; restrito (cliente ou GESTOR) vê
@@ -71,7 +72,15 @@ export async function createInstance(req: Request, res: Response): Promise<void>
   if (denyAttendant(req, res, "cadastrar chips")) return;
   const { name, phone, instanceKey } = req.body;
 
-  const key = String(instanceKey || "").trim() || `inst_${Date.now().toString(36)}`;
+  // Chip novo: a chave nasce com o prefixo da organização. Restrito não escolhe chave.
+  const orgId = orgDoUsuario(req);
+  const escolhida = String(instanceKey || "").trim();
+  const MSG_CHAVE = "A chave do chip é criada pelo sistema. Deixe o campo vazio.";
+  if (!orgId || (escolhida && (isScopedUser(req.user) || !chaveDaOrg(orgId, escolhida)))) {
+    res.status(400).json({ error: MSG_CHAVE });
+    return;
+  }
+  const key = escolhida || gerarChaveChip(orgId);
   if (!/^[A-Za-z0-9_-]{3,64}$/.test(key)) {
     res.status(400).json({ error: "Chave do chip: use 3 a 64 letras, números, _ ou -" });
     return;
@@ -188,18 +197,10 @@ export async function refreshInstancesStatus(req: Request, res: Response): Promi
 
 export async function connectInstance(req: Request, res: Response): Promise<void> {
   if (denyAttendant(req, res, "conectar chips")) return;
+  // Parear é só da agência (D15): restrito recebe 404 para qualquer chip
   if (isScopedUser(req.user)) {
-    // Restrito precisa informar o chip, e ele tem que ser do próprio cliente-alvo
-    const inst = req.params.instanceKey
-      ? await prisma.whatsAppInstance.findUnique({
-          where: { instanceKey: String(req.params.instanceKey) },
-          select: { clientId: true },
-        })
-      : null;
-    if (!inst || !canManageInstance(req, inst)) {
-      res.status(404).json({ error: "Instância não encontrada" });
-      return;
-    }
+    res.status(404).json({ error: "Instância não encontrada" });
+    return;
   }
   if (!req.params.instanceKey) {
     res.status(400).json({ error: "Informe o chip a conectar" });

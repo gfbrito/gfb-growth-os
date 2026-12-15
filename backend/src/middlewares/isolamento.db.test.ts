@@ -31,6 +31,7 @@ const S = {
   chipA: `${P}-A-chip`,
   chipB: `${P}-B-chip`,
   chipComum: `${P}-comum-chip`,
+  chipEscolhido: `${P}-escolhido-chip`,
   convA: `${P}-A-conv`,
   convB: `${P}-B-conv`,
   convC: `${P}-C-conv`,
@@ -115,6 +116,10 @@ const CASOS: Caso[] = [
   { nome: "chip compartilhado aparece na lista", caminho: "/api/whatsapp/instances", espera: { status: 200 }, contem: [S.chipComum, S.chipA] },
   { nome: "PATCH chip compartilhado", metodo: "PATCH", caminho: `/api/whatsapp/instances/${S.chipComum}`, corpo: { status: "QUARANTINED" }, espera: GUARDA },
   { nome: "GET connect chip compartilhado", caminho: `/api/whatsapp/connect/${S.chipComum}`, espera: GUARDA },
+
+  // 7. Chave do chip e QR (1.4): restrito não escolhe chave nem pareia, nem o chip do próprio cliente
+  { nome: "GET connect do próprio chip (restrito não pareia)", caminho: `/api/whatsapp/connect/${S.chipA}`, espera: { status: 404, error: "Instância não encontrada" } },
+  { nome: "POST instances com chave escolhida", metodo: "POST", caminho: "/api/whatsapp/instances", corpo: { name: "x", instanceKey: S.chipEscolhido }, espera: { status: 400, error: "A chave do chip é criada pelo sistema. Deixe o campo vazio." } },
 ];
 
 describe("isolamento com banco: usuário de A contra recurso de B", { skip: enabled ? false : "sem ALLOW_DB_TESTS=1" }, () => {
@@ -265,6 +270,25 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
       assert.deepEqual(await estado(), antes, "o banco de B mudou");
     });
   }
+
+  test("chip com chave escolhida pelo restrito não foi gravado", async () => {
+    assert.equal(await prisma.whatsAppInstance.findUnique({ where: { instanceKey: S.chipEscolhido } }), null);
+  });
+
+  test("ua sem chave: chip novo nasce com o prefixo da organização e do cliente", async () => {
+    const r = await fetchOriginal(`${base}/api/whatsapp/instances`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokens.ua}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: `${P} novo` }),
+    });
+    assert.equal(r.status, 201);
+    const chave = ((await r.json()) as { instance: { instanceKey: string } }).instance.instanceKey;
+    const { prefixoChip } = await import("../modules/whatsapp/instanceKey.js");
+    assert.ok(chave.startsWith(prefixoChip(S.org)), chave);
+    const gravado = await prisma.whatsAppInstance.findUnique({ where: { instanceKey: chave } });
+    assert.equal(gravado?.clientId, S.A);
+    await prisma.whatsAppInstance.delete({ where: { instanceKey: chave } });
+  });
 
   test("nenhuma chamada de rede para fora", () => {
     assert.deepEqual(foraDaRede, []);
