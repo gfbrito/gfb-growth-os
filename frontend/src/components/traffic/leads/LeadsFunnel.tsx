@@ -7,9 +7,12 @@ import { fmtMoney, useTraffic, useTrafficApi } from '../ui/api';
 import { getTrafficJson } from './leadsApi';
 import { LEAD_STAGES, STAGE_LABEL, STAGE_TONE } from './stages';
 import { StageChanger, useStageChange } from './StageChanger';
+import { listaCelularLigada, modoFunil } from './funilModo';
 
 type Coluna = LeadsFunilResponse['colunas'][number];
 type Cols = Record<LeadStage, Coluna>;
+
+const LISTA_CELULAR = listaCelularLigada();
 
 const CSS = `
 .t-funil-board{display:grid;grid-template-columns:repeat(5,minmax(220px,1fr));gap:var(--o-s3);overflow-x:auto;align-items:start;padding-bottom:4px}
@@ -90,6 +93,7 @@ function Funil(p: {
 }) {
   const ctx = useTraffic();
   const narrow = useNarrow();
+  const modo = modoFunil(narrow, LISTA_CELULAR);
   const { mudar, dialogs } = useStageChange();
   const [cols, setCols] = useState<Cols>(() => toCols(p.data));
   const [tab, setTab] = useState<LeadStage>('NOVO');
@@ -176,7 +180,7 @@ function Funil(p: {
       <style>{CSS}</style>
       <div role="status" aria-live="polite" className="o-sr-only">{live}</div>
       {aviso && <p role="alert" className="o-small" style={{ margin: 0, color: 'var(--o-neg)' }}>{aviso}</p>}
-      <div className="t-funil-tabs" role="tablist" aria-label="Etapas do funil">
+      {modo !== 'lista' && <div className="t-funil-tabs" role="tablist" aria-label="Etapas do funil">
         {LEAD_STAGES.map((e) => (
           <button
             key={e} type="button" role="tab" id={`t-funil-tab-${e}`} className="t-funil-tab"
@@ -185,8 +189,9 @@ function Funil(p: {
             {STAGE_LABEL[e]} ({fmtInt(cols[e].total)})
           </button>
         ))}
-      </div>
-      <div className="t-funil-board">
+      </div>}
+      {/* lista: as 5 etapas empilhadas, sem abas */}
+      <div className="t-funil-board" style={modo === 'lista' ? { display: 'flex', flexDirection: 'column' } : undefined}>
         {LEAD_STAGES.map((e) => {
           const c = cols[e];
           const tone = STAGE_TONE[e];
@@ -195,9 +200,9 @@ function Funil(p: {
               key={e}
               id={`t-funil-col-${e}`}
               className="t-funil-col"
-              role={narrow ? 'tabpanel' : undefined}
-              aria-labelledby={narrow ? `t-funil-tab-${e}` : `t-funil-h-${e}`}
-              data-hidden={narrow && tab !== e}
+              role={modo === 'abas' ? 'tabpanel' : undefined}
+              aria-labelledby={modo === 'abas' ? `t-funil-tab-${e}` : `t-funil-h-${e}`}
+              data-hidden={modo === 'abas' && tab !== e}
               data-over={over === e}
               onDragOver={(ev) => { if (dragRef.current && dragRef.current.etapa !== e) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; setOver(e); } }}
               onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setOver((o) => (o === e ? null : o)); }}
