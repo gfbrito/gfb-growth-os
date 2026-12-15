@@ -766,6 +766,7 @@ model WhatsAppOutbox {
 
   @@unique([sourceType, sourceId, recipient])
   @@index([status, nextAttemptAt])
+  @@index([priority, nextAttemptAt], map: "whatsapp_outbox_priority_next_attempt_at_idx")
   @@index([clientId, sentAt])
   @@index([channelAccountId], map: "whatsapp_outbox_channel_account_id_idx")
   @@map("whatsapp_outbox")

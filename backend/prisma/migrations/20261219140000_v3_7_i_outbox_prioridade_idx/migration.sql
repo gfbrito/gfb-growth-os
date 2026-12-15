@@ -1,0 +1,12 @@
+-- V3.7-i: índice para ordenar a fila por prioridade e próxima tentativa sem travar a escrita.
+-- Um comando só e sem SET lock_timeout: com dois comandos o Postgres abre transação e CONCURRENTLY falha.
+-- Sem IF NOT EXISTS: uma tentativa interrompida pode deixar índice INVALID com o mesmo nome;
+-- falhar permite recuperar o índice em vez de marcar a migração como aplicada com índice inválido.
+-- Depois do deploy, conferir que ficou válido:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"whatsapp_outbox_priority_next_attempt_at_idx"'::regclass;
+-- Recuperação (falhou no meio ou indisvalid = false):
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_priority_next_attempt_at_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261219140000_v3_7_i_outbox_prioridade_idx
+--   3. rodar as migrações de novo e conferir indisvalid = true.
+-- Volta: DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_priority_next_attempt_at_idx";
+CREATE INDEX CONCURRENTLY "whatsapp_outbox_priority_next_attempt_at_idx" ON "whatsapp_outbox"("priority", "next_attempt_at");
