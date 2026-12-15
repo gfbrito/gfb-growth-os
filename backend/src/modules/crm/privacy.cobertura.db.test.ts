@@ -79,6 +79,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
+  terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
   ads_lead_stage_events: "lead_id (id do lead na Meta), note, value e reason: o histórico de etapa do lead de anúncio fica sem o lead",
   organic_comments: "username, user_id e text de quem comentou no Instagram (fica para a 0.1d)",

@@ -96,6 +96,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | cost_rates | cost_rates_country_chk | CHECK | `country` com duas letras maiúsculas | 20261216110000_v3_10_cost_rates |
 | cost_rates | cost_rates_currency_chk | CHECK | `currency` com três letras maiúsculas | 20261216110000_v3_10_cost_rates |
 | cost_rates | cost_rates_source_url_chk | CHECK | `source_url` começa com https:// | 20261216110000_v3_10_cost_rates |
+| terms_acceptances | terms_acceptances_ip_hash_chk | CHECK | `ip_hash` é HMAC-SHA256 em hex minúsculo (64), nunca o IP em claro | 20261219120000_1_23_e_aceite |
 
 ## contact_suppressions: chave do hash
 

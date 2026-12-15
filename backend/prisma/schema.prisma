@@ -60,6 +60,7 @@ model User {
 
   memberships    OrganizationMember[]
   clientAccesses ClientMember[]
+  termsAcceptances TermsAcceptance[]
   assignedTasks  Task[]               @relation("TaskAssignee")
   pushSubscriptions PushSubscription[]
   pushPreference    PushPreference?
@@ -268,6 +269,8 @@ model Client {
   automationTriggers     AutomationTrigger[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
+
+  termsAcceptances TermsAcceptance[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -644,6 +647,27 @@ model WhatsAppInstance {
   channelAccount ChannelAccount? @relation(fields: [channelAccountId], references: [id], onDelete: SetNull)
 
   @@map("whatsapp_instances")
+}
+
+/// Registro de aceite; a versão inicial corresponde aos termos provisórios de 13/12/2026.
+model TermsAcceptance {
+  id           String   @id @default(cuid())
+  clientId     String   @map("client_id")
+  /// Nulo depois da exclusão do usuário (ON DELETE SET NULL); a prova fica em user_role.
+  userId       String?  @map("user_id")
+  /// Papel do usuário no momento do aceite.
+  userRole     UserRole @map("user_role")
+  termsVersion String   @default("2026-12-13") @map("terms_version")
+  acceptedAt   DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  /// HMAC-SHA256 em hex (utils/ipHash.ts); CHECK terms_acceptances_ip_hash_chk em docs/SQL_MANUAL.md.
+  ipHash       String   @map("ip_hash")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, termsVersion])
+  @@index([userId])
+  @@map("terms_acceptances")
 }
 
 model ChatConversation {
