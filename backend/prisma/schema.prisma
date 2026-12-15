@@ -676,6 +676,18 @@ model ChatConversation {
 model ChatMessage {
   id              String   @id @default(cuid())
   conversationId  String   @map("conversation_id")
+  clientId        String?  @map("client_id")
+  numberId        String?  @map("number_id")
+  direction       String?
+  kind            String?
+  /// D18 provisória: nulo = histórico ou indefinido até a 1.9; histórico migrado = 'HISTORY' (plano L1016).
+  origin          String?
+  messageAt       DateTime? @map("message_at") @db.Timestamptz(3)
+  providerMessageId String? @map("provider_message_id")
+  deliveryStatus  String?  @map("delivery_status")
+  deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
+  readAt          DateTime? @map("read_at") @db.Timestamptz(3)
+  deliveryError   String?  @map("delivery_error")
   sender          String // CONTACT | AGENT | AI
   text            String
   /// RECEIVED | QUEUED | SENT | FAILED | NOT_SENT | SKIPPED (envio pelo outbox)
@@ -686,6 +698,7 @@ model ChatMessage {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, createdAt(sort: Desc), id])
   @@map("chat_messages")
 }
 

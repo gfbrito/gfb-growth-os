@@ -1,0 +1,14 @@
+-- 1.8-e: índice de paginação das mensagens, sem travar a escrita do app (chat_messages é a maior tabela).
+-- Um comando só e sem SET lock_timeout: com dois comandos o Postgres abre transação e o CONCURRENTLY falha.
+-- Sem IF NOT EXISTS de propósito: se uma tentativa anterior caiu no meio, sobra um índice INVALID com este nome;
+-- com IF NOT EXISTS o Postgres pularia ("already exists, skipping") e a migração ficaria marcada como aplicada
+-- com o índice inválido. Sem ele, a reexecução falha alto até o índice inválido ser apagado.
+-- Depois do deploy, conferir que ficou válido:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"chat_messages_conversation_id_created_at_id_idx"'::regclass;
+-- Recuperação (falhou no meio ou indisvalid = false):
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_conversation_id_created_at_id_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261219115000_1_8_e_mensagem_idx
+--   3. rodar as migrações de novo (scripts/migrate.sh ou prisma migrate deploy) e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_conversation_id_created_at_id_idx";
+CREATE INDEX CONCURRENTLY "chat_messages_conversation_id_created_at_id_idx" ON "chat_messages"("conversation_id", "created_at" DESC, "id");

@@ -84,10 +84,13 @@ export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
   organic_comments: "username, user_id e text de quem comentou no Instagram (fica para a 0.1d)",
 };
 
-/** Mensagem de reprovação de cada tabela com client_id fora das três listas. */
+/** Apagada pela conversa, inclusive quando client_id ainda é nulo. */
+export const ERASE_POR_CONVERSA = { chat_messages: "chatMessages" } as const;
+
+/** Mensagem de reprovação de cada tabela com client_id fora das listas. */
 export function tabelasForaDasListas(tabelas: readonly string[]): string[] {
   return tabelas
-    .filter((t) => !(t in ERASE_COVERED) && !(t in ERASE_EXEMPT) && !(t in ERASE_PENDENTE))
+    .filter((t) => !(t in ERASE_COVERED) && !(t in ERASE_EXEMPT) && !(t in ERASE_PENDENTE) && !(t in ERASE_POR_CONVERSA))
     .map((t) => `tabela ${t} tem client_id e não está em ERASE_COVERED, ERASE_EXEMPT nem ERASE_PENDENTE`);
 }
 
@@ -255,7 +258,7 @@ test("item 1: toda tabela com client_id está numa das três listas", { skip }, 
   const p = await getDb();
   const tabelas = await tabelasComClientId(p);
   assert.ok(tabelas.length > 0, "information_schema sem tabela com client_id: banco sem migração?");
-  const listas = [ERASE_COVERED, ERASE_EXEMPT, ERASE_PENDENTE].flatMap((l) => Object.keys(l));
+  const listas = [ERASE_COVERED, ERASE_EXEMPT, ERASE_PENDENTE, ERASE_POR_CONVERSA].flatMap((l) => Object.keys(l));
   assert.deepEqual(listas.filter((t, i) => listas.indexOf(t) !== i), [], "tabela em mais de uma lista");
   assert.deepEqual(listas.filter((t) => !tabelas.includes(t)), [], "tabela listada que não existe mais com client_id: tire da lista");
   const fora = tabelasForaDasListas(tabelas);
