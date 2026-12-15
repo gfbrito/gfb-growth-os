@@ -1,4 +1,4 @@
-import { clientWhere, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
+import { clientWhere, orgScope, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
 import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { validateAutomationPatch } from "./automationRule.validate.js";
@@ -9,6 +9,7 @@ import { csvImporterService } from "../../services/csvImporterService.js";
 import { resolveSystemTask } from "../tasks/systemTasks.service.js";
 import { env } from "../../config/env.js";
 import { hasModule, isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
+import { fecharPedidosAbertos, filtroDaSituacao, situacaoValida } from "./privacyRequests.js";
 import { eraseClientData, eraseSubject, exportSubject, maskCpf } from "./privacy.service.js";
 import { generateWebhookSecret } from "../webhooks/webhookAuth.js";
 import { reaisToCents } from "../../utils/money.js";
@@ -297,7 +298,7 @@ export async function deleteLead(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
-  const counts = await eraseSubject(lead.clientId, id);
+  const counts = await eraseSubject(lead.clientId, id, prisma, { requestedByUserId: req.user?.id });
   if (!counts) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
@@ -314,7 +315,7 @@ export async function exportLeadData(req: Request, res: Response): Promise<void>
   if (!requireOrganization(req, res)) return;
   const id = String(req.params.id);
   const lead = await prisma.lead.findFirst({ where: { id, client: clientWhere(req) }, select: { clientId: true } });
-  const data = lead ? await exportSubject(lead.clientId, id) : null;
+  const data = lead ? await exportSubject(lead.clientId, id, prisma, { requestedByUserId: req.user?.id }) : null;
   if (!data) {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
@@ -347,8 +348,9 @@ export async function offboardClientData(req: Request, res: Response): Promise<v
     res.status(400).json({ error: "Digite o nome do cliente exatamente para confirmar." });
     return;
   }
-  const counts = await eraseClientData(client.id);
-  res.json({ success: true, counts });
+  const counts = await eraseClientData(client.id, prisma, { requestedByUserId: req.user?.id });
+  const pedidosFechados = await fecharPedidosAbertos(prisma, client.id, "apagar_cliente", new Date());
+  res.json({ success: true, counts, pedidosFechados });
 }
 
 export async function listSales(req: Request, res: Response): Promise<void> {
@@ -883,4 +885,44 @@ export async function updateSalesWebhookTokens(req: Request, res: Response): Pro
   }
   const cfg = await webhookConfigFor(req, clientId, false);
   res.json({ success: true, ...cfg });
+}
+
+/** GET /api/crm/privacy-requests?situacao=todos|abertos|vencidos&clientId= — pedidos do titular. Só a agência. */
+export async function listPrivacyRequests(req: Request, res: Response): Promise<void> {
+  if (!isFullAccess(req)) {
+    res.status(403).json({ error: "Só a agência (dono ou administrador) vê os pedidos." });
+    return;
+  }
+  if (!requireOrganization(req, res)) return;
+  const situacao = req.query.situacao === undefined ? "todos" : req.query.situacao;
+  if (!situacaoValida(situacao)) {
+    res.status(400).json({ error: "Situação inválida. Use todos, abertos ou vencidos." });
+    return;
+  }
+  const clientId = typeof req.query.clientId === "string" && req.query.clientId ? req.query.clientId : undefined;
+  if (clientId && !(await requireScopedClient(req, res, clientId))) return;
+  const agora = new Date();
+  const { organizationId } = orgScope(req);
+  const rows = await prisma.privacyRequest.findMany({
+    where: { AND: [filtroDaSituacao(situacao, agora), organizationId ? { organizationId } : {}, clientId ? { clientId } : {}] },
+    orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+    take: 200,
+    include: { client: { select: { name: true } } },
+  });
+  res.json({
+    requests: rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      clientId: r.clientId,
+      clientName: r.client?.name ?? null,
+      requestedAt: r.requestedAt,
+      dueAt: r.dueAt,
+      status: r.status,
+      completedAt: r.completedAt,
+      result: r.result,
+      subjectRef: r.subjectRef,
+      requestedByUserId: r.requestedByUserId,
+      vencido: r.status === "aberto" && r.dueAt < agora,
+    })),
+  });
 }

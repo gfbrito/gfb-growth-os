@@ -61,3 +61,32 @@ type Tx = Pick<Prisma.TransactionClient, "privacyRequest">;
 export async function registrarPedido(tx: Tx, linha: LinhaPedido): Promise<void> {
   await tx.privacyRequest.create({ data: linha });
 }
+
+export const SITUACOES = ["todos", "abertos", "vencidos"] as const;
+export type Situacao = (typeof SITUACOES)[number];
+
+export function situacaoValida(v: unknown): v is Situacao {
+  return typeof v === "string" && (SITUACOES as readonly string[]).includes(v);
+}
+
+/** Filtro da lista. Vencido = aberto com prazo antes de agora (prazo igual a agora não vence). */
+export function filtroDaSituacao(situacao: string, agora: Date): Prisma.PrivacyRequestWhereInput {
+  if (!situacaoValida(situacao)) throw new Error(`situacao inválida: ${situacao}`);
+  if (situacao === "abertos") return { status: "aberto" };
+  if (situacao === "vencidos") return { status: "aberto", dueAt: { lt: agora } };
+  return {};
+}
+
+/** Conclui os pedidos abertos do cliente. status e completedAt andam juntos (CHECK do banco). */
+export async function fecharPedidosAbertos(
+  db: Pick<Prisma.TransactionClient, "privacyRequest">,
+  clientId: string,
+  kind: KindPedido,
+  agora: Date,
+): Promise<number> {
+  const r = await db.privacyRequest.updateMany({
+    where: { clientId, kind, status: "aberto" },
+    data: { status: "concluido", completedAt: agora },
+  });
+  return r.count;
+}

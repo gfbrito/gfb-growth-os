@@ -115,7 +115,7 @@ import {
   regenerateSalesWebhookSecret,
   updateSalesWebhookTokens,
   exportLeadData,
-  offboardClientData,
+  offboardClientData, listPrivacyRequests,
 } from "../modules/crm/crm.controller.js";
 import { previewBroadcast, createBroadcast, listBroadcasts, getBroadcast } from "../modules/crm/crm.broadcasts.js";
 import { mediaRoutes } from "../modules/media/media.routes.js";
@@ -369,6 +369,8 @@ router.use(mediaRoutes);
 // Contagem de aberturas de aba (desligada sem USAGE_COUNT_ENABLED)
 import { usageRoutes } from "../modules/usage/usage.routes.js";
 router.use(usageRoutes);
+// Pedidos do titular (LGPD), só agência
+router.get("/api/crm/privacy-requests", listPrivacyRequests);
 
 export const apiRoutes = router;
 

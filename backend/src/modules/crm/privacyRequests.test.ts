@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PRAZO_DIAS, linhaDoPedido, registrarPedido } from "./privacyRequests.js";
+import { PRAZO_DIAS, filtroDaSituacao, linhaDoPedido, registrarPedido } from "./privacyRequests.js";
 
 const agora = new Date("2026-12-15T12:00:00.000Z");
 const base = { kind: "apagar_titular" as const, organizationId: "org1", clientId: "c1", subjectRef: "L1", agora };
@@ -43,4 +43,11 @@ test("registrarPedido grava a linha com privacyRequest.create", async () => {
   const l = linhaDoPedido({ ...base, result: { leads: 1 } });
   await registrarPedido(tx as never, l);
   assert.deepEqual(dados, [l]);
+});
+
+test("filtroDaSituacao: todos, abertos, vencidos e erro no resto", () => {
+  assert.deepEqual(filtroDaSituacao("todos", agora), {});
+  assert.deepEqual(filtroDaSituacao("abertos", agora), { status: "aberto" });
+  assert.deepEqual(filtroDaSituacao("vencidos", agora), { status: "aberto", dueAt: { lt: agora } });
+  assert.throws(() => filtroDaSituacao("outro", agora));
 });
