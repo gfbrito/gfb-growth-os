@@ -37,6 +37,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | channel_accounts | channel_accounts_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_scope_chk | CHECK | `scope` só CLIENT, AGENCY_SHARED ou MASTER | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_cliente_chk | CHECK | sem `client_id` só com `scope` MASTER | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| channel_accounts | channel_accounts_mestre_sem_cliente_chk | CHECK | `scope` MASTER não tem `client_id` (`NOT VALID` até a migração de validação, depois de `scripts/precheck/1b_2_validar.sql` dar zero linha) | 20261216210000_1b_2_mestre_sem_cliente |
 | channel_accounts | channel_accounts_status_chk | CHECK | `status` só active ou released | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_released_chk | CHECK | `released_at` preenchido se e só se `status` = released | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |

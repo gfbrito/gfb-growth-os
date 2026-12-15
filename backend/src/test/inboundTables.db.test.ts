@@ -184,6 +184,8 @@ test("pg_indexes e pg_trigger têm os objetos só de SQL", { skip }, async () =>
   const chk = await p.$queryRaw<Array<{ conname: string; convalidated: boolean }>>`
     SELECT k.conname::text AS conname, k.convalidated FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
     WHERE c.relname IN ('channel_accounts', 'inbound_events', 'inbound_items') AND k.contype = 'c' ORDER BY 1`;
-  assert.equal(chk.length, 12);
-  assert.ok(chk.every((k) => k.convalidated), "tabela nova: CHECK entra validado");
+  assert.equal(chk.length, 13);
+  // 1B.2: channel_accounts_mestre_sem_cliente_chk entra NOT VALID (tabela já em produção); o VALIDATE é migração separada.
+  const naoValidados = chk.filter((k) => !k.convalidated).map((k) => k.conname);
+  assert.deepEqual(naoValidados, ["channel_accounts_mestre_sem_cliente_chk"], "tabela nova: CHECK entra validado");
 });
