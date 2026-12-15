@@ -174,7 +174,9 @@ test("gatilho: valid_for_seconds até 7 dias ou nulo; kind fora da lista falha; 
   await assert.rejects(gatilho(c, fl, { validFor: 0 }), /automation_triggers_valid_for_chk/);
   await gatilho(c, fl, { validFor: 604800 });
   await gatilho(c, fl, { validFor: null });
-  await assert.rejects(gatilho(c, fl, { kind: "outro" }), /automation_triggers_kind_chk/);
+  await assert.rejects(gatilho(c, fl, { kind: "outro" }), /automation_triggers_kind_v2_chk/);
+  // 4.3-e: os gatilhos do CRM e do WhatsApp entram, um teste por nome
+  for (const kind of ["lead_criado", "etapa_mudou", "etiqueta_aplicada", "mensagem_recebida", "sem_resposta", "aniversario"]) await gatilho(c, fl, { kind });
   await assert.rejects(gatilho(await cliente(c.org), fl), /automation_triggers_flow_id_client_id_fkey/);
 
   const r = await p.$queryRaw<Array<{ media_ids: string[]; keywords: string[]; min_interval_seconds: number; all_posts: boolean; enabled: boolean }>>`
@@ -354,9 +356,10 @@ test("pg_indexes, pg_constraint e pg_trigger têm os objetos", { skip }, async (
     SELECT k.conname::text AS conname, k.convalidated FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
     WHERE c.relname = ANY(${tabelas}) AND k.contype = 'c' ORDER BY 1`;
   // CHECKs acrescentados depois em tabela já existente entram NOT VALID (docs/MIGRACOES.md, N-1).
-  const depois = new Set(["automation_runs_mode_chk"]);
+  const depois = new Set(["automation_runs_mode_chk", "automation_triggers_kind_v2_chk"]);
   const daIg3a = chk.filter((k) => !depois.has(k.conname));
-  assert.equal(daIg3a.length, 9);
+  // o kind_chk da IG.3a virou automation_triggers_kind_v2_chk (4.3-e)
+  assert.equal(daIg3a.length, 8);
   assert.ok(daIg3a.every((k) => k.convalidated), "tabela nova: CHECK entra validado");
   assert.deepEqual(chk.filter((k) => depois.has(k.conname)).map((k) => [k.conname, k.convalidated]), [...depois].sort().map((n) => [n, false]));
 

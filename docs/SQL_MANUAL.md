@@ -55,7 +55,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | channel_contacts | channel_contacts_mesmo_canal_da_conta | gatilho | recusa INSERT ou UPDATE com `channel` diferente do `channel` da conta (função `contato_mesmo_canal_da_conta`) | 20261215100000_ig_3a_e_motor_contato |
 | automation_flows | automation_flows_status_chk | CHECK | `status` só rascunho, em_teste, no_ar, pausada ou pausado_por_sinal | 20261215100000_ig_3a_e_motor_contato |
 | automation_flow_versions | automation_flow_versions_schema_version_chk | CHECK | `schema_version` >= 1 | 20261215100000_ig_3a_e_motor_contato |
-| automation_triggers | automation_triggers_kind_chk | CHECK | `kind` só comentario, mensagem, resposta_story, mencao_story, link_ref ou botao | 20261215100000_ig_3a_e_motor_contato |
+| automation_triggers | automation_triggers_kind_v2_chk | CHECK | `kind` só comentario, mensagem, resposta_story, mencao_story, link_ref, botao (Instagram) ou lead_criado, etapa_mudou, etiqueta_aplicada, mensagem_recebida, sem_resposta, aniversario (CRM e WhatsApp, 4.3); substitui `automation_triggers_kind_chk` (`NOT VALID`; a lista só cresceu, toda linha antiga já cabe) | 20261221110000_4_3_e_gatilhos_crm |
 | automation_triggers | automation_triggers_valid_for_chk | CHECK | `valid_for_seconds` nulo ou de 1 a 604800 (7 dias, L664) | 20261215100000_ig_3a_e_motor_contato |
 | automation_triggers | automation_triggers_min_interval_chk | CHECK | `min_interval_seconds` >= 0 | 20261215100000_ig_3a_e_motor_contato |
 | automation_runs | automation_runs_status_chk | CHECK | `status` só nova, esperando, aguardando, concluida, parada, humano ou cancelada | 20261215100000_ig_3a_e_motor_contato |

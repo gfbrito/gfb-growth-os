@@ -2248,7 +2248,8 @@ model AutomationTrigger {
   flowId             String   @map("flow_id")
   clientId           String   @map("client_id")
   organizationId     String   @map("organization_id")
-  /// comentario | mensagem | resposta_story | mencao_story | link_ref | botao
+  /// comentario | mensagem | resposta_story | mencao_story | link_ref | botao (Instagram);
+  /// lead_criado | etapa_mudou | etiqueta_aplicada | mensagem_recebida | sem_resposta | aniversario (CRM e WhatsApp, 4.3)
   kind               String
   allPosts           Boolean  @default(false) @map("all_posts")
   mediaIds           String[] @default([]) @map("media_ids")
