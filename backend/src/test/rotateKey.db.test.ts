@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { assertTestDatabase } from "./dbGuard.js";
 import { novaFabrica } from "./factory.js";
-import { decryptSecret, encryptSecret, parseKeyRing } from "../utils/crypto.js";
+import { decryptSecret, encryptSecret, parseKeyRing, secretHeader } from "../utils/crypto.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
@@ -30,12 +30,15 @@ const ENV_TROCA = {
 };
 const ringTroca = () => parseKeyRing(ENV_TROCA);
 const keyA = Buffer.from(A, "base64");
+const ringA = parseKeyRing({ APP_ENCRYPTION_KEY: A, APP_ENCRYPTION_KEY_ID: KID_A });
 
 const META = `EAA${randomBytes(12).toString("hex")}`;
 const CAPI = `EAAcapi${randomBytes(12).toString("hex")}`;
 const KIWI = `kiwi-puro-${randomBytes(8).toString("hex")}`;
 const EVO = `evo-token-${randomBytes(8).toString("hex")}`;
-const SEMEADOS = [META, CAPI, KIWI, EVO];
+const OFICIAL = `EAAoficial${randomBytes(12).toString("hex")}`;
+const SEMEADOS = [META, CAPI, KIWI, EVO, OFICIAL];
+const rotuloConta = (id: string) => `WhatsAppCloudAccount.accessToken#${id}`;
 
 function rodar(args: string[], env: Record<string, string> = ENV_TROCA) {
   const r = spawnSync(process.execPath, ["--import", "tsx", SCRIPT, ...args], {
@@ -51,7 +54,25 @@ function rodar(args: string[], env: Record<string, string> = ENV_TROCA) {
 
 let db: PrismaClient;
 let f: ReturnType<typeof novaFabrica>;
-const ids = { cli1: "", cli2: "", org: "", pixel: "", chave: "" };
+const ids = { cli1: "", cli2: "", org: "", pixel: "", chave: "", wa1: "", wa2: "" };
+
+/** Conta oficial: canal + cadastro, por SQL cru. */
+async function contaOficial(n: number, token: string | null): Promise<string> {
+  const ca = `${f.prefixo}-ca${n}`;
+  const wa = `${f.prefixo}-wa${n}`;
+  await db.$executeRawUnsafe(
+    `INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+     VALUES ($1, 'whatsapp', $2, $3, $4, 'CLIENT', 'whatsapp_cloud', 'whatsapp')`,
+    ca,
+    `${f.prefixo}-num${n}`,
+    ids.cli1,
+    ids.org,
+  );
+  await db.$executeRawUnsafe(`INSERT INTO whatsapp_cloud_accounts (id, channel_account_id, access_token, updated_at) VALUES ($1, $2, $3, now())`, wa, ca, token);
+  return wa;
+}
+const tokenConta = async (id: string) =>
+  (await db.$queryRawUnsafe<Array<{ access_token: string | null }>>(`SELECT access_token FROM whatsapp_cloud_accounts WHERE id = $1`, id))[0].access_token;
 
 async function valores() {
   const c = await db.$queryRawUnsafe<Array<{ id: string; meta_token: string | null; kiwify_webhook_token: string | null }>>(
@@ -94,12 +115,17 @@ before(async () => {
     ids.chave,
     JSON.stringify(value),
   );
+  ids.wa1 = await contaOficial(1, null);
+  await db.$executeRawUnsafe(`UPDATE whatsapp_cloud_accounts SET access_token = $1 WHERE id = $2`, encryptSecret(OFICIAL, ringA, rotuloConta(ids.wa1)), ids.wa1);
+  ids.wa2 = await contaOficial(2, null);
 });
 
 after(async () => {
   if (!enabled) return;
   await db.$executeRawUnsafe(`DELETE FROM app_settings WHERE organization_id = $1`, ids.org);
   await db.$executeRawUnsafe(`DELETE FROM client_pixels WHERE id = $1`, ids.pixel);
+  await db.$executeRawUnsafe(`DELETE FROM whatsapp_cloud_accounts WHERE id LIKE $1`, `${f.prefixo}-wa%`);
+  await db.$executeRawUnsafe(`DELETE FROM channel_accounts WHERE id LIKE $1`, `${f.prefixo}-ca%`);
   await f.limpar();
   await db.$disconnect();
 });
@@ -121,6 +147,7 @@ test("sem opção só conta: nada muda no banco", { skip }, async () => {
   assert.equal(r.json.modo, "contar");
   assert.ok(r.json.colunas["clients.meta_token"].aRecifrar >= 1);
   assert.ok(r.json.colunas["app_settings.value.token"].aRecifrar >= 1);
+  assert.ok(r.json.colunas["whatsapp_cloud_accounts.access_token"].aRecifrar >= 1);
   assert.deepEqual(await valores(), antes);
 });
 
@@ -143,6 +170,12 @@ test("--aplicar recifra tudo em v3 com o kid atual; a segunda rodada não recifr
   const soB = parseKeyRing({ APP_ENCRYPTION_KEY: B, APP_ENCRYPTION_KEY_ID: KID_B });
   assert.equal(decryptSecret(v.capi, soB, "ClientPixel.capiToken"), CAPI);
 
+  // Conta oficial: kid novo, mesmo rótulo da linha
+  const oficial = (await tokenConta(ids.wa1))!;
+  assert.ok(oficial.startsWith(pre));
+  assert.equal(secretHeader(oficial)!.label, rotuloConta(ids.wa1));
+  assert.equal(decryptSecret(oficial, soB, rotuloConta(ids.wa1)), OFICIAL);
+
   const deNovo = rodar(["--aplicar"]);
   assert.equal(deNovo.code, 0, deNovo.saida);
   assert.equal(deNovo.json.total.recifrados, 0);
@@ -152,6 +185,24 @@ test("--aplicar recifra tudo em v3 com o kid atual; a segunda rodada não recifr
   assert.equal(ver.code, 0, ver.saida);
   assert.equal(ver.json.total.falhas, 0);
   assert.equal(ver.json.total.pendentes, 0);
+});
+
+test("token da conta oficial colado em outra conta: falha, saída 2, não é tocado e não aparece", { skip }, async () => {
+  const doUm = (await tokenConta(ids.wa1))!;
+  await db.$executeRawUnsafe(`UPDATE whatsapp_cloud_accounts SET access_token = $1 WHERE id = $2`, doUm, ids.wa2);
+  try {
+    for (const modo of [[], ["--aplicar"], ["--verify"]]) {
+      const r = rodar(modo);
+      assert.equal(r.code, 2, r.saida);
+      assert.equal(r.json.colunas["whatsapp_cloud_accounts.access_token"].falhas, 1);
+      for (const s of SEMEADOS) assert.ok(!r.saida.includes(s), "segredo semeado apareceu na saída");
+      assert.ok(!r.saida.includes(doUm));
+    }
+    assert.equal(await tokenConta(ids.wa2), doUm);
+    assert.equal(await tokenConta(ids.wa1), doUm);
+  } finally {
+    await db.$executeRawUnsafe(`UPDATE whatsapp_cloud_accounts SET access_token = NULL WHERE id = $1`, ids.wa2);
+  }
 });
 
 test("valor que não abre: não muda, saída 2 e nada dos segredos na saída", { skip }, async () => {

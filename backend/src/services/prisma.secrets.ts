@@ -21,6 +21,7 @@
  *
  * Colunas "por linha" (ROW_BOUND_COLUMNS, V3.8-a): rótulo "<Model>.<campo>#<id>", só v3. Gravar exige
  * o id da linha e APP_ENCRYPTION_KEY_ID; ler exige o id no mesmo objeto e recusa texto puro, v1 e v2.
+ * Hoje: WhatsAppCloudAccount.accessToken (V3.11a-s).
  */
 import { Prisma } from "@prisma/client";
 import { decryptSecret, encryptionKeyRing, encryptSecret, isEncrypted, secretHeader, SecretKeyError } from "../utils/crypto.js";
@@ -38,8 +39,8 @@ export const SECRET_JSON_PROPS: Readonly<Record<string, Readonly<Record<string, 
   AppSetting: { value: ["token", "pass", "privateKey"] },
 };
 
-/** Colunas texto presas à linha, por modelo. Vazio no main; a V3.11a registra o token da conta oficial. */
-export let ROW_BOUND_COLUMNS: Readonly<Record<string, readonly string[]>> = {};
+/** Colunas texto presas à linha, por modelo. Sem APP_ENCRYPTION_KEY_ID a gravação lança. */
+export let ROW_BOUND_COLUMNS: Readonly<Record<string, readonly string[]>> = { WhatsAppCloudAccount: ["accessToken"] };
 
 /** Só para testes: troca o registro de colunas por linha. */
 export function setRowBoundColumnsForTests(map: Readonly<Record<string, readonly string[]>>): void {

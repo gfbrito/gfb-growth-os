@@ -136,6 +136,7 @@ test("segredos de webhook de venda (Client) vão cifrados e voltam em texto puro
 import * as secretsMod from "./prisma.secrets.js";
 import * as cryptoMod from "../utils/crypto.js";
 const S = secretsMod as any;
+const REGISTRO = S.ROW_BOUND_COLUMNS; // o real; os testes com ContaTeste devolvem ele no fim
 const withRowBound = (map: Record<string, string[]>, kid: string | null = "k1") => {
   (cryptoMod as any).setEncryptionKeyForTests(randomBytes(32).toString("base64"), { kid });
   S.setRowBoundColumnsForTests(map);
@@ -143,7 +144,6 @@ const withRowBound = (map: Record<string, string[]>, kid: string | null = "k1") 
 
 test("por linha: grava v3 com rótulo <Model>.<campo>#<id> e lê de volta na mesma linha", async () => {
   assert.equal(typeof S.setRowBoundColumnsForTests, "function");
-  assert.deepEqual(S.ROW_BOUND_COLUMNS, {});
   withRowBound({ ContaTeste: ["token"] });
   try {
     const c = encryptWriteArgs("ContaTeste", "create", { data: { id: "l1", token: "EAA-1" } }) as any;
@@ -154,7 +154,7 @@ test("por linha: grava v3 com rótulo <Model>.<campo>#<id> e lê de volta na mes
     const out = (await secretsQueryHook({ model: "ContaTeste", operation: "findMany", args: {}, query: async () => [{ id: "l1", token: c.data.token }, { id: "l2", token: u.data.token.set }] })) as any[];
     assert.deepEqual(out.map((r) => r.token), ["EAA-1", "EAA-2"]);
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
 });
 
@@ -170,7 +170,7 @@ test("por linha: valor da linha 1 colado na linha 2 é recusado; sem id no objet
     assert.throws(() => decryptDeep({ id: "l1", token: c.data.token }, "OutroModelo"));
     assert.throws(() => decryptDeep(c.data.token));
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
 });
 
@@ -190,7 +190,7 @@ test("por linha: texto puro, v1 e v2 nessa coluna são recusados na leitura", as
     const out = (await secretsQueryHook({ model: "ContaTeste", operation: "findMany", args: {}, query: async () => [{ id: "l1", token: null }, { id: "l2", token: "" }] })) as any[];
     assert.deepEqual(out.map((r) => r.token), [null, ""]);
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
 });
 
@@ -214,7 +214,7 @@ test("por linha: create sem id, update sem id no where e escrita sem kid lançam
     // null apaga sem cifrar
     assert.equal((encryptWriteArgs("ContaTeste", "update", { where: { id: "a" }, data: { token: null } }) as any).data.token, null);
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
 });
 
@@ -227,7 +227,7 @@ test("por linha em relação aninhada: segue o modelo pelo DMMF (Client.pixels �
     await assert.rejects(secretsQueryHook({ model: "Client", operation: "findFirst", args: {}, query: async () => ({ id: "c1", pixels: [{ id: "p2", pixelId: px.data.pixelId }] }) }));
     await assert.rejects(secretsQueryHook({ model: "Client", operation: "findFirst", args: {}, query: async () => ({ id: "c1", pixels: [{ id: "p1", pixelId: "texto-puro" }] }) }));
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
 });
 
@@ -241,6 +241,24 @@ test("colunas de hoje continuam com rótulo de coluna (v3 com kid, v2 sem)", asy
     assert.equal(decryptDeep({ metaToken: a.data.metaToken }).metaToken, "tok");
     assert.throws(() => decryptDeep({ secret: a.data.metaToken }, "LaunchWebhook"));
   } finally {
-    S.setRowBoundColumnsForTests({});
+    S.setRowBoundColumnsForTests(REGISTRO);
   }
+});
+
+test("registro tem só WhatsAppCloudAccount.accessToken", () => {
+  assert.deepEqual(S.ROW_BOUND_COLUMNS, { WhatsAppCloudAccount: ["accessToken"] });
+});
+
+test("WhatsAppCloudAccount.accessToken: update grava v3 com rótulo da linha; create sem id e sem kid lançam sem mostrar o token", async () => {
+  setEncryptionKeyForTests(randomBytes(32).toString("base64"), { kid: "k1" });
+  const tok = `EAA${randomBytes(12).toString("hex")}`;
+  const u = encryptWriteArgs("WhatsAppCloudAccount", "update", { where: { id: "c1" }, data: { accessToken: tok } }) as any;
+  assert.ok(u.data.accessToken.startsWith("enc:v3:k1:"));
+  assert.equal(Buffer.from(u.data.accessToken.split(":")[3], "base64url").toString(), "WhatsAppCloudAccount.accessToken#c1");
+  assert.equal(decryptDeep({ id: "c1", accessToken: u.data.accessToken }, "WhatsAppCloudAccount").accessToken, tok);
+  assert.throws(() => decryptDeep({ id: "c2", accessToken: u.data.accessToken }, "WhatsAppCloudAccount"));
+  const semToken = (e: unknown) => e instanceof Error && !e.message.includes(tok);
+  assert.throws(() => encryptWriteArgs("WhatsAppCloudAccount", "create", { data: { channelAccountId: "ca1", accessToken: tok } }), semToken);
+  setEncryptionKeyForTests(randomBytes(32).toString("base64"));
+  assert.throws(() => encryptWriteArgs("WhatsAppCloudAccount", "update", { where: { id: "c1" }, data: { accessToken: tok } }), semToken);
 });
