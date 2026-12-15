@@ -165,6 +165,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `WHATSAPP_SHARED_CHIP_CLIENTS` | não | 1.3-x | clientes que dividem um chip |
 | `WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED` | não | 1.3-x | chip dividido só para os clientes listados |
 | `WHATSAPP_GATEWAY_BY_CHIP_ENABLED` | não | V3.3-b | gateway de WhatsApp escolhido por chip |
+| `WHATSAPP_OUTBOX_PARALLEL_ENABLED` | não | 1.11 | executor paralelo da fila de WhatsApp por chip e cliente |
 | `APP_ENCRYPTION_KEY_ID` | não | V3.8-a | identificador da chave de cifra atual |
 | `APP_ENCRYPTION_KEY_PREVIOUS` | não | V3.8-a | chave anterior, aceita durante a troca |
 | `APP_ENCRYPTION_KEY_PREVIOUS_ID` | não | V3.8-a | identificador da chave anterior |

@@ -25,6 +25,7 @@ import { stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { registerScheduler, runTick } from "../ops/heartbeat.js";
 import { ensureSystemTask } from "../tasks/systemTasks.service.js";
 import { GatewayUnsupportedError, ProviderSendError, isMediaKind } from "./gateway.js";
+import { runLote, LOTE_TAMANHO } from "./outboxLote.js";
 import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
 import { chipCompartilhadoServe, SHARED_CHIP_REFUSED } from "./sharedChip.js";
@@ -44,6 +45,8 @@ const SWITCH_RECHECK_MS = 5 * 60_000;
 export const CHIP_SEM_TOKEN_RETRY_MS = 15 * 60_000;
 export const CHIP_SEM_TOKEN_HOLD = "segurado: o chip não tem token próprio na EvoGo, nova tentativa em 15 min";
 export const CHIP_SEM_TOKEN_NOT_SENT = "não enviado: o chip não tem token próprio na EvoGo";
+
+export const outboxParallelEnabled = () => process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED === "1";
 
 /** OUTBOX_RESERVE_AFTER_CLAIM=1: reserva no chip depois do claim (dois contêineres no deploy não gastam duas vagas). */
 export const reserveAfterClaim = () => process.env.OUTBOX_RESERVE_AFTER_CLAIM === "1";
@@ -250,10 +253,15 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     });
   // Chave ligada: só quem ganhou o claim gasta vaga no chip; recusada, a linha volta como estava
   const afterClaim = reserveAfterClaim();
+  if (outboxParallelEnabled() && stopClaiming()) return "PARADO_DESLIGANDO";
   if (afterClaim && !(await claim()).count) return "SKIP_CLAIM";
   const mine = afterClaim ? { status: "SENDING", attempts: attempt, nextAttemptAt: lease } : open;
   const back = afterClaim ? { status: row.status as OutboxStatus, attempts: row.attempts } : {};
 
+  if (outboxParallelEnabled() && stopClaiming()) {
+    if (afterClaim) await db.whatsAppOutbox.updateMany({ where: { id: row.id, ...mine }, data: { ...back, status: row.status === "SENDING" ? "RETRY" : row.status, nextAttemptAt: now } });
+    return "PARADO_DESLIGANDO";
+  }
   const slot = await gate.reserveSlot(row.instanceKey!, row.clientId, now);
   if (!slot.ok) {
     if (slot.until.getTime() > row.expiresAt.getTime()) {
@@ -317,26 +325,41 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
 export interface RunOutboxDeps {
   findRows: (now: Date) => Promise<OutboxRow[]>;
   process: (row: OutboxRow, ctx: TickContext, now: Date) => Promise<string>;
+  holdRest?: (ids: string[], reason: string, until: Date, now: Date) => Promise<void>;
 }
 
-const defaultRunOutboxDeps: RunOutboxDeps = {
-  findRows: (now) =>
-    prisma.whatsAppOutbox.findMany({
+export async function holdOutboxRest(ids: string[], reason: string, until: Date, now: Date): Promise<void> {
+  const where = { id: { in: ids }, nextAttemptAt: { lte: now } };
+  // SENDING já na última tentativa fica como está: o ciclo seguinte encerra sem reenviar
+  await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: "SENDING", attempts: { lt: MAX_ATTEMPTS } }, data: { status: "RETRY", statusReason: reason, nextAttemptAt: until } });
+  await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: { in: ["PENDING", "RETRY"] } }, data: { statusReason: reason, nextAttemptAt: until } });
+}
+
+export function findOutboxRows(now: Date, db: typeof prisma = prisma) {
+  return db.whatsAppOutbox.findMany({
       where: { status: { in: OPEN_OUTBOX }, nextAttemptAt: { lte: now } },
       orderBy: { nextAttemptAt: "asc" },
-      take: BATCH,
+      take: outboxParallelEnabled() ? LOTE_TAMANHO : BATCH,
       select: {
         id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
         recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
       },
-    }),
+    });
+}
+
+export const defaultRunOutboxDeps: RunOutboxDeps = {
+  findRows: findOutboxRows,
   process: (row, ctx, now) => processOutboxRow(row, ctx, now),
+  holdRest: holdOutboxRest,
 };
 
 export async function runOutboxOnce(now = new Date(), deps: RunOutboxDeps = defaultRunOutboxDeps): Promise<Record<string, number>> {
   const stats: Record<string, number> = {};
   const rows = await deps.findRows(now);
   const ctx = new TickContext();
+  if (outboxParallelEnabled()) {
+    return runLote(rows, { process: row => deps.process(row, ctx, new Date()), holdRest: deps.holdRest ?? defaultRunOutboxDeps.holdRest!, stop: stopClaiming });
+  }
   for (let i = 0; i < rows.length; i++) {
     // Desligando: a linha não reservada segue aberta para o próximo contêiner
     if (stopClaiming()) {

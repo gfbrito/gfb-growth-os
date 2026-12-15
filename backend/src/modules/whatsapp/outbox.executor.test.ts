@@ -721,3 +721,59 @@ test("1.2-b gateway sem servesChip: caminho de hoje", async () => {
   assert.equal(s.reserves.length, 1);
   assert.equal(s.sends.length, 1);
 });
+
+test("1.11 chave alterna execução em série e paralela", async () => {
+  const previous = process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED;
+  try {
+    for (const enabled of [false, true]) {
+      if (enabled) process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = "1";
+      else delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED;
+      let active = 0; let max = 0; const order: string[] = [];
+      const rows = Array.from({ length: 20 }, (_, i) => ({ id: String(i), clientId: String(i), instanceKey: String(i) })) as unknown as Awaited<ReturnType<RunOutboxDeps["findRows"]>>;
+      const stats = await ex.runOutboxOnce(new Date(), { findRows: async () => rows, process: async row => {
+        order.push(row.id); max = Math.max(max, ++active); await new Promise<void>(r => setImmediate(r)); active--; return "SENT";
+      } });
+      assert.deepEqual(stats, { SENT: 20 }); assert.equal(max, enabled ? 4 : 1);
+      if (!enabled) assert.deepEqual(order, rows.map(row => row.id));
+    }
+  } finally {
+    if (previous === undefined) delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED;
+    else process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = previous;
+  }
+});
+
+test("1.11 seleção padrão preserva lote e ordem com chave desligada", async () => {
+  const calls: Array<{ take?: number; orderBy?: unknown }> = [];
+  const db = { whatsAppOutbox: { findMany: async (args: { take?: number; orderBy?: unknown }) => { calls.push(args); return []; } } } as never;
+  const previous = process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED;
+  try {
+    delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED; await ex.findOutboxRows(NOW, db);
+    process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = "1"; await ex.findOutboxRows(NOW, db);
+    assert.deepEqual(calls.map(c => [c.take, c.orderBy]), [[10, { nextAttemptAt: "asc" }], [40, { nextAttemptAt: "asc" }]]);
+  } finally { if (previous === undefined) delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED; else process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = previous; }
+});
+
+test("1.11 desligamento durante claim reverte aluguel; durante reserva conclui envio", async () => {
+  const prev = { parallel: process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED, shutdown: process.env.SHUTDOWN_WAIT_TICKS, after: process.env.OUTBOX_RESERVE_AFTER_CLAIM };
+  process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = "1"; process.env.SHUTDOWN_WAIT_TICKS = "1";
+  try {
+    for (const after of [true, false]) {
+      resetShutdownForTest(); if (after) process.env.OUTBOX_RESERVE_AFTER_CLAIM = "1"; else delete process.env.OUTBOX_RESERVE_AFTER_CLAIM;
+      const w = world(outboxRow(after ? { status: "SENDING", attempts: 1 } : {})); const s = setup(w);
+      if (after) {
+        const original = s.deps.db.whatsAppOutbox.updateMany.bind(s.deps.db.whatsAppOutbox);
+        s.deps.db.whatsAppOutbox.updateMany = (async (...args: Parameters<typeof original>) => { const result = await original(...args); stopTrackedTimers(); return result; }) as typeof original;
+      } else {
+        const original = s.deps.gate.reserveSlot;
+        s.deps.gate.reserveSlot = async (...args) => { const result = await original(...args); stopTrackedTimers(); return result; };
+      }
+      const row = input(w);
+      const stats = await ex.runOutboxOnce(NOW, { findRows: async () => [row], process: r => processOutboxRow(r, s.ctx, NOW, s.deps) });
+      if (after) { assert.deepEqual(stats, { PARADO_DESLIGANDO: 1 }); assert.equal(w.outbox[0].status, "RETRY"); assert.equal(w.outbox[0].attempts, 1); assert.deepEqual(w.outbox[0].nextAttemptAt, NOW); assert.equal(s.reserves.length, 0); }
+      else { assert.deepEqual(stats, { SENT: 1 }); assert.equal(s.reserves.length, 1); assert.equal(s.sends.length, 1); }
+    }
+  } finally {
+    resetShutdownForTest();
+    for (const [key, value] of Object.entries({ WHATSAPP_OUTBOX_PARALLEL_ENABLED: prev.parallel, SHUTDOWN_WAIT_TICKS: prev.shutdown, OUTBOX_RESERVE_AFTER_CLAIM: prev.after })) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});
