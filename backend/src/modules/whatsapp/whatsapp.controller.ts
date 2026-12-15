@@ -1,3 +1,4 @@
+import { outboxPriorityData } from "./outboxPriority.js";
 import { Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma, toJson, genId } from "../../services/db.js";
@@ -491,6 +492,7 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
             clientId: target.clientId,
             instanceKey: target.chipKey || null,
             sourceType: "CHAT",
+          ...outboxPriorityData("CHAT"),
             sourceId,
             recipient: phone,
             recipientKind: "CONTACT",

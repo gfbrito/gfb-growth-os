@@ -23,3 +23,11 @@ export const PRIORITY_BY_SOURCE: Readonly<Record<string, OutboxPriority>> = {
 export function priorityForSource(sourceType: string): OutboxPriority {
   return Object.hasOwn(PRIORITY_BY_SOURCE, sourceType) ? PRIORITY_BY_SOURCE[sourceType] : OUTBOX_PRIORITY.MASSA;
 }
+
+export function outboxPriorityEnabled(): boolean {
+  return process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED === "1";
+}
+
+export function outboxPriorityData(sourceType: string): { priority?: OutboxPriority } {
+  return outboxPriorityEnabled() ? { priority: priorityForSource(sourceType) } : {};
+}

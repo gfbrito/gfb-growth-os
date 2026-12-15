@@ -1,3 +1,4 @@
+import { outboxPriorityData } from "../whatsapp/outboxPriority.js";
 import { requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 /**
  * Mensagens em massa do CRM.
@@ -229,6 +230,7 @@ export async function createBroadcast(req: Request, res: Response): Promise<void
         clientId: client.id,
         instanceKey: a.chip?.instanceKey ?? null,
         sourceType: BROADCAST_SOURCE,
+        ...outboxPriorityData(BROADCAST_SOURCE),
         sourceId: id,
         recipient: r.phone,
         recipientKind: "CONTACT",

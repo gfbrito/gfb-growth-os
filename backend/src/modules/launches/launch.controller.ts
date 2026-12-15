@@ -1,3 +1,4 @@
+import { outboxPriorityData } from "../whatsapp/outboxPriority.js";
 import { scopedClient, scopedClientIds, requireScopedClient } from "../../middlewares/orgScope.js";
 import { Request, Response } from "express";
 import { Prisma, Launch, LaunchGroup, LaunchInboxMessage } from "@prisma/client";
@@ -1285,6 +1286,7 @@ export async function sendInboxReply(req: Request, res: Response): Promise<void>
           clientId: launch.clientId,
           instanceKey: launch.instanceKey,
           sourceType: "LAUNCH_INBOX",
+          ...outboxPriorityData("LAUNCH_INBOX"),
           sourceId: item.id,
           launchId: launch.id,
           recipient: phone,

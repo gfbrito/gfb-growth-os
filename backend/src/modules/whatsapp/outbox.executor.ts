@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { outboxPriorityEnabled } from "./outboxPriority.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
  *
@@ -335,16 +337,26 @@ export async function holdOutboxRest(ids: string[], reason: string, until: Date,
   await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: { in: ["PENDING", "RETRY"] } }, data: { statusReason: reason, nextAttemptAt: until } });
 }
 
-export function findOutboxRows(now: Date, db: typeof prisma = prisma) {
+export function outboxOrderBy(): Prisma.WhatsAppOutboxOrderByWithRelationInput | Prisma.WhatsAppOutboxOrderByWithRelationInput[] {
+  return outboxPriorityEnabled()
+    ? [{ priority: { sort: "asc", nulls: "last" } }, { nextAttemptAt: "asc" }]
+    : { nextAttemptAt: "asc" };
+}
+
+export function findDueOutboxRows(now: Date, take: number, db: typeof prisma = prisma) {
   return db.whatsAppOutbox.findMany({
       where: { status: { in: OPEN_OUTBOX }, nextAttemptAt: { lte: now } },
-      orderBy: { nextAttemptAt: "asc" },
-      take: outboxParallelEnabled() ? LOTE_TAMANHO : BATCH,
+      orderBy: outboxOrderBy(),
+      take,
       select: {
         id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
         recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
       },
     });
+}
+
+export function findOutboxRows(now: Date, db: typeof prisma = prisma) {
+  return findDueOutboxRows(now, outboxParallelEnabled() ? LOTE_TAMANHO : BATCH, db);
 }
 
 export const defaultRunOutboxDeps: RunOutboxDeps = {

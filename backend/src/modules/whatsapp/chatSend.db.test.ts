@@ -125,3 +125,19 @@ test("sem gateway não há linha na fila: a repetição cria outra mensagem NOT_
   assert.notEqual(a.json.message.id, b.json.message.id);
   assert.deepEqual(await contar(prisma, conv.id, cli.id), { fila: 0, msgs: 2 });
 });
+
+test("envio do chat grava prioridade apenas com a chave ligada", { skip }, async () => {
+  assertTestDatabase(process.env.DATABASE_URL);
+  const previous = process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+  try {
+    const { prisma, cli, usr, conv } = await cenario();
+    delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+    await enviar(usr, { conversationId: conv.id, text: "Oi" });
+    assert.equal((await prisma.whatsAppOutbox.findFirstOrThrow({ where: { clientId: cli.id } })).priority, null);
+    process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = "1";
+    await enviar(usr, { conversationId: conv.id, text: "Olá" });
+    assert.equal(await prisma.whatsAppOutbox.count({ where: { clientId: cli.id, priority: 0 } }), 1);
+  } finally {
+    if (previous === undefined) delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED; else process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = previous;
+  }
+});

@@ -38,3 +38,19 @@ test("tipo desconhecido = 2 (nunca fura a fila)", () => {
 test("toda chave de SENDING_HOURS_BY_SOURCE tem prioridade definida", () => {
   for (const tipo of Object.keys(SENDING_HOURS_BY_SOURCE)) assert.ok(Object.hasOwn(PRIORITY_BY_SOURCE, tipo), tipo);
 });
+
+test("dados de prioridade respeitam a chave", async () => {
+  const { outboxPriorityData } = await import("./outboxPriority.js");
+  const previous = process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+  try {
+    delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+    assert.deepEqual(outboxPriorityData("CHAT"), {});
+    process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = "1";
+    for (const [source, priority] of [["CHAT", 0], ["LAUNCH_MESSAGE", 2], ["XYZ", 2], ["__proto__", 2]] as const) {
+      assert.deepEqual(outboxPriorityData(source), { priority });
+    }
+  } finally {
+    if (previous === undefined) delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+    else process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = previous;
+  }
+});

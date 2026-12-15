@@ -1,3 +1,4 @@
+import { outboxPriorityData } from "../whatsapp/outboxPriority.js";
 /**
  * Lado "lançamentos" do executor de WhatsApp (chamado a cada ciclo por modules/whatsapp/outbox.executor.ts).
  *
@@ -183,6 +184,7 @@ async function expandDueMessages(ctx: TickContext, now: Date, check: SwitchCheck
           clientId: launch.clientId,
           instanceKey: launch.instanceKey,
           sourceType: "LAUNCH_MESSAGE",
+          ...outboxPriorityData("LAUNCH_MESSAGE"),
           sourceId: m.id,
           launchId: m.launchId,
           recipient: r.recipient,

@@ -777,3 +777,20 @@ test("1.11 desligamento durante claim reverte aluguel; durante reserva conclui e
     for (const [key, value] of Object.entries({ WHATSAPP_OUTBOX_PARALLEL_ENABLED: prev.parallel, SHUTDOWN_WAIT_TICKS: prev.shutdown, OUTBOX_RESERVE_AFTER_CLAIM: prev.after })) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
+
+test("ordem da fila respeita a chave nas duas rotas", () => {
+  const priority = process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+  const parallel = process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED;
+  try {
+    for (const mode of ["0", "1"]) {
+      process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = mode;
+      delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED;
+      assert.deepEqual(ex.outboxOrderBy(), { nextAttemptAt: "asc" });
+      process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = "1";
+      assert.deepEqual(ex.outboxOrderBy(), [{ priority: { sort: "asc", nulls: "last" } }, { nextAttemptAt: "asc" }]);
+    }
+  } finally {
+    if (priority === undefined) delete process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED; else process.env.WHATSAPP_OUTBOX_PRIORITY_ENABLED = priority;
+    if (parallel === undefined) delete process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED; else process.env.WHATSAPP_OUTBOX_PARALLEL_ENABLED = parallel;
+  }
+});
