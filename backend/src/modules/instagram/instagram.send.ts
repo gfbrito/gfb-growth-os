@@ -16,6 +16,7 @@ import { prisma, genId } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { reportStepOutcome } from "../automations/index.js";
+import { canalInstagram } from "../automations/policy.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
 import { GraphError, graphWrite } from "../organic/organic.graph.js";
@@ -200,6 +201,16 @@ export interface PrivateReplyParams {
   timeoutMs?: number;
   fetchFn?: typeof fetch;
   onUsage?: (usage: { pct: number | null; regainMin: number }) => void;
+}
+
+async function sendDirect(p: Omit<PrivateReplyParams, "commentId"> & { recipientId: string }): Promise<PrivateReplyResult> {
+  if (!SAFE_META_ID.test(p.pageId) || !SAFE_META_ID.test(p.recipientId)) throw new GraphError("Destinatário inválido para envio", "other", 100, undefined, { httpStatus: 400 });
+  const res = await graphWrite<{ message_id?: unknown; recipient_id?: unknown }>("dm", `${p.pageId}/messages`, p.pageToken,
+    { recipient: { id: p.recipientId }, message: { text: p.text } },
+    { singleAttempt: true, skipGlobalThrottle: true, jsonBody: true, timeoutMs: p.timeoutMs ?? SEND_TIMEOUT_MS, fetchFn: p.fetchFn, onUsage: p.onUsage });
+  const messageId = typeof res?.message_id === "string" ? res.message_id.trim() : "";
+  if (!messageId) throw new GraphError("Resposta da Meta sem message_id", "other", undefined, undefined, { httpStatus: 200 });
+  return { messageId, recipientId: typeof res.recipient_id === "string" ? res.recipient_id : null };
 }
 
 export interface PrivateReplyResult {
@@ -389,6 +400,7 @@ interface AccountContactRow {
   organization_id: string;
   contact_external_id: string;
   human_takeover_until: Date | null;
+  last_inbound_at: Date | null;
 }
 
 export interface InstagramOutboxCounts {
@@ -743,12 +755,6 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       continue;
     }
 
-    if (!row.comment_id) {
-      await concluirLinha(db, row, dono, agora, { status: "NOT_SENT", lastError: "comment_id ausente" }, opts.onComplete);
-      cont.puladas++;
-      continue;
-    }
-
     // L904 rodada 4 (a): confere freio (sends.all, instagram.send, pausa do cliente) depois do aluguel.
     // Falha ao ler a chave = não envia e a linha volta à fila.
     let freio: Awaited<ReturnType<typeof sendAllowed>>;
@@ -769,7 +775,10 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
 
     const [ctx] = await db.$queryRaw<AccountContactRow[]>`
       SELECT a.external_id AS account_external_id, a.status AS account_status, a.page_id, a.organization_id,
-             ct.external_id AS contact_external_id, ct.human_takeover_until
+             ct.external_id AS contact_external_id, ct.human_takeover_until,
+             CASE WHEN ${row.comment_id}::text IS NOT NULL THEN ct.last_inbound_at ELSE
+               GREATEST(ct.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i
+                 WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message')) END AS last_inbound_at
       FROM channel_accounts a
       JOIN channel_contacts ct ON ct.id = ${row.channel_contact_id} AND ct.channel_account_id = a.id
       WHERE a.id = ${row.channel_account_id} AND a.client_id = ${row.client_id}`;
@@ -777,6 +786,12 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     if (!ctx || ctx.account_status !== "active") {
       await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "conta desconectada" }, opts.onComplete);
       cont.canceladas++;
+      continue;
+    }
+
+    if (canalInstagram(row.comment_id, ctx.last_inbound_at, agora) === "fechado") {
+      await concluirLinha(db, row, dono, agora, { status: "NOT_SENT", lastError: "pulado, janela fechada" }, opts.onComplete);
+      cont.puladas++;
       continue;
     }
 
@@ -807,10 +822,10 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
 
     // L904 rodada 4 (e): comentário apagado no Orgânico vira CANCELED motivo "comentário apagado" sem chamar a Meta.
-    const [deletedComment] = await db.$queryRaw<Array<{ deleted_at: Date | null }>>`
+    const [deletedComment] = row.comment_id ? await db.$queryRaw<Array<{ deleted_at: Date | null }>>`
       SELECT deleted_at FROM organic_comments
       WHERE client_id = ${row.client_id} AND ig_user_id = ${ctx.account_external_id} AND id = ${row.comment_id}
-      LIMIT 1`;
+      LIMIT 1` : [];
     if (deletedComment?.deleted_at) {
       await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "comentário apagado" }, opts.onComplete);
       cont.canceladas++;
@@ -876,6 +891,14 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
 
     const antesPost = new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
+    if (!row.comment_id) {
+      const [contato] = await db.$queryRaw<Array<{ last_inbound_at: Date | null }>>`SELECT GREATEST(c.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = c.external_id AND i.kind = 'message')) AS last_inbound_at FROM channel_contacts c JOIN channel_accounts a ON a.id = c.channel_account_id WHERE c.id = ${row.channel_contact_id} AND c.channel_account_id = ${row.channel_account_id}`;
+      if (canalInstagram(null, contato?.last_inbound_at ?? null, antesPost) === "fechado") {
+        await concluirLinha(db, row, dono, antesPost, { status: "NOT_SENT", lastError: "pulado, janela fechada" }, opts.onComplete);
+        cont.puladas++;
+        continue;
+      }
+    }
     const renovado = await db.$executeRaw`UPDATE instagram_outbox SET locked_until = ${new Date(antesPost.getTime() + LEASE_MS)} WHERE id = ${row.id} AND status = 'SENDING' AND lock_owner = ${dono} AND locked_until > ${antesPost}`;
     if (!renovado) {
       cont.alugueisPerdidos++;
@@ -891,18 +914,18 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     let sent: PrivateReplyResult | null = null;
     let sendErr: unknown = null;
     try {
-      sent = await sendPrivateReply({
+      const params = {
         pageId: ctx.page_id,
         pageToken,
-        commentId: row.comment_id,
         text: row.text,
         timeoutMs: opts.timeoutMs ?? SEND_TIMEOUT_MS,
         fetchFn: opts.fetchFn,
-        onUsage: (u) => {
+        onUsage: (u: { pct: number | null; regainMin: number }) => {
           usageRegainMin = Math.max(usageRegainMin, u.regainMin);
           throttle.recordUsage(row.channel_account_id, u, agora.getTime());
         },
-      });
+      };
+      sent = row.comment_id ? await sendPrivateReply({ ...params, commentId: row.comment_id }) : await sendDirect({ ...params, recipientId: ctx.contact_external_id });
     } catch (err) {
       sendErr = err;
     }
@@ -1002,7 +1025,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       }
 
       if (cls.acao === "JANELA_FECHADA") {
-        await concluirLinha(db, row, dono, agora, { status: "SKIPPED", lastError: cls.motivo }, opts.onComplete);
+        await concluirLinha(db, row, dono, agora, { status: "NOT_SENT", lastError: cls.motivo }, opts.onComplete);
         cont.puladas++;
         continue;
       }

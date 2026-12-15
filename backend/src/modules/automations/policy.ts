@@ -34,13 +34,21 @@ export interface PoliticaCanal {
 export const MOTIVO_JANELA = "janela de 24 h";
 const JANELA_MS = 24 * 60 * 60 * 1000;
 
+/** A resposta privada inicial usa o comentário; mensagens seguintes exigem Direct recente. */
+export function canalInstagram(commentId: string | null, ultimaMensagemEm: Date | null, agora: Date): "comentario" | "direct" | "fechado" {
+  if (commentId) return "comentario";
+  const t = ultimaMensagemEm?.getTime();
+  return t !== undefined && Number.isFinite(t) && t <= agora.getTime() && agora.getTime() - t < JANELA_MS
+    ? "direct" : "fechado";
+}
+
 /** Instagram: só manda Direct até 24 h depois da última mensagem da pessoa. */
 export const politicaInstagramSimulada: PoliticaCanal = {
   channel: "instagram",
   windowFor(contato, _conta, agora) {
     if (!contato.ultimaMensagemEm) return { aberta: false, fechaEm: null, motivo: MOTIVO_JANELA };
     const fechaEm = new Date(contato.ultimaMensagemEm.getTime() + JANELA_MS);
-    const aberta = agora.getTime() < fechaEm.getTime();
+    const aberta = canalInstagram(null, contato.ultimaMensagemEm, agora) === "direct";
     return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };
   },
 };

@@ -137,7 +137,7 @@ async function contato(c: Cenario, extra: { takeover?: Date; ultima?: Date } = {
   const p = await db();
   const id = `${f!.prefixo}-ct-${++seq}`;
   await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until, last_inbound_at)
-    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? null}::timestamptz)`;
+    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? T0}::timestamptz)`;
   return id;
 }
 
@@ -579,25 +579,19 @@ test("tentativas: pela exceção para na 5ª falha; por aluguel vencido para na 
   assert.equal((await passos(b!)).length, 0);
 });
 
-test("janela de 24 h na borda: 23h59 grava o envio; 24h00 e 24h10 param sem passo", { skip }, async () => {
+test("resposta privada inicial ao comentário independe da janela do Direct", { skip }, async () => {
   await ligar();
   const M = 60_000;
   const casos: Array<[number, boolean]> = [[24 * H - M, true], [24 * H, false], [24 * H + 10 * M, false]];
-  for (const [idade, abre] of casos) {
+  for (const [idade] of casos) {
     const c = await cenario(G_UM);
     const ct = await contato(c, { ultima: at(-idade) });
     const { runId } = await emitir(c, { contato: ct, em: at(-30 * H) });
     await ciclo();
     const r = await run(runId!);
     const s = await passos(runId!);
-    if (abre) {
-      assert.equal(r.status, "aguardando", String(idade));
-      assert.deepEqual(s.map((x) => x.state), ["aguardando"]);
-    } else {
-      assert.equal(r.status, "parada", String(idade));
-      assert.equal(r.reason, "janela de 24 h", String(idade));
-      assert.equal(s.length, 0, String(idade));
-    }
+    assert.equal(r.status, "aguardando", String(idade));
+    assert.deepEqual(s.map((x) => x.state), ["aguardando"]);
   }
 });
 

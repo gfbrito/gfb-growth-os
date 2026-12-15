@@ -335,6 +335,12 @@ async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRo
         RETURNING id, channel_account_id, sender_external_id, client_id, organization_id, scope, kind, state, optout_candidate`;
       novos += inseridos.length;
       for (const it of inseridos) {
+        if (it.kind === "message" && it.state === "recebido" && it.channel_account_id && it.sender_external_id) {
+          await tx.$executeRaw`
+            UPDATE channel_contacts c SET last_inbound_at = GREATEST(c.last_inbound_at, LEAST(i.provider_at, i.created_at))
+            FROM inbound_items i WHERE i.id = ${it.id} AND c.channel_account_id = ${it.channel_account_id}
+              AND c.external_id = ${it.sender_external_id}`;
+        }
         if (pedeDescadastro(it)) descadastros.push(await descadastrar(tx, it, agora));
       }
     }

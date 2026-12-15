@@ -11,7 +11,7 @@ import { stopClaiming } from "../../utils/shutdown.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { decideNext, MOTIVO, novaExecucao, type Decisao, type Efeito, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
-import { politicaInstagramSimulada } from "./policy.js";
+import { canalInstagram, politicaInstagramSimulada } from "./policy.js";
 
 export const LOTE = 50;
 export const ALUGUEL_MS = 5 * 60_000;
@@ -193,7 +193,10 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     }
 
     const [c] = await tx.$queryRaw<Ctx[]>`
-      SELECT v.graph, ct.channel, ct.external_id, ct.last_inbound_at, ct.human_takeover_until, a.scope
+      SELECT v.graph, ct.channel, ct.external_id,
+        GREATEST(ct.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i
+          WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message')) AS last_inbound_at,
+        ct.human_takeover_until, a.scope
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
@@ -238,17 +241,20 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const conta = { id: r.channel_account_id, provider: c.channel, scope: c.scope };
     const execucao = estado.exec ?? novaExecucao({ clientId: r.client_id, runId: r.id, grafo, conta });
     const evento = estado.exec ? undefined : lerEvento(estado.evento);
-    // O evento que abriu a execução também abre a janela, como no simulador.
-    const doEvento = estado.evento && estado.evento.tipo !== "tempo" ? new Date(estado.evento.em) : null;
+    // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
+    const doEvento = estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
     const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, etiquetas: [], campos: {} };
+    const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
+    const commentId = enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
+    const politica = { ...politicaInstagramSimulada, windowFor: () => canalInstagram(commentId, ultima, agora) === "fechado"
+      ? { aberta: false, fechaEm: null, motivo: "janela de 24 h" }
+      : { aberta: true, fechaEm: null, motivo: null } };
     const d = decideNext(
-      { grafo, execucao, evento, contato, politica: politicaInstagramSimulada, agora },
+      { grafo, execucao, evento, contato, politica, agora },
       { pararNoEnvio: true, maxNos: MAX_PASSOS_SEGUIDOS },
     );
 
-    const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
-    const commentId = enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
     const baseExpMs = estado.evento ? Date.parse(estado.evento.em) : agora.getTime();
     const expiresAt = new Date((Number.isNaN(baseExpMs) ? agora.getTime() : baseExpMs) + validadeS * 1000);
     const atrasoMs = () => (o.atrasoEnvioMs ? o.atrasoEnvioMs() : randomInt(ATRASO_ENVIO_MIN_MS, ATRASO_ENVIO_MAX_MS + 1));

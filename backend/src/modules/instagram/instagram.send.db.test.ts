@@ -75,6 +75,7 @@ after(async () => {
   await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL, draft_version_id = NULL WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`DELETE FROM inbound_items WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
   await p.$transaction(async (tx) => {
@@ -85,6 +86,38 @@ after(async () => {
   await f.limpar();
   if (sysCriada) await p.$executeRaw`DELETE FROM organizations WHERE id = ${SYS}`;
   await p.$disconnect();
+});
+
+test("hora do provedor prevalece sobre recebimento tardio no servidor", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const c = await criarCenario();
+  const e = await emitirERodar(c);
+  await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL WHERE source_id = ${e.stepIdemp}`;
+  await p.$executeRaw`UPDATE channel_contacts SET last_inbound_at = NULL WHERE id = ${c.contato}`;
+  await p.$executeRaw`INSERT INTO inbound_items (channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, provider_at, created_at)
+    VALUES ('instagram', ${c.conta}, ${c.contaExt}, ${c.igsid}, ${c.cli.id}, ${c.cli.organizationId}, 'CLIENT', 'message', ${`message-${seq}`}, ${at(-DAY - 1000)}, ${T0})`;
+  const f = okFetch();
+  await (await ig()).runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: f.fetchFn, getPageTokenFn: okToken });
+  assert.equal((await lerOutbox(e.stepIdemp))?.status, "NOT_SENT");
+  assert.equal(f.calls.length, 0);
+});
+
+test("mensagem recebida agora com hora futura do provedor abre Direct; comentário não abre", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  for (const [kind, esperado] of [["message", "SENT"], ["comment", "NOT_SENT"]] as const) {
+    const c = await criarCenario();
+    const e = await emitirERodar(c);
+    await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL WHERE source_id = ${e.stepIdemp}`;
+    await p.$executeRaw`UPDATE channel_contacts SET last_inbound_at = NULL WHERE id = ${c.contato}`;
+    await p.$executeRaw`INSERT INTO inbound_items (channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, provider_at, created_at)
+      VALUES ('instagram', ${c.conta}, ${c.contaExt}, ${c.igsid}, ${c.cli.id}, ${c.cli.organizationId}, 'CLIENT', ${kind}, ${`janela-${seq}`}, ${at(60_000)}, ${T0})`;
+    const fetch = okFetch();
+    await (await ig()).runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: fetch.fetchFn, getPageTokenFn: okToken, minGapMs: 0 });
+    assert.equal((await lerOutbox(e.stepIdemp))?.status, esperado);
+    assert.equal(fetch.calls.length, esperado === "SENT" ? 1 : 0);
+  }
 });
 
 afterEach(async () => {
@@ -253,6 +286,25 @@ const okFetch = (): { fetchFn: typeof fetch; calls: Array<{ url: string; body: a
     },
   };
 };
+
+test("Direct respeita a última mensagem, inclusive as bordas e relógio adiantado", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const { runInstagramOutboxOnce } = await ig();
+  for (const [idade, esperado] of [[DAY - 60_000, "SENT"], [DAY, "NOT_SENT"], [DAY + 1000, "NOT_SENT"], [-60_000, "NOT_SENT"]] as const) {
+    const c = await criarCenario();
+    const e = await emitirERodar(c);
+    await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL WHERE source_id = ${e.stepIdemp}`;
+    await p.$executeRaw`UPDATE channel_contacts SET last_inbound_at = ${at(-idade)} WHERE id = ${c.contato}`;
+    const f = okFetch();
+    await runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: f.fetchFn, getPageTokenFn: okToken, minGapMs: 0 });
+    const row = await lerOutbox(e.stepIdemp);
+    assert.equal(row?.status, esperado);
+    assert.equal(f.calls.length, esperado === "SENT" ? 1 : 0);
+    if (esperado === "SENT") assert.deepEqual(f.calls[0].body.recipient, { id: c.igsid });
+    else assert.equal(row?.last_error, "pulado, janela fechada");
+  }
+});
 
 // ---------------------------------------------------------------------------
 // 1. Bloqueio sem automations.run
@@ -488,7 +540,7 @@ test("mapa de erros 5.7: janela fechada, 551, limite 613, permissão 200, apagad
     getPageTokenFn: okToken,
     throttle: th,
   });
-  assert.equal((await lerOutbox(e1.stepIdemp))?.status, "SKIPPED");
+  assert.equal((await lerOutbox(e1.stepIdemp))?.status, "NOT_SENT");
   assert.equal((await lerRun(e1.runId)).reason, "pulado, janela fechada");
 
   // 551 -> FAILED, não pausa cliente/fluxo.
@@ -949,10 +1001,11 @@ test("ritmo com muitos comentários avança usando o relógio por linha", { skip
   } finally { Date.now = originalNow; }
 });
 
-test("dois fluxos no mesmo comentário pelo executor: a segunda linha termina NOT_SENT com zero chamadas à Graph", { skip }, async () => {
+test("dois fluxos no mesmo comentário pelo executor: sem janela de Direct, a segunda linha termina NOT_SENT com zero chamadas à Graph", { skip }, async () => {
   await ligar();
   const p = await db();
   const c = await criarCenario();
+  await p.$executeRaw`UPDATE channel_contacts SET last_inbound_at = NULL WHERE id = ${c.contato}`;
   const flow2 = `${f!.prefixo}-fl-${++seq}`;
   const versao2 = `${flow2}-v1`;
   await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
@@ -1035,7 +1088,7 @@ test("dois fluxos no mesmo comentário pelo executor: a segunda linha termina NO
   assert.equal(f2.calls.length, 0);
   const row2 = await lerOutbox(step2);
   assert.equal(row2?.status, "NOT_SENT");
-  assert.equal(row2?.last_error, "comment_id ausente");
+  assert.equal(row2?.last_error, "pulado, janela fechada");
   assert.equal((await lerStep(step2))?.state, "falhou");
   assert.equal((await lerRun(run2)).status, "parada");
 });
