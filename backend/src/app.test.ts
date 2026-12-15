@@ -146,7 +146,7 @@ test("EncryptedInputError responde 400; SecretKeyError comum (leitura) continua 
 
     const r500 = await fetch(`${base}/decrypt-failure`);
     assert.equal(r500.status, 500);
-    assert.equal((await r500.json()).code, "INTERNAL_SERVER_ERROR");
+    assert.equal(((await r500.json()) as { code?: string }).code, "INTERNAL_SERVER_ERROR");
   } finally {
     await new Promise<void>((r) => {
       server.close(() => r());
