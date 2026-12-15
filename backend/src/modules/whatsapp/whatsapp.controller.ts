@@ -12,6 +12,8 @@ import { planToggle } from "./instanceToggle.js";
 import { chipDaOrganizacao } from "./chipToken.js";
 import { chaveDaOrg, gerarChaveChip } from "./instanceKey.js";
 import { instanceScope } from "./instanceScope.js";
+import { acharOuCriarConversa, chatIdentityEnabled, marcarSaida, novoIdConversa } from "./chatIdentity.js";
+import { contactKey } from "../../utils/phone.js";
 
 
 async function clientAllowed(req: Request, clientId: string): Promise<boolean> {
@@ -252,13 +254,17 @@ export async function listChats(req: Request, res: Response): Promise<void> {
   const org = orgDoUsuario(req);
   const clients = await prisma.client.findMany({ where: { organizationId: org ?? "__none__" }, select: { id: true } });
   const scope = await instanceScope(req);
+  // 1.7-c (WHATSAPP_CHAT_IDENTITY_ENABLED=1): mais recente por lastMessageAt (sem data vai para o fim), com cursor
+  const identidade = chatIdentityEnabled();
+  const cursor = identidade && typeof req.query.cursor === "string" && req.query.cursor ? req.query.cursor : null;
   const [disconnected, conversations] = await Promise.all([
     prisma.whatsAppInstance.findFirst({ where: { status: "DISCONNECTED", ...scope }, orderBy: { id: "asc" } }),
     prisma.chatConversation.findMany({
       where: { clientId: clientId || (isScopedUser(req.user) ? "__none__" : { in: clients.map((c) => c.id) }) },
       // ids "chat_<timestamp>": desc = mais recentes primeiro (o mock fazia unshift)
-      orderBy: { id: "desc" },
+      orderBy: identidade ? [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { id: "desc" }] : { id: "desc" },
       take: 200,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       // Sem o histórico (coluna JSON legada): as mensagens vêm de /api/whatsapp/chats/:id/messages
       omit: { messages: true },
     }),
@@ -273,6 +279,7 @@ export async function listChats(req: Request, res: Response): Promise<void> {
 
   res.json({
     conversations: enriched,
+    ...(identidade ? { nextCursor: conversations.length === 200 ? conversations[199].id : null } : {}),
     disconnectedAlert: disconnected
       ? {
           hasDisconnected: true,
@@ -319,7 +326,7 @@ export async function openChat(req: Request, res: Response): Promise<void> {
   // (carrega só id/telefones do cliente; a comparação por dígitos é feita em memória)
   const candidates = await prisma.chatConversation.findMany({
     where: { clientId },
-    select: { id: true, phone: true, contactPhone: true, leadId: true },
+    select: { id: true, phone: true, contactPhone: true, leadId: true, contactKey: true, numberId: true },
     orderBy: { id: "desc" },
   });
   const existingRef = candidates.find((c) => {
@@ -328,7 +335,10 @@ export async function openChat(req: Request, res: Response): Promise<void> {
   });
 
   if (existingRef) {
-    const patch: { leadId?: string; phone?: string } = {};
+    const patch: { leadId?: string; phone?: string; contactKey?: string } = {};
+    // 1.7-c: conversa antiga ganha a chave do contato (só sem número: assim não bate no índice único)
+    const chave = chatIdentityEnabled() && !existingRef.contactKey && !existingRef.numberId ? contactKey(normalizedPhone) : null;
+    if (chave) patch.contactKey = chave;
     if (leadId && !existingRef.leadId) {
       patch.leadId = leadId;
     }
@@ -358,8 +368,9 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  const identidade = chatIdentityEnabled();
   const newConv = {
-    id: `chat_${Date.now()}`,
+    id: identidade ? novoIdConversa() : `chat_${Date.now()}`,
     clientId,
     leadId: leadId || null,
     phone: normalizedPhone,
@@ -375,6 +386,26 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     tags: ["Lead"],
     notes: "",
   };
+
+  if (identidade) {
+    const agora = new Date();
+    const chave = contactKey(normalizedPhone);
+    const numberId = activeInstance.channelAccountId;
+    if (chave && numberId) {
+      // Duas aberturas ao mesmo tempo dão uma conversa só (INSERT ... ON CONFLICT na chave)
+      const r = await acharOuCriarConversa(prisma, { clientId, numberId, contactKey: chave }, { ...newConv, at: agora });
+      const conv = await prisma.chatConversation.findUniqueOrThrow({ where: { id: r.id }, omit: { messages: true } });
+      res.status(r.criada ? 201 : 200).json({ conversation: conv });
+      return;
+    }
+    // Chip sem conta de canal: sem chave única ainda; grava o que dá
+    const created = await prisma.chatConversation.create({
+      data: { ...newConv, contactKey: chave, lastMessageAt: agora, messages: toJson([]) },
+      omit: { messages: true },
+    });
+    res.status(201).json({ conversation: created });
+    return;
+  }
 
   const created = await prisma.chatConversation.create({
     data: { ...newConv, messages: toJson([]) },
@@ -520,6 +551,8 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
         where: { id: target.id },
         data: { lastMessage: text.slice(0, 200), lastMessageTime: chatMessageView(m).time },
       });
+      // 1.7-c: data real da última mensagem (só anda para frente)
+      if (chatIdentityEnabled()) await marcarSaida(tx, target.id, m.createdAt);
       return m;
     });
   }

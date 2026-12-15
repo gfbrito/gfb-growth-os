@@ -171,6 +171,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED` | não | 1.3-x | chip dividido só para os clientes listados |
 | `WHATSAPP_GATEWAY_BY_CHIP_ENABLED` | não | V3.3-b | gateway de WhatsApp escolhido por chip |
 | `WHATSAPP_OUTBOX_PRIORITY_ENABLED` | não | V3.7-a | grava e ordena a fila por prioridade; ligar somente após conferir a migração `20261216100000_v3_7_outbox_prioridade` em `_prisma_migrations` |
+| `WHATSAPP_CHAT_IDENTITY_ENABLED` | não | 1.7-c, 1.8-c | "1" liga a conversa pela chave (cliente, número, contato) sem duplicar em corrida, as datas reais da conversa, a lista por `lastMessageAt` com cursor e as colunas novas da mensagem (`direction`, `numberId`, `kind`, `origin`, `clientId`); desligada, nada muda no que é gravado; ligar só com o índice `chat_conversations_client_number_contact_key` válido (`indisvalid = true`) |
 | `WHATSAPP_OUTBOX_PARALLEL_ENABLED` | não | 1.11 | executor paralelo da fila de WhatsApp por chip e cliente |
 | `APP_ENCRYPTION_KEY_ID` | não | V3.8-a | identificador da chave de cifra atual |
 | `APP_ENCRYPTION_KEY_PREVIOUS` | não | V3.8-a | chave anterior, aceita durante a troca |

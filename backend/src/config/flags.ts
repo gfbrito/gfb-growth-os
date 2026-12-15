@@ -82,6 +82,7 @@ export const OTHER_ENV: Record<string, string> = {
   WHATSAPP_MIN_INTERVAL_SECONDS: "Intervalo mínimo entre envios no mesmo chip (sendGate).",
   WHATSAPP_SHARED_CHIP_CLIENTS: "Ids de cliente, separados por vírgula, que o chip da agência atende com WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED=1; vazio = nenhum. Lido em whatsapp/sharedChip.ts.",
   WHATSAPP_SHARED_CHIP_ONLY_LISTED_ENABLED: "\"1\" faz o chip da agência (sem cliente) mandar só para os clientes de WHATSAPP_SHARED_CHIP_CLIENTS; lido em whatsapp/sharedChip.ts. Montar a lista antes de ligar.",
+  WHATSAPP_CHAT_IDENTITY_ENABLED: "\"1\" liga a identidade da conversa (1.7-c) e as colunas novas da mensagem (1.8-c): conversa achada ou criada pela chave (cliente, número, contato) sem duplicar em corrida, lastMessageAt/lastInboundAt/contactKey/numberId gravados, lista por lastMessageAt com cursor, e direction/numberId/kind/origin/clientId nas mensagens novas; lido em whatsapp/chatIdentity.ts. Desligado, grava o mesmo que antes. Ligar só com a migração 20261220110100_1_7_e2_conversa_chave_idx aplicada e o índice válido.",
   WHATSAPP_SUPPRESSIONS_ENABLED: "\"1\" faz o portão do WhatsApp ler contact_suppressions e grava o descadastro quando o contato manda só SAIR, PARAR ou CANCELAR; lido em whatsapp/optout.ts.",
 };
 
