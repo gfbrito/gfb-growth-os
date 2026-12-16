@@ -1,0 +1,4 @@
+# Documentos que toda tarefa acrescenta linhas: junta as duas versões sem conflito (16/12).
+docs/RECONSTRUCAO.md merge=union
+docs/POLITICA_GUARDA.md merge=union
+docs/SQL_MANUAL.md merge=union
