@@ -200,6 +200,7 @@ FATO (`frontend/Dockerfile:14-28`):
 | Nome | Obrigatória | Para que serve |
 |---|---|---|
 | `VITE_ENABLED_TABS` | não | abas do painel; argumento de build, vale só na hora do build |
+| `VITE_TERMS_ACCEPT_MODAL` | não | "1" mostra a janela de aceite dos termos ao usuário do cliente; argumento de build |
 | `BACKEND_HOST` | não | nome do serviço do backend para o nginx (padrão `backend`; no Easypanel, o nome do serviço) |
 | `NGINX_ENVSUBST_FILTER` | não | já vem `BACKEND_HOST` no Dockerfile; não mexer |
 

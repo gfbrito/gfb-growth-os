@@ -220,3 +220,12 @@ test("POST /api/usage/tab-open: restrito passa com o cliente dele e leva 403 com
   assert.equal(run(user(), "POST", "/api/usage/tab-open", { clientId: "c2" }).status, 403);
   assert.equal(run(user(), "GET", "/api/usage/tab-open").status, 403);
 });
+
+test("aceite dos termos /api/terms: CLIENT restrito passa em GET e POST; PUT, DELETE e /api/termsx continuam 403", () => {
+  const user = () => ({ id: "u", role: "CLIENT", clientId: "c1", access: { c1: ["reports"] } });
+  assert.equal(run(user(), "GET", "/api/terms/status").status, 200);
+  assert.equal(run(user(), "POST", "/api/terms/accept").status, 200);
+  assert.deepEqual(run(user(), "PUT", "/api/terms/accept"), { status: 403, code: "ACESSO_NEGADO" });
+  assert.deepEqual(run(user(), "DELETE", "/api/terms/accept"), { status: 403, code: "ACESSO_NEGADO" });
+  assert.equal(run(user(), "GET", "/api/termsx").status, 403);
+});

@@ -40,6 +40,9 @@ import {
 import { activateOnKey } from './components/ui/clickable';
 import { Button } from './components/ui/Button';
 import { InstallBanner } from './pwa/InstallBanner';
+import { apiFetch } from './api';
+import { janelaLigada, precisaAceitar, type TermsStatus } from './legal/termsAccept';
+import { TermsAcceptModal } from './components/legal/TermsAcceptModal';
 
 /**
  * Depois de um deploy, uma aba aberta com a versão antiga pede um arquivo que não
@@ -192,6 +195,15 @@ export function App({ user }: { user: AuthUser }) {
   // O perfil vem do usuário logado. Operadores da agência usam a mesma visão da agência;
   // o backend aplica as restrições de cada perfil.
   const clientUser = isClientUser(user);
+  // Janela de aceite dos termos: chave desligada = nenhuma chamada a /api/terms/status
+  const termsOn = janelaLigada() && user.role === 'CLIENT';
+  const [termsStatus, setTermsStatus] = useState<TermsStatus | null>(null);
+  useEffect(() => {
+    if (!termsOn) return;
+    let vivo = true;
+    apiFetch<TermsStatus>('/api/terms/status').then((r) => { if (vivo) setTermsStatus(r); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [termsOn, user.clientId]);
   const userRole: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT' =
     user.growthRole === 'CLIENT_OWNER' || user.growthRole === 'CLIENT_ATTENDANT' ? user.growthRole : 'MASTER_AGENCY';
   // Link de entrada (notificação): lido uma vez
@@ -1048,6 +1060,9 @@ export function App({ user }: { user: AuthUser }) {
         </main>
       )}
       <InstallBanner />
+      {precisaAceitar({ role: user.role, status: termsStatus, ligada: termsOn }) && termsStatus && (
+        <TermsAcceptModal versao={termsStatus.versao} onAccepted={() => setTermsStatus({ ...termsStatus, aceito: true })} />
+      )}
       {showChangePassword && (
         <Suspense fallback={null}>
           <ChangePasswordModal onClose={() => setShowChangePassword(false)} />

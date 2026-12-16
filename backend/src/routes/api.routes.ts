@@ -370,6 +370,9 @@ router.post("/api/webhooks/simulate", simulateWebhook);
 
 // Biblioteca de mídia por cliente (upload em partes, download autenticado)
 router.use(mediaRoutes);
+// Import aqui (hoisted) para não deslocar as linhas que docs/POLITICA_GUARDA cita
+import { termsRoutes } from "../modules/terms/terms.routes.js";
+router.use(termsRoutes);
 
 // Contagem de aberturas de aba (desligada sem USAGE_COUNT_ENABLED)
 import { usageRoutes } from "../modules/usage/usage.routes.js";

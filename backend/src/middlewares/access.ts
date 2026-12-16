@@ -164,6 +164,8 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/inbox\/events\/?$/i, methods: ["GET"] },
   // Contagem de abertura de aba: o enforceAccess recusa clientId fora do acesso do usuário
   { pattern: /^\/api\/usage\/tab-open\/?$/i, methods: ["POST"] },
+  // Aceite dos termos: o handler confere papel CLIENT e cliente ativo
+  { pattern: /^\/api\/terms(\/|$)/i, methods: ["GET", "POST"] },
 ];
 
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {

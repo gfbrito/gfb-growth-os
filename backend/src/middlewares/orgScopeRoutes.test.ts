@@ -73,6 +73,8 @@ const EXCEPTIONS: Record<string, Exception> = {
   "PUT /api/admin/whatsapp/gateway/chips/:instanceKey/token": ORG(WA_ADMIN),
 
   "POST /api/whatsapp/sendgate/preview": OWN("só pré-visualiza o texto enviado no corpo; não lê nem grava nada do banco"),
+  "GET /api/terms/status": OWN("aceite dos termos do próprio usuário: o clientId vem só de req.user (sessão), nunca do pedido"),
+  "POST /api/terms/accept": OWN("aceite dos termos do próprio usuário: só papel CLIENT, clientId e userId vêm de req.user (sessão)"),
   "POST /api/usage/tab-open": ORG("V0-c: conta aberturas da própria organização (user.organizationId); clientId só aceito se for da organização (client.findFirst com organizationId)"),
 };
 
