@@ -96,7 +96,7 @@ export function ClientWhatsApp({
 
       {/* SUBTAB 2: CHAT OMNICHANNEL */}
       {waSubTab === 'chat' && (
-        <ChatTab chat={chat} allLeads={allLeads} onNavigateToCrmLead={onNavigateToCrmLead} />
+        <ChatTab chat={chat} allLeads={allLeads} onNavigateToCrmLead={onNavigateToCrmLead} clientId={clientId} />
       )}
 
       {/* SUBTAB 3: CHIPS & ANTI-BAN SENDGATE */}

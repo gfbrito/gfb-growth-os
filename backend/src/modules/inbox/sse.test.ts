@@ -131,6 +131,11 @@ test("handler: cabeçalhos, retry, formato do evento e fim da inscrição no clo
   }
 });
 
+test("formatEvent: id vazio (presença) sai sem linha id, sem mexer no Last-Event-ID", () => {
+  const t = sse.formatEvent(ev({ id: "", type: "presence", data: { conversationId: "cv1", userId: "u9", tipo: "vendo" } }));
+  assert.equal(t, 'event: presence\ndata: {"clientId":"c1","conversationId":"cv1","userId":"u9","tipo":"vendo"}\n\n');
+});
+
 test("barramento: ouvinte que lança não derruba os outros", () => {
   const vistos: string[] = [];
   const a = subscribe(() => { throw new Error("quebrou"); });

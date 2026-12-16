@@ -68,11 +68,12 @@ export function podeReceber(user: Viewer | undefined, ev: InboxEvent): boolean {
   return user.access === null || hasModule(user, ev.clientId, ["whatsapp"]);
 }
 
-/** Um evento no formato SSE. O id perde quebras de linha para não abrir campo novo. */
+/** Um evento no formato SSE. O id perde quebras de linha para não abrir campo novo; id vazio sai sem `id:`. */
 export function formatEvent(ev: InboxEvent): string {
   const { clientId: _ignorado, ...data } = ev.data;
   const id = String(ev.id).replace(/[\r\n]/g, "");
-  return `id: ${id}\nevent: ${ev.type}\ndata: ${JSON.stringify({ clientId: ev.clientId, ...data })}\n\n`;
+  const linhaId = id ? `id: ${id}\n` : "";
+  return `${linhaId}event: ${ev.type}\ndata: ${JSON.stringify({ clientId: ev.clientId, ...data })}\n\n`;
 }
 
 export function inboxEvents(req: Request, res: Response): void {

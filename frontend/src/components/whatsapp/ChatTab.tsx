@@ -6,16 +6,19 @@ import type { ChatState } from './useChats';
 import { countUnread, filterConversations, findLinkedLead } from './helpers';
 import { AGENT_BUBBLE_BG, AGENT_BUBBLE_TEXT } from './chatBubble';
 import { Button } from '../ui/Button';
+import { usePresenca } from './usePresenca';
 
 interface ChatTabProps {
   chat: ChatState;
   allLeads: CrmLead[];
   onNavigateToCrmLead?: (leadId?: string, crmSubTab?: string) => void;
+  /** Cliente da conversa, para o aviso "está vendo" (3.2d); sem ele, nada aparece. */
+  clientId?: string;
 }
 
 // Sub-aba "Chat" (inbox omnichannel): lista de conversas, conversa aberta com
 // o composer e a ficha 360° do lead ligado à conversa.
-export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
+export function ChatTab({ chat, allLeads, onNavigateToCrmLead, clientId = '' }: ChatTabProps) {
   const {
     conversations,
     setActiveChatId,
@@ -37,6 +40,7 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
     handleSuggestAiReply,
   } = chat;
 
+  const presenca = usePresenca(clientId, activeConversation?.id);
   const linkedLead = findLinkedLead(activeConversation, allLeads);
   const unreadCount = countUnread(conversations);
   const visibleConversations = filterConversations(conversations, chatFilter, chatSearch);
@@ -154,6 +158,11 @@ export function ChatTab({ chat, allLeads, onNavigateToCrmLead }: ChatTabProps) {
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)' }}>
                 {activeConversation.contactPhone} • Número ativo: <span style={{ color: 'var(--accent-green)' }}>{activeConversation.chipKey}</span>
               </div>
+              {presenca && (
+                <div role="status" aria-live="polite" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-dim)', marginTop: 'var(--space-1)' }}>
+                  {presenca}
+                </div>
+              )}
             </div>
             <Button onClick={handleSuggestAiReply} size="sm">
               <Zap size={14} color="var(--accent-cyan)" /> Sugestão de Resposta

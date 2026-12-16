@@ -380,6 +380,9 @@ router.get("/api/crm/privacy-requests", listPrivacyRequests);
 // No fim do arquivo para não mexer nas linhas citadas pelos documentos.
 import { listChatChanges } from "../modules/inbox/changes.controller.js";
 router.get("/api/whatsapp/changes", listChatChanges);
+// 3.2d: "está vendo" na conversa, só em memória (INBOX_PRESENCE_ENABLED=1); fora de /chats/ pelo mesmo motivo.
+import { postPresence } from "../modules/inbox/presence.controller.js";
+router.post("/api/whatsapp/presence", postPresence);
 
 export const apiRoutes = router;
 

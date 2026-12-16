@@ -2,9 +2,9 @@
  * Barramento em memória dos eventos da caixa de entrada.
  * Vale para um processo só: com mais de uma réplica, cada uma vê só o que ela publica (N19).
  */
-export type InboxEventType = "message.new" | "message.status" | "conversation.updated" | "unread";
+export type InboxEventType = "message.new" | "message.status" | "conversation.updated" | "unread" | "presence";
 
-/** Só ids e prévia curta (L1138). */
+/** Só ids e prévia curta (L1138). id vazio: evento sem `id:` (presença, 3.2d), não mexe no cursor. */
 export type InboxEvent = {
   id: string;
   type: InboxEventType;
