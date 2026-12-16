@@ -15,8 +15,8 @@ import { getTokenStatus } from "./organic.repo.js";
 import { alertMetaTokenInvalid } from "../ops/alertOps.js";
 import { pauseIgAutomationsForDisconnect, notifyOwnersDisconnect } from "../instagram/igConnection.js";
 
-/** Configurable via META_GRAPH_API_VERSION (default v22.0; see config/env.ts). */
-export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION || "v22.0";
+/** Configurable via META_GRAPH_API_VERSION (see config/env.ts). */
+export const GRAPH_API_VERSION: string = env.META_GRAPH_API_VERSION;
 const GRAPH_HOST = "graph.facebook.com";
 const GRAPH_BASE = `https://${GRAPH_HOST}/${GRAPH_API_VERSION}`;
 const CALL_TIMEOUT_MS = 30_000;

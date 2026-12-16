@@ -7,11 +7,13 @@
  * - Todos os `motivo` são textos em português simples para exibição na tela, sem travessão e sem emoji.
  */
 
+import { DEFAULT_META_GRAPH_API_VERSION } from "../../config/metaGraph.js";
+
 export const META_ERROR_MAP_VERSION = "2026-12-15";
 
 export const META_ERROR_MAP_SOURCE = {
   version: META_ERROR_MAP_VERSION,
-  graphApiVersion: "v22.0",
+  graphApiVersion: DEFAULT_META_GRAPH_API_VERSION,
   sourceUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/",
   readDate: "2026-12-15",
 } as const;

@@ -265,3 +265,14 @@ A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, ju
 A porta provisória Evolution fica desligada até `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED=1` e depende também de `PUBLIC_INGEST_ENABLED` com `meta_webhooks`. Configure `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` com pelo menos 32 caracteres e envie-o em `x-webhook-secret`; o caminho `/api/webhooks/whatsapp/evolution/:numberId/:sig` usa HMAC de `evolution:<numberId>` com `WEBHOOK_PATH_KEY`. N12 e a compatibilidade do cabeçalho com o gateway ainda precisam de decisão e verificação antes da ativação.
 
 `WHATSAPP_INBOUND_CYCLE_ENABLED=1` permite executar explicitamente o ciclo de entrada do WhatsApp; ausente ou diferente de `1`, fica desligado. Nenhum temporizador ou processador é registrado no boot. Só ligar depois de integrar e validar o processador de entrada.
+
+### Versão da Graph API (0.46)
+
+O padrão é `v22.0`, definido em `backend/src/config/metaGraph.ts`; `META_GRAPH_API_VERSION` pode sobrescrevê-lo. O plano não informa a data de fim de suporte: **conferir no changelog da Meta antes do deploy**. Na IG.1, conferir também a versão de cada app no painel e registrar as datas em `ESPERAS.md`. A atualização da 0.46 só se aplica se a versão vencer antes de IG.10a-1 mais 60 dias.
+
+Para atualizar quando essa condição estiver comprovada:
+
+1. Conferir o changelog e as versões dos apps, registrar as datas e comparar com IG.10a-1 mais 60 dias.
+2. Atualizar o padrão central e a configuração `META_GRAPH_API_VERSION` dos ambientes que a sobrescrevem; revisar o mapa de erros e sua fonte para a nova versão.
+3. Recapturar e identificar as fixtures da Meta com data, origem e versão; revisar os mapeamentos afetados.
+4. Executar os testes e o typecheck do backend e rodar as jornadas de Tráfego e Orgânico em ensaio antes do deploy.

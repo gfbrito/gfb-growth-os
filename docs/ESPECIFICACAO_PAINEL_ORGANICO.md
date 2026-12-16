@@ -2,7 +2,7 @@ Especificação — Painel Orgânico do Instagram
 
 Documento de implementação. Descreve, passo a passo, como funciona a área "Orgânico" do painel em produção (Python/FastAPI + SQLite), para ser reimplementada em outro SaaS. A lógica, as chamadas à API e as regras de cálculo são independentes da stack: adapte nomes de tabela, linguagem e framework ao seu projeto, mas mantenha as regras — cada uma existe porque a API real se comporta de um jeito que a documentação não conta.
 
-API usada: Instagram Graph API com login do Facebook (graph.facebook.com, versão v26.0), com o mesmo token de usuário do sistema que já lê a conta de anúncios.
+API usada: Instagram Graph API com login do Facebook (graph.facebook.com, versão configurada por META_GRAPH_API_VERSION), com o mesmo token de usuário do sistema que já lê a conta de anúncios.
 
 ---
 

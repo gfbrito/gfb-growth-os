@@ -1,5 +1,6 @@
 import { z } from "zod";
 import dotenv from "dotenv";
+import { DEFAULT_META_GRAPH_API_VERSION } from "./metaGraph.js";
 
 dotenv.config();
 
@@ -21,7 +22,7 @@ const envSchema = z.object({
   COOKIE_SECRET: z.string().min(16),
   EVOLUTION_API_URL: z.string().url().optional(),
   EVOLUTION_API_KEY: z.string().optional(),
-  META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "use o formato v22.0").default("v22.0"),
+  META_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/, "use o formato v<major>.<minor>").default(DEFAULT_META_GRAPH_API_VERSION),
   // Orgânico: separa alcance/views pagos (breakdown=media_product_type) dos orgânicos. Desligado por padrão.
   ORGANIC_SPLIT_PAID: z.string().default("0").transform((v) => v === "1" || v.toLowerCase() === "true"),
   // Orgânico: maior janela (dias) pedida à Meta para alcance único. A Meta recusa mais de 30.

@@ -1,6 +1,6 @@
 /**
  * Adaptador de envio de modelos (templates) pela WhatsApp Cloud API da Meta (V3.11b).
- * - Usa sempre a versão única da Graph API do projeto (`env.META_GRAPH_API_VERSION`, padrão `v22.0`).
+ * - Usa sempre a versão única da Graph API do projeto (`env.META_GRAPH_API_VERSION`).
  * - Lê o token já decifrado pelo Prisma em `WhatsAppCloudAccount` (sempre selecionando `id` junto).
  * - Timeout curto por padrão (`CLOUD_API_TIMEOUT_MS = 10_000`) via `AbortSignal.timeout`.
  * - Nunca registra o token nem o telefone completo em logs ou mensagens de erro.
@@ -14,7 +14,7 @@ import { normalizePhoneDigits } from "../../utils/phone.js";
 import { checkTemplateForSend, templatesEnabled, type TemplateCheck } from "./templateParams.js";
 
 export const CLOUD_API_GRAPH_ORIGIN = "https://graph.facebook.com";
-/** Versão única da Graph API configurada no projeto (`META_GRAPH_API_VERSION`, padrão `v22.0`). */
+/** Versão única da Graph API configurada no projeto (`META_GRAPH_API_VERSION`). */
 export const CLOUD_API_GRAPH_VERSION: string = env.META_GRAPH_API_VERSION;
 /** Timeout curto padrão para chamadas de envio à Meta (10 s). */
 export const CLOUD_API_TIMEOUT_MS = 10_000;
