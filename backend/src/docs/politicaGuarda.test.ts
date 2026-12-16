@@ -60,13 +60,13 @@ test("cada caminho citado entre crases existe no repositório", () => {
 test("a linha citada existe e a constante citada está nela", () => {
   const dr = "backend/src/modules/ops/dataRetention.ts";
   const esperado: Array<[string, number, string]> = [
-    [dr, 15, "WEBHOOK_DELIVERY_DAYS"],
-    [dr, 16, "OUTBOX_FINAL_DAYS"],
+    [dr, 18, "WEBHOOK_DELIVERY_DAYS"],
+    [dr, 19, "OUTBOX_FINAL_DAYS"],
     ["backend/src/modules/crm/privacy.service.ts", 166, "tx.lead.delete"],
   ];
   const citadas: Array<[string, string, string]> = [
-    [dr, "70", "DATA_RETENTION_DELETE"],
-    [dr, "119", "DATA_RETENTION_DISABLED"],
+    [dr, "77", "DATA_RETENTION_DELETE"],
+    [dr, "131", "DATA_RETENTION_DISABLED"],
     ["backend/src/modules/tracking/tracking.retention.ts", "3-5", "checkout_intents"],
     ["backend/src/modules/tracking/tracking.retention.ts", "18", "RETENTION_DAYS"],
     ["backend/src/modules/tracking/tracking.retention.ts", "19", "INTENT_PII_DAYS"],
@@ -79,9 +79,9 @@ test("a linha citada existe e a constante citada está nela", () => {
     ["backend/src/modules/crm/privacy.service.ts", "172", "eraseSubject"],
     ["backend/src/modules/crm/privacy.service.ts", "260", "eraseSubjectByKey"],
     ["backend/src/modules/crm/privacy.service.ts", "327", "eraseClientData"],
-    ["backend/src/routes/api.routes.ts", "305", "deleteLead"],
-    ["backend/src/routes/api.routes.ts", "341", "exportLeadData"],
-    ["backend/src/routes/api.routes.ts", "342", "offboardClientData"],
+    ["backend/src/routes/api.routes.ts", "307", "deleteLead"],
+    ["backend/src/routes/api.routes.ts", "343", "exportLeadData"],
+    ["backend/src/routes/api.routes.ts", "344", "offboardClientData"],
     ["frontend/src/components/crm/useLeads.ts", "79", "handleDeleteLead"],
     ["frontend/src/components/crm/CrmLeadsTab.tsx", "358", "handleDeleteLead"],
     ["frontend/src/components/crm/leadExport.ts", "4", "handleExportSubject"],

@@ -90,6 +90,7 @@ import {
   linkChatLead,
 } from "../modules/whatsapp/whatsapp.controller.js";
 import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, getGatewayChipTokens, putGatewayChipToken, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
+import { getEntradaContador } from "../modules/whatsapp/entradaRetencao.js";
 import { requireRole } from "../middlewares/scope.js";
 import { UserRole } from "@prisma/client";
 import {
@@ -297,6 +298,7 @@ router.get("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), getGatewa
 router.put("/api/admin/whatsapp/gateway", requireRole(UserRole.OWNER), putGatewaySettings);
 router.get("/api/admin/whatsapp/gateway/chips", requireRole(UserRole.OWNER), getGatewayChipTokens);
 router.put("/api/admin/whatsapp/gateway/chips/:instanceKey/token", requireRole(UserRole.OWNER), putGatewayChipToken);
+router.get("/api/admin/whatsapp/entrada", requireRole(UserRole.OWNER), getEntradaContador);
 
 // CRM, Leads, Sales & Recovery Routes
 router.get("/api/crm/leads", listLeads);

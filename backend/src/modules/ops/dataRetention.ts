@@ -3,6 +3,8 @@
  * - launch_webhook_deliveries com mais de 30 dias: conta; apaga só com DATA_RETENTION_DELETE=1.
  * - whatsapp_outbox finalizada com mais de 90 dias: só conta. A chave única da fila impede envio
  *   duplicado e a campanha conta pelas linhas, então apagar fica para outra tarefa.
+ * - inbound_items do WhatsApp fechados com mais de 14 dias e o corpo dos eventos (1.9/3): só com
+ *   WHATSAPP_INBOUND_RETENTION_ENABLED=1 (whatsapp/entradaRetencao.ts).
  * Heartbeat "data-retention" no /health/ready; DATA_RETENTION_DISABLED=1 desliga.
  */
 import { prisma } from "../../services/db.js";
@@ -10,6 +12,7 @@ import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js";
+import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js";
 
 const DAY_MS = 86400_000;
 export const WEBHOOK_DELIVERY_DAYS = 30;
@@ -55,6 +58,8 @@ export interface RetentionDeps {
   /** Só para o ensaio com banco provar o teto sem milhares de linhas. Padrão: DELETE_BATCH e MAX_BATCHES. */
   batchSize?: number;
   maxBatches?: number;
+  /** Retenção da entrada do WhatsApp (1.9/3). Padrão: purgarEntradaWhatsapp, só com a chave ligada. */
+  whatsappEntrada?: (now: Date) => Promise<RetencaoResultado>;
 }
 
 export interface RetentionStats {
@@ -63,6 +68,8 @@ export interface RetentionStats {
   webhookDeliveriesDeleted: number;
   webhookBatches: number;
   outboxFinalOld: number;
+  /** Só com WHATSAPP_INBOUND_RETENTION_ENABLED=1. */
+  whatsappEntrada?: RetencaoResultado;
 }
 
 export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<RetentionStats> {
@@ -70,7 +77,8 @@ export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<Retent
   const deleteEnabled = deps.deleteEnabled ?? process.env.DATA_RETENTION_DELETE === "1";
   const batchSize = deps.batchSize ?? DELETE_BATCH;
   const maxBatches = deps.maxBatches ?? MAX_BATCHES;
-  const plan = planRetention(deps.now ?? new Date());
+  const now = deps.now ?? new Date();
+  const plan = planRetention(now);
 
   const webhookDeliveriesOld = await db.launchWebhookDelivery.count({
     where: { occurredAt: { lt: plan.webhookDeliveriesBefore } },
@@ -90,7 +98,11 @@ export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<Retent
       if (n < batchSize) break;
     }
   }
-  return { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld };
+  const stats: RetentionStats = { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld };
+  if (entradaRetencaoLigada()) {
+    stats.whatsappEntrada = await (deps.whatsappEntrada ?? ((agora: Date) => purgarEntradaWhatsapp({ agora })))(now);
+  }
+  return stats;
 }
 
 let started = false;
