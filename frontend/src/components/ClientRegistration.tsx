@@ -27,6 +27,8 @@ import { ClientPixelsPanel } from './ClientPixelsPanel';
 import { activateOnKey } from './ui/clickable';
 import { Button } from './ui/Button';
 import { Field as SharedField } from './ui/Field';
+import { EncerrarCliente } from './clients/EncerrarCliente';
+import { botaoVisivel, encerrarLigado } from './clients/encerrarCliente';
 
 /** id e aria-describedby que o Field compartilhado passa ao controle (label associado). */
 type FieldControlProps = { id?: string; 'aria-describedby'?: string; 'aria-label'?: string };
@@ -874,9 +876,11 @@ function TabDados({
 function TabContrato({
   form,
   setForm,
+  encerrar,
 }: {
   form: ClientFormData;
   setForm: React.Dispatch<React.SetStateAction<ClientFormData>>;
+  encerrar?: React.ReactNode;
 }) {
   const updateField = useCallback(
     <K extends keyof ClientFormData>(key: K, value: ClientFormData[K]) => {
@@ -1039,6 +1043,7 @@ function TabContrato({
           />
         </Field>
       </Section>
+      {encerrar}
     </>
   );
 }
@@ -2067,9 +2072,11 @@ interface ClientRegistrationProps {
   clientId?: string | null;
   onClientCreated?: (client: any) => void;
   onCancel?: () => void;
+  /** OWNER do backend; libera a área "Encerrar cliente" (com VITE_CLIENT_CLOSE_ENABLED=1). */
+  podeEncerrar?: boolean;
 }
 
-export function ClientRegistration({ clientId, onClientCreated, onCancel }: ClientRegistrationProps) {
+export function ClientRegistration({ clientId, onClientCreated, onCancel, podeEncerrar }: ClientRegistrationProps) {
   const isEditing = Boolean(clientId);
   const [activeTab, setActiveTab] = useState<TabId>('dados');
   const [form, setForm] = useState<ClientFormData>(DEFAULT_FORM);
@@ -2443,7 +2450,15 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel }: Clie
         )}
 
         {activeTab === 'dados' && <TabDados form={form} setForm={setForm} />}
-        {activeTab === 'contrato' && <TabContrato form={form} setForm={setForm} />}
+        {activeTab === 'contrato' && <TabContrato
+          form={form}
+          setForm={setForm}
+          encerrar={
+            clientId && botaoVisivel(podeEncerrar ? 'OWNER' : null, encerrarLigado(), isEditing && !loadingClient) ? (
+              <EncerrarCliente clientId={clientId} nome={form.name} onEncerrado={onCancel} />
+            ) : null
+          }
+        />}
         {activeTab === 'integracoes' && <TabIntegracoes form={form} setForm={setForm} clientId={clientId} meta={meta} />}
         {activeTab === 'metas' && <TabMetas form={form} setForm={setForm} />}
       </div>

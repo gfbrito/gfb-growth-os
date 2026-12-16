@@ -1027,12 +1027,14 @@ export function App({ user }: { user: AuthUser }) {
             )}
             {agencyView === 'new-client' && canManageClients && (
               <ClientRegistration
+                podeEncerrar={user.role === 'OWNER'}
                 onClientCreated={handleClientSaved}
                 onCancel={() => setAgencyView('clients')}
               />
             )}
             {agencyView === 'edit-client' && canManageClients && (
               <ClientRegistration
+                podeEncerrar={user.role === 'OWNER'}
                 clientId={selectedClientId}
                 onClientCreated={handleClientSaved}
                 onCancel={() => {
