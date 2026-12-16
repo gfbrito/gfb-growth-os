@@ -14,6 +14,25 @@ const signature = "sha256=" + createHmac("sha256", "fake-secret").update(body).d
 test("itens usam conta, id e estado na deduplicação", () => {
   assert.deepEqual(splitWhatsAppBody(JSON.parse(body)).items.map(i => i.key), ["message:wamid.1", "status:wamid.1:sent", "status:wamid.1:read"]);
 });
+test("smb_message_echoes com metadata.phone_number_id não gera item (comportamento original preservado)", () => {
+  const echoBody = {
+    object: "whatsapp_business_account",
+    entry: [{
+      id: "waba",
+      changes: [{
+        field: "smb_message_echoes",
+        value: {
+          messaging_product: "whatsapp",
+          metadata: { display_phone_number: "5511999990000", phone_number_id: "123" },
+          message_echoes: [{ id: "wamid.echo1", from: "5511999990000", to: "5511888887777", timestamp: "1700000000", type: "text" }],
+        },
+      }],
+    }],
+  };
+  const parsed = splitWhatsAppBody(echoBody);
+  assert.equal(parsed.invalidos, 0);
+  assert.deepEqual(parsed.items, []);
+});
 test("flag, HMAC, verificação e gravação antes da resposta", async () => {
   let enabled = false, calls = 0, release!: () => void;
   const gate = new Promise<void>(r => { release = r; });

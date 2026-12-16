@@ -396,6 +396,10 @@ router.use(automationsRoutes);
 import { getMasterDailyCap, putMasterDailyCap } from "../modules/channels/masterCap.controller.js";
 router.get("/api/admin/whatsapp/master/:id/cap", getMasterDailyCap);
 router.put("/api/admin/whatsapp/master/:id/cap", putMasterDailyCap);
+// 1B.14: qualidade e nível de envio do número mestre e controle de master.send (WHATSAPP_MASTER_QUALITY_ENABLED=1; desligada responde 404).
+import { getMasterQuality, putMasterSendSwitch } from "../modules/channels/masterQuality.controller.js";
+router.get("/api/admin/whatsapp/master/:id/quality", getMasterQuality);
+router.put("/api/admin/whatsapp/master/:id/send", putMasterSendSwitch);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);

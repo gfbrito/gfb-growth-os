@@ -124,3 +124,23 @@ test("fixtures de mensagem recebida (texto e mídia) e verificação GET têm fo
   assert.ok(metaFixtures.verification["hub.verify_token"].length > 0);
   assert.ok(metaFixtures.verification["hub.challenge"].length > 0);
 });
+
+test("fixtures de phone_number_quality_update passam no parser do webhook", () => {
+  for (const name of [
+    "qualityFlagged",
+    "qualityYellow",
+    "qualityRed",
+    "qualityDowngrade",
+    "qualityUpgrade",
+    "qualityOnboarding",
+    "qualityUnflagged",
+  ] as const) {
+    const payload = metaFixtures.webhooks[name];
+    assert.equal(payload.object, "whatsapp_business_account", name);
+    const parsed = splitWhatsAppBody(payload);
+    assert.equal(parsed.invalidos, 0, `${name}: sem inválidos`);
+    assert.equal(parsed.items.length, 1, `${name}: 1 item`);
+    assert.equal(parsed.items[0].kind, "phone_number_quality_update", name);
+    assert.ok(parsed.items[0].key.startsWith("account:phone_number_quality_update:"), name);
+  }
+});

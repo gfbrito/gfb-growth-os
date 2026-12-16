@@ -115,6 +115,38 @@ Todos saem de `alertOps(chave, mensagem)` em `backend/src/modules/ops/alertOps.t
 **Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43).
 **Como desfazer:** o bloqueio é automático enquanto a categoria na Meta for MARKETING. Depois de ajustar o modelo para UTILITY na Meta (ou receber a atualização pelo webhook e sincronizar os modelos), o envio pelo mestre volta a passar.
 
+### Qualidade vermelha ou queda de nível no mestre (`master-quality-critical:`)
+
+**Sintoma:** mensagem "Número da agência: qualidade caiu para vermelha..." ou "Número da agência: nível de envio caiu... Envio pelo mestre foi desligado (master.send); só o administrador da plataforma pode religar." Sai de `backend/src/modules/channels/masterQuality.ts` pelo webhook `phone_number_quality_update` (`RED`, `FLAGGED` tratado como `RED` em decisão provisória até a V3.12, ou `DOWNGRADE`/queda de tier), só com `WHATSAPP_MASTER_QUALITY_ENABLED=1`. Os OWNER ativos da organização também recebem push. Hoje o nível é crítico.
+**Causa provável:** aumento de denúncias, bloqueios pelos destinatários, envio fora da política da Meta ou queda de nível de envio (downgrade).
+**Primeira ação:** Envios pelo número mestre foram desligados automaticamente (chave master.send). Confira a qualidade e o nível no painel da Meta e siga o plano de incidente do número mestre. Hoje o nível é crítico. Confira `docs/INCIDENTE_NUMERO_MESTRE.md` (cenário 2) e não force novos envios enquanto a causa não for tratada.
+**Quem decide:** o dono (MASTER_AGENCY) e o administrador da plataforma (`SUPER_ADMIN`). Substituto pendente (0.45, D43). Como `master.send` é chave global (`_system`), pela rota `PUT /api/admin/whatsapp/master/:id/send` somente `SUPER_ADMIN` religa ou desliga (decisão provisória; `OWNER` e `ADMIN` recebem 403).
+**Como desfazer:** mesmo quando a Meta devolver `UNFLAGGED`, `GREEN` ou `UPGRADE`, o sistema não religa o mestre sozinho. Depois que a qualidade voltar a média ou alta e a causa for corrigida, o `SUPER_ADMIN` religa `master.send` (`desligado: false`) por `PUT /api/admin/whatsapp/master/:id/send` com motivo registrado em `governance_events` na organização da conta (ou pelo comando de "Freio geral" em `_system`) e manda um envio de teste para o número da própria agência. Atenção a eventos antigos: uma reentrega antiga de `DOWNGRADE` ou `FLAGGED` depois de religar pode desligar de novo se o item não estiver mais em `inbound_items` ou se um evento inédito atrasado chegar com `entry.time` mais recente; na prática normal, reentregas já gravadas em `inbound_items` e eventos com `entry.time` anterior ao último aplicado são ignorados.
+
+### Qualidade amarela no número mestre (`master-quality-yellow:`)
+
+**Sintoma:** mensagem "Número da agência: qualidade caiu para amarela... Teto diário reduzido pela metade (N para M envios)." Sai de `backend/src/modules/channels/masterQuality.ts` pelo webhook `phone_number_quality_update` quando o evento traz a cor `YELLOW` ou `MEDIUM` explicitamente, só com `WHATSAPP_MASTER_QUALITY_ENABLED=1`. Hoje o nível é aviso.
+**Causa provável:** sinais iniciais de denúncia ou bloqueio pelos contatos nos modelos enviados pelo número mestre.
+**Primeira ação:** Confira a qualidade do número mestre no painel da Meta; o teto diário foi reduzido pela metade para proteger o número. Hoje o nível é aviso. Revise os modelos enviados recentemente e as respostas de descadastro antes que ocorra `FLAGGED`, `DOWNGRADE` ou qualidade vermelha.
+**Quem decide:** o dono (MASTER_AGENCY) decide se sobe o teto de volta ou pede ao administrador da plataforma para pausar o mestre. Substituto pendente (0.45, D43).
+**Como desfazer:** o corte pela metade vale uma vez por degradação (a marca só limpa quando a qualidade volta a `GREEN`/`UNFLAGGED`, mesmo passando por `RED`), é gravado no teto diário em `app_settings` e registrado em `governance_events`. Quando a qualidade voltar a verde na Meta, o sistema não sobe o teto sozinho: o OWNER ajusta o teto por `PUT /api/admin/whatsapp/master/:id/cap` com motivo.
+
+### Evento de qualidade sem conta única (`master-quality-ambiguous:`)
+
+**Sintoma:** mensagem "Número da agência: evento de qualidade sem conta única (WABA X, N conta(s) mestre)..." ou "evento de qualidade em WABA só com conta mestre inativa (WABA X)...". Sai de `backend/src/modules/channels/masterQuality.ts` pelo webhook `phone_number_quality_update`, só com `WHATSAPP_MASTER_QUALITY_ENABLED=1`: quando há 2 ou mais contas `MASTER` (ativas ou inativas) no mesmo WABA, eventos `RED`, `FLAGGED` ou `DOWNGRADE` desligam `master.send` por segurança; quando o WABA tem apenas 1 conta `MASTER` inativa (decisão provisória), gera alerta crítico sem pausar `master.send`. Hoje o nível é crítico.
+**Causa provável:** cadastro duplicado de conta `MASTER` para o mesmo WABA ou conta `MASTER` marcada como inativa (`released`) ainda recebendo eventos da Meta.
+**Primeira ação:** Evento de qualidade recebido sem conta mestre única no WABA. Confira o cadastro das contas oficiais mestre e se master.send foi desligada. Hoje o nível é crítico. Corrija a duplicidade ou o estado da conta mestre antes de religar os envios pelo mestre.
+**Quem decide:** o administrador da plataforma (`SUPER_ADMIN`) e o dono (MASTER_AGENCY). Substituto pendente (0.45, D43).
+**Como desfazer:** corrigido o cadastro em `channel_accounts`/`whatsapp_cloud_accounts` para haver uma única conta `MASTER` ativa por WABA e conferida a qualidade no painel da Meta, o `SUPER_ADMIN` religa `master.send` (`desligado: false`) por `PUT /api/admin/whatsapp/master/:id/send` com motivo registrado em `governance_events`.
+
+### WABA sem conta mestre cadastrada (`master-quality-unknown-waba:`)
+
+**Sintoma:** mensagem "Número da agência: evento de qualidade recebido para WABA sem conta mestre cadastrada (WABA X)... Nenhuma pausa foi acionada." Sai de `backend/src/modules/channels/masterQuality.ts` pelo webhook `phone_number_quality_update` quando o WABA não possui nenhuma conta `MASTER` (ativa ou inativa), como WABA desconhecido ou conta `CLIENT` inativa/desconectada, só com `WHATSAPP_MASTER_QUALITY_ENABLED=1`. Hoje o nível é aviso.
+**Causa provável:** webhook entregue para um WABA ainda não cadastrado no Growth OS ou para um WABA de cliente cuja conta está inativa/desconectada.
+**Primeira ação:** Evento de qualidade recebido para um WABA sem conta mestre cadastrada; nenhuma pausa foi acionada. Confira se o WABA pertence a um cliente inativo ou a uma conta ainda não vinculada. Hoje o nível é aviso. O `master.send` global não é pausado nesse caso.
+**Quem decide:** o dono (MASTER_AGENCY) ou o administrador da plataforma (`SUPER_ADMIN`). Substituto pendente (0.45, D43).
+**Como desfazer:** não há pausa para desfazer. Se o WABA for do número mestre e ainda não estiver cadastrado, cadastre a conta oficial mestre e confira a qualidade no painel da Meta; se for de cliente desligado, remova a inscrição do webhook no app da Meta.
+
 ## Alertas do vigia
 
 Os dois vigias rodam por cron fora do backend. Os scripts, as variáveis e o cron estão em `docs/VIGIA.md`; aqui está só o que fazer quando a mensagem chega. Chegam por Telegram e e-mail.

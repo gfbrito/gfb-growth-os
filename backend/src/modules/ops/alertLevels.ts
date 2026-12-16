@@ -24,6 +24,10 @@ const TABELA: ReadonlyArray<{ prefixo: string; nivel: Nivel; acao: string }> = [
   { prefixo: "media-missing-files", nivel: "aviso", acao: "Rode a limpeza de mídia ou restaure os arquivos que faltam." },
   { prefixo: "master-cap:", nivel: "aviso", acao: "Confira o volume de envios do número mestre e o teto diário; ao fechar o teto, novos envios pelo mestre ficam recusados até a meia-noite." },
   { prefixo: "master-marketing:", nivel: "critico", acao: "Revise o modelo reclassificado como MARKETING na Meta; novos envios com esse modelo pelo mestre ficam recusados até voltar a utilidade." },
+  { prefixo: "master-quality-critical:", nivel: "critico", acao: "Envios pelo número mestre foram desligados automaticamente (chave master.send). Confira a qualidade e o nível no painel da Meta e siga o plano de incidente do número mestre." },
+  { prefixo: "master-quality-yellow:", nivel: "aviso", acao: "Confira a qualidade do número mestre no painel da Meta; o teto diário foi reduzido pela metade para proteger o número." },
+  { prefixo: "master-quality-ambiguous:", nivel: "critico", acao: "Evento de qualidade recebido sem conta mestre única no WABA. Confira o cadastro das contas oficiais mestre e se master.send foi desligada." },
+  { prefixo: "master-quality-unknown-waba:", nivel: "aviso", acao: "Evento de qualidade recebido para um WABA sem conta mestre cadastrada; nenhuma pausa foi acionada. Confira se o WABA pertence a um cliente inativo ou a uma conta ainda não vinculada." },
 ];
 const ACAO_PADRAO = "Leia o log do backend e procure a chave deste alerta.";
 
