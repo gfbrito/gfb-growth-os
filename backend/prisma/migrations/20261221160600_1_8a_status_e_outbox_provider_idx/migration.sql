@@ -1,0 +1,12 @@
+-- 1.8a-status-e: localizar a fila por cliente e id do provedor para eco e status de entrega, sem travar a escrita.
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"whatsapp_outbox_client_provider_message_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_client_provider_message_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261221160600_1_8a_status_e_outbox_provider_idx
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_outbox_client_provider_message_idx";
+CREATE INDEX CONCURRENTLY "whatsapp_outbox_client_provider_message_idx" ON "whatsapp_outbox"("client_id", "provider_message_id") WHERE "provider_message_id" IS NOT NULL;
