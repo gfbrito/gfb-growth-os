@@ -19,6 +19,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 
 | tabela | nome | tipo | motivo | migração |
 |---|---|---|---|---|
+| chat_messages | chat_messages_number_provider_message_uq | índice único parcial | uma mensagem do provedor por número, quando ambos existem | 20261221160100_1_9_1_e_chat_provider_idx |
 | tasks | tasks_one_open_per_series_uq | índice único parcial | no máximo uma ocorrência aberta por série de rotina | 20261119190340_tasks_integrity |
 | tasks | tasks_one_open_system_per_ref_uq | índice único parcial | uma tarefa de sistema aberta por `source_ref` | 20261119190340_tasks_integrity |
 | tasks | tasks_status_chk | CHECK | status só entre os valores do app | 20261119190340_tasks_integrity |

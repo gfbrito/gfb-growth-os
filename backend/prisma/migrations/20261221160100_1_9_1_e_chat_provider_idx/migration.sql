@@ -1,0 +1,11 @@
+-- 1.9-1-e: unicidade por número e mensagem do provedor sem bloquear escritas.
+-- Um comando só, sem lock_timeout e sem IF NOT EXISTS: um índice inválido deve falhar alto.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"chat_messages_number_provider_message_uq"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_number_provider_message_uq";
+--   2. npx prisma migrate resolve --rolled-back 20261221160100_1_9_1_e_chat_provider_idx
+--   3. Rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_number_provider_message_uq";
+CREATE UNIQUE INDEX CONCURRENTLY "chat_messages_number_provider_message_uq" ON "chat_messages" ("number_id", "provider_message_id") WHERE "provider_message_id" IS NOT NULL AND "number_id" IS NOT NULL;
