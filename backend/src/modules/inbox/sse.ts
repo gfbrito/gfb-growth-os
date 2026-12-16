@@ -6,6 +6,7 @@
 import type { Request, Response } from "express";
 import type { AuthenticatedUser } from "../../middlewares/auth.js";
 import { hasModule } from "../../middlewares/access.js";
+import { isShuttingDown } from "../../utils/shutdown.js";
 import { subscribe, type InboxEvent } from "./bus.js";
 
 // Números provisórios (N18 aberta): total de L750; 5 por usuário cobre algumas abas.
@@ -15,15 +16,37 @@ export const TETO_POR_USUARIO = 5;
 export const TETO_TOTAL = 200;
 /** Cliente lento: passou disso esperando o drain, descarta e manda resync. */
 export const FILA_MAX = 100;
+/** Atraso máximo (ms) pedido na reconexão ao desligar, para espalhar os clientes. */
+export const RECONNECT_MAX_MS = 5_000;
 
 const RESYNC = "event: resync\ndata: {}\n\n";
 const LIMITE = { error: "Muitas conexões abertas. Feche outras abas e tente de novo.", code: "SSE_LIMIT" };
+const ENCERRANDO = { error: "Servidor reiniciando. Tente de novo em instantes.", code: "SHUTTING_DOWN" };
 
 let total = 0;
 const porUsuario = new Map<string, number>();
+const conexoes = new Set<(retryMs: number) => void>();
 
 export function conexoesAbertas(): number {
   return total;
+}
+
+/** Evento SSE que pede reconexão espalhada sem sobrescrever o Last-Event-ID. */
+export function formatReconnect(retryMs: number): string {
+  const ms = Math.max(0, Math.min(RECONNECT_MAX_MS, Math.round(retryMs)));
+  return `retry: ${ms}\nevent: reconnect\ndata: ${JSON.stringify({ retryMs: ms })}\n\n`;
+}
+
+/** Avisa cada cliente para reconectar com atraso aleatório de 0 a 5 s e fecha o fluxo. */
+export function closeSseConnections(random: () => number = Math.random): number {
+  const ativas = [...conexoes];
+  for (const encerrar of ativas) {
+    const r = random();
+    const clamped = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
+    const delayMs = Math.min(RECONNECT_MAX_MS, Math.floor(clamped * (RECONNECT_MAX_MS + 1)));
+    encerrar(delayMs);
+  }
+  return ativas.length;
 }
 
 function liberar(userId: string): void {
@@ -57,6 +80,11 @@ export function inboxEvents(req: Request, res: Response): void {
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
     return;
   }
+  if (isShuttingDown()) {
+    res.setHeader("Retry-After", "3");
+    res.status(503).json(ENCERRANDO);
+    return;
+  }
   const user = req.user;
   if (!user) {
     res.status(401).json({ error: "Authentication required", code: "UNAUTHORIZED" });
@@ -81,11 +109,12 @@ export function inboxEvents(req: Request, res: Response): void {
   res.flushHeaders();
 
   // Com write devolvendo false, espera o drain na fila; estourou, descarta e manda um resync só
+  let closed = false;
   let cheio = false;
   let descartou = false;
   const fila: string[] = [];
   const escrever = (chunk: string) => {
-    if (res.writableEnded || res.destroyed) return;
+    if (closed || res.writableEnded || res.destroyed) return;
     if (!cheio) {
       cheio = !res.write(chunk);
       return;
@@ -99,6 +128,7 @@ export function inboxEvents(req: Request, res: Response): void {
     }
   };
   res.on("drain", () => {
+    if (closed) return;
     cheio = false;
     descartou = false;
     while (fila.length && !cheio) escrever(fila.shift()!);
@@ -116,18 +146,35 @@ export function inboxEvents(req: Request, res: Response): void {
   }, BATIMENTO_MS);
   batimento.unref();
 
-  // A conexão só fecha pelo navegador: sem "finish", o log de requisição não sai; loga aqui, uma vez
+  // A conexão só fecha pelo navegador ou no desligamento; sem "finish", o log de requisição não sai
   const start = Date.now();
-  let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
+    conexoes.delete(encerrar);
     clearInterval(batimento);
     unsubscribe();
     fila.length = 0;
     liberar(user.id);
     req.log?.info({ method: req.method, path: req.path, durationMs: Date.now() - start, userId: user.id }, "Canal SSE fechado");
   };
+  const encerrar = (retryMs: number) => {
+    if (closed) return;
+    close();
+    if (!res.writableEnded && !res.destroyed) {
+      try {
+        res.write(formatReconnect(retryMs));
+      } catch {
+        // socket já caído ao desligar: não impede fechar as demais conexões
+      }
+      try {
+        res.end();
+      } catch {
+        // idem
+      }
+    }
+  };
+  conexoes.add(encerrar);
   req.on("close", close);
   res.on("close", close);
 }

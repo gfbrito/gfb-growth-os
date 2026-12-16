@@ -149,3 +149,75 @@ test("stopClaiming: falso sem a chave mesmo depois do sinal; verdadeiro com SHUT
     resetShutdownForTest();
   }
 });
+
+test("3.2c: com SSE ligado, fecha o SSE primeiro antes do resto do desligamento", async () => {
+  resetShutdownForTest();
+  try {
+    let shuttingDownNoCloseSse = false;
+    const t = makeDeps({
+      waitTicksEnabled: true,
+      sseEnabled: true,
+      closeSse: () => {
+        shuttingDownNoCloseSse = isShuttingDown();
+        t.calls.push("closeSse");
+        return 3;
+      },
+    });
+    await gracefulShutdown("SIGTERM", t.deps);
+    assert.equal((await t.firstExit).code, 0);
+    assert.equal(shuttingDownNoCloseSse, true);
+    assert.deepEqual(t.calls, ["closeSse", "closeServer", "waitTicks", "disconnectDb", "exit(0)"]);
+    const msgs = t.logs.map((l) => l.msg);
+    const idxSse = msgs.findIndex((m) => m?.includes("SSE"));
+    const idxTimers = msgs.indexOf("Agendadores parados");
+    const idxServer = msgs.indexOf("Server closed.");
+    assert.ok(idxSse > 0 && idxSse < idxTimers && idxTimers < idxServer, `ordem de logs inesperada: ${JSON.stringify(msgs)}`);
+    assert.equal((t.logs[idxSse].obj as { conexoes?: number }).conexoes, 3);
+  } finally {
+    resetShutdownForTest();
+  }
+});
+
+test("3.2c: com SSE desligado, não chama closeSse e nada muda nos passos e logs", async () => {
+  resetShutdownForTest();
+  try {
+    const t = makeDeps({
+      waitTicksEnabled: false,
+      sseEnabled: false,
+      closeSse: () => {
+        t.calls.push("closeSse");
+        return 99;
+      },
+    });
+    await gracefulShutdown("SIGTERM", t.deps);
+    assert.equal((await t.firstExit).code, 0);
+    assert.deepEqual(t.calls, ["closeServer", "disconnectDb", "exit(0)"]);
+    assert.deepEqual(t.logs.map((l) => l.msg), [
+      "Sinal recebido; encerrando com segurança...",
+      "Agendadores parados",
+      "Server closed.",
+    ]);
+  } finally {
+    resetShutdownForTest();
+  }
+});
+
+test("3.2c: falha ao fechar o SSE avisa e segue o desligamento", async () => {
+  resetShutdownForTest();
+  try {
+    const t = makeDeps({
+      waitTicksEnabled: false,
+      sseEnabled: true,
+      closeSse: () => {
+        t.calls.push("closeSse");
+        throw new Error("falha sse");
+      },
+    });
+    await gracefulShutdown("SIGTERM", t.deps);
+    assert.equal((await t.firstExit).code, 0);
+    assert.deepEqual(t.calls, ["closeSse", "closeServer", "disconnectDb", "exit(0)"]);
+    assert.ok(t.logs.some((l) => l.level === "warn" && l.msg?.includes("SSE")));
+  } finally {
+    resetShutdownForTest();
+  }
+});

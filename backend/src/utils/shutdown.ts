@@ -57,15 +57,19 @@ export interface ShutdownDeps {
   timeoutMs: number;
   /** SHUTDOWN_WAIT_TICKS=1: espera os ciclos de runTick antes de fechar o banco. */
   waitTicksEnabled: boolean;
+  /** Avisa reconnect e fecha conexões SSE antes do resto do desligamento (3.2c). */
+  closeSse?: () => number | Promise<number>;
+  /** INBOX_SSE_ENABLED=1: só fecha o SSE no shutdown quando o canal está ligado. */
+  sseEnabled?: boolean;
 }
 
 // Por deps: server.ts monta um só; os testes, um por caso.
 const started = new WeakSet<ShutdownDeps>();
 
 /**
- * Desligamento do SIGTERM/SIGINT: para os agendadores, fecha o HTTP (corta as conexões
- * presas ao fim de drainMs), com a chave espera os ciclos em andamento dentro da mesma
- * janela, fecha o banco e sai com 0. Passou de timeoutMs: sai com 1.
+ * Desligamento do SIGTERM/SIGINT: com SSE ligado, avisa reconnect e fecha o SSE primeiro;
+ * para os agendadores, fecha o HTTP (corta as conexões presas ao fim de drainMs), com a chave
+ * espera os ciclos em andamento dentro da mesma janela, fecha o banco e sai com 0. Passou de timeoutMs: sai com 1.
  */
 export async function gracefulShutdown(signal: string, deps: ShutdownDeps): Promise<void> {
   if (started.has(deps)) return;
@@ -74,12 +78,24 @@ export async function gracefulShutdown(signal: string, deps: ShutdownDeps): Prom
   const startedAt = Date.now();
   log.info({ signal }, "Sinal recebido; encerrando com segurança...");
 
-  const timers = stopTrackedTimers();
+  shuttingDown = true;
   const force = setTimeout(() => {
     log.error({ timeoutMs }, "Encerramento passou do limite; saindo à força");
     deps.exit(1);
   }, timeoutMs);
   force.unref();
+
+  // Com SSE ligado, fecha o fluxo antes de drenar o HTTP para não travar o server.close()
+  if (deps.sseEnabled && deps.closeSse) {
+    try {
+      const conexoes = await deps.closeSse();
+      log.info({ conexoes }, "Conexões SSE avisadas para reconectar e fechadas");
+    } catch (err) {
+      log.warn({ err: (err as Error)?.message }, "Falha ao fechar conexões SSE; seguindo o encerramento");
+    }
+  }
+
+  const timers = stopTrackedTimers();
   log.info({ timers }, "Agendadores parados");
 
   const cut = setTimeout(() => deps.closeAllConnections(), drainMs);

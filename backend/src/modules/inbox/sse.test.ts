@@ -18,6 +18,7 @@ const { buildApp } = await import("../../app.js");
 const sse = await import("./sse.js");
 const { inboxEvents, podeReceber } = sse;
 const { publish, subscribe, subscriberCount } = await import("./bus.js");
+const { gracefulShutdown, resetShutdownForTest, stopTrackedTimers } = await import("../../utils/shutdown.js");
 type Ev = import("./bus.js").InboxEvent;
 
 const ev = (over: Partial<Ev> = {}): Ev => ({
@@ -377,5 +378,190 @@ test("conexão real: abortar enquanto a autenticação espera não prende a vaga
       server.close(() => r());
       server.closeAllConnections();
     });
+  }
+});
+
+test("3.2c: closeSseConnections manda reconnect com atraso 0..5 s, fecha todas e limpa inscrições", () => {
+  process.env.INBOX_SSE_ENABLED = "1";
+  mock.timers.enable({ apis: ["setInterval"] });
+  const antes = subscriberCount();
+  try {
+    const a = abrir({ id: "urec1", organizationId: "o1", access: null });
+    const b = abrir({ id: "urec2", organizationId: "o1", access: null });
+    const c = abrir({ id: "urec3", organizationId: "o1", access: null });
+    // Cliente lento (backpressure): mesmo cheio precisa receber reconnect e fechar
+    c.out.cheio = true;
+    publish(ev({ id: "p1" }));
+    a.out.body = "";
+    b.out.body = "";
+    c.out.body = "";
+
+    const seq = [0, 0.5, 0.9999];
+    let i = 0;
+    const fechadas = sse.closeSseConnections(() => seq[i++]);
+    assert.equal(fechadas, 3);
+    assert.equal(sse.conexoesAbertas(), 0);
+    assert.equal(subscriberCount(), antes);
+
+    assert.equal(a.out.body, 'retry: 0\nevent: reconnect\ndata: {"retryMs":0}\n\n');
+    assert.equal(b.out.body, 'retry: 2500\nevent: reconnect\ndata: {"retryMs":2500}\n\n');
+    assert.equal(c.out.body, 'retry: 5000\nevent: reconnect\ndata: {"retryMs":5000}\n\n');
+    for (const conn of [a, b, c]) {
+      assert.equal(conn.out.ended, true);
+      // Sem campo id:, para o navegador manter o Last-Event-ID da última mensagem
+      assert.ok(!conn.out.body.includes("id:"));
+    }
+
+    // Depois de fechar: nem ping nem evento novo entram; segunda chamada devolve 0
+    a.out.body = "";
+    mock.timers.tick(60_000);
+    publish(ev({ id: "depois" }));
+    assert.equal(a.out.body, "");
+    assert.equal(sse.closeSseConnections(), 0);
+  } finally {
+    mock.timers.reset();
+    delete process.env.INBOX_SSE_ENABLED;
+  }
+});
+
+test("3.2c: erro de escrita em uma conexão não impede fechar as demais", () => {
+  process.env.INBOX_SSE_ENABLED = "1";
+  const antes = subscriberCount();
+  try {
+    const ruim = abrir({ id: "uruim", organizationId: "o1", access: null });
+    const boa = abrir({ id: "uboa", organizationId: "o1", access: null });
+    boa.out.body = "";
+    (ruim.res as unknown as { write: () => boolean }).write = () => {
+      throw new Error("socket quebrado");
+    };
+    const fechadas = sse.closeSseConnections(() => 0.25);
+    assert.equal(fechadas, 2);
+    assert.equal(sse.conexoesAbertas(), 0);
+    assert.equal(subscriberCount(), antes);
+    assert.equal(ruim.out.ended, true);
+    assert.equal(boa.out.ended, true);
+    assert.equal(boa.out.body, 'retry: 1250\nevent: reconnect\ndata: {"retryMs":1250}\n\n');
+  } finally {
+    delete process.env.INBOX_SSE_ENABLED;
+  }
+});
+
+test("3.2c: durante o shutdown, nova conexão dá 503 com canal ligado e 404 com canal desligado", () => {
+  resetShutdownForTest();
+  try {
+    stopTrackedTimers();
+    process.env.INBOX_SSE_ENABLED = "1";
+    const ligado = fake(irrestrito);
+    inboxEvents(ligado.req, ligado.res);
+    assert.equal(ligado.out.status, 503);
+    assert.equal(ligado.out.headers["retry-after"], "3");
+    assert.equal(sse.conexoesAbertas(), 0);
+
+    delete process.env.INBOX_SSE_ENABLED;
+    const desligado = fake(irrestrito);
+    inboxEvents(desligado.req, desligado.res);
+    assert.equal(desligado.out.status, 404);
+  } finally {
+    delete process.env.INBOX_SSE_ENABLED;
+    resetShutdownForTest();
+  }
+});
+
+test("3.2c: conexão real HTTP com SIGTERM recebe reconnect e fecha antes do closeServer sem cortar à força", { timeout: 15_000 }, async () => {
+  resetShutdownForTest();
+  const express = (await import("express")).default;
+  const app = express();
+  app.use((req, _res, next) => {
+    (req as any).user = { ...irrestrito, id: `ureal-${req.query.u ?? "1"}` };
+    next();
+  });
+  app.get("/api/inbox/events", inboxEvents);
+  const server = http.createServer(app);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.INBOX_SSE_ENABLED = "1";
+  const antes = subscriberCount();
+  try {
+    // Devolve o fim do fluxo embrulhado: um async que retorna a promessa direto esperaria o fluxo acabar (trava)
+    const lerAteFim = async (url: string): Promise<{ fim: Promise<string> }> => {
+      const r = await fetch(url);
+      assert.equal(r.status, 200);
+      const reader = r.body!.getReader();
+      const dec = new TextDecoder();
+      let texto = "";
+      let pronto!: () => void;
+      const abriu = new Promise<void>((res) => { pronto = res; });
+      const terminou = (async () => {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          texto += dec.decode(value, { stream: true });
+          if (texto.includes("retry: 5000")) pronto();
+        }
+        texto += dec.decode();
+        return texto;
+      })();
+      // Se o fluxo cair antes do retry inicial, não espera para sempre
+      await Promise.race([abriu, terminou]);
+      return { fim: terminou };
+    };
+
+    const c1 = await lerAteFim(`${base}/api/inbox/events?u=1`);
+    const c2 = await lerAteFim(`${base}/api/inbox/events?u=2`);
+    assert.equal(sse.conexoesAbertas(), 2);
+    publish(ev({ id: "cursor-42" }));
+
+    const calls: string[] = [];
+    let exited = -1;
+    const t0 = Date.now();
+    await gracefulShutdown("SIGTERM", {
+      closeSse: () => {
+        calls.push("closeSse");
+        return sse.closeSseConnections();
+      },
+      sseEnabled: true,
+      closeServer: () =>
+        new Promise<void>((resolve) => {
+          calls.push("closeServer");
+          server.close(() => resolve());
+          server.closeIdleConnections();
+        }),
+      closeAllConnections: () => {
+        calls.push("closeAllConnections");
+        server.closeAllConnections();
+      },
+      waitTicks: async () => ({ pending: 0 }),
+      disconnectDb: async () => { calls.push("disconnectDb"); },
+      exit: (code) => { exited = code; calls.push(`exit(${code})`); },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      drainMs: 1500,
+      timeoutMs: 3000,
+      waitTicksEnabled: false,
+    });
+    const duracao = Date.now() - t0;
+
+    const [txt1, txt2] = await Promise.all([c1.fim, c2.fim]);
+    for (const txt of [txt1, txt2]) {
+      assert.ok(txt.includes("id: cursor-42"), txt);
+      const m = txt.match(/retry: (\d+)\nevent: reconnect\ndata: \{"retryMs":(\d+)\}\n\n$/);
+      assert.ok(m, `faltou evento reconnect no fim do fluxo: ${JSON.stringify(txt)}`);
+      const retry = Number(m[1]);
+      assert.equal(retry, Number(m[2]));
+      assert.ok(retry >= 0 && retry <= sse.RECONNECT_MAX_MS, `atraso fora de 0..5000: ${retry}`);
+    }
+    assert.equal(exited, 0);
+    assert.deepEqual(calls, ["closeSse", "closeServer", "disconnectDb", "exit(0)"]);
+    assert.ok(duracao < 5000, `shutdown demorou demais (${duracao} ms)`);
+    assert.equal(sse.conexoesAbertas(), 0);
+    assert.equal(subscriberCount(), antes);
+  } finally {
+    delete process.env.INBOX_SSE_ENABLED;
+    resetShutdownForTest();
+    if (server.listening) {
+      await new Promise<void>((r) => {
+        server.close(() => r());
+        server.closeAllConnections();
+      });
+    }
   }
 });

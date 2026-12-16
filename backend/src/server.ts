@@ -4,6 +4,7 @@ import { logger } from "./utils/logger.js";
 import { prisma } from "./services/prisma.js";
 import { publicIngestStatus } from "./middlewares/auth.js";
 import { gracefulShutdown, type ShutdownDeps } from "./utils/shutdown.js";
+import { closeSseConnections } from "./modules/inbox/sse.js";
 import { waitInFlight } from "./modules/ops/heartbeat.js";
 import { checkSecretsAtBoot } from "./modules/ops/secrets.boot.js";
 import { ensureVapidKeys } from "./modules/push/push.vapid.js";
@@ -59,6 +60,7 @@ const shutdownDeps: ShutdownDeps = {
       server.closeIdleConnections();
     }),
   closeAllConnections: () => server.closeAllConnections(),
+  closeSse: () => closeSseConnections(),
   waitTicks: waitInFlight,
   disconnectDb: () => prisma.$disconnect(),
   exit: (code) => process.exit(code),
@@ -66,6 +68,7 @@ const shutdownDeps: ShutdownDeps = {
   drainMs: env.SHUTDOWN_DRAIN_MS,
   timeoutMs: env.SHUTDOWN_TIMEOUT_MS,
   waitTicksEnabled: env.SHUTDOWN_WAIT_TICKS === "1",
+  sseEnabled: env.INBOX_SSE_ENABLED === "1",
 };
 
 process.on("SIGTERM", () => void gracefulShutdown("SIGTERM", shutdownDeps));
