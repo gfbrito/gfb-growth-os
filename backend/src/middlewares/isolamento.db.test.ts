@@ -16,6 +16,8 @@ const enabled = process.env.ALLOW_DB_TESTS === "1";
 delete process.env.EVOLUTION_API_URL;
 delete process.env.EVOLUTION_API_KEY;
 delete process.env.PUBLIC_INGEST_ENABLED;
+// 3.2: rota do cursor ligada para a matriz cobrir /api/whatsapp/changes
+process.env.CHAT_CURSOR_ENABLED = "1";
 
 const P = `iso05b${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 const digitos = () => `55119${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
@@ -95,6 +97,10 @@ const CASOS: Caso[] = [
   { nome: "GET chats/:id/messages de B", caminho: `/api/whatsapp/chats/${S.convB}/messages`, espera: GUARDA },
   { nome: "PATCH chats/:id de B", metodo: "PATCH", caminho: `/api/whatsapp/chats/${S.convB}`, corpo: { leadId: S.leadB }, espera: GUARDA },
   { nome: "GET status?clientId=B", caminho: `/api/whatsapp/status?clientId=${S.B}`, espera: ACESSO },
+  { nome: "GET changes?clientId=B", caminho: `/api/whatsapp/changes?clientId=${S.B}`, espera: ACESSO },
+  { nome: "GET changes sem clientId fica em A", caminho: "/api/whatsapp/changes", espera: { status: 200 }, contem: ['"cursor"'] },
+  { nome: "GET changes com X-Client-Id de B fica em A", caminho: "/api/whatsapp/changes", cabecalhos: { "X-Client-Id": S.B }, espera: { status: 200 }, contem: ['"cursor"'] },
+  { nome: "uac GET changes?clientId=B", quem: "uac", caminho: `/api/whatsapp/changes?clientId=${S.B}`, espera: ACESSO },
   // X-Client-Id de cliente sem acesso é ignorado: responde o freio de A (B está pausado, A não)
   { nome: "GET status com X-Client-Id de B", caminho: "/api/whatsapp/status", cabecalhos: { "X-Client-Id": S.B }, espera: { status: 200 }, contem: ['"clientPaused":false'] },
   { nome: "PUT clients/:clientId/pause de B", metodo: "PUT", caminho: `/api/whatsapp/clients/${S.B}/pause`, corpo: { paused: false }, espera: { status: 403, code: "FORBIDDEN" } },
@@ -306,6 +312,7 @@ describe("isolamento com banco: usuário de A contra recurso de B", { skip: enab
       ["/api/whatsapp/chats/open", "POST", { clientId: S.A, phone: S.telA }],
       [`/api/whatsapp/chats/${S.convA}/messages`, "GET", undefined],
       ["/api/whatsapp/chats/send", "POST", { conversationId: S.convA, text: "oi" }],
+      [`/api/whatsapp/changes?clientId=${S.A}`, "GET", undefined],
     ] as const) assert.equal((await chamada(path, method, body)).status, 404, path);
     const refresh = await chamada("/api/whatsapp/instances/refresh-status", "POST");
     const refreshTexto = await refresh.text();

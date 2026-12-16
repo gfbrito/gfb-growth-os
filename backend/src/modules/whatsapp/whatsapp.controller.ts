@@ -12,6 +12,7 @@ import { planToggle } from "./instanceToggle.js";
 import { chipDaOrganizacao } from "./chipToken.js";
 import { chaveDaOrg, gerarChaveChip } from "./instanceKey.js";
 import { instanceScope } from "./instanceScope.js";
+import { comCursor, chatCursorEnabled, tocarConversas, tocarMensagens, travarEscrita } from "../inbox/chatCursor.js";
 import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
 
@@ -380,7 +381,8 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     }
     const existing =
       Object.keys(patch).length > 0
-        ? await prisma.chatConversation.update({ where: { id: existingRef.id }, data: patch, omit: { messages: true } })
+        ? await comCursor(prisma, clientId, (db) => db.chatConversation.update({ where: { id: existingRef.id }, data: patch, omit: { messages: true } }),
+            (tx, r) => tocarConversas(tx, clientId, [r.id]))
         : await prisma.chatConversation.findUnique({ where: { id: existingRef.id }, omit: { messages: true } });
     res.json({ conversation: existing });
     return;
@@ -427,23 +429,27 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     if (chave && numberId) {
       // Duas aberturas ao mesmo tempo dão uma conversa só (INSERT ... ON CONFLICT na chave)
       const r = await acharOuCriarConversa(prisma, { clientId, numberId, contactKey: chave }, { ...newConv, at: agora });
+      // 3.2: fora da transação da criação (a criação precisa reler no 23505); marca logo em seguida
+      if (chatCursorEnabled() && (r.criada || r.adotada)) {
+        await prisma.$transaction(async (tx) => { await travarEscrita(tx, clientId); await tocarConversas(tx, clientId, [r.id]); });
+      }
       const conv = await prisma.chatConversation.findUniqueOrThrow({ where: { id: r.id }, omit: { messages: true } });
       res.status(r.criada ? 201 : 200).json({ conversation: conv });
       return;
     }
     // Chip sem conta de canal: sem chave única ainda; grava o que dá
-    const created = await prisma.chatConversation.create({
+    const created = await comCursor(prisma, clientId, (db) => db.chatConversation.create({
       data: { ...newConv, contactKey: chave, lastMessageAt: agora, messages: toJson([]) },
       omit: { messages: true },
-    });
+    }), (tx, r) => tocarConversas(tx, clientId, [r.id]));
     res.status(201).json({ conversation: created });
     return;
   }
 
-  const created = await prisma.chatConversation.create({
+  const created = await comCursor(prisma, clientId, (db) => db.chatConversation.create({
     data: { ...newConv, messages: toJson([]) },
     omit: { messages: true },
-  });
+  }), (tx, r) => tocarConversas(tx, clientId, [r.id]));
   res.status(201).json({ conversation: created });
 }
 
@@ -464,7 +470,8 @@ export async function linkChatLead(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
-  const updated = await prisma.chatConversation.update({ where: { id: conv.id }, data: { leadId }, omit: { messages: true } });
+  const updated = await comCursor(prisma, conv.clientId, (db) => db.chatConversation.update({ where: { id: conv.id }, data: { leadId }, omit: { messages: true } }),
+    (tx, r) => tocarConversas(tx, conv.clientId, [r.id]));
   res.json({ conversation: { ...updated, potentialCents: Number(updated.potentialCents) } });
 }
 
@@ -550,6 +557,9 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
 
   function createChatMessage() {
     return prisma.$transaction(async (tx) => {
+      // 3.2: trava do cursor antes de qualquer escrita (ver inbox/chatCursor.ts)
+      const cursor = chatCursorEnabled();
+      if (cursor) await travarEscrita(tx, target.clientId);
       if (gateway) {
         await tx.whatsAppOutbox.create({
           data: {
@@ -590,6 +600,10 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
       });
       // 1.7-c: data real da última mensagem (só anda para frente)
       if (chatIdentityEnabled()) await marcarSaida(tx, target.id, m.createdAt);
+      if (cursor) {
+        await tocarMensagens(tx, { ids: [m.id] });
+        await tocarConversas(tx, target.clientId, [target.id]);
+      }
       return m;
     });
   }

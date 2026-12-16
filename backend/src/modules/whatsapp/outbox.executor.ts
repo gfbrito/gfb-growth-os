@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { chatIdentityEnabled } from "./chatIdentity.js";
+import { chatCursorEnabled, comCursor, idsMensagemDaFila, tocarMensagens } from "../inbox/chatCursor.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
@@ -131,11 +132,16 @@ async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus
 /** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
 async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null, providerMessageId?: string | null) {
   if (row.sourceType === "CHAT") {
-    await db.chatMessage.updateMany({ where: { outboxId: row.id }, data: { status, statusReason: status === "SENT" ? null : reason } });
-    // 1.8a: só copia id que veio e só onde ainda não há id (o eco/Receipt da 1.9 também grava)
-    if (status === "SENT" && providerMessageId && chatIdentityEnabled()) {
-      await db.chatMessage.updateMany({ where: { outboxId: row.id, providerMessageId: null }, data: { providerMessageId } });
-    }
+    // 3.2: com CHAT_CURSOR_ENABLED=1 as mesmas gravações vão, pela chave primária, numa transação com a marca do cursor; desligada, igual a antes
+    const ids = chatCursorEnabled() ? await idsMensagemDaFila(db, row) : null;
+    const alvo = { outboxId: row.id, ...(ids ? { id: { in: ids } } : {}) };
+    await comCursor(db, row.clientId, async (db) => {
+      await db.chatMessage.updateMany({ where: alvo, data: { status, statusReason: status === "SENT" ? null : reason } });
+      // 1.8a: só copia id que veio e só onde ainda não há id (o eco/Receipt da 1.9 também grava)
+      if (status === "SENT" && providerMessageId && chatIdentityEnabled()) {
+        await db.chatMessage.updateMany({ where: { ...alvo, providerMessageId: null }, data: { providerMessageId } });
+      }
+    }, (tx) => tocarMensagens(tx, { ids: ids ?? [] }));
   } else if (row.sourceType === "LAUNCH_INBOX") {
     const mapped = status === "SENT" ? "SENT" : status === "FAILED" ? "FAILED" : "NOT_SENT";
     await db.launchInboxMessage.updateMany({

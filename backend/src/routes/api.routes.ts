@@ -371,6 +371,10 @@ import { usageRoutes } from "../modules/usage/usage.routes.js";
 router.use(usageRoutes);
 // Pedidos do titular (LGPD), só agência
 router.get("/api/crm/privacy-requests", listPrivacyRequests);
+// 3.2: o que mudou desde o cursor (CHAT_CURSOR_ENABLED=1); fora de /chats/ para o clientResourceGuard não ler "changes" como id.
+// No fim do arquivo para não mexer nas linhas citadas pelos documentos.
+import { listChatChanges } from "../modules/inbox/changes.controller.js";
+router.get("/api/whatsapp/changes", listChatChanges);
 
 export const apiRoutes = router;
 
