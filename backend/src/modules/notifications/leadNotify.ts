@@ -336,6 +336,14 @@ export const waPace = createPacer(WA_GAP_MS);
 // Canais
 // ---------------------------------------------------------------------------
 
+/**
+ * V3.16a: "1" faz o WhatsApp do aviso (despachante e reenvio) virar linhas LEAD_NOTIFY na fila do WhatsApp
+ * (leadNotify.outbox.ts) quando a organização tem chip do aviso apontado; sem chip, segue o envio direto de hoje.
+ */
+export function leadNotifyOutboxEnabled(): boolean {
+  return process.env.LEAD_NOTIFY_OUTBOX_ENABLED === "1";
+}
+
 /** "1" segura o aviso de lead (WhatsApp e e-mail) fora de 08h-21h (BRT). */
 export function leadNotifyHoursEnabled(): boolean {
   return process.env.LEAD_NOTIFY_HOURS_ENABLED === "1";
@@ -450,7 +458,9 @@ export interface ClientCfg {
 export interface NotifyResult {
   app: boolean;
   /** held: números segurados pelo freio (HeldError); não é envio nem falha. */
-  whatsapp: { sent: number; failed: number; held?: number; skipped: string | null; error?: string };
+  whatsapp: { sent: number; failed: number; held?: number; skipped: string | null; error?: string;
+    /** V3.16a: destinos postos na fila (o resultado volta depois, pelo executor). */
+    queued?: number };
   email: { sent: number; failed: number; skipped: string | null; error?: string };
 }
 
@@ -467,7 +477,11 @@ export const SKIP = {
 export async function sendLeadNotification(
   client: ClientCfg,
   lead: LeadForNotify,
-  opts: { channels: Channels; fields: LeadFieldCfg[]; org: { whatsapp: WhatsappSettings; smtp: SmtpSettings }; pace?: () => Promise<void> }
+  opts: {
+    channels: Channels; fields: LeadFieldCfg[]; org: { whatsapp: WhatsappSettings; smtp: SmtpSettings }; pace?: () => Promise<void>;
+    /** V3.16a: recebe os destinos e o texto no lugar do envio direto (quem chama cria as linhas da fila). */
+    outbox?: (phones: string[], text: string) => void;
+  }
 ): Promise<NotifyResult> {
   const clientName = client.tradeName || client.name;
   const { channels, fields, org } = opts;
@@ -498,7 +512,11 @@ export async function sendLeadNotification(
   const phones = splitList(client.leadNotifyWhatsapp).map(normalizePhone).filter((p): p is string => !!p);
   if (!channels.whatsapp) res.whatsapp.skipped = SKIP.CHANNEL_OFF;
   else if (!phones.length) res.whatsapp.skipped = SKIP.NO_PHONE;
-  else if (!whatsappReady(org.whatsapp)) res.whatsapp.skipped = SKIP.WHATSAPP_OFF;
+  else if (opts.outbox) {
+    // Mesmo texto do envio direto; quem chama grava as linhas
+    opts.outbox(phones, buildWhatsappText(clientName, lead, fields));
+    res.whatsapp.queued = phones.length;
+  } else if (!whatsappReady(org.whatsapp)) res.whatsapp.skipped = SKIP.WHATSAPP_OFF;
   else {
     const text = buildWhatsappText(clientName, lead, fields);
     for (const p of phones) {
@@ -575,8 +593,8 @@ export async function formQuestions(clientId: string, formId: string): Promise<A
 // ---------------------------------------------------------------------------
 
 /** Estados do aviso (ads_leads.notify_status). */
-export type NotifyStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "PARTIAL" | "FAILED" | "SKIPPED";
-/** Estados que o despachante ainda pega (com notified_at nulo e notify_next_at vencido). */
+export type NotifyStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "PARTIAL" | "FAILED" | "SKIPPED" | "QUEUED";
+/** Estados que o despachante ainda pega (com notified_at nulo e notify_next_at vencido). QUEUED (V3.16a) fica fora: a fila decide. */
 export const OPEN_STATUSES: NotifyStatus[] = ["PENDING", "SENDING", "RETRY"];
 
 export const pendingWhere = (now: Date) => ({
@@ -689,7 +707,15 @@ export interface DispatchDeps {
   hold?: (clientId: string) => Promise<string | null>;
   /** Horário 08h-21h ligado (padrão: leadNotifyHoursEnabled). */
   hours?: () => boolean;
+  /** V3.16a: aviso pela fila ligado (padrão: leadNotifyOutboxEnabled). */
+  outboxOn?: () => boolean;
+  /** V3.16a: chip do aviso do cliente, ou null (padrão: resolveOutboxChip). */
+  outboxChip?: (organizationId: string, clientId: string) => Promise<string | null>;
+  /** V3.16a: lead QUEUED e linhas na mesma transação (padrão: queueLeadNotify). */
+  queueLead?: (i: import("./leadNotify.outbox.js").QueueLeadInput) => Promise<boolean>;
 }
+/** Importação tardia: leadNotify.outbox.ts importa este arquivo. */
+const outboxMod = () => import("./leadNotify.outbox.js");
 const defaultDeps = (): DispatchDeps => ({ db: prisma, send: sendLeadNotification, loadOrg: loadOrgChannels, questionKeys: formQuestionKeys, now: Date.now, push: pushNewLead, hold: leadNotifyHold, hours: leadNotifyHoursEnabled });
 
 /** Espera do lead segurado pelo freio até o próximo ciclo. */
@@ -750,7 +776,9 @@ const pendingOrder = () =>
 
 export interface DispatchStats { sent: number; partial: number; retry: number; failed: number; skipped: number; held: number;
   /** Leads marcados SKIPPED pelo limite de 6 h na fila neste ciclo (já entram em `skipped`). */
-  expired: number }
+  expired: number;
+  /** V3.16a: leads postos na fila do WhatsApp neste ciclo (só aparece com a chave ligada). */
+  queued?: number }
 
 export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
   const { db } = deps;
@@ -790,6 +818,12 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
   };
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
   const hoursOn = (deps.hours ?? leadNotifyHoursEnabled)();
+  const outboxOn = (deps.outboxOn ?? leadNotifyOutboxEnabled)();
+  const chips = new Map<string, Promise<string | null>>();
+  const chipOf = (c: ClientRow) => {
+    if (!chips.has(c.id)) chips.set(c.id, deps.outboxChip ? deps.outboxChip(c.organizationId, c.id) : outboxMod().then((m) => m.resolveOutboxChip(c.organizationId, c.id)));
+    return chips.get(c.id)!;
+  };
   for (const [i, l] of pending.entries()) {
     // Desligando: o lead não reservado segue pendente para o próximo contêiner
     if (stopClaiming()) {
@@ -869,11 +903,31 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       const channels = parseChannels(fc?.channels);
       // O aviso no painel sai só na 1ª tentativa (nas seguintes, só os canais externos são refeitos)
       const app = channels.app && attempt === 1 && firstTime(paneled, lk);
+      // V3.16a: com a chave e chip do aviso, o WhatsApp vira linhas da fila
+      const chip = outboxOn ? await chipOf(c) : null;
+      let plan: { phones: string[]; text: string } | null = null;
       const r = await deps.send(
         c,
         { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) },
-        { channels: { ...channels, app }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)! }
+        {
+          channels: { ...channels, app }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)!,
+          ...(chip ? { outbox: (phones: string[], text: string) => { plan = { phones, text }; } } : {}),
+        }
       );
+      const queued = plan as { phones: string[]; text: string } | null;
+      if (chip && queued && queued.phones.length) {
+        const mailOnly = notifyOutcome({ ...r, whatsapp: { sent: 0, failed: 0, skipped: null } }, attempt);
+        const ok = await (deps.queueLead ?? (async (x: import("./leadNotify.outbox.js").QueueLeadInput) => (await outboxMod()).queueLeadNotify(x)))({
+          clientId: l.clientId, leadId: l.id, sourceId: l.id, instanceKey: chip, phones: queued.phones, text: queued.text,
+          guard: { notifyNextAt: lease }, email: r.email, note: mailOnly.error, now: new Date(deps.now()),
+        });
+        if (ok) {
+          stats.queued = (stats.queued ?? 0) + 1;
+          forget(lk);
+          logger.info(avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: "QUEUED" }, r), "Aviso de novo lead: na fila do WhatsApp");
+        }
+        continue;
+      }
       // Freio ligou no meio do envio e nada saiu: segura o lead inteiro (com algo enviado, fecha com a nota)
       if (r.whatsapp.held && !r.whatsapp.sent && !r.whatsapp.failed && !r.email.sent && !r.email.failed) {
         await holdLead(db, l, lease, new Date(deps.now() + HELD_RETRY_MS), HELD_TEXT);
@@ -927,6 +981,7 @@ let started = false;
 let ticking = false;
 let kickPending = false;
 let runCycle: () => Promise<DispatchStats> = () => runLeadNotifyOnce();
+let runReconcile: () => Promise<unknown> = () => outboxMod().then((m) => m.reconcileQueuedLeads());
 
 async function tick(): Promise<void> {
   if (ticking) return;
@@ -934,6 +989,10 @@ async function tick(): Promise<void> {
   beatStart("lead-notify");
   try {
     const stats = await runCycle();
+    // V3.16a: lead QUEUED cuja volta da fila se perdeu. Roda também com a chave desligada (QUEUED que sobrou de
+    // quando estava ligada volta ao caminho de hoje). Só consulta o banco (QUEUED vencido); sem QUEUED, nada.
+    await runReconcile().catch((err) =>
+      logger.error({ err: (err as Error)?.message }, "Aviso de lead: falha na varredura dos avisos na fila"));
     beatOk("lead-notify");
     for (const a of alertasDoCiclo(stats, { expiradoLigado: expiredAlertEnabled() })) {
       // Chave literal em cada chamada: o runbook.test varre as chaves no código
@@ -962,9 +1021,10 @@ export function kickLeadNotify(ctx: { clientId?: string; rows?: number } = {}): 
 }
 
 /** Só para teste: liga o kick sem timers e troca o ciclo. */
-export function _leadNotifierForTest(run: () => Promise<DispatchStats>, on = true): { idle: () => Promise<void>; reset: () => void } {
+export function _leadNotifierForTest(run: () => Promise<DispatchStats>, on = true, reconcile: () => Promise<unknown> = async () => undefined): { idle: () => Promise<void>; reset: () => void } {
   started = on;
   runCycle = run;
+  runReconcile = reconcile;
   return {
     idle: async () => {
       while (ticking || kickPending) await new Promise((r) => setImmediate(r));
@@ -973,6 +1033,7 @@ export function _leadNotifierForTest(run: () => Promise<DispatchStats>, on = tru
       started = false;
       kickPending = false;
       runCycle = () => runLeadNotifyOnce();
+      runReconcile = () => outboxMod().then((m) => m.reconcileQueuedLeads());
     },
   };
 }

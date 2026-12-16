@@ -55,6 +55,7 @@ export const OTHER_ENV: Record<string, string> = {
   META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM: "Token da verificação (hub.verify_token) do webhook do Instagram; vazio recusa a verificação (403). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_LEADGEN: "Token da verificação (hub.verify_token) do webhook leadgen; vazio recusa a verificação (403). Nome provisório (D92).",
+  LEAD_NOTIFY_OUTBOX_ENABLED: "\"1\" faz o WhatsApp do aviso de lead e do reenvio virar linhas LEAD_NOTIFY na fila do WhatsApp quando a organização tem chip do aviso em app_settings leadNotify.outboxChip; sem chip, segue o envio direto. Lido em notifications/leadNotify.ts. V3.16a.",
   LEAD_NOTIFY_EXPIRED_ALERT_ENABLED: "\"1\" manda alerta (aviso) à agência quando lead passa de 6 h na fila sem aviso ao cliente; lido em notifications/leadNotify.ts. D25 provisória.",
   PUSH_DEDUPE_RELEASE_ON_FAIL: "\"1\" devolve a janela de dedupe do push quando nada foi enviado, para o próximo evento tentar de novo; lido em push/push.service.ts. D25 provisória.",
   OPS_ALERT_ORG_ID: "Organização que recebe os alertas de operação.",

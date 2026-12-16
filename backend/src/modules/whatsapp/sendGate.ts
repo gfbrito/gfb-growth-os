@@ -136,6 +136,8 @@ export interface GateContext {
 export const SENDING_HOURS_BY_SOURCE: Record<string, "janela" | "sem_janela"> = {
   CHAT: "sem_janela",
   LAUNCH_INBOX: "sem_janela",
+  // Aviso de lead nunca é segurado por janela (plano, Q1 b); o horário fica no despachante (LEAD_NOTIFY_HOURS_ENABLED)
+  LEAD_NOTIFY: "sem_janela",
   LAUNCH_MESSAGE: "janela",
   CRM_BROADCAST: "janela",
 };

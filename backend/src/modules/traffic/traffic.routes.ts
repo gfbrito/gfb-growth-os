@@ -322,8 +322,10 @@ function leadDTO(l: LeadRowDb): LeadDTO {
 }
 
 /** Estado do aviso de novo lead. null = nada a mostrar (enviado sem ressalva, pendente ou registro antigo). */
-function avisoDTO(l: LeadRowDb): LeadAvisoDTO | null {
+export function avisoDTO(l: LeadRowDb): LeadAvisoDTO | null {
   const s = l.notifyStatus;
+  // V3.16a (1B.4 e): QUEUED = na fila do WhatsApp, mostrado como em andamento (texto de SENDING, sem texto novo)
+  if (s === "QUEUED") return { status: "SENDING", erro: l.notifyError, tentativas: l.notifyAttempts, proxima_em: null };
   if (s === "SENDING" || s === "RETRY" || s === "FAILED" || s === "PARTIAL" || ((s === "SENT" || s === "SKIPPED") && l.notifyError)) {
     return { status: s, erro: l.notifyError, tentativas: l.notifyAttempts, proxima_em: s === "RETRY" ? l.notifyNextAt : null };
   }

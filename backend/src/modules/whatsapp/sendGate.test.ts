@@ -215,8 +215,9 @@ test("descadastro em contact_suppressions: chave desligada não consulta; ligada
   }
 });
 
-test("respectsSendingHours: só CHAT e LAUNCH_INBOX ficam sem janela; tipo desconhecido tem janela", () => {
+test("respectsSendingHours: só CHAT, LAUNCH_INBOX e LEAD_NOTIFY ficam sem janela; tipo desconhecido tem janela", () => {
   assert.equal(respectsSendingHours("CHAT"), false);
+  assert.equal(respectsSendingHours("LEAD_NOTIFY"), false);
   assert.equal(respectsSendingHours("LAUNCH_INBOX"), false);
   assert.equal(respectsSendingHours("LAUNCH_MESSAGE"), true);
   assert.equal(respectsSendingHours("CRM_BROADCAST"), true);
@@ -245,6 +246,9 @@ test("varredura: todo sourceType gravado no código está na tabela, e a tabela 
   const bc = readFileSync(join(srcDir, "modules", "crm", "crm.broadcasts.ts"), "utf8").match(/BROADCAST_SOURCE\s*=\s*"([A-Z_]+)"/);
   assert.ok(bc, "BROADCAST_SOURCE não encontrado");
   found.add(bc[1]);
+  const ln = readFileSync(join(srcDir, "modules", "notifications", "leadNotify.outbox.ts"), "utf8").match(/LEAD_NOTIFY_SOURCE\s*=\s*"([A-Z_]+)"/);
+  assert.ok(ln, "LEAD_NOTIFY_SOURCE não encontrado");
+  found.add(ln[1]);
   const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
   assert.deepEqual([...found].sort(), table);
 });

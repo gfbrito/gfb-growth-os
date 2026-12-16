@@ -21,5 +21,5 @@ test("toda criação na fila inclui os dados de prioridade", () => {
       count++;
     }
   }
-  assert.equal(count, 4);
+  assert.equal(count, 5);
 });

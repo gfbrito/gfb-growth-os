@@ -101,7 +101,9 @@ interface OutboxRow {
 type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** O pedaço do Prisma que o executor usa (os testes passam um falso, sem banco). */
 export interface OutboxDb {
-  whatsAppOutbox: { updateMany: Fn };
+  /** findMany e adsLead: só a volta do LEAD_NOTIFY (V3.16a); sem eles, usa o prisma. */
+  whatsAppOutbox: { updateMany: Fn; findMany?: Fn };
+  adsLead?: { findUnique: Fn; updateMany: Fn };
   whatsAppInstance: { findUnique: Fn };
   chatMessage: { updateMany: Fn };
   launchInboxMessage: { updateMany: Fn };
@@ -140,6 +142,16 @@ async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, re
       where: { id: row.sourceId },
       data: { status: mapped, statusReason: status === "SENT" ? null : reason, ...(status === "SENT" ? { repliedAt: new Date() } : {}) },
     });
+  } else if (row.sourceType === "LEAD_NOTIFY") {
+    // V3.16a: com todas as linhas do envio fechadas, o resultado volta ao lead. Falha aqui não desfaz a linha:
+    // o lead fica QUEUED e a varredura do aviso (reconcileQueuedLeads) grava depois.
+    try {
+      const { syncLeadNotify } = await import("../notifications/leadNotify.outbox.js");
+      const ldb = (db.adsLead && db.whatsAppOutbox.findMany ? db : prisma) as import("../notifications/leadNotify.outbox.js").LeadSyncDb;
+      await syncLeadNotify(ldb, row);
+    } catch (err) {
+      logger.error({ outboxId: row.id, clientId: row.clientId, err: (err as Error)?.message }, "Aviso de lead: falha ao gravar o resultado da fila no lead");
+    }
   }
 }
 
@@ -293,7 +305,8 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
 
   let sent: { providerMessageId: string | null };
   try {
-    const text = renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
+    // V3.16a: o aviso de lead já vem pronto (texto do lead pode ter "{...}"; renderText mudaria o texto)
+    const text = row.sourceType === "LEAD_NOTIFY" ? row.text : renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
     sent =
       row.mediaUrl && isMediaKind(row.mediaType)
         ? await gateway!.sendMedia(row.instanceKey!, row.recipient, { kind: row.mediaType, url: row.mediaUrl, caption: text })

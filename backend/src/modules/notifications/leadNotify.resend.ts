@@ -7,12 +7,18 @@
  *   e mesmo que o lead seja antigo: é uma ação explícita de quem selecionou.
  * - Só envia se, na hora do envio, o cliente ainda estiver com os avisos ligados.
  * - Fila em memória: um deploy/reinício no meio descarta o que faltava (a tela mostra quantos ainda estão na fila).
+ * - V3.16a (LEAD_NOTIFY_OUTBOX_ENABLED=1 e chip do aviso apontado): o WhatsApp do reenvio vira linhas novas da fila
+ *   (sourceId "<lead>#r<marca>"); o lead fica QUEUED e o executor grava o resultado (leadNotify.outbox.ts).
  */
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import {
-  LEAD_SELECT, MAX_ATTEMPTS, formQuestionKeys, loadOrgChannels, notifyOutcome, parseChannels, parseFieldCfg, sendLeadNotification,
+  LEAD_SELECT, MAX_ATTEMPTS, formQuestionKeys, leadNotifyOutboxEnabled, loadOrgChannels, notifyOutcome, parseChannels, parseFieldCfg, sendLeadNotification,
 } from "./leadNotify.js";
+import { leadSourceId, queueLeadNotify, resolveOutboxChip } from "./leadNotify.outbox.js";
+
+/** Marca do reenvio no sourceId: cada reenvio é uma linha nova. */
+export const resendTag = (now = Date.now()) => `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export const RESEND_GAP_MS = 10_000;
 
@@ -67,11 +73,27 @@ async function sendOne(it: Item): Promise<void> {
   ]);
   // O despachante automático não deve mandar de novo um lead que acabou de ser reenviado
   await prisma.adsLead.updateMany({ where: { clientId: lead.clientId, id: lead.id, notifiedAt: null }, data: { notifiedAt: new Date() } });
+  const chip = leadNotifyOutboxEnabled() ? await resolveOutboxChip(c.organizationId, c.id) : null;
+  let plan: { phones: string[]; text: string } | null = null;
   const r = await sendLeadNotification(
     c,
     { ...lead, formName: form?.name ?? null, formQuestions: qs },
-    { channels: parseChannels(cfg?.channels), fields: parseFieldCfg(cfg?.fields), org }
+    {
+      channels: parseChannels(cfg?.channels), fields: parseFieldCfg(cfg?.fields), org,
+      ...(chip ? { outbox: (phones: string[], text: string) => { plan = { phones, text }; } } : {}),
+    }
   );
+  const queued = plan as { phones: string[]; text: string } | null;
+  if (chip && queued) {
+    // Linha nova por reenvio; o e-mail já foi resolvido acima (notified_at gravado antes do envio)
+    const mailOnly = notifyOutcome({ ...r, whatsapp: { sent: 0, failed: 0, skipped: null } }, MAX_ATTEMPTS);
+    await queueLeadNotify({
+      clientId: lead.clientId, leadId: lead.id, sourceId: leadSourceId(lead.id, resendTag()), instanceKey: chip,
+      phones: queued.phones, text: queued.text, guard: {}, email: r.email, note: mailOnly.error, now: new Date(),
+    });
+    logger.info({ clientId: c.id, leadId: lead.id, status: "QUEUED", ...r }, "Aviso de lead reenviado pela fila do WhatsApp");
+    return;
+  }
   // Grava o resultado para a tela de Leads (sem nova tentativa automática: é uma ação manual)
   const o = notifyOutcome(r, MAX_ATTEMPTS);
   await prisma.adsLead.updateMany({
