@@ -378,7 +378,7 @@ test("integração transacional: executor enfileira, worker envia via graphWrite
   assert.match(fake.calls[0].url, new RegExp(`/${c.pageId}/messages$`));
   assert.deepEqual(fake.calls[0].body, {
     recipient: { comment_id: commentId },
-    message: { text: "Aqui está seu link exclusivo!" },
+    message: { text: "Aqui está seu link exclusivo!\n\nMensagem automática." }, // IG.7a-v: aviso no 1º envio
   });
 
   const rowDepois = await lerOutbox(stepIdemp);

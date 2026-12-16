@@ -214,7 +214,7 @@ test("fluxo em_teste: execução sem_envio, 1 passo enviar simulated e feito, fi
   const s = await passos(runId!);
   assert.equal(s.length, 1);
   assert.equal(s[0].effect.tipo, "enviar");
-  assert.equal(s[0].effect.texto, "Oi, o guia sai aqui");
+  assert.equal(s[0].effect.texto, "Oi, o guia sai aqui\n\nMensagem automática.", "IG.7a-v: aviso no 1º envio");
   assert.equal(s[0].state, "feito");
   assert.equal(s[0].simulated, true);
   assert.ok(s[0].done_at);

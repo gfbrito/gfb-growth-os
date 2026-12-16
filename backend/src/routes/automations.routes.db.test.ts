@@ -253,7 +253,7 @@ test("IG.8/a ponta a ponta no Postgres: publish hash, simulate (fictício e esco
     assert.equal(bSim.sucesso, true);
     assert.equal(bSim.liberadoParaAtivar, true);
     assert.equal(bSim.envios.length, 1);
-    assert.equal(bSim.envios[0].texto, "Guia atualizado v2!");
+    assert.equal(bSim.envios[0].texto, "Guia atualizado v2!\n\nMensagem automática.", "IG.7a-v: aviso no 1º envio");
     assert.ok(Array.isArray(bSim.relato) && bSim.relato.length >= 2);
 
     const [contagens] = await p.$queryRaw<
@@ -336,7 +336,7 @@ test("IG.8/a ponta a ponta no Postgres: publish hash, simulate (fictício e esco
     assert.equal(bEsc.descadastroConferido, false);
     assert.ok(bEsc.relato.some((l: string) => l.includes("descadastro não conferido")));
     assert.equal(bEsc.sucesso, true);
-    assert.equal(bEsc.envios[0].texto, "Olá VIP! Aqui está seu acesso.");
+    assert.equal(bEsc.envios[0].texto, "Olá VIP! Aqui está seu acesso.\n\nMensagem automática.", "IG.7a-v: aviso no 1º envio");
     const [ctDepois] = await p.$queryRaw<Array<{ tags: string[]; custom_fields: Record<string, unknown> }>>`
       SELECT tags, custom_fields FROM channel_contacts WHERE id = ${a.contactId}`;
     assert.deepEqual(ctDepois.tags, ["vip"]);
