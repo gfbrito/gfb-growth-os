@@ -474,7 +474,7 @@ test("teto global compartilhado bloqueia nova conta acima do limite e libera qua
   }
 });
 
-test("limite de recusas por numberId (429) funciona com chave ligada mesmo mudando o IP, e fica inativo com chave desligada", async () => {
+test("limite de recusas por numberId (429) só conta após assinatura (pós-lookup), e fica inativo com chave desligada", async () => {
   const prevFlag = process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
   const prevKey = process.env.WEBHOOK_PATH_KEY;
   process.env.WEBHOOK_PATH_KEY = "k".repeat(32);
@@ -497,43 +497,326 @@ test("limite de recusas por numberId (429) funciona com chave ligada mesmo mudan
 
   const srv = await listen(app);
   try {
-    const badEvogo = (id: string, ip: string) =>
+    const badSigEvogo = (id: string, ip: string) =>
       fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evogo/${id}/${"a".repeat(43)}`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": ip },
         body: "{}",
       });
-    const badEvo = (id: string, ip: string) =>
-      fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evolution/${id}/${"a".repeat(43)}`, {
+    const signedBadEvogo = (id: string, ip: string) => {
+      const sig = assinarCaminho(id, process.env.WEBHOOK_PATH_KEY!);
+      return fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evogo/${id}/${sig}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": ip, "x-webhook-secret": "errado" },
+        headers: { "content-type": "application/json", "x-forwarded-for": ip },
         body: "{}",
       });
+    };
+    const badSigEvo = (id: string, ip: string, secret = "errado") =>
+      fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evolution/${id}/${"a".repeat(43)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip, "x-webhook-secret": secret },
+        body: "{}",
+      });
+    const signedBadEvo = (id: string, ip: string) => {
+      const sig = assinarCaminho(`evolution:${id}`, process.env.WEBHOOK_PATH_KEY!);
+      return fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evolution/${id}/${sig}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip, "x-webhook-secret": evoSecret },
+        body: "{}",
+      });
+    };
 
-    // Chave desligada: 61 recusas de IPs distintos no mesmo numberId -> todas 401
+    // Chave desligada: 61 recusas pós-lookup (assinadas) de IPs distintos no mesmo numberId -> todas 401
     delete process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
     for (let i = 1; i <= 61; i++) {
-      assert.equal((await badEvogo("num-off", `10.1.0.${i}`)).status, 401);
+      assert.equal((await signedBadEvogo("num-off", `10.1.0.${i}`)).status, 401);
+      assert.equal((await signedBadEvo("num-evo-off", `10.1.1.${i}`)).status, 401);
     }
 
-    // Chave ligada: 60 recusas de IPs distintos no mesmo numberId -> 61ª recebe 429; outro numberId recebe 401
+    // Chave ligada: assinatura inválida de IPs distintos NÃO conta no contador por numberId
     process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = "1";
-    for (let i = 1; i <= 60; i++) {
-      assert.equal((await badEvogo("num-evogo-on", `10.2.0.${i}`)).status, 401);
+    for (let i = 1; i <= 61; i++) {
+      assert.equal((await badSigEvogo("num-evogo-vitima", `10.4.0.${i}`)).status, 401);
+      assert.equal((await badSigEvo("num-evo-vitima", `10.4.1.${i}`)).status, 401);
+      assert.equal((await badSigEvo("num-evo-vitima", `10.4.2.${i}`, evoSecret)).status, 401);
     }
-    const limitedEvogo = await badEvogo("num-evogo-on", "10.2.0.61");
+    // Recusa legítima (assinada, pós-lookup) da vítima continua 401 e não vira 429
+    assert.equal((await signedBadEvogo("num-evogo-vitima", "10.4.0.200")).status, 401);
+    assert.equal((await signedBadEvo("num-evo-vitima", "10.4.1.200")).status, 401);
+
+    // Assinatura inválida do mesmo IP continua limitada pelo limite por IP
+    for (let i = 1; i <= 60; i++) {
+      assert.equal((await badSigEvogo("num-ip-test", "10.5.0.1")).status, 401);
+    }
+    const limitedByIpEvogo = await badSigEvogo("num-ip-test", "10.5.0.1");
+    assert.equal(limitedByIpEvogo.status, 429);
+    assert.ok(limitedByIpEvogo.headers.get("retry-after"));
+
+    for (let i = 1; i <= 60; i++) {
+      assert.equal((await badSigEvo("num-ip-test", "10.5.0.2")).status, 401);
+    }
+    const limitedByIpEvo = await badSigEvo("num-ip-test", "10.5.0.2");
+    assert.equal(limitedByIpEvo.status, 429);
+    assert.ok(limitedByIpEvo.headers.get("retry-after"));
+
+    // Chave ligada: 60 recusas pós-lookup (assinadas) de IPs distintos no mesmo numberId -> 61ª recebe 429; outro numberId recebe 401
+    for (let i = 1; i <= 60; i++) {
+      assert.equal((await signedBadEvogo("num-evogo-on", `10.2.0.${i}`)).status, 401);
+    }
+    const limitedEvogo = await signedBadEvogo("num-evogo-on", "10.2.0.61");
     assert.equal(limitedEvogo.status, 429);
     assert.ok(limitedEvogo.headers.get("retry-after"));
-    assert.equal((await badEvogo("num-evogo-outro", "10.2.0.62")).status, 401);
+    assert.equal((await signedBadEvogo("num-evogo-outro", "10.2.0.62")).status, 401);
 
     for (let i = 1; i <= 60; i++) {
-      assert.equal((await badEvo("num-evo-on", `10.3.0.${i}`)).status, 401);
+      assert.equal((await signedBadEvo("num-evo-on", `10.3.0.${i}`)).status, 401);
     }
-    const limitedEvo = await badEvo("num-evo-on", "10.3.0.61");
+    const limitedEvo = await signedBadEvo("num-evo-on", "10.3.0.61");
     assert.equal(limitedEvo.status, 429);
     assert.ok(limitedEvo.headers.get("retry-after"));
-    assert.equal((await badEvo("num-evo-outro", "10.3.0.62")).status, 401);
+    assert.equal((await signedBadEvo("num-evo-outro", "10.3.0.62")).status, 401);
   } finally {
+    await srv.close();
+    if (prevFlag === undefined) delete process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
+    else process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = prevFlag;
+    if (prevKey === undefined) delete process.env.WEBHOOK_PATH_KEY;
+    else process.env.WEBHOOK_PATH_KEY = prevKey;
+  }
+});
+
+test("POST com assinatura inválida não ocupa vaga do semáforo (stats() continua zerado)", async () => {
+  const prevFlag = process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
+  const prevKey = process.env.WEBHOOK_PATH_KEY;
+  process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = "1";
+  process.env.WEBHOOK_PATH_KEY = "k".repeat(32);
+  const evoSecret = "s".repeat(32);
+
+  const baseSem = createWebhookSemaphore({ maxPerAccount: 1, maxGlobal: 1 });
+  let tryAcquireCalls = 0;
+  let maxGlobalSeen = 0;
+  const sem = {
+    tryAcquire(accountIds: string | readonly string[]) {
+      tryAcquireCalls++;
+      const res = baseSem.tryAcquire(accountIds);
+      maxGlobalSeen = Math.max(maxGlobalSeen, baseSem.stats().global);
+      return res;
+    },
+    stats() {
+      return baseSem.stats();
+    },
+  };
+
+  const app = express();
+  app.use(WHATSAPP_CLOUD_PATH, express.json({ verify: keepRawBodyForWebhooks }));
+  app.use(express.json());
+  app.use(createEvogoRouter({
+    enabled: () => true,
+    lookup: async (id) => makeChip(id),
+    save: async () => {},
+    semaphore: sem,
+  }));
+  app.use(createEvolutionRouter({
+    enabled: () => true,
+    secret: () => evoSecret,
+    lookup: async (id) => makeChip(id),
+    save: async () => {},
+    semaphore: sem,
+  }));
+  app.use(createWhatsAppCloudRouter({
+    enabled: () => true,
+    secrets: () => ["cloud-secret"],
+    token: () => "verify-token",
+    save: async () => 1,
+    semaphore: sem,
+  }));
+
+  const srv = await listen(app);
+  try {
+    const evogoBad = await fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evogo/conta-1/${"a".repeat(43)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ instanceName: "chip-conta-1", instanceToken: "tok-conta-1" }),
+    });
+    assert.equal(evogoBad.status, 401);
+
+    const evoBadSecret = await fetch(
+      `${srv.baseUrl}/api/webhooks/whatsapp/evolution/conta-1/${assinarCaminho("evolution:conta-1", process.env.WEBHOOK_PATH_KEY!)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-webhook-secret": "errado" },
+        body: JSON.stringify({ instance: "chip-conta-1" }),
+      }
+    );
+    assert.equal(evoBadSecret.status, 401);
+
+    const evoBadSig = await fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evolution/conta-1/${"a".repeat(43)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-webhook-secret": evoSecret },
+      body: JSON.stringify({ instance: "chip-conta-1" }),
+    });
+    assert.equal(evoBadSig.status, 401);
+
+    const cloudPayload = makeCloudPayload("phone-1");
+    const cloudBadSig = await fetch(`${srv.baseUrl}${WHATSAPP_CLOUD_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-hub-signature-256": "sha256=" + "0".repeat(64) },
+      body: cloudPayload.body,
+    });
+    assert.equal(cloudBadSig.status, 401);
+
+    const cloudNoSig = await fetch(`${srv.baseUrl}${WHATSAPP_CLOUD_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: cloudPayload.body,
+    });
+    assert.equal(cloudNoSig.status, 401);
+
+    assert.equal(tryAcquireCalls, 0);
+    assert.equal(maxGlobalSeen, 0);
+    assert.deepEqual(sem.stats(), { global: 0, accounts: {} });
+  } finally {
+    await srv.close();
+    if (prevFlag === undefined) delete process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
+    else process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = prevFlag;
+    if (prevKey === undefined) delete process.env.WEBHOOK_PATH_KEY;
+    else process.env.WEBHOOK_PATH_KEY = prevKey;
+  }
+});
+
+test("cliente que aborta a conexão no meio do save: a vaga volta quando o save termina", async () => {
+  const prevFlag = process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
+  const prevKey = process.env.WEBHOOK_PATH_KEY;
+  process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = "1";
+  process.env.WEBHOOK_PATH_KEY = "k".repeat(32);
+  const evoSecret = "s".repeat(32);
+
+  const sem = createWebhookSemaphore({ maxPerAccount: 1, maxGlobal: 1 });
+  let inSave = false;
+  let holdSave = true;
+  let abortedOnServer = false;
+  let releaseSave!: () => void;
+  let saveGate = new Promise<void>((r) => { releaseSave = r; });
+
+  const resetGate = () => {
+    inSave = false;
+    holdSave = true;
+    abortedOnServer = false;
+    saveGate = new Promise<void>((r) => { releaseSave = r; });
+  };
+
+  const app = express();
+  app.use((_req, res, next) => {
+    res.once("close", () => {
+      if (!res.writableEnded) abortedOnServer = true;
+    });
+    next();
+  });
+  app.use(WHATSAPP_CLOUD_PATH, express.json({ verify: keepRawBodyForWebhooks }));
+  app.use(express.json());
+  app.use(createEvogoRouter({
+    enabled: () => true,
+    lookup: async (id) => makeChip(id),
+    save: async () => {
+      if (holdSave) {
+        inSave = true;
+        await saveGate;
+      }
+    },
+    semaphore: sem,
+  }));
+  app.use(createEvolutionRouter({
+    enabled: () => true,
+    secret: () => evoSecret,
+    lookup: async (id) => makeChip(id),
+    save: async () => {
+      if (holdSave) {
+        inSave = true;
+        await saveGate;
+      }
+    },
+    semaphore: sem,
+  }));
+  app.use(createWhatsAppCloudRouter({
+    enabled: () => true,
+    secrets: () => ["cloud-secret"],
+    token: () => "verify-token",
+    save: async () => {
+      if (holdSave) {
+        inSave = true;
+        await saveGate;
+      }
+      return 1;
+    },
+    semaphore: sem,
+  }));
+
+  const srv = await listen(app);
+  try {
+    const cases = [
+      {
+        accountKey: "evogo:abort-1",
+        send: (signal?: AbortSignal) => {
+          const sig = assinarCaminho("abort-1", process.env.WEBHOOK_PATH_KEY!);
+          return fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evogo/abort-1/${sig}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ instanceName: "chip-abort-1", instanceToken: "tok-abort-1" }),
+            signal,
+          });
+        },
+      },
+      {
+        accountKey: "evolution:abort-2",
+        send: (signal?: AbortSignal) => {
+          const sig = assinarCaminho("evolution:abort-2", process.env.WEBHOOK_PATH_KEY!);
+          return fetch(`${srv.baseUrl}/api/webhooks/whatsapp/evolution/abort-2/${sig}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-webhook-secret": evoSecret },
+            body: JSON.stringify({ instance: "chip-abort-2" }),
+            signal,
+          });
+        },
+      },
+      {
+        accountKey: "cloud:phone-abort",
+        send: (signal?: AbortSignal) => {
+          const { body, sig } = makeCloudPayload("phone-abort");
+          return fetch(`${srv.baseUrl}${WHATSAPP_CLOUD_PATH}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-hub-signature-256": sig },
+            body,
+            signal,
+          });
+        },
+      },
+    ];
+
+    for (const c of cases) {
+      resetGate();
+      const ac = new AbortController();
+      const pending = c.send(ac.signal);
+
+      await waitFor(() => inSave);
+      assert.deepEqual(sem.stats(), { global: 1, accounts: { [c.accountKey]: 1 } });
+
+      ac.abort();
+      await assert.rejects(pending);
+      await waitFor(() => abortedOnServer);
+
+      // Enquanto o save não termina, a vaga permanece ocupada
+      assert.deepEqual(sem.stats(), { global: 1, accounts: { [c.accountKey]: 1 } });
+
+      // Quando o save termina, a vaga é devolvida e o próximo POST passa normalmente
+      releaseSave();
+      await waitFor(() => sem.stats().global === 0);
+      assert.deepEqual(sem.stats(), { global: 0, accounts: {} });
+
+      holdSave = false;
+      assert.equal((await c.send()).status, 200);
+      assert.deepEqual(sem.stats(), { global: 0, accounts: {} });
+    }
+  } finally {
+    releaseSave();
     await srv.close();
     if (prevFlag === undefined) delete process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED;
     else process.env.WHATSAPP_WEBHOOK_LIMITS_ENABLED = prevFlag;

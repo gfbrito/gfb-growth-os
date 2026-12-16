@@ -31,9 +31,9 @@ export function createEvogoRouter(deps: EvogoDeps): Router {
   const semaphore = deps.semaphore ?? defaultWebhookSemaphore;
   router.post(EVOGO_PATH, async (req, res) => {
     if (!deps.enabled()) return void res.sendStatus(404);
-    const refuse = () => {
+    const refuse = (countNumber = false) => {
       const hit = limiter.hit(req.ip ?? "unknown");
-      const numHit = limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
+      const numHit = countNumber && limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
       if (hit.limited || numHit?.limited) {
         const retryAfterS = Math.max(hit.limited ? hit.retryAfterS : 0, numHit?.limited ? numHit.retryAfterS : 0);
         res.setHeader("Retry-After", String(retryAfterS));
@@ -59,7 +59,7 @@ export function createEvogoRouter(deps: EvogoDeps): Router {
       const permitirCompartilhado = process.env.WHATSAPP_EVOGO_QUARANTINE_ENABLED === "1" && (event === "TemporaryBan" || event === "LoggedOut");
       const chip = await deps.lookup(req.params.numberId, permitirCompartilhado);
       const token = tokenDoCorpo(req.body);
-      if (!chip || !token || !timingSafeEqual(hash(chip.token), hash(token)) || !eventoDoChip(req.body, chip)) return void refuse();
+      if (!chip || !token || !timingSafeEqual(hash(chip.token), hash(token)) || !eventoDoChip(req.body, chip)) return void refuse(true);
       const rawReq = req as Request & { rawBody?: Buffer };
       const bytes = rawReq.rawBody?.length ?? 0;
       if (limitsEnabled()) rawReq.rawBody = undefined;

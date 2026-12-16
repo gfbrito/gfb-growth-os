@@ -53,9 +53,9 @@ export function createEvolutionRouter(deps: EvolutionDeps): Router {
   const semaphore = deps.semaphore ?? defaultWebhookSemaphore;
   router.post(EVOLUTION_PATH, async (req, res) => {
     if (!deps.enabled()) return void res.sendStatus(404);
-    const refuse = () => {
+    const refuse = (countNumber = false) => {
       const hit = limiter.hit(req.ip ?? "unknown");
-      const numHit = limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
+      const numHit = countNumber && limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
       if (hit.limited || numHit?.limited) {
         const retryAfterS = Math.max(hit.limited ? hit.retryAfterS : 0, numHit?.limited ? numHit.retryAfterS : 0);
         res.setHeader("Retry-After", String(retryAfterS));
@@ -80,7 +80,7 @@ export function createEvolutionRouter(deps: EvolutionDeps): Router {
     }
     try {
       const chip = await deps.lookup(req.params.numberId);
-      if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void refuse();
+      if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void refuse(true);
       const rawReq = req as Request & { rawBody?: Buffer };
       const bytes = rawReq.rawBody?.length ?? 0;
       if (limitsEnabled()) rawReq.rawBody = undefined;
