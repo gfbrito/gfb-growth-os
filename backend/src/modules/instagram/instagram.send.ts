@@ -10,6 +10,11 @@
  * - 1 tentativa HTTP por chamada; resultado ambíguo persiste `ambiguous = true` e
  *   `retry_reason = 'ambiguous'` e termina em FAILED até confirmar a regra da Meta na IG.0.
  * - nenhum agendador no boot; logs só com ids e contagens (nunca texto, nome, @, IGSID ou token).
+ *
+ * IG.6/c (atrás de IG_PUBLIC_REPLY_ENABLED): linha com `comment_id = pub:<id>` é resposta pública,
+ * POST /{comment-id}/replies. Uma por comentário (índice único), mesmo ritmo e teto da conta mais um
+ * teto próprio por hora; ambíguo = FAILED sem reenvio e sem "enviado antes" (D106). Chave desligada
+ * com linha pública na fila: a linha fica segurada, sem chamar a Meta.
  */
 import { randomUUID } from "node:crypto";
 import { prisma, genId } from "../../services/db.js";
@@ -17,6 +22,7 @@ import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { reportStepOutcome } from "../automations/index.js";
 import { canalInstagram } from "../automations/policy.js";
+import { alvoDaLinha, PREFIXO_PUBLICA, respostaPublicaLigada, TETO_PUBLICA_HORA } from "../automations/respostaPublica.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
 import { GraphError, graphWrite } from "../organic/organic.graph.js";
@@ -211,6 +217,36 @@ async function sendDirect(p: Omit<PrivateReplyParams, "commentId"> & { recipient
   const messageId = typeof res?.message_id === "string" ? res.message_id.trim() : "";
   if (!messageId) throw new GraphError("Resposta da Meta sem message_id", "other", undefined, undefined, { httpStatus: 200 });
   return { messageId, recipientId: typeof res.recipient_id === "string" ? res.recipient_id : null };
+}
+
+export interface PublicReplyParams {
+  commentId: string;
+  pageToken: string;
+  text: string;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+  onUsage?: (usage: { pct: number | null; regainMin: number }) => void;
+}
+
+/**
+ * IG.6/c: 1 resposta pública por POST /{comment-id}/replies via graphWrite("reply_public"),
+ * na versão da Graph de config/metaGraph.ts. 1 tentativa HTTP, sem sleep, fora do throttle do Orgânico.
+ */
+export async function sendPublicReply(p: PublicReplyParams): Promise<PrivateReplyResult> {
+  if (!SAFE_META_ID.test(p.commentId)) {
+    throw new GraphError("Comentário inválido para envio", "other", 100, undefined, { httpStatus: 400 });
+  }
+  const res = await graphWrite<{ id?: unknown }>("reply_public", `${p.commentId}/replies`, p.pageToken, { message: p.text }, {
+    singleAttempt: true,
+    skipGlobalThrottle: true,
+    jsonBody: true,
+    timeoutMs: p.timeoutMs ?? SEND_TIMEOUT_MS,
+    fetchFn: p.fetchFn,
+    onUsage: p.onUsage,
+  });
+  const id = typeof res?.id === "string" ? res.id.trim() : "";
+  if (!id) throw new GraphError("Resposta da Meta sem id", "other", undefined, undefined, { httpStatus: 200 });
+  return { messageId: id, recipientId: null };
 }
 
 export interface PrivateReplyResult {
@@ -473,6 +509,8 @@ export interface RunInstagramOutboxOpts {
   dono?: string;
   minGapMs?: number;
   hourlyCap?: number;
+  /** IG.6/c: teto por hora só das respostas públicas da conta. */
+  publicHourlyCap?: number;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
   getPageTokenFn?: (clientId: string, pageId: string) => Promise<string>;
@@ -626,6 +664,7 @@ async function reservarVagaConta(
   agora: Date,
   minGapMs: number,
   hourlyCap: number,
+  publicHourlyCap: number | null = null,
 ): Promise<{ ok: true; attempt: number } | { ok: false; deferUntil: Date; motivo: string }> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ig_outbox_acct'), hashtext(${row.channel_account_id}))`;
@@ -636,10 +675,13 @@ async function reservarVagaConta(
     }
 
     const umaHoraAtras = new Date(agora.getTime() - 3_600_000);
+    const pubLike = `${PREFIXO_PUBLICA}%`;
     const [stats] = await tx.$queryRaw<Array<{
       ultimo_envio: Date | null;
       na_hora: number;
       mais_antigo_hora: Date | null;
+      na_hora_publica: number;
+      mais_antigo_publica: Date | null;
     }>>`
       SELECT
         max(attempted_at) AS ultimo_envio,
@@ -648,7 +690,13 @@ async function reservarVagaConta(
         )::int AS na_hora,
         min(attempted_at) FILTER (
           WHERE attempted_at > ${umaHoraAtras}
-        ) AS mais_antigo_hora
+        ) AS mais_antigo_hora,
+        count(*) FILTER (
+          WHERE attempted_at > ${umaHoraAtras} AND comment_id LIKE ${pubLike}
+        )::int AS na_hora_publica,
+        min(attempted_at) FILTER (
+          WHERE attempted_at > ${umaHoraAtras} AND comment_id LIKE ${pubLike}
+        ) AS mais_antigo_publica
       FROM instagram_outbox CROSS JOIN LATERAL unnest(attempt_times) AS attempted_at
       WHERE channel_account_id = ${row.channel_account_id}
         AND last_attempt_at >= ${umaHoraAtras}`;
@@ -687,6 +735,26 @@ async function reservarVagaConta(
       return { ok: false as const, deferUntil: new Date(deferMs), motivo: "teto por hora da conta" };
     }
 
+    // IG.6/c: teto próprio das respostas públicas; adia só as linhas públicas da conta.
+    if (publicHourlyCap !== null && (stats?.na_hora_publica ?? 0) >= publicHourlyCap) {
+      const deferMs = stats?.mais_antigo_publica
+        ? Math.max(agora.getTime() + 1_000, stats.mais_antigo_publica.getTime() + 3_600_000)
+        : agora.getTime() + 60_000;
+      const nextStatus: IgOutboxStatus = row.attempts > 0 ? "RETRY" : "PENDING";
+      await tx.$executeRaw`
+        UPDATE instagram_outbox
+        SET status = ${nextStatus}, next_attempt_at = ${new Date(deferMs)},
+            last_error = 'teto por hora da resposta pública', locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
+        WHERE id = ${row.id} AND lock_owner = ${dono} AND status = 'SENDING'`;
+      await tx.$executeRaw`
+        UPDATE instagram_outbox
+        SET next_attempt_at = ${new Date(deferMs)}, last_error = 'teto por hora da resposta pública', updated_at = ${agora}
+        WHERE channel_account_id = ${row.channel_account_id} AND comment_id LIKE ${pubLike}
+          AND status IN ('PENDING', 'RETRY') AND locked_until IS NULL
+          AND next_attempt_at < ${new Date(deferMs)} AND expires_at > ${new Date(deferMs)}`;
+      return { ok: false as const, deferUntil: new Date(deferMs), motivo: "teto por hora da resposta pública" };
+    }
+
     const [reserved] = await tx.$queryRaw<Array<{ attempts: number }>>`
       UPDATE instagram_outbox
       SET attempts = attempts + 1, attempt_times = array_append(attempt_times, ${agora}::timestamptz), last_attempt_at = ${agora}, updated_at = ${agora}
@@ -696,7 +764,7 @@ async function reservarVagaConta(
   });
 }
 
-function extractErrorFields(err: unknown): {
+export function extractIgErrorFields(err: unknown): {
   code?: number;
   subcode?: number;
   httpStatus?: number;
@@ -743,6 +811,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   const porConta = opts.porConta ?? PER_ACCOUNT_PER_CYCLE;
   const minGapMs = opts.minGapMs ?? MIN_GAP_MS;
   const hourlyCap = opts.hourlyCap ?? HOURLY_CAP_DEFAULT;
+  const publicHourlyCap = opts.publicHourlyCap ?? TETO_PUBLICA_HORA;
   const throttle = opts.throttle ?? defaultAccountThrottle;
   const tokenDeduper = opts.tokenAlertDeduper ?? defaultTokenAlertDeduper;
   const resolvePageToken = opts.getPageTokenFn ?? ((clientId: string, pageId: string) => getPageToken(clientId, pageId));
@@ -769,11 +838,32 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     } catch {
       runOn = false;
     }
+    // Linha vencida não fica segurada para sempre: vira CANCELED "expirado" sem chamar a Meta.
+    const vencida = row.expires_at.getTime() <= agora.getTime();
     if (!runOn) {
+      if (vencida) {
+        await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "expirado" }, opts.onComplete);
+        cont.canceladas++;
+        continue;
+      }
       await liberarLinha(db, row, dono, agora, new Date(agora.getTime() + HOLD_RECHECK_MS), "automations.run desligada");
       cont.seguradas++;
       continue;
     }
+
+    // IG.6/c: linha pública com a chave desligada fica segurada, sem chamar a Meta (vencida: expirado).
+    const alvo = alvoDaLinha(row.comment_id);
+    if (alvo.tipo === "publica" && !respostaPublicaLigada()) {
+      if (vencida) {
+        await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "expirado" }, opts.onComplete);
+        cont.canceladas++;
+        continue;
+      }
+      await liberarLinha(db, row, dono, agora, new Date(agora.getTime() + HOLD_RECHECK_MS), "resposta pública desligada");
+      cont.seguradas++;
+      continue;
+    }
+    const comentarioReal = alvo.tipo === "direct" ? null : alvo.commentId;
 
     // Aluguel venceu na última tentativa ou tentativas já esgotadas: encerra sem reenviar.
     if (row.attempts >= MAX_ATTEMPTS) {
@@ -873,7 +963,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     // L904 rodada 4 (e): comentário apagado no Orgânico vira CANCELED motivo "comentário apagado" sem chamar a Meta.
     const [deletedComment] = row.comment_id ? await db.$queryRaw<Array<{ deleted_at: Date | null }>>`
       SELECT deleted_at FROM organic_comments
-      WHERE client_id = ${row.client_id} AND ig_user_id = ${ctx.account_external_id} AND id = ${row.comment_id}
+      WHERE client_id = ${row.client_id} AND ig_user_id = ${ctx.account_external_id} AND id = ${comentarioReal}
       LIMIT 1` : [];
     if (deletedComment?.deleted_at) {
       await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "comentário apagado" }, opts.onComplete);
@@ -896,7 +986,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
 
     // Reserva de ritmo (1/s) e teto por hora (200/h) no banco com lock por conta.
-    const vaga = await reservarVagaConta(db, row, dono, agora, minGapMs, hourlyCap);
+    const vaga = await reservarVagaConta(db, row, dono, agora, minGapMs, hourlyCap, alvo.tipo === "publica" ? publicHourlyCap : null);
     if (!vaga.ok) {
       cont.seguradas++;
       continue;
@@ -908,7 +998,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     try {
       pageToken = await resolvePageToken(row.client_id, ctx.page_id);
     } catch (err) {
-      const f = extractErrorFields(err);
+      const f = extractIgErrorFields(err);
       const cls = classifyIgSendError(f.code, f.subcode, f.message, f.httpStatus, attempt);
       if (cls.acao === "TOKEN") {
         await handleTokenFailure(db, row, ctx.account_external_id, dono, agora, tokenDeduper, notifyTokenInvalid, opts.onComplete);
@@ -974,7 +1064,11 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
           throttle.recordUsage(row.channel_account_id, u, agora.getTime());
         },
       };
-      sent = row.comment_id ? await sendPrivateReply({ ...params, commentId: row.comment_id }) : await sendDirect({ ...params, recipientId: ctx.contact_external_id });
+      sent = alvo.tipo === "publica"
+        ? await sendPublicReply({ ...params, commentId: alvo.commentId })
+        : alvo.tipo === "privada"
+          ? await sendPrivateReply({ ...params, commentId: alvo.commentId })
+          : await sendDirect({ ...params, recipientId: ctx.contact_external_id });
     } catch (err) {
       sendErr = err;
     }
@@ -999,8 +1093,8 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
           cont.enviadas++;
           if (opts.wake) opts.wake();
           logger.info(
-            { outboxId: row.id, clientId: row.client_id, channelAccountId: row.channel_account_id, attempt, status: "SENT" },
-            "Instagram outbox: resposta privada enviada",
+            { outboxId: row.id, clientId: row.client_id, channelAccountId: row.channel_account_id, attempt, status: "SENT", alvo: alvo.tipo },
+            alvo.tipo === "publica" ? "Instagram outbox: resposta pública enviada" : "Instagram outbox: resposta privada enviada",
           );
         }
       } catch {
@@ -1016,10 +1110,11 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
 
     {
-      const f = extractErrorFields(sendErr);
+      const f = extractIgErrorFields(sendErr);
       const cls = classifyIgSendError(f.code, f.subcode, f.message, f.httpStatus, attempt);
 
-      if (cls.subtipo === "JA_RESPONDIDO") {
+      // D106: na resposta pública não há "enviado antes" presumido; cai em falha.
+      if (cls.subtipo === "JA_RESPONDIDO" && alvo.tipo !== "publica") {
         const [jaEnviado] = await db.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM instagram_outbox WHERE channel_account_id = ${row.channel_account_id} AND comment_id = ${row.comment_id} AND id <> ${row.id} AND status = 'SENT'`;
         if (row.ambiguous && !jaEnviado.n) {
           // L904 (g) + seção 7: timeout/ambíguo seguido de "já respondido" = SENT presumido (ENVIADO_ANTES).
@@ -1121,7 +1216,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       // Reenvio por comentário fica desabilitado até confirmar a inferência na IG.0.
       const delayMs = AMBIGUOUS_RETRY_DELAYS_MS[Math.min(attempt, AMBIGUOUS_RETRY_DELAYS_MS.length) - 1];
       const retryAt = new Date(agora.getTime() + delayMs);
-      if (RETRY_AMBIGUOUS_COMMENT_ID && attempt < MAX_ATTEMPTS && retryAt.getTime() <= row.expires_at.getTime()) {
+      if (RETRY_AMBIGUOUS_COMMENT_ID && alvo.tipo !== "publica" && attempt < MAX_ATTEMPTS && retryAt.getTime() <= row.expires_at.getTime()) {
         await liberarLinha(
           db,
           { ...row, attempts: attempt },

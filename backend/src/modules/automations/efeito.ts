@@ -9,6 +9,7 @@ import type { Sql } from "./executor.js";
 import type { SideEffect } from "./graph.js";
 import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave.js";
 import { porta } from "./portas.js";
+import { chavePublica, FATOR_ATRASO_PUBLICA, respostaPublicaLigada } from "./respostaPublica.js";
 
 export const MODOS = ["simulacao", "sem_envio", "real"] as const;
 export type ModoExecucao = (typeof MODOS)[number];
@@ -21,6 +22,7 @@ export const CATEGORIA_POR_EFEITO = {
   iniciar_lead: "crm",
   mover_etapa: "crm",
   criar_tarefa: "atendimento",
+  responder_publico: "publico",
 } as const satisfies Record<Efeito["tipo"], Exclude<SideEffect, "nenhum">>;
 
 /** DECISAO PROVISÓRIA (IG.4b): limites de etiqueta e campo por contato. */
@@ -77,7 +79,15 @@ export interface ContextoEfeito {
   commentId: string | null;
   expiresAt: Date;
   atrasoMs: () => number;
+  /** IG.6/c: comentário que abriu a execução (alvo da resposta pública); sem ele a resposta pública é pulada. */
+  comentarioOrigemId?: string | null;
 }
+
+/** Motivos fixos (sem texto do cliente) do passo de resposta pública que não entra na fila. */
+export const MOTIVO_PUBLICA = {
+  semComentario: "sem comentário para responder em público",
+  jaRespondido: "comentário já tem resposta pública",
+} as const;
 
 export function modoValido(m: unknown): m is ModoExecucao {
   return typeof m === "string" && (MODOS as readonly string[]).includes(m);
@@ -85,7 +95,10 @@ export function modoValido(m: unknown): m is ModoExecucao {
 
 /** Devolve quantos passos novos gravou (0 quando a chave já existia). */
 export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: ContextoEfeito): Promise<number> {
-  if (!Object.hasOwn(CATEGORIA_POR_EFEITO, efeito.tipo)) throw new Error(`efeito desconhecido: ${String(efeito.tipo)}`);
+  // Chave da IG.6/c desligada: o efeito novo é desconhecido, como antes dela.
+  if (!Object.hasOwn(CATEGORIA_POR_EFEITO, efeito.tipo) || (efeito.tipo === "responder_publico" && !respostaPublicaLigada())) {
+    throw new Error(`efeito desconhecido: ${String(efeito.tipo)}`);
+  }
   if (!modoValido(run.mode)) throw new Error(`modo de execução desconhecido: ${String(run.mode)}`);
   if ((NOS_DA_CHAVE as readonly string[]).includes(efeito.tipo) && !automacoesWhatsAppOn()) throw new Error(MOTIVO_NO_SEM_CHAVE);
   if (run.mode !== "real") return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: true });
@@ -111,6 +124,11 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
       const criar = porta("criarTarefa");
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
       if (n > 0) await criar(tx, { clientId: run.clientId, organizationId: run.organizationId, sourceRef: prefixoTarefa + efeito.chave, titulo: efeito.titulo });
+      return n;
+    }
+    case "responder_publico": {
+      const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "aguardando", simulado: false });
+      if (n > 0) await enfileirarPublica(tx, run, efeito, ctx);
       return n;
     }
     case "etiqueta":
@@ -213,5 +231,38 @@ async function enfileirar(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "e
   if (!enfileirados && commentId) {
     await tx.$executeRaw`INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, status, next_attempt_at, expires_at, created_at, updated_at)
       VALUES (${genId("igo")}, ${run.clientId}, ${run.channelAccountId}, ${run.channelContactId}, 'AUTOMATION', ${e.chave}, NULL, ${e.texto}, 'PENDING', ${nextAttemptAt}, ${expiresAt}, ${agora}, ${agora}) ON CONFLICT (source_id) DO NOTHING`;
+  }
+}
+
+/**
+ * IG.6/c: linha própria da resposta pública, `comment_id = pub:<id>`. O índice único
+ * (conta, comment_id) deixa uma resposta pública por comentário; se já existe (outra execução,
+ * outro fluxo ou nova passagem), o passo fecha como `cancelado` e a execução segue, sem repetir (D106).
+ */
+async function enfileirarPublica(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "responder_publico" }>, ctx: ContextoEfeito): Promise<void> {
+  const { agora, expiresAt } = ctx;
+  const comentario = ctx.comentarioOrigemId ?? null;
+  let motivo: string | null = null;
+  if (!comentario) {
+    motivo = MOTIVO_PUBLICA.semComentario;
+  } else {
+    const nextAttemptAt = new Date(agora.getTime() + Math.max(0, ctx.atrasoMs()) * FATOR_ATRASO_PUBLICA);
+    const n = await tx.$executeRaw`
+      INSERT INTO instagram_outbox (
+        id, client_id, channel_account_id, channel_contact_id, source_type, source_id,
+        comment_id, text, status, next_attempt_at, expires_at, created_at, updated_at
+      ) VALUES (
+        ${genId("igo")}, ${run.clientId}, ${run.channelAccountId}, ${run.channelContactId},
+        'AUTOMATION', ${e.chave}, ${chavePublica(comentario)}, ${e.texto},
+        'PENDING', ${nextAttemptAt}, ${expiresAt}, ${agora}, ${agora}
+      )
+      ON CONFLICT (channel_account_id, comment_id) WHERE comment_id IS NOT NULL DO NOTHING`;
+    if (!n) motivo = MOTIVO_PUBLICA.jaRespondido;
+  }
+  if (motivo) {
+    await tx.$executeRaw`
+      UPDATE automation_run_steps SET state = 'cancelado', outcome = ${motivo}, done_at = ${agora}, updated_at = ${agora}
+      WHERE idempotency_key = ${e.chave} AND state = 'aguardando'`;
+    logger.info({ runId: run.id, nodeId: e.nodeId, motivo }, "Motor: resposta pública não entrou na fila");
   }
 }

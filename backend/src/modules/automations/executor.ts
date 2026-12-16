@@ -58,6 +58,8 @@ export type EventoGravado =
   | { id: string; tipo: "tempo"; em: string };
 export interface EstadoGravado {
   evento?: EventoGravado;
+  /** IG.6/c: id do comentário que abriu a execução; alvo fixo da resposta pública. */
+  comentarioOrigem?: string;
   exec?: Execucao;
 }
 
@@ -104,7 +106,7 @@ export function desfecho(d: Decisao, grafo: Grafo, agora: Date, abertos: number)
       const no = grafo.nos.find((n) => n.id === est.noAtual);
       if (no?.tipo === "espera") return { status: "esperando", proxima: new Date(Date.parse(est.esperandoDesde ?? "") + no.horas * 3_600_000), motivo };
       // Mensagem já saiu (envio feito): segue já.
-      if (no?.tipo === "mensagem") return { status: "esperando", proxima: agora, motivo };
+      if (no?.tipo === "mensagem" || no?.tipo === "resposta_publica") return { status: "esperando", proxima: agora, motivo };
       return { status: "esperando", proxima: null, motivo }; // espera a pessoa responder
     }
     default:
@@ -272,6 +274,9 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
     const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
     const commentId = !whatsapp && enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
+    // IG.6/c: a resposta pública vai sempre ao comentário que abriu a execução (não gasta a resposta privada); no WhatsApp não há comentário.
+    // Gravado no estado na criação; execução antiga sem o campo usa o evento só na primeira chamada.
+    const comentarioOrigemId = whatsapp ? null : estado.comentarioOrigem ?? (!estado.exec && estado.evento?.tipo === "comentario" ? estado.evento.id : null);
     // Fora de real vários envios cabem numa chamada: o comentário só libera o primeiro.
     let janelasPedidas = 0;
     const politica = whatsapp ? politicaWhatsApp : { ...politicaInstagramSimulada, windowFor: () => canalInstagram(janelasPedidas++ === 0 ? commentId : null, ultima, agora) === "fechado"
@@ -295,14 +300,14 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     } as const;
     let passos = 0;
     for (const e of d.efeitos) {
-      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima });
+      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima, comentarioOrigemId });
     }
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND state IN ('pendente', 'aguardando')`;
     const { status, proxima, motivo } = desfecho(d, grafo, agora, abertos);
     const terminal = status === "concluida" || status === "parada" || status === "humano";
-    const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado };
+    const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado, ...(comentarioOrigemId ? { comentarioOrigem: comentarioOrigemId } : {}) };
     await tx.$executeRaw`
       UPDATE automation_runs SET status = ${status}, current_node_id = ${d.proximoEstado.noAtual},
         state = ${JSON.stringify(novoEstado)}::jsonb, next_run_at = ${proxima}, reason = ${motivo},

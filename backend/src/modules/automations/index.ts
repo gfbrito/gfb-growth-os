@@ -34,7 +34,11 @@ export interface EntradaGatilho {
 export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada: boolean; runId?: string }> {
   const pedido = g.modo ?? "real";
   if (!modoValido(pedido)) throw new Error("modo de execução desconhecido");
-  const estado: EstadoGravado = { evento: gravarEvento(g.evento) };
+  const estado: EstadoGravado = {
+    evento: gravarEvento(g.evento),
+    // IG.6/c: o comentário de origem fica fixo no estado, mesmo que outro evento chegue depois.
+    ...(g.evento.tipo === "comentario" ? { comentarioOrigem: g.evento.id } : {}),
+  };
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id,
       channel_contact_id, trigger_key, status, state, mode, next_run_at, created_at, updated_at, lead_ref)

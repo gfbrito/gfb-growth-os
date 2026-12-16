@@ -383,6 +383,9 @@ router.get("/api/whatsapp/changes", listChatChanges);
 // 3.2d: "está vendo" na conversa, só em memória (INBOX_PRESENCE_ENABLED=1); fora de /chats/ pelo mesmo motivo.
 import { postPresence } from "../modules/inbox/presence.controller.js";
 router.post("/api/whatsapp/presence", postPresence);
+// IG.6/c: perguntas iniciais do Direct (ice breakers); 404 sem IG_ICE_BREAKERS_ENABLED=1. No fim pelo mesmo motivo.
+import { putIceBreakers } from "../modules/instagram/iceBreakers.controller.js";
+router.put("/api/instagram/clients/:clientId/accounts/:accountId/ice-breakers", putIceBreakers);
 
 export const apiRoutes = router;
 

@@ -24,7 +24,7 @@ test("schemaVersion 1 e lista fechada de tipos de nó", () => {
   assert.equal(SCHEMA_VERSION, 1);
   assert.deepEqual([...TIPOS_NO], [
     "mensagem", "botoes", "espera", "condicao", "etiqueta", "campo", "humano", "pedir_dado", "iniciar_lead",
-    "mover_etapa", "criar_tarefa", "fim",
+    "mover_etapa", "criar_tarefa", "fim", "resposta_publica",
   ]);
   assert.deepEqual(Object.keys(SIDE_EFFECT_POR_TIPO).sort(), [...TIPOS_NO].sort());
 });
@@ -91,4 +91,43 @@ test("4.4: chave desligada recusa mover_etapa e criar_tarefa (fluxo do Instagram
   } finally {
     process.env.AUTOMATIONS_WHATSAPP_ENABLED = antes;
   }
+});
+
+// IG.6/c: nó resposta_publica atrás de IG_PUBLIC_REPLY_ENABLED.
+function comPublica(texto: unknown): Grafo {
+  return {
+    ...base,
+    inicio: "pub",
+    nos: [{ id: "pub", tipo: "resposta_publica", sideEffect: "publico", texto } as never, ...base.nos],
+    arestas: [{ de: "pub", rotulo: "proximo", para: "oi" }, ...base.arestas],
+  };
+}
+
+function comChave<T>(valor: string | undefined, fn: () => T): T {
+  const antes = process.env.IG_PUBLIC_REPLY_ENABLED;
+  if (valor === undefined) delete process.env.IG_PUBLIC_REPLY_ENABLED;
+  else process.env.IG_PUBLIC_REPLY_ENABLED = valor;
+  try {
+    return fn();
+  } finally {
+    if (antes === undefined) delete process.env.IG_PUBLIC_REPLY_ENABLED;
+    else process.env.IG_PUBLIC_REPLY_ENABLED = antes;
+  }
+}
+
+test("IG.6/c: chave desligada, resposta_publica é tipo desconhecido (como antes)", () => {
+  for (const v of [undefined, "0", "true"]) {
+    const erros = comChave(v, () => validarGrafo(comPublica("Te chamei no Direct!")));
+    assert.ok(erros.includes("tipo desconhecido: resposta_publica"), String(v));
+  }
+});
+
+test("IG.6/c: chave ligada, resposta_publica com texto vale; sem texto não", () => {
+  comChave("1", () => {
+    assert.deepEqual(validarGrafo(comPublica("Te chamei no Direct!")), []);
+    assert.deepEqual(validarGrafo(comPublica("  ")), ["pub precisa do texto da resposta pública"]);
+    assert.deepEqual(validarGrafo(comPublica(undefined)), ["pub precisa do texto da resposta pública"]);
+    const semAresta = { ...comPublica("ok"), arestas: base.arestas };
+    assert.deepEqual(validarGrafo(semAresta), ['pub precisa da aresta "proximo"']);
+  });
 });

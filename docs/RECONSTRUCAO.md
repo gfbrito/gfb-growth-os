@@ -166,6 +166,8 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | Nome | Obrigatória | Tarefa | Para que serve |
 |---|---|---|---|
 | `OPS_ALERT_LEVELS_ENABLED` | não | 0.20a | níveis do alerta de operação |
+| `IG_PUBLIC_REPLY_ENABLED` | não | IG.6/c | "1" aceita o nó `resposta_publica` e envia a resposta pública ao comentário pela fila do Instagram (uma por comentário, teto próprio de 30/h por conta, ambíguo = falha sem reenvio, D106 provisória); desligada, o nó é tipo desconhecido e a linha pública que estiver na fila fica segurada |
+| `IG_ICE_BREAKERS_ENABLED` | não | IG.6/c | "1" liga `PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers` (perguntas iniciais do Direct, só OWNER/ADMIN); desligada, 404 |
 | `IG_CONNECTION_PAUSE_ENABLED` | não | IG.6b-a | token do Instagram inválido pausa as automações no ar do cliente e avisa os OWNER 1x a cada 24 h |
 | `LEAD_NOTIFY_EXPIRED_ALERT_ENABLED` | não | 0.11 | alerta (aviso) à agência do lead descartado depois de 6 h na fila; D25 provisória |
 | `WHATSAPP_QR_RISK_GATE_ENABLED` | não | 1.24 | QR só depois do aceite de risco do OWNER |

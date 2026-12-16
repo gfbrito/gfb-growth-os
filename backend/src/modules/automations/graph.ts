@@ -5,6 +5,8 @@ import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave
  * exige schemaVersion novo e conversor com teste (plano 3.04).
  */
 
+import { respostaPublicaLigada } from "./respostaPublica.js";
+
 export const SCHEMA_VERSION = 1 as const;
 
 export const TIPOS_NO = [
@@ -20,11 +22,12 @@ export const TIPOS_NO = [
   "mover_etapa",
   "criar_tarefa",
   "fim",
+  "resposta_publica",
 ] as const;
 export type TipoNo = (typeof TIPOS_NO)[number];
 
-/** O que o nó faz fora do motor. "envio" passa pela janela do canal. */
-export type SideEffect = "nenhum" | "envio" | "contato" | "atendimento" | "crm";
+/** O que o nó faz fora do motor. "envio" passa pela janela do canal; "publico" (IG.6/c) responde no comentário, fora da janela. */
+export type SideEffect = "nenhum" | "envio" | "contato" | "atendimento" | "crm" | "publico";
 
 export const SIDE_EFFECT_POR_TIPO = {
   mensagem: "envio",
@@ -39,6 +42,7 @@ export const SIDE_EFFECT_POR_TIPO = {
   mover_etapa: "crm",
   criar_tarefa: "atendimento",
   fim: "nenhum",
+  resposta_publica: "publico",
 } as const satisfies Record<TipoNo, SideEffect>;
 
 /** Etapas do funil (cópia de traffic.stages.ts, que o motor não importa; graph.test confere). */
@@ -73,6 +77,8 @@ export type NoMoverEtapa = Base<"mover_etapa"> & { etapa: EtapaFunil };
 /** 4.4: tarefa para a equipe, com o título escrito no fluxo. */
 export type NoCriarTarefa = Base<"criar_tarefa"> & { titulo: string };
 export type NoFim = Base<"fim">;
+/** IG.6/c: resposta pública no comentário que abriu a execução (só com IG_PUBLIC_REPLY_ENABLED=1). */
+export type NoRespostaPublica = Base<"resposta_publica"> & { texto: string };
 
 export type No =
   | NoMensagem
@@ -86,7 +92,8 @@ export type No =
   | NoIniciarLead
   | NoMoverEtapa
   | NoCriarTarefa
-  | NoFim;
+  | NoFim
+  | NoRespostaPublica;
 
 export interface Aresta {
   de: string;
@@ -122,6 +129,7 @@ const ROTULOS: Record<TipoNo, readonly string[]> = {
   mover_etapa: ["proximo"],
   criar_tarefa: ["proximo"],
   fim: [],
+  resposta_publica: ["proximo"],
 };
 
 export function rotulosObrigatorios(no: No): string[] {
@@ -140,6 +148,12 @@ export function tituloValido(t: unknown): t is string {
   return typeof t === "string" && t.trim().length > 0 && Array.from(t).length <= TITULO_TAREFA_MAX;
 }
 
+/** Tipos aceitos agora: `resposta_publica` só com a chave ligada (desligada = tipo desconhecido, como antes). */
+function tipoAceito(tipo: unknown): tipo is TipoNo {
+  if (!(TIPOS_NO as readonly unknown[]).includes(tipo)) return false;
+  return tipo !== "resposta_publica" || respostaPublicaLigada();
+}
+
 /** Lista de erros; vazia quando o grafo pode rodar. */
 export function validarGrafo(grafo: Grafo): string[] {
   const erros: string[] = [];
@@ -150,7 +164,7 @@ export function validarGrafo(grafo: Grafo): string[] {
   for (const no of grafo.nos) {
     if (porId.has(no.id)) erros.push(`nó repetido: ${no.id}`);
     porId.set(no.id, no);
-    if (!(TIPOS_NO as readonly string[]).includes(no.tipo)) {
+    if (!tipoAceito(no.tipo)) {
       erros.push(`tipo desconhecido: ${String(no.tipo)}`);
       continue;
     }
@@ -160,6 +174,9 @@ export function validarGrafo(grafo: Grafo): string[] {
     if ((NOS_DA_CHAVE as readonly string[]).includes(no.tipo) && !automacoesWhatsAppOn()) erros.push(`${MOTIVO_NO_SEM_CHAVE}: ${no.id}`);
     if (no.tipo === "mover_etapa" && !(ETAPAS_FUNIL as readonly string[]).includes(no.etapa)) erros.push(`etapa inválida em ${no.id}`);
     if (no.tipo === "criar_tarefa" && !tituloValido(no.titulo)) erros.push(`título da tarefa inválido em ${no.id}`);
+    if (no.tipo === "resposta_publica" && (typeof no.texto !== "string" || !no.texto.trim())) {
+      erros.push(`${no.id} precisa do texto da resposta pública`);
+    }
   }
   if (!porId.has(grafo.inicio)) erros.push(`início ${grafo.inicio} não existe`);
 
@@ -170,7 +187,7 @@ export function validarGrafo(grafo: Grafo): string[] {
       erros.push(`aresta ${a.de} -> ${a.para} aponta para nó que não existe`);
       continue;
     }
-    if (!(TIPOS_NO as readonly string[]).includes(de.tipo)) continue;
+    if (!tipoAceito(de.tipo)) continue;
     if (!rotulosAceitos(de).includes(a.rotulo)) erros.push(`rótulo "${a.rotulo}" não vale para ${de.id}`);
     const k = `${a.de}\u0000${a.rotulo}`;
     if (vistas.has(k)) erros.push(`rótulo "${a.rotulo}" repetido em ${a.de}`);
@@ -178,7 +195,7 @@ export function validarGrafo(grafo: Grafo): string[] {
   }
 
   for (const no of porId.values()) {
-    if (!(TIPOS_NO as readonly string[]).includes(no.tipo)) continue;
+    if (!tipoAceito(no.tipo)) continue;
     for (const r of rotulosObrigatorios(no)) {
       if (!destino(grafo, no.id, r)) erros.push(`${no.id} precisa da aresta "${r}"`);
     }

@@ -54,7 +54,9 @@ export type Efeito =
   | (Comum & { tipo: "humano"; nota: string })
   | (Comum & { tipo: "iniciar_lead"; campos: Record<string, string> })
   | (Comum & { tipo: "mover_etapa"; etapa: string })
-  | (Comum & { tipo: "criar_tarefa"; titulo: string });
+  | (Comum & { tipo: "criar_tarefa"; titulo: string })
+  /** IG.6/c: resposta pública no comentário que abriu a execução. */
+  | (Comum & { tipo: "responder_publico"; texto: string });
 
 export interface EntradaDecisao {
   grafo: Grafo;
@@ -77,7 +79,7 @@ const MAX_NOS_POR_CHAMADA = 50;
 
 /** Opções do executor; sem elas o comportamento é o do simulador. */
 export interface OpcoesDecisao {
-  /** Para logo depois do primeiro `enviar` (a execução espera o envio sair). */
+  /** Para logo depois do primeiro `enviar` ou `responder_publico` (a execução espera o envio sair). */
   pararNoEnvio?: boolean;
   /** Teto de nós seguidos nesta chamada; ao bater, espera com MOTIVO.tetoPassos e segue na próxima. */
   maxNos?: number;
@@ -240,6 +242,11 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
         efeitos.push({ ...comum, tipo: "criar_tarefa", titulo: no.titulo });
         proximo = destino(grafo, no.id, "proximo");
         continue;
+      case "resposta_publica":
+        efeitos.push({ ...comum, tipo: "responder_publico", texto: no.texto });
+        if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
       case "fim":
         est.status = "concluida";
         return saida();
@@ -264,6 +271,7 @@ function retomar(grafo: Grafo, no: No, est: Execucao, evento: Evento | undefined
   switch (no.tipo) {
     // Só com pararNoEnvio: a mensagem já saiu, segue para o próximo.
     case "mensagem":
+    case "resposta_publica":
       return "proximo";
     case "espera": {
       const desde = Date.parse(est.esperandoDesde ?? "");

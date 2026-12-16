@@ -100,6 +100,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "PUT /api/reports/templates/:id": HND(TEMPLATE),
   "DELETE /api/reports/templates/:id": HND(TEMPLATE),
   "PUT /api/whatsapp/clients/:clientId/pause": HND("handler responde 403 a todo restrito (freio só da agência) e filtra por organizationId"),
+  "PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers": HND("IG.6/c: handler responde 403 a todo restrito (só OWNER/ADMIN da agência), confere o cliente por requireScopedClient e a conta por client_id"),
   "DELETE /api/push/subscriptions/:id": HND("aparelho do próprio usuário: deleteMany com o userId de quem pede"),
   "POST /api/push/campaigns/:id/cancel": HND("requireManager e busca por organizationId (e createdBy, se não for irrestrito)"),
   "PUT /api/push/rules/:id": HND(PUSH_RULE),

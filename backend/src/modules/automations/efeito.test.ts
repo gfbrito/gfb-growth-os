@@ -2,7 +2,7 @@
  * applyEffect sem banco: mapa de categorias, teste-guarda de sideEffect (L514) e modo fora de `real`.
  *   cd backend && node --import tsx --test src/modules/automations/efeito.test.ts
  */
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { SIDE_EFFECT_POR_TIPO, TIPOS_NO, type Aresta, type Grafo, type No, type TipoNo } from "./graph.js";
 import type { Efeito } from "./engine.js";
@@ -19,6 +19,9 @@ const { applyEffect, CATEGORIA_POR_EFEITO, MODOS, registrarPortasEfeito, limparP
 const { decideNext, novaExecucao } = await import("./engine.js");
 
 const T0 = new Date("2026-12-15T12:00:00.000Z");
+const limpezas: Array<() => void> = [];
+const t_cleanup = (fn: () => void) => limpezas.push(fn);
+after(() => limpezas.forEach((f) => f()));
 
 /** Um nó de cada tipo, com as arestas obrigatórias apontando para o fim. */
 const AMOSTRA = {
@@ -34,6 +37,7 @@ const AMOSTRA = {
   mover_etapa: () => ({ no: { id: "n", tipo: "mover_etapa", sideEffect: "crm", etapa: "QUALIFICADO" }, rotulos: ["proximo"] }),
   criar_tarefa: () => ({ no: { id: "n", tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" }, rotulos: ["proximo"] }),
   fim: () => ({ no: { id: "n", tipo: "fim", sideEffect: "nenhum" }, rotulos: [] }),
+  resposta_publica: () => ({ no: { id: "n", tipo: "resposta_publica", sideEffect: "publico", texto: "Te chamei no Direct!" }, rotulos: ["proximo"] }),
 } satisfies Record<TipoNo, () => { no: Record<string, unknown>; rotulos: string[] }>;
 
 function efeitosDo(tipo: TipoNo): Efeito[] {
@@ -54,6 +58,8 @@ function efeitosDo(tipo: TipoNo): Efeito[] {
 }
 
 test("teste-guarda: todo tipo de nó com efeito gera efeito coberto pelo mapa, com a mesma categoria", () => {
+  process.env.IG_PUBLIC_REPLY_ENABLED = "1";
+  t_cleanup(() => delete process.env.IG_PUBLIC_REPLY_ENABLED);
   for (const tipo of TIPOS_NO) {
     const efeitos = efeitosDo(tipo);
     const lado = SIDE_EFFECT_POR_TIPO[tipo];
@@ -324,4 +330,83 @@ test("4.4: a linha do WhatsApp vence no que vier primeiro, 6 h ou 24 h desde a �
       assert.deepEqual(pedidos[0].p.expiresAt, vence, String(ultima));
     }
   } finally { limparPortasEfeito(); }
+});
+
+// ---------------------------------------------------------------------------
+// IG.6/c: resposta pública (fila própria, uma por comentário, chave desligada = nada muda)
+// ---------------------------------------------------------------------------
+const publica: Efeito = { chave: "kp", nodeId: "p1", passagem: 1, tipo: "responder_publico", texto: "Te chamei no Direct!" };
+
+async function comChaveAsync<T>(valor: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const antes = process.env.IG_PUBLIC_REPLY_ENABLED;
+  if (valor === undefined) delete process.env.IG_PUBLIC_REPLY_ENABLED;
+  else process.env.IG_PUBLIC_REPLY_ENABLED = valor;
+  try {
+    return await fn();
+  } finally {
+    if (antes === undefined) delete process.env.IG_PUBLIC_REPLY_ENABLED;
+    else process.env.IG_PUBLIC_REPLY_ENABLED = antes;
+  }
+}
+
+test("IG.6/c: chave desligada, responder_publico é efeito desconhecido em todo modo e nada é gravado", async () => {
+  await comChaveAsync(undefined, async () => {
+    for (const mode of MODOS) {
+      const { chamadas, tx } = txFalso();
+      await assert.rejects(applyEffect(tx, run(mode), publica, { ...ctx, comentarioOrigemId: "cm1" }), /efeito desconhecido/);
+      assert.equal(chamadas.length, 0, mode);
+    }
+  });
+});
+
+test("IG.6/c real: passo aguardando e linha própria com comment_id pub:<id> e atraso maior que o do Direct", async () => {
+  await comChaveAsync("1", async () => {
+    const { chamadas, tx } = txFalso();
+    // commentId nulo (a privada já saiu): a pública usa o comentário de origem.
+    assert.equal(await applyEffect(tx, run("real"), publica, { ...ctx, commentId: null, atrasoMs: () => 5_000, comentarioOrigemId: "cm1" }), 1);
+    assert.equal(chamadas.length, 2);
+    assert.ok(chamadas[0].valores.includes("aguardando"));
+    assert.match(chamadas[1].sql, /INSERT INTO instagram_outbox/);
+    assert.match(chamadas[1].sql, /ON CONFLICT \(channel_account_id, comment_id\) WHERE comment_id IS NOT NULL DO NOTHING/);
+    assert.ok(chamadas[1].valores.includes("pub:cm1"), "comment_id prefixado");
+    assert.ok(chamadas[1].valores.includes("kp"), "source_id = chave do passo");
+    assert.ok(chamadas[1].valores.includes("Te chamei no Direct!"), "texto vem do fluxo");
+    const prox = chamadas[1].valores.find((v) => v instanceof Date && v.getTime() !== T0.getTime() && v.getTime() !== T0.getTime() + 3600_000) as Date;
+    assert.equal(prox.getTime() - T0.getTime(), 10_000, "atraso = 2 x o do Direct");
+  });
+});
+
+test("IG.6/c real: comentário já com resposta pública (conflito) fecha o passo como cancelado, sem repetir", async () => {
+  await comChaveAsync("1", async () => {
+    const chamadas: Chamada[] = [];
+    const grava = async (s: TemplateStringsArray, ...valores: unknown[]) => {
+      chamadas.push({ sql: s.join("?"), valores });
+      return /instagram_outbox/.test(s.join("?")) ? 0 : 1;
+    };
+    await applyEffect({ $executeRaw: grava, $queryRaw: grava } as never, run("real"), publica, { ...ctx, comentarioOrigemId: "cm1" });
+    const fecha = chamadas.find((c) => /UPDATE automation_run_steps/.test(c.sql));
+    assert.ok(fecha, "fecha o passo");
+    assert.match(fecha!.sql, /state = 'cancelado'/);
+    assert.ok(fecha!.valores.includes("comentário já tem resposta pública"));
+  });
+});
+
+test("IG.6/c real: sem comentário de origem não enfileira e cancela o passo", async () => {
+  await comChaveAsync("1", async () => {
+    const { chamadas, tx } = txFalso();
+    await applyEffect(tx, run("real"), publica, { ...ctx, commentId: null, comentarioOrigemId: null });
+    assert.equal(chamadas.filter((c) => /instagram_outbox/.test(c.sql)).length, 0);
+    assert.ok(chamadas.some((c) => /state = 'cancelado'/.test(c.sql) && c.valores.includes("sem comentário para responder em público")));
+  });
+});
+
+test("IG.6/c fora de real: só o passo simulado", async () => {
+  await comChaveAsync("1", async () => {
+    for (const mode of ["sem_envio", "simulacao"]) {
+      const { chamadas, tx } = txFalso();
+      assert.equal(await applyEffect(tx, run(mode), publica, { ...ctx, comentarioOrigemId: "cm1" }), 1);
+      assert.equal(chamadas.length, 1);
+      assert.ok(chamadas[0].valores.includes(true));
+    }
+  });
 });

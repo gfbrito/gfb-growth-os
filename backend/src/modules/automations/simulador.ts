@@ -52,6 +52,8 @@ function descreverEfeito(e: Efeito): string {
       return `Robô gravou ${e.campo} = "${e.valor}".`;
     case "humano":
       return `Conversa passada para a equipe: "${e.nota}".`;
+    case "responder_publico":
+      return `Robô (resposta pública no comentário): "${e.texto}"`;
     case "iniciar_lead": {
       const dados = Object.entries(e.campos).map(([k, v]) => `${k}: ${v}`).join(", ");
       return `Robô criou o lead no CRM${dados ? ` (${dados})` : ""}.`;
