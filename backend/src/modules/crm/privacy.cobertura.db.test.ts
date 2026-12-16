@@ -82,6 +82,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
+  chat_conversation_notes: "2.1c-e: apagar notas por titular e cliente antes de permitir gravação; FK restringe exclusão da conversa",
   automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
