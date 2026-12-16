@@ -386,6 +386,9 @@ router.post("/api/whatsapp/presence", postPresence);
 // IG.6/c: perguntas iniciais do Direct (ice breakers); 404 sem IG_ICE_BREAKERS_ENABLED=1. No fim pelo mesmo motivo.
 import { putIceBreakers } from "../modules/instagram/iceBreakers.controller.js";
 router.put("/api/instagram/clients/:clientId/accounts/:accountId/ice-breakers", putIceBreakers);
+// IG.8/a: simulador de fluxos, publicação por hash e ativação com trava (AUTOMATIONS_SIMULATOR_ENABLED=1)
+import { automationsRoutes } from "./automations.routes.js";
+router.use(automationsRoutes);
 
 export const apiRoutes = router;
 

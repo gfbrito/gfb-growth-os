@@ -145,6 +145,7 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   // A inbox do WhatsApp consulta leads do CRM
   { pattern: /^\/api\/crm\/leads(\/|$)/i, modules: ["crm", "whatsapp"], methods: ["GET"] },
   { pattern: /^\/api\/crm(\/|$)/i, modules: ["crm"] },
+  { pattern: /^\/api\/automations(\/|$)/i, modules: ["automacoes"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },

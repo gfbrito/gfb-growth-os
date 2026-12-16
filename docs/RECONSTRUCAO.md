@@ -149,6 +149,7 @@ Outras variáveis lidas direto do ambiente:
 | `WHATSAPP_MIN_INTERVAL_SECONDS` | não | intervalo mínimo entre envios no mesmo chip (sendGate) |
 | `WHATSAPP_SUPPRESSIONS_ENABLED` | não | "1" faz o portão do WhatsApp respeitar o descadastro (contato que manda só SAIR, PARAR ou CANCELAR) |
 | `WHATSAPP_MASTER_REPLIES_ENABLED` | não | "1" habilita o tratamento de respostas ao número mestre (1B.11): grava descadastro organizacional (D28 provisória) e abre tarefa interna à agência sem criar conversa |
+| `AUTOMATIONS_SIMULATOR_ENABLED` | não | "1" (IG.8/a) liga o simulador de fluxos, a publicação com hash normalizado e a ativação exigindo simulação bem-sucedida da versão (409 se não simulada); desligada, as três rotas respondem 404 |
 
 Também lida no start (`backend/scripts/start.sh`), não pelo código TypeScript:
 

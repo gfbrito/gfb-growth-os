@@ -4,6 +4,7 @@
  */
 import { decideNext, MOTIVO, novaExecucao, type Efeito, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
+import { opcaoEscolhida } from "./match.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 
 export type EntradaSimulador =
@@ -29,6 +30,8 @@ export interface ResultadoSimulacao {
   /** Efeitos repetidos, barrados pela chave do passo. */
   bloqueados: Efeito[];
   execucoes: Execucao[];
+  /** Ramos de botão exercitados nesta simulação, no formato "nodeId:opcao". */
+  ramosBotoes: string[];
 }
 
 const hora = (d: Date) => {
@@ -75,6 +78,7 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
   const efeitos: Efeito[] = [];
   const bloqueados: Efeito[] = [];
   const execucoes: Execucao[] = [];
+  const ramosBotoes = new Set<string>();
   const eventosVistos = new Set<string>();
   const chavesFeitas = new Set<string>();
   let atual: Execucao | null = null;
@@ -143,11 +147,18 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
     }
     if (!atual) continue;
     const antes = atual;
+    if (antes.status === "esperando" && antes.noAtual && evento.tipo === "mensagem") {
+      const noEsp = grafo.nos.find((n) => n.id === antes.noAtual);
+      if (noEsp?.tipo === "botoes") {
+        const esc = opcaoEscolhida(evento.texto, noEsp.opcoes);
+        if (esc) ramosBotoes.add(`${noEsp.id}:${esc}`);
+      }
+    }
     atual = rodar(antes, evento);
     execucoes[execucoes.length - 1] = atual;
     ultimo = { antes, evento };
   }
 
   const envios = efeitos.filter((e): e is Extract<Efeito, { tipo: "enviar" }> => e.tipo === "enviar");
-  return { linhas, efeitos, envios, bloqueados, execucoes };
+  return { linhas, efeitos, envios, bloqueados, execucoes, ramosBotoes: [...ramosBotoes].sort() };
 }

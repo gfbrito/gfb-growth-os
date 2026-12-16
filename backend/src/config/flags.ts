@@ -98,6 +98,7 @@ export const OTHER_ENV: Record<string, string> = {
   WHATSAPP_SUPPRESSIONS_ENABLED: "\"1\" faz o portão do WhatsApp ler contact_suppressions e grava o descadastro quando o contato manda só SAIR, PARAR ou CANCELAR; lido em whatsapp/optout.ts.",
   WHATSAPP_MASTER_REPLIES_ENABLED: "\"1\" habilita o tratamento de respostas ao número mestre (1B.11): grava descadastro organizacional (D28 provisória) e abre tarefa interna à agência sem criar conversa; desligada, fica ignorado (V3.11d). Lido em channels/masterReplies.ts.",
   COST_RATES_CHECK_ENABLED: "\"1\" habilita a rotina sob demanda de conferência de tarifas da Meta em cost_rates (C8), marcando vencidos e ausentes em tarefa de sistema; desligada, não executa. Lido em costs/costRatesCheck.ts.",
+  AUTOMATIONS_SIMULATOR_ENABLED: "\"1\" (IG.8/a) liga o simulador de fluxos (POST /api/automations/flows/:id/simulate), a publicação com hash canônico (POST /api/automations/flows/:id/publish) e a ativação com exigência de simulação do hash da versão (POST /api/automations/flows/:id/activate, 409 sem simular); lido em routes/automations.routes.ts. Desligada, as três rotas respondem 404.",
 };
 
 /** Lê uma flag da lista. Nome fora de FLAGS não compila. */

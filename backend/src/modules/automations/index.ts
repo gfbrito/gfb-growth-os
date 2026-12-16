@@ -8,6 +8,28 @@ import { modoValido, type ModoExecucao } from "./efeito.js";
 import { gravarEvento, type EstadoGravado, type Sql } from "./executor.js";
 
 export { runAutomationsOnce, type Contagens, type ResultadoCiclo } from "./executor.js";
+export { alvosCobertura, hashGrafo, normalizarGrafo, type AlvosCobertura } from "./hash.js";
+export {
+  AVISO_DESCADASTRO_NAO_CONFERIDO,
+  AVISO_SIMULACAO,
+  ativarFluxo,
+  publicarVersaoFluxo,
+  simularFluxo,
+  type CoberturaSimulacao,
+  type ErroOperacao,
+  type EscopoFluxo,
+  type ParamsAtivarFluxo,
+  type ParamsPublicarVersao,
+  type ParamsSimularFluxo,
+  type PassoSimulado,
+  type RelatoSimulacao,
+  type ResultadoAtivacao,
+  type ResultadoPublicacao,
+  type ResultadoSimulacaoFluxo,
+  type SimulacaoContatoInput,
+  type SimulacaoEventoInput,
+  type SqlSimulacao,
+} from "./fluxoSimulacao.js";
 
 export interface EntradaGatilho {
   clientId: string;

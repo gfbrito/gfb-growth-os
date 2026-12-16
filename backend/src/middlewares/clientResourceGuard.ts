@@ -46,6 +46,10 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     resolve: async (id, db) => (await db.automationRule.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
+    pattern: /^\/api\/automations\/flows\/([^/]+)/i,
+    resolve: async (id, db) => (await db.automationFlow.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
     pattern: /^\/api\/crm\/notifications\/([^/]+)/i,
     resolve: async (id, db) =>
       (await db.operationalNotification.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
