@@ -12,6 +12,7 @@ import { SCOPED_CLIENT_FIELDS, SCOPED_CLIENT_LIST_FIELDS, pickFields } from "./c
 import { parseMainResultType, parseGoalProducts } from "./clientGoals.js";
 import { requireRole } from "../../middlewares/scope.js";
 import { validarPedido, encerrarCliente } from "./encerrarCliente.js";
+import { contatosCsv, fluxosCsv } from "./exportCsv.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -743,5 +744,33 @@ router.post(
     });
   })
 );
+
+// GET /api/clients/:id/export/{contatos,fluxos}.csv: só OWNER, lê e devolve o arquivo em pedaços.
+function rotaCsv(arquivo: "contatos" | "fluxos", gerar: typeof contatosCsv) {
+  router.get(
+    `/api/clients/:id/export/${arquivo}.csv`,
+    requireRole(UserRole.OWNER),
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!requireOrganization(req, res)) return;
+      const client = await scopedClient(req, String(req.params.id));
+      if (!client) return res.status(404).json({ error: "Cliente não encontrado" });
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${arquivo}_${client.id}.csv"`);
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        for await (const parte of gerar(prisma, client.id)) {
+          if (!res.write(parte)) await new Promise<void>((ok) => res.once("drain", ok));
+        }
+        res.end();
+      } catch (e) {
+        // sem log de conteúdo; corta a resposta para o arquivo não parecer completo
+        res.destroy(e instanceof Error ? e : undefined);
+      }
+    })
+  );
+}
+rotaCsv("contatos", contatosCsv);
+rotaCsv("fluxos", fluxosCsv);
 
 export const clientRoutes = router;

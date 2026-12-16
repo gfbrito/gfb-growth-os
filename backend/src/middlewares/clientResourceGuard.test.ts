@@ -73,6 +73,8 @@ const EXCEPTIONS: Record<string, Exception> = {
   "PUT /api/clients/:id": ACC(SEM_MODULO),
   "POST /api/clients/:id/validate-meta-token": ACC(SEM_MODULO),
   "POST /api/clients/:id/encerrar": ACC(SEM_MODULO),
+  "GET /api/clients/:id/export/contatos.csv": ACC(SEM_MODULO),
+  "GET /api/clients/:id/export/fluxos.csv": ACC(SEM_MODULO),
   "GET /api/clients/:id/pixels": ACC(SEM_MODULO),
   "POST /api/clients/:id/pixels": ACC(SEM_MODULO),
   "PATCH /api/clients/:id/pixels/:pixelRowId": ACC(SEM_MODULO),
