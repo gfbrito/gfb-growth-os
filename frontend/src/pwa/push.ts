@@ -1,4 +1,5 @@
 import { getRegistration, serviceWorkerEnabled } from './serviceWorker';
+import { CLIENT_EVENT_KEYS, EVENT_KEYS, TEAM_FALLBACK_KEYS, eventsForSave, isEventKey, type PushEventKey } from './pushEvents';
 
 /** Aparelho e navegador (para o guia de instalação e o nome do aparelho). */
 export function isIOS(): boolean {
@@ -67,13 +68,7 @@ export async function detectPushState(): Promise<PushState> {
 // API (backend/src/modules/push)
 // ---------------------------------------------------------------------------
 
-export type PushEventKey =
-  | 'lead_novo'
-  | 'alerta_conta'
-  | 'metrica_ruim'
-  | 'tarefa_atribuida'
-  | 'aprovacao_pendente'
-  | 'relatorio_disponivel';
+export { CLIENT_EVENT_KEYS, EVENT_KEYS, type PushEventKey };
 
 export interface PushPreferences {
   events: Record<PushEventKey, boolean>;
@@ -148,20 +143,6 @@ export async function fetchDevices(): Promise<PushDevice[]> {
   }));
 }
 
-export const EVENT_KEYS: PushEventKey[] = [
-  'lead_novo',
-  'alerta_conta',
-  'metrica_ruim',
-  'tarefa_atribuida',
-  'aprovacao_pendente',
-  'relatorio_disponivel',
-];
-
-/** Avisos de quem é do cliente (dono/atendente) quando o backend não manda `available`. */
-export const CLIENT_EVENT_KEYS: PushEventKey[] = ['lead_novo', 'tarefa_atribuida', 'aprovacao_pendente', 'relatorio_disponivel'];
-
-const isEventKey = (k: unknown): k is PushEventKey => typeof k === 'string' && (EVENT_KEYS as string[]).includes(k);
-
 type RawPrefs = { events?: Partial<Record<string, unknown>>; clientIds?: unknown; available?: unknown } | null;
 
 function normalizePrefs(d: RawPrefs, fallbackAvailable: PushEventKey[], prev?: PushPreferences): PushPreferences {
@@ -184,11 +165,11 @@ function normalizePrefs(d: RawPrefs, fallbackAvailable: PushEventKey[], prev?: P
 /** `clientUser`: usado só se o backend não disser quais avisos estão liberados. */
 export async function fetchPreferences(clientUser: boolean): Promise<PushPreferences> {
   const d = await api<RawPrefs>('/preferences');
-  return normalizePrefs(d, clientUser ? CLIENT_EVENT_KEYS : EVENT_KEYS);
+  return normalizePrefs(d, clientUser ? CLIENT_EVENT_KEYS : TEAM_FALLBACK_KEYS);
 }
 
 export async function savePreferences(p: PushPreferences): Promise<PushPreferences> {
-  const body = { events: p.events, clientIds: p.clientIds };
+  const body = { events: eventsForSave(p.events, p.available), clientIds: p.clientIds };
   const d = await api<RawPrefs>('/preferences', { method: 'PUT', body: JSON.stringify(body) });
   if (!d || !d.events) return p;
   return normalizePrefs(d, p.available, p);

@@ -4,7 +4,7 @@
  */
 
 /** Eventos que geram push. A ordem é a da tela de preferências. */
-export const PUSH_EVENTS = ["lead_novo", "alerta_conta", "metrica_ruim", "tarefa_atribuida", "aprovacao_pendente", "relatorio_disponivel"] as const;
+export const PUSH_EVENTS = ["lead_novo", "alerta_conta", "metrica_ruim", "tarefa_atribuida", "aprovacao_pendente", "relatorio_disponivel", "mensagem_recebida"] as const;
 export type PushEvent = (typeof PUSH_EVENTS)[number];
 export type PushEventPrefs = Record<PushEvent, boolean>;
 
@@ -178,4 +178,6 @@ export const pushUrls = {
   reports: (clientId: string, _mes?: string | null) => portal(clientId, "reports"),
   /** Tarefa de cliente abre o portal dele na aba Tarefas; tarefa interna, a tela Tarefas da agência. */
   task: (_taskId: string, clientId?: string | null) => (clientId ? portal(clientId, "tasks") : "/?view=tarefas"),
+  /** 3.5: abre WhatsApp > Chat na conversa (frontend/src/nav.ts, parâmetro conversa). */
+  conversation: (clientId: string, conversationId: string) => `${portal(clientId, "whatsapp")}&conversa=${encodeURIComponent(conversationId)}`,
 };

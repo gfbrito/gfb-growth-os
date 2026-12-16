@@ -4,7 +4,8 @@
  * Item `message` de chip CLIENT: acha ou cria a conversa pela chave (cliente, número, contato) da 1.7-c,
  * grava a mensagem em chat_messages (direction IN, origin INBOUND, provider_message_id, message_at,
  * number_id, client_id) sem duplicar, anda lastInboundAt (marcarEntrada) e, com INBOX_SSE_ENABLED=1,
- * publica "message.new" no barramento da caixa de entrada.
+ * publica "message.new" no barramento da caixa de entrada. Mensagem nova (não o eco) dispara, depois do
+ * commit e sem esperar, o push ao responsável da conversa (3.5, PUSH_MENSAGEM_RECEBIDA_ENABLED=1).
  *
  * Idempotência por (number_id, provider_message_id) sem índice único: trava consultiva da transação
  * sobre a chave e releitura dentro da conversa (índice conversation_id). O ciclo já não repete o mesmo
@@ -48,6 +49,7 @@ import { registerInboundHandler, type InboundHandler, type InboundItem, type Inb
 import { entradaWhatsappPodeRodar, TRATAMENTOS_PRONTOS, type TratamentoEntrada } from "../channels/whatsappInbound.cycle.js";
 import { publish } from "../inbox/bus.js";
 import { inboxSseEnabled } from "../inbox/sse.js";
+import { dispararPushMensagem } from "../push/push.mensagem.js";
 import { acharOuCriarConversa, marcarEntrada, marcarSaida } from "./chatIdentity.js";
 import { processarStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
 
@@ -223,7 +225,18 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
       data: { conversationId: conv.id, messageId: gravada.id, numberId },
     });
   }
+  // 3.5: push ao responsável, fora da transação e sem esperar; falha no push não volta para cá
+  if (gravada.nova) pushAposGravar({ conversationId: conv.id, clientId, organizationId });
   return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova };
+}
+
+/** Só depois do commit; nunca lança (nem com erro síncrono do push). */
+export function pushAposGravar(c: { conversationId: string; clientId: string; organizationId: string }, disparar: typeof dispararPushMensagem = dispararPushMensagem): void {
+  try {
+    disparar(c);
+  } catch (err) {
+    logger.warn({ conversationId: c.conversationId, err: (err as Error)?.message }, "Entrada WhatsApp: falha ao disparar o push");
+  }
 }
 
 type Consulta = Pick<Db, "$queryRaw">;

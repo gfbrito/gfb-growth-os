@@ -52,6 +52,12 @@ const EVENTS: Array<{ key: PushEventKey; title: string; text: string }> = [
     text: 'Quando uma conexão parar de funcionar, como acesso do Facebook vencido ou falha ao atualizar os dados.',
   },
   { key: 'metrica_ruim', title: 'Métrica ruim', text: 'Um resumo por dia, às 9h, com os clientes que pioraram.' },
+  // 3.5: só aparece quando o servidor devolve o aviso em `available` (chave ligada)
+  {
+    key: 'mensagem_recebida',
+    title: 'Mensagem nova em conversa minha',
+    text: 'Quando chegar mensagem no WhatsApp numa conversa que está com você. No máximo um aviso a cada 10 minutos por conversa.',
+  },
 ];
 
 interface ClientOption {

@@ -76,3 +76,12 @@ test("relógio do provedor: futuro vira agora + 5 min; passado fica", async () =
   assert.equal(limitarRelogio(new Date("2026-12-15T12:04:00Z"), agora).toISOString(), "2026-12-15T12:04:00.000Z");
   assert.equal(limitarRelogio(new Date("2026-12-14T12:00:00Z"), agora).toISOString(), "2026-12-14T12:00:00.000Z");
 });
+
+test("3.5: push depois de gravar nunca lança, nem com erro síncrono do disparo", async () => {
+  const { pushAposGravar } = await import("./entradaMensagem.js");
+  const c = { conversationId: "conv1", clientId: "c1", organizationId: "o1" };
+  let recebido: unknown = null;
+  pushAposGravar(c, (x) => { recebido = x; });
+  assert.deepEqual(recebido, c);
+  assert.doesNotThrow(() => pushAposGravar(c, () => { throw new Error("push caiu"); }));
+});

@@ -67,11 +67,18 @@ export const EVENT_RULES: Record<PushEvent, EventRule> = {
   tarefa_atribuida: { roles: ALL, access: "tasks" },
   aprovacao_pendente: { roles: new Set([UserRole.CLIENT]), access: "tasks" },
   relatorio_disponivel: { roles: new Set(CLIENT_SIDE), access: "reports" },
+  // 3.5: só o responsável da conversa, e só se ainda vê o WhatsApp do cliente
+  mensagem_recebida: { roles: ALL, access: "whatsapp" },
+};
+
+/** Eventos atrás de chave: com a chave desligada não aparecem nas preferências. */
+const EVENT_SWITCH: Partial<Record<PushEvent, () => boolean>> = {
+  mensagem_recebida: () => process.env.PUSH_MENSAGEM_RECEBIDA_ENABLED === "1",
 };
 
 /** Eventos que o papel pode ligar (GET /api/push/preferences → available). */
 export function availableEvents(role: UserRole): PushEvent[] {
-  return PUSH_EVENTS.filter((e) => EVENT_RULES[e].roles.has(role));
+  return PUSH_EVENTS.filter((e) => EVENT_RULES[e].roles.has(role) && (EVENT_SWITCH[e]?.() ?? true));
 }
 
 function grantsAccess(modules: readonly string[], need: EventRule["access"]): boolean {
