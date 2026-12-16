@@ -740,6 +740,7 @@ model ChatMessage {
   updatedAt       DateTime? @map("updated_at") @db.Timestamptz(3)
 
   @@index([clientId, updatedAt, id])
+  @@index([outboxId])
   @@index([conversationId, createdAt])
   @@index([conversationId, createdAt(sort: Desc), id])
   @@map("chat_messages")

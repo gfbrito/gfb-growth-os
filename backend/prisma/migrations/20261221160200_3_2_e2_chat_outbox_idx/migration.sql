@@ -1,0 +1,12 @@
+-- 3.2-e2: o cursor encontra a mensagem pela linha da fila, sem travar a escrita.
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"chat_messages_outbox_id_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_outbox_id_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261221160200_3_2_e2_chat_outbox_idx
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "chat_messages_outbox_id_idx";
+CREATE INDEX CONCURRENTLY "chat_messages_outbox_id_idx" ON "chat_messages"("outbox_id");
