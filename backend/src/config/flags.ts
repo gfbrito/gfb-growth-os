@@ -92,6 +92,8 @@ export const OTHER_ENV: Record<string, string> = {
   WHATSAPP_CHAT_IDENTITY_ENABLED: "\"1\" liga a identidade da conversa (1.7-c) e as colunas novas da mensagem (1.8-c): conversa achada ou criada pela chave (cliente, número, contato) sem duplicar em corrida, lastMessageAt/lastInboundAt/contactKey/numberId gravados, lista por lastMessageAt com cursor, e direction/numberId/kind/origin/clientId nas mensagens novas; lido em whatsapp/chatIdentity.ts. Desligado, grava o mesmo que antes. Ligar só com a migração 20261220110100_1_7_e2_conversa_chave_idx aplicada e o índice válido.",
   WHATSAPP_TEMPLATES_ENABLED: "\"1\" liga a sincronização dos modelos da conta oficial (channels/whatsappTemplates.ts, só chamada manual; nenhum agendador) e a conferência de modelo e parâmetros no sendTemplate (channels/templateParams.ts). Ligar só com a migração 20261221160400_v3_14a_whatsapp_templates aplicada e os modelos sincronizados.",
   WHATSAPP_SUPPRESSIONS_ENABLED: "\"1\" faz o portão do WhatsApp ler contact_suppressions e grava o descadastro quando o contato manda só SAIR, PARAR ou CANCELAR; lido em whatsapp/optout.ts.",
+  WHATSAPP_MASTER_REPLIES_ENABLED: "\"1\" habilita o tratamento de respostas ao número mestre (1B.11): grava descadastro organizacional (D28 provisória) e abre tarefa interna à agência sem criar conversa; desligada, fica ignorado (V3.11d). Lido em channels/masterReplies.ts.",
+  COST_RATES_CHECK_ENABLED: "\"1\" habilita a rotina sob demanda de conferência de tarifas da Meta em cost_rates (C8), marcando vencidos e ausentes em tarefa de sistema; desligada, não executa. Lido em costs/costRatesCheck.ts.",
 };
 
 /** Lê uma flag da lista. Nome fora de FLAGS não compila. */

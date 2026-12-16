@@ -9,6 +9,7 @@ import { prisma } from "../../services/db.js";
 import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
+import { handleMasterInboundReply, masterRepliesEnabled } from "./masterReplies.js";
 
 export type InboundChannel = "instagram" | "whatsapp";
 
@@ -123,8 +124,10 @@ type ItemRow = {
   external_account_id: string;
   sender_external_id: string | null;
   client_id: string | null;
+  organization_id: string | null;
   scope: string;
   kind: string;
+  dedupe_key: string;
   optout_candidate: boolean;
   event_id: bigint | null;
   attempts: number;
@@ -218,8 +221,8 @@ async function claim(db: Db, channels: string[], now: Date, perAccount: number, 
       UPDATE inbound_items SET state = 'processando', attempts = attempts + 1,
         locked_until = ${leaseUntil}, updated_at = ${now}
       WHERE id = ANY(${ids}::bigint[])
-      RETURNING id, channel, external_account_id, sender_external_id, client_id, scope, kind,
-        optout_candidate, event_id, attempts, coalesce(provider_at, created_at) AS order_at`;
+      RETURNING id, channel, external_account_id, sender_external_id, client_id, organization_id, scope, kind,
+        dedupe_key, optout_candidate, event_id, attempts, coalesce(provider_at, created_at) AS order_at`;
     const order = new Map(ids.map((id, n) => [id, n]));
     items.sort((a, b) => order.get(a.id.toString())! - order.get(b.id.toString())!);
     return { items, pulados };
@@ -335,7 +338,20 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
         let outcome: Outcome;
         try {
           if (it.channel === "whatsapp" && it.scope === "MASTER" && it.kind === "message") {
-            outcome = "ignorado";
+            if (masterRepliesEnabled()) {
+              const r = await handleMasterInboundReply(db, {
+                id: it.id,
+                organizationId: it.organization_id,
+                externalAccountId: it.external_account_id,
+                senderExternalId: it.sender_external_id,
+                dedupeKey: it.dedupe_key,
+                optoutCandidate: it.optout_candidate,
+                eventId: it.event_id,
+              });
+              outcome = r.outcome;
+            } else {
+              outcome = "ignorado";
+            }
           } else {
             if (!fn) throw new Error("sem processador");
             outcome = validarResposta(await fn(toItem(it)));

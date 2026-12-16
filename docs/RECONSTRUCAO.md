@@ -99,6 +99,7 @@ Outras variáveis lidas direto do ambiente:
 |---|---|---|
 | `ALERT_EMAIL_TO` | não | nome alternativo de OPS_ALERT_EMAIL (o mesmo do vigia externo) |
 | `APP_ENCRYPTION_KEY` | sim | chave dos segredos do banco |
+| `COST_RATES_CHECK_ENABLED` | não | "1" habilita a rotina sob demanda de conferência de tarifas da Meta em cost_rates (C8), marcando vencidos e ausentes em tarefa de sistema |
 | `DATA_RETENTION_DELETE` | não | "1" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias |
 | `DIRECT_SEND_BRAKE_ENABLED` | não | "1" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste) |
 | `HEALTH_TOKEN` | sim | token do `/health/ready` (a conferência e o deploy usam) |
@@ -147,6 +148,7 @@ Outras variáveis lidas direto do ambiente:
 | `WHATSAPP_MAX_RECIPIENTS_PER_ACTION` | não | teto de destinatários por ação (sendGate) |
 | `WHATSAPP_MIN_INTERVAL_SECONDS` | não | intervalo mínimo entre envios no mesmo chip (sendGate) |
 | `WHATSAPP_SUPPRESSIONS_ENABLED` | não | "1" faz o portão do WhatsApp respeitar o descadastro (contato que manda só SAIR, PARAR ou CANCELAR) |
+| `WHATSAPP_MASTER_REPLIES_ENABLED` | não | "1" habilita o tratamento de respostas ao número mestre (1B.11): grava descadastro organizacional (D28 provisória) e abre tarefa interna à agência sem criar conversa |
 
 Também lida no start (`backend/scripts/start.sh`), não pelo código TypeScript:
 
