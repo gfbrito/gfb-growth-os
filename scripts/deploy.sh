@@ -388,6 +388,24 @@ if [ -n "$MIGRACOES" ]; then
   fi
 fi
 
+# A caixa inbound_events pode ainda não existir ou não cobrir todos os provedores.
+# Falha de leitura é aviso, nunca sinal de que a janela está calma.
+warn_recent_webhook() {
+  local cid result
+  cid="$(db_cid)" || cid=""
+  if [ -z "$cid" ] || ! result="$(printf '%s\n' "BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; SELECT EXISTS (SELECT 1 FROM inbound_events WHERE received_at > now() - interval '2 minutes'); ROLLBACK;" | docker exec -i "$cid" psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" 2>/dev/null)"; then
+    log "AVISO: não foi possível consultar o último evento de webhook; janela calma não confirmada"
+  elif [ "$result" = t ]; then
+    log "AVISO: webhook recebido há menos de 2 minutos; espere uma janela calma antes do deploy"
+  elif [ "$result" != f ]; then
+    log "AVISO: resposta inválida ao consultar eventos de webhook; janela calma não confirmada"
+  fi
+}
+
+if [ "$TARGET" = backend ] || [ "$TARGET" = all ]; then
+  warn_recent_webhook
+fi
+
 # Aplica as migrações do SHA antes de trocar o serviço. Falha para tudo antes do upload.
 run_migrate() {
   log "scripts/migrate.sh ${SHORT} (MIGRATE_RUNNER=docker)"

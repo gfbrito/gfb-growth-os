@@ -34,7 +34,12 @@ case "$1" in
     if [ "$2" = -i ] && [ "$4" = psql ]; then
       shift 4
       if [ "\${FAKE_PSQL_REAL:-}" = 1 ]; then tee -a "$FAKE_LOG.sql" | psql "$@"; exit; fi
-      cat >> "$FAKE_LOG.sql"
+      sql="$(cat)"
+      printf '%s\n' "$sql" >> "$FAKE_LOG.sql"
+      if [[ "$sql" == *"SELECT EXISTS (SELECT 1 FROM inbound_events"* ]]; then
+        printf '%s' "\${FAKE_WEBHOOK_OUT:-f}"
+        exit "\${FAKE_WEBHOOK_RC:-0}"
+      fi
       printf '%s' "\${FAKE_PRECHECK_OUT:-}"
       exit "\${FAKE_PRECHECK_RC:-0}"
     fi
@@ -542,14 +547,19 @@ test("deploy.sh migrate <ref>: aplica com node:22-alpine e grava MIGRATE; sem pa
   refused(c.run(args, { ...env, LOAD_MAX: "1.5" }), /carga/);
   assert.doesNotMatch(fakeLog(c), /^docker run/m);
 
-  const r = c.run(args, env);
+  const failed = c.run(args, { ...env, FAKE_RUN_RC: "1" });
+  refused(failed, /migrate.sh falhou: nada foi enviado ao Easypanel/);
+  assert.doesNotMatch(fakeLog(c), /^curl/m);
+  assert.equal(c.log().filter((l) => l[3] === "MIGRATE").length, 0);
+
+  const r = c.run(args, { ...env, DEPLOY_STAMP: "20261218-1500" });
   ok(r);
   assert.match(fakeLog(c), /^docker run .*node:22-alpine/m);
   assert.doesNotMatch(fakeLog(c), /^curl/m);
   const last = c.log().at(-1);
   assert.equal(last[1], M);
   assert.equal(last[3], "MIGRATE");
-  assert.match(last[7], new RegExp(`^growthos-20261218-1400-pre-migrate-${s7(M)}\\.dump$`));
+  assert.match(last[7], new RegExp(`^growthos-20261218-1500-pre-migrate-${s7(M)}\\.dump$`));
   assert.equal(last[9], `Migracoes: ${PASTA}`);
   assert.equal(git(c.repo, "tag", "-l", "prod/20261218-1400*"), "");
 
@@ -684,4 +694,20 @@ test("com banco: 2 contas com o mesmo número recusam o deploy; sem a duplicata 
   writeEnsaio(c2, M2);
   refused(c2.run(["backend", M2, "--autorizou", "dono"], env), /falhou no psql/);
   assert.equal(psql(DB, "SELECT count(*) FROM p4c_contas").trim(), "2");
+});
+
+
+test("janela de webhook: avisa sem bloquear e consulta somente leitura", (t) => {
+  const c = setup(); t.after(c.cleanup);
+  const args = ["backend", c.B, "--autorizou", "dono"];
+  const r = c.run(args, { DEPLOY_STAMP: "20261218-1400", FAKE_WEBHOOK_OUT: "t" });
+  ok(r);
+  assert.match(r.stderr, /webhook recebido há menos de 2 minutos/);
+  assert.match(sentSql(c), /BEGIN READ ONLY;.*received_at > now\(\) - interval '2 minutes'.*ROLLBACK;/);
+  const r2 = c.run(args, { DEPLOY_STAMP: "20261218-1500", FAKE_WEBHOOK_RC: "1" });
+  ok(r2);
+  assert.match(r2.stderr, /janela calma não confirmada/);
+  const r3 = c.run(args, { DEPLOY_STAMP: "20261218-1600", FAKE_WEBHOOK_OUT: "f" });
+  ok(r3);
+  assert.doesNotMatch(r3.stderr, /AVISO:.*webhook/);
 });

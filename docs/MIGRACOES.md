@@ -99,3 +99,5 @@ Texto vigente (plano, rodada 5, L232):
 5. Depois: V3.2, V0, 0.29, IG.4b, V3.4 e o resto, salvo se a D88 puser a V3 antes.
 
 Um trem de schema por semana junta as migrações aditivas prontas. A migração só abre com o portão de migração do plano (seção 2: P2, P4 e o ok do dono).
+
+O deploy de backend consulta `inbound_events.received_at` em modo somente leitura e avisa se houve evento nos últimos dois minutos. A consulta é informativa: falha ou ausência da tabela também gera aviso e não bloqueia. Essa tabela pode não registrar todos os provedores; ausência de aviso não comprova uma janela calma.
