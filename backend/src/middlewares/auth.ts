@@ -259,6 +259,8 @@ const PUBLIC_ROUTES: Array<{ method: string; pattern: RegExp; group?: PublicInge
   // Webhooks da Meta: GET é a verificação do hub.challenge, POST são os eventos.
   { method: "GET", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },
   { method: "POST", pattern: /^\/api\/webhooks\/meta\/(instagram|leadgen|whatsapp)$/i, group: "meta_webhooks" },
+  // App removido pelo cliente: formulário com signed_request (IG.6b-c)
+  { method: "POST", pattern: /^\/api\/webhooks\/meta\/deauthorize$/i, group: "meta_webhooks" },
 ];
 
 function matchPublicRoute(method: string, path: string) {

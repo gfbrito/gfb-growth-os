@@ -131,6 +131,21 @@ test("meta_webhooks: desligado dá 401, ligado abre GET e POST das rotas da Meta
   setPublicIngestForTests(undefined);
 });
 
+test("meta_webhooks: deauthorize só abre POST no caminho exato e com o grupo ligado", () => {
+  const p = "/api/webhooks/meta/deauthorize";
+  setPublicIngestForTests(undefined);
+  assert.equal(run("POST", p), 401);
+  setPublicIngestForTests("sales_webhooks,tracking,launch_webhooks,whatsapp_click");
+  assert.equal(run("POST", p), 401);
+  setPublicIngestForTests("meta_webhooks");
+  assert.equal(run("POST", p), "next");
+  assert.equal(run("POST", "/API/Webhooks/Meta/Deauthorize"), "next");
+  for (const m of ["GET", "PUT", "DELETE", "PATCH"]) assert.equal(run(m, p), 401, m);
+  assert.equal(run("POST", p + "/x"), 401);
+  assert.equal(run("POST", p + "x"), 401);
+  setPublicIngestForTests(undefined);
+});
+
 test("link de definir senha: check e use são públicos; me e change-password não", () => {
   setPublicIngestForTests(undefined);
   assert.equal(isPublicRoute("POST", "/api/auth/access-link/check"), true);

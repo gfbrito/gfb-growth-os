@@ -41,6 +41,17 @@ test("JSON, sem corpo e webhooks de venda passam", () => {
   assert.equal(run("/login", "application/x-www-form-urlencoded"), "next");
 });
 
+test("deauthorize da Meta: formulário aceito, limite de 100 KB, fora do parser de 2 MB", async () => {
+  const p = "/api/webhooks/meta/deauthorize";
+  assert.equal(run(p, "application/x-www-form-urlencoded"), "next");
+  assert.equal(run(p + "/x", "application/x-www-form-urlencoded"), 415);
+  assert.equal(run(p, "application/json"), "next");
+  const bp = await import("./bodyPolicy.js");
+  assert.ok(bp.FORM_WEBHOOK_PATHS.includes(p));
+  assert.ok(bp.PUBLIC_INGEST_BODY_PATHS.includes(p));
+  assert.ok(!bp.META_WEBHOOK_PATHS.includes(p));
+});
+
 test("corpo cru guardado só em /api/webhooks/*", async () => {
   const { keepRawBodyForWebhooks } = await import("./bodyPolicy.js");
   const buf = Buffer.from('{"a":1}');

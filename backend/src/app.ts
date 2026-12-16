@@ -84,7 +84,7 @@ export function buildApp(): express.Express {
   // recebidos). O parser genérico de 1 MB não guarda. O da Meta vem antes do de 100 KB.
   app.use(META_WEBHOOK_PATHS, express.json({ limit: META_WEBHOOK_BODY_LIMIT, verify: keepRawBodyForWebhooks }));
   app.use(PUBLIC_INGEST_BODY_PATHS, express.json({ limit: "100kb", verify: keepRawBodyForWebhooks }));
-  // Formulário (urlencoded) só nos webhooks de venda (Hotmart/Eduzz podem mandar assim).
+  // Formulário (urlencoded) só nos webhooks de venda (Kiwify/Hotmart/Eduzz) e no deauthorize da Meta (signed_request).
   // Em qualquer outra rota /api, corpo de formulário é recusado (CSRF por <form>).
   // sendBeacon do snippet manda text/plain (sem preflight); o controller faz o JSON.parse.
   app.use(TRACKING_INGEST_PATHS, express.text({ type: "text/plain", limit: "100kb" }));

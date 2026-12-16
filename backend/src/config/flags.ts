@@ -30,6 +30,7 @@ export type FlagName = keyof typeof FLAGS;
 export const OTHER_ENV: Record<string, string> = {
   AUTOMATIONS_WHATSAPP_ENABLED: "\"1\" deixa o motor de automações rodar execução de conta do WhatsApp (4.4): enviar texto pela whatsapp_outbox (source_type AUTOMATION, portão de sempre), mover etapa do lead e criar tarefa; ausente, a execução do WhatsApp para com \"canal sem motor\" e os nós mover_etapa e criar_tarefa são recusados (validarGrafo e applyEffect), em qualquer canal. Lido em automations/executor.ts. D31 provisória: só envia para quem escreveu nas últimas 24 h.",
   IG_CONNECTION_PAUSE_ENABLED: "\"1\" faz o token do Instagram inválido pausar as automações no_ar do cliente (com motivo em governance_events) e avisar os OWNER 1x a cada 24 h; lido em instagram/igConnection.ts.",
+  IG_DEAUTHORIZE_ENABLED: "\"1\" habilita a rota de deauthorize do Instagram (POST /api/webhooks/meta/deauthorize); ausente mantém fechada (404). Lido em instagram/deauthorize.webhook.ts.",
   WHATSAPP_OUTBOX_PRIORITY_ENABLED: "\"1\" grava a prioridade de cada linha nova da fila do WhatsApp (resposta, automação, envio em massa) e faz a fila sair pela prioridade; lido em whatsapp/outboxPriority.ts e whatsapp/outbox.executor.ts. Ligar só com a migração 20261216100000 aplicada.",
   ALERT_EMAIL_TO: "Nome alternativo de OPS_ALERT_EMAIL (o mesmo do vigia externo); lido em ops/alertOps.ts.",
   APP_ENCRYPTION_KEY: "Chave dos segredos do banco; lida direto em utils/crypto.ts e utils/ipHash.ts.",

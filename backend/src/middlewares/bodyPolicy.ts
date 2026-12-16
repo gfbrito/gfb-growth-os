@@ -16,6 +16,7 @@ export const PUBLIC_INGEST_BODY_PATHS = [
   "/api/whatsapp/inbound-webhook",
   "/api/webhooks/whatsapp/evogo",
   "/api/webhooks/whatsapp/evolution",
+  "/api/webhooks/meta/deauthorize",
 ];
 
 /** Teto do corpo nos webhooks da Meta. Decisão do plano, sem fonte oficial da Meta (N26). */
@@ -28,8 +29,8 @@ export const META_WEBHOOK_BODY_LIMIT = "2mb";
  */
 export const META_WEBHOOK_PATHS = ["/api/webhooks/meta/instagram", "/api/webhooks/meta/whatsapp", "/api/webhooks/meta/leadgen"];
 
-/** Webhooks de venda que podem chegar como formulário (application/x-www-form-urlencoded). */
-export const FORM_WEBHOOK_PATHS = ["/api/webhooks/kiwify", "/api/webhooks/hotmart", "/api/webhooks/eduzz"];
+/** Webhooks que podem chegar como formulário: os de venda e o deauthorize da Meta (signed_request). */
+export const FORM_WEBHOOK_PATHS = ["/api/webhooks/kiwify", "/api/webhooks/hotmart", "/api/webhooks/eduzz", "/api/webhooks/meta/deauthorize"];
 
 const FORM_TYPES = ["application/x-www-form-urlencoded", "multipart/form-data"];
 
@@ -38,7 +39,7 @@ function isFormWebhook(path: string): boolean {
 }
 
 /**
- * Recusa (415) corpo de formulário em /api/*, exceto nos webhooks de venda.
+ * Recusa (415) corpo de formulário em /api/*, exceto em FORM_WEBHOOK_PATHS.
  * Um <form> de outro subdomínio (mesmo "site" para o SameSite=Lax) não consegue
  * mandar JSON sem preflight de CORS; com isso, deixa de conseguir escrever na API.
  */

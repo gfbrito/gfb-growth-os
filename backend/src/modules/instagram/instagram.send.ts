@@ -372,6 +372,40 @@ export async function cancelOpenInstagramOutboxFor(
   return rows.length;
 }
 
+/** Conta desconectada: PENDING/RETRY da conta viram CANCELED e o passo de cada linha fecha como falha. */
+export async function cancelOpenInstagramOutboxForAccount(
+  tx: Sql,
+  channelAccountId: string,
+  motivo: string,
+  agora: Date,
+): Promise<number> {
+  const rows = await tx.$queryRaw<Array<{ id: string; client_id: string; source_type: string; source_id: string; channel_contact_id: string }>>`
+    UPDATE instagram_outbox
+    SET status = 'CANCELED', last_error = ${motivo}, locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
+    WHERE channel_account_id = ${channelAccountId}
+      AND status IN ('PENDING', 'RETRY')
+    RETURNING id, client_id, source_type, source_id, channel_contact_id`;
+  for (const r of rows) {
+    await runCompletionHandler(
+      tx,
+      {
+        id: r.id,
+        clientId: r.client_id,
+        channelAccountId,
+        channelContactId: r.channel_contact_id,
+        sourceType: r.source_type,
+        sourceId: r.source_id,
+        status: "CANCELED",
+        presumed: false,
+        ambiguous: false,
+        lastError: motivo,
+      },
+      agora,
+    );
+  }
+  return rows.length;
+}
+
 // ---------------------------------------------------------------------------
 // Worker da fila instagram_outbox
 // ---------------------------------------------------------------------------

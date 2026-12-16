@@ -102,6 +102,7 @@ Outras variáveis lidas direto do ambiente:
 | `DATA_RETENTION_DELETE` | não | "1" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias |
 | `DIRECT_SEND_BRAKE_ENABLED` | não | "1" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste) |
 | `HEALTH_TOKEN` | sim | token do `/health/ready` (a conferência e o deploy usam) |
+| `IG_DEAUTHORIZE_ENABLED` | não | "1" habilita a rota de deauthorize do Instagram (`POST /api/webhooks/meta/deauthorize`); ausente mantém fechada (404) |
 | `LEAD_NOTIFY_KICK` | não | "1" manda o aviso de lead logo depois da busca de leads, sem esperar o ciclo de 1 min |
 | `LEAD_NOTIFY_TEXT_SEM_EMOJI` | não | formato do aviso de lead |
 | `LIVE_CACHE_MINUTES` | não | ajuste fino do cache ao vivo do Meta Ads |
