@@ -77,6 +77,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   push_rules: "INFERÊNCIA: regra de alerta; destinatários são usuários da agência",
   tasks: "INFERÊNCIA: tarefa interna da agência, sem contato do CRM",
   whatsapp_instances: "INFERÊNCIA: chip do próprio cliente (nome e número do cliente, não de contato)",
+  whatsapp_templates: "modelo de mensagem da conta oficial (nome, idioma, categoria, situação e componentes), sem contato (V3.14a)",
 };
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */

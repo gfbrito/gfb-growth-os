@@ -11,6 +11,7 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { sendAllowed, switchHoldText } from "./sendAllowed.js";
 import { normalizePhoneDigits } from "../../utils/phone.js";
+import { checkTemplateForSend, templatesEnabled, type TemplateCheck } from "./templateParams.js";
 
 export const CLOUD_API_GRAPH_ORIGIN = "https://graph.facebook.com";
 /** Versão única da Graph API configurada no projeto (`META_GRAPH_API_VERSION`, padrão `v22.0`). */
@@ -35,15 +36,18 @@ export interface CloudApiAccount {
 
 export type TemplateParameter =
   | { type: "text"; text: string; parameter_name?: string }
-  | { type: "currency"; currency: { fallback_value: string; code: string; amount_1000: number } }
-  | { type: "date_time"; date_time: { fallback_value: string } }
+  | { type: "currency"; currency: { fallback_value: string; code: string; amount_1000: number }; parameter_name?: string }
+  | { type: "date_time"; date_time: { fallback_value: string }; parameter_name?: string }
   | { type: "image"; image: { link?: string; id?: string } }
   | { type: "document"; document: { link?: string; id?: string; filename?: string } }
-  | { type: "video"; video: { link?: string; id?: string } };
+  | { type: "video"; video: { link?: string; id?: string } }
+  | { type: "location"; location: { latitude: number | string; longitude: number | string; name?: string; address?: string } }
+  | { type: "coupon_code"; coupon_code: string }
+  | { type: "payload"; payload: string };
 
 export interface TemplateComponent {
   type: "header" | "body" | "button";
-  sub_type?: "quick_reply" | "url";
+  sub_type?: "quick_reply" | "url" | "copy_code";
   index?: string;
   parameters?: readonly TemplateParameter[];
 }
@@ -105,6 +109,10 @@ export interface CloudApiDeps {
   graphVersion?: string;
   log?: CloudApiLogger;
   sendAllowed?: typeof sendAllowed;
+  /** V3.14a: chave da conferência do modelo; padrão WHATSAPP_TEMPLATES_ENABLED=1. */
+  templatesEnabled?: () => boolean;
+  /** V3.14a: conferência do modelo sincronizado (situação e parâmetros) antes de chamar a Meta. */
+  checkTemplate?: (cloudAccountId: string, input: SendTemplateInput) => Promise<TemplateCheck>;
 }
 
 export interface CloudAccountRow {
@@ -303,6 +311,17 @@ export async function sendTemplate(
       "WhatsApp Cloud: conta sem token válido para envio de modelo",
     );
     return failure({ message: "conta sem token de acesso válido", ambiguo: false });
+  }
+
+  if ((deps.templatesEnabled ?? templatesEnabled)()) {
+    const check = await (deps.checkTemplate ?? checkTemplateForSend)(account.id, input);
+    if (!check.ok) {
+      log.warn(
+        { tipo: "whatsapp_cloud_send_template_modelo_recusado", accountId: account.id, toMasked, templateName: input.templateName, erros: check.erros },
+        "WhatsApp Cloud: modelo ou parâmetros não batem com o modelo aprovado; nada enviado",
+      );
+      return failure({ message: `modelo recusado antes do envio: ${check.erros.join("; ")}`, type: "TEMPLATE_INVALID", ambiguo: false });
+    }
   }
 
   let url: string;

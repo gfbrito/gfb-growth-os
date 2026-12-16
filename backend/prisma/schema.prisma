@@ -87,6 +87,7 @@ model Organization {
   clients  Client[]
   reportTemplates ReportTemplate[]
   channelAccounts ChannelAccount[]
+  whatsappTemplates WhatsAppTemplate[]
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
   privacyRequests        PrivacyRequest[]
@@ -265,6 +266,7 @@ model Client {
   reportConfig ClientReportConfig?
   reportLinks  ClientReportLink[]
   channelAccounts ChannelAccount[]
+  whatsappTemplates WhatsAppTemplate[]
   inboundItems    InboundItem[]
   channelContacts        ChannelContact[]
   usageTabDaily          UsageTabDaily[]
@@ -2092,8 +2094,51 @@ model WhatsAppCloudAccount {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+  templates        WhatsAppTemplate[]
 
   @@map("whatsapp_cloud_accounts")
+}
+
+/// Modelos (templates) da conta oficial como a Meta devolve (V3.14a, 1B.9). Sem dado de contato.
+/// Grava a sincronização (channels/whatsappTemplates.ts); uma linha por (conta, nome, idioma).
+model WhatsAppTemplate {
+  id                     String    @id @default(cuid())
+  organizationId         String    @map("organization_id")
+  /// cliente da conta de canal; nulo na conta da agência (mestre)
+  clientId               String?   @map("client_id")
+  whatsappCloudAccountId String    @map("whatsapp_cloud_account_id")
+  /// id do modelo na Meta
+  metaTemplateId         String?   @map("meta_template_id")
+  name                   String
+  /// código de idioma da Meta, ex. pt_BR
+  language               String
+  /// MARKETING | UTILITY | AUTHENTICATION, como a Meta devolve
+  category               String
+  /// situação na Meta: APPROVED, PENDING, REJECTED, PAUSED, DISABLED...
+  status                 String
+  /// motivo da recusa ou pausa, quando a Meta manda
+  statusReason           String?   @map("status_reason")
+  /// componentes como a Meta devolve (header, body, footer, buttons)
+  components             Json      @default("[]")
+  /// parâmetros esperados no envio, derivados dos componentes
+  parameterSpec          Json      @default("[]") @map("parameter_spec")
+  /// sobe 1 quando categoria, situação ou componentes mudam
+  version                Int       @default(1)
+  contentHash            String    @map("content_hash")
+  /// quando a sincronização deixou de achar o modelo na Meta; nulo = presente
+  missingSince           DateTime? @map("missing_since") @db.Timestamptz(3)
+  syncedAt               DateTime  @map("synced_at") @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization         Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client               Client?              @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  whatsappCloudAccount WhatsAppCloudAccount @relation(fields: [whatsappCloudAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([whatsappCloudAccountId, name, language])
+  @@index([organizationId])
+  @@index([clientId])
+  @@map("whatsapp_templates")
 }
 
 /// POST recebido do provedor, como veio. Sem client_id: um POST pode ter contas de vários clientes.

@@ -10,6 +10,7 @@ import { error131047ApiResponse, error131047Webhook } from "./error131047.js";
 import { error190ApiResponse } from "./error190.js";
 import { webhookStatusSent, webhookStatusDelivered, webhookStatusRead, webhookStatusFailed } from "./webhookStatus.js";
 import { webhookInboundText, webhookInboundMedia, webhookVerificationQuery } from "./webhookInbound.js";
+import { messageTemplatesPage1, messageTemplatesPage2, MESSAGE_TEMPLATES_PAGE2_URL } from "./messageTemplatesList.js";
 
 export {
   sendTemplateRequest,
@@ -32,6 +33,9 @@ export {
   webhookInboundText,
   webhookInboundMedia,
   webhookVerificationQuery,
+  messageTemplatesPage1,
+  messageTemplatesPage2,
+  MESSAGE_TEMPLATES_PAGE2_URL,
 };
 
 export const META_FIXTURE_HEADER = "PROVISÓRIA, não capturada; trocar pela captura real (V3.12)";
@@ -63,4 +67,5 @@ export const metaFixtures = {
     inboundMedia: webhookInboundMedia,
   },
   verification: webhookVerificationQuery,
+  templatesList: { page1: messageTemplatesPage1, page2: messageTemplatesPage2, page2Url: MESSAGE_TEMPLATES_PAGE2_URL },
 } as const;
