@@ -46,12 +46,12 @@ test("chave desligada: não registra processador e não toca no banco", async ()
   await assert.rejects(processarEntrada({ id: "1" }, db as any), /desligada/);
 });
 
-test("chave ligada com a trava (status e descadastro sem tratamento; eco pronto na 1.9/2): nada registrado", async () => {
+test("chave ligada com a trava (descadastro sem tratamento; eco 1.9/2 e status 1.8a-status prontos): nada registrado", async () => {
   const { registrarEntradaWhatsapp } = await import("./entradaMensagem.js");
   const { TRATAMENTOS_PRONTOS, tratamentosFaltando } = await import("../channels/whatsappInbound.cycle.js");
   process.env[FLAG] = "1";
-  assert.deepEqual([...TRATAMENTOS_PRONTOS], ["echo"]);
-  assert.deepEqual(tratamentosFaltando(), ["status", "optout"]);
+  assert.deepEqual([...TRATAMENTOS_PRONTOS], ["echo", "status"]);
+  assert.deepEqual(tratamentosFaltando(), ["optout"]);
   assert.equal(registrarEntradaWhatsapp(reg0()), false);
   const chamadas: unknown[] = [];
   const reg = ((...a: unknown[]) => { chamadas.push(a); }) as any;

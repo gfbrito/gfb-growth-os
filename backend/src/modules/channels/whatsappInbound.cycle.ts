@@ -12,8 +12,8 @@ type Runner<T> = (options: InboundCycleOptions) => Promise<T>;
 export const TRATAMENTOS_EXIGIDOS = ["echo", "status", "optout"] as const;
 export type TratamentoEntrada = (typeof TRATAMENTOS_EXIGIDOS)[number];
 
-/** Tratamentos prontos. A 1.9/3 e a 1.10b acrescentam o seu aqui. Hoje: eco (1.9/2). */
-export const TRATAMENTOS_PRONTOS: readonly TratamentoEntrada[] = ["echo"];
+/** Tratamentos prontos. A 1.10b acrescenta o seu aqui. Hoje: eco (1.9/2) e status (1.8a-status). */
+export const TRATAMENTOS_PRONTOS: readonly TratamentoEntrada[] = ["echo", "status"];
 
 /** O que ainda falta para ligar; vazio = pode ligar. */
 export function tratamentosFaltando(prontos: readonly TratamentoEntrada[] = TRATAMENTOS_PRONTOS): TratamentoEntrada[] {

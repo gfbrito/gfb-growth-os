@@ -1,6 +1,6 @@
 /**
  * 1.9/2: conta, e só com --aplicar --esperado N devolve a 'recebido', os itens de entrada do WhatsApp
- * ignorados com last_error 'adiado:echo' criados há menos de 23 h (o eco fromMe ficou pronto na 1.9/2).
+ * ignorados com last_error 'adiado:echo' (1.9/2) ou 'adiado:status' (1.8a-status) criados há menos de 23 h.
  * Os mais velhos (até 14 dias) só aparecem na contagem e ficam intocados: o ciclo fecha como 'falhou'
  * qualquer item 'recebido' com mais de 24 h.
  * Nada roda sozinho: só quando alguém chama este script. Só precisa de DATABASE_URL.
@@ -16,7 +16,7 @@
 import { pathToFileURL } from "node:url";
 
 export const USO = `Uso: node scripts/devolver-adiados.mjs [--aplicar --esperado N]
-  (sem opção)      conta os itens 'adiado:echo' (voltam os de até 23 h); não muda nada
+  (sem opção)      conta os itens 'adiado:echo' e 'adiado:status' (voltam os de até 23 h); não muda nada
   --aplicar        devolve a 'recebido' (exige --esperado)
   --esperado N     a contagem que o dono viu; se a de agora for outra, nada muda
   --help           esta ajuda`;

@@ -16,9 +16,10 @@
  * respondida e a 1.22 publicada. Com isso `kind` fica nulo (o tipo só se sabe lendo o corpo).
  *
  * Mestre (V3.11d) e item sem contato (grupo, lista de transmissão) são ignorados com motivo.
- * Receipt/status (1.9/3) e pedido de descadastro (1.10b) ficam ignorados com last_error
- * 'adiado:status' | 'adiado:optout', para essas tarefas devolverem o item a 'recebido' dentro da janela
- * de 14 dias (adiadosEntrada.ts). O pedido de descadastro nunca vira 'feito' aqui.
+ * Pedido de descadastro (1.10b) fica ignorado com last_error 'adiado:optout', para a tarefa devolver o
+ * item a 'recebido' dentro da janela de 14 dias (adiadosEntrada.ts). O pedido de descadastro nunca vira 'feito' aqui.
+ * Receipt/status (1.8a-status): statusMensagem.ts (Entregue/Lida em delivery_status, só avança). Itens
+ * ignorados antes com 'adiado:status' voltam pelo devolverAdiados.
  *
  * 1.9/2, eco `fromMe` (item kind 'echo', chave `echo:<id>`): o que o próprio chip mandou.
  *  - O id já está na fila (whatsapp_outbox do mesmo cliente: painel, lançamento, resposta da caixa) ou já
@@ -48,6 +49,7 @@ import { entradaWhatsappPodeRodar, TRATAMENTOS_PRONTOS, type TratamentoEntrada }
 import { publish } from "../inbox/bus.js";
 import { inboxSseEnabled } from "../inbox/sse.js";
 import { acharOuCriarConversa, marcarEntrada, marcarSaida } from "./chatIdentity.js";
+import { processarStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
 
@@ -61,7 +63,8 @@ export type MotivoIgnorado =
   | "conta_divergente"
   | "adiado:echo"
   | "adiado:status"
-  | "adiado:optout";
+  | "adiado:optout"
+  | MotivoStatus;
 
 /** Folga para relógio do provedor adiantado. */
 export const FOLGA_RELOGIO_MS = 5 * 60_000;
@@ -125,6 +128,8 @@ export interface ResultadoEntrada {
   gravou?: boolean;
   /** Só no eco: 'fila' = id da fila; 'mensagem' = já gravada; 'celular' = gravada agora ou antes como PHONE. */
   eco?: "fila" | "mensagem" | "celular";
+  /** Só no status (1.8a-status): o estado de entrega que o item trouxe e se a mensagem mudou. */
+  status?: { estado: EstadoEntrega | null; mudou: boolean };
 }
 
 /** Processa um item; devolve detalhes para teste. O processador do ciclo usa só `resultado`. */
@@ -139,7 +144,17 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     FROM inbound_items WHERE id = ${BigInt(item.id)} AND channel = 'whatsapp'`;
   if (!it) return ig("item_sumiu");
   if (it.scope === "MASTER") return ig("mestre");
-  if (it.kind === "status") return ig("adiado:status");
+  if (it.kind === "status") {
+    if (it.scope !== "CLIENT" || !it.client_id || !it.organization_id || !it.channel_account_id) return ig("sem_dono");
+    const contaStatus = await contaDoItem(db, it);
+    if (!contaStatus) return ig("conta_divergente");
+    const r = await processarStatus(db, {
+      clientId: it.client_id, organizationId: it.organization_id, numberId: it.channel_account_id,
+      dedupeKey: it.dedupe_key, sender: it.sender_external_id, chipKey: contaStatus.instance_key ?? it.external_account_id,
+      quando: limitarRelogio(it.provider_at ?? it.created_at, agora), idade: agora.getTime() - it.created_at.getTime(),
+    });
+    return r.motivo ? { ...ig(r.motivo), messageId: r.messageId, status: r.status } : { resultado: "feito", messageId: r.messageId, status: r.status };
+  }
   if (it.optout_candidate) return ig("adiado:optout");
   const eco = it.kind === "echo";
   if (it.kind !== "message" && !eco) return ig("tipo_nao_tratado");
@@ -151,16 +166,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
   const providerMessageId = eco ? idDoEco(it.dedupe_key) : idDoProvedor(it.dedupe_key);
   if (!providerMessageId) return ig("sem_id_provedor");
 
-  // Isolamento: a conta do número ainda é do mesmo cliente, da mesma organização, e o cliente é da organização.
-  const [conta] = await db.$queryRaw<Array<{ instance_key: string | null }>>`
-    SELECT (SELECT i.instance_key FROM whatsapp_instances i
-            WHERE i.channel_account_id = c.id AND i.organization_id = c.organization_id
-              AND i.client_id = c.client_id
-            ORDER BY i.instance_key LIMIT 1) AS instance_key
-    FROM channel_accounts c JOIN clients cl ON cl.id = c.client_id
-    WHERE c.id = ${it.channel_account_id} AND c.channel = 'whatsapp' AND c.scope = 'CLIENT'
-      AND c.client_id = ${it.client_id} AND c.organization_id = ${it.organization_id}
-      AND cl.organization_id = ${it.organization_id}`;
+  const conta = await contaDoItem(db, it);
   if (!conta) return ig("conta_divergente");
 
   const clientId = it.client_id;
@@ -221,6 +227,20 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
 }
 
 type Consulta = Pick<Db, "$queryRaw">;
+
+/** Isolamento: a conta do número ainda é do mesmo cliente, da mesma organização, e o cliente é da organização. */
+async function contaDoItem(q: Consulta, it: Pick<Linha, "channel_account_id" | "client_id" | "organization_id">): Promise<{ instance_key: string | null } | null> {
+  const [conta] = await q.$queryRaw<Array<{ instance_key: string | null }>>`
+    SELECT (SELECT i.instance_key FROM whatsapp_instances i
+            WHERE i.channel_account_id = c.id AND i.organization_id = c.organization_id
+              AND i.client_id = c.client_id
+            ORDER BY i.instance_key LIMIT 1) AS instance_key
+    FROM channel_accounts c JOIN clients cl ON cl.id = c.client_id
+    WHERE c.id = ${it.channel_account_id} AND c.channel = 'whatsapp' AND c.scope = 'CLIENT'
+      AND c.client_id = ${it.client_id} AND c.organization_id = ${it.organization_id}
+      AND cl.organization_id = ${it.organization_id}`;
+  return conta ?? null;
+}
 
 /**
  * whatsapp_outbox.recipient pode estar com DDI ("5511...") ou sem (legado de 10/11 dígitos, "11...").

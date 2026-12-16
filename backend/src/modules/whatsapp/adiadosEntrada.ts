@@ -1,14 +1,14 @@
 /**
  * 1.9/2: devolve a 'recebido' os itens de entrada do WhatsApp que a 1.9/1 deixou 'ignorado' com
- * last_error 'adiado:<tratamento>', quando o tratamento ficou pronto. Hoje só 'adiado:echo'.
- * 'adiado:status' (1.9/3) e 'adiado:optout' (1.10b) entram aqui quando essas tarefas ficarem prontas.
+ * last_error 'adiado:<tratamento>', quando o tratamento ficou pronto. Hoje 'adiado:echo' (1.9/2) e
+ * 'adiado:status' (1.8a-status). 'adiado:optout' (1.10b) entra aqui quando a tarefa ficar pronta.
  *
  * Nada roda sozinho: só o script scripts/devolver-adiados.mjs chama, e por padrão só conta.
  * Devolver exige `esperado` igual à contagem do momento (como a 0.2); se mudou, nada muda.
  * Só volta item criado há menos de JANELA_DEVOLVER_MS (24 h do ciclo menos 1 h de margem): o ciclo
  * (inbound.cycle.ts, MAX_AGE_MS = 24 h) fecha como 'falhou', sem processar, o item 'recebido' mais velho que
  * isso e apaga o marcador. Os mais velhos, até 14 dias (retenção do item, plano 1.9c), só aparecem na
- * contagem como `velhos` e ficam intocados em 'ignorado' com 'adiado:echo', para decisão.
+ * contagem como `velhos` e ficam intocados em 'ignorado' com o motivo adiado, para decisão.
  * Nunca lê nem devolve texto, telefone ou nome: só contagens e datas.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -19,7 +19,7 @@ export const IDADE_CICLO_MS = 24 * 3600_000;
 export const MARGEM_CICLO_MS = 3600_000;
 export const JANELA_DEVOLVER_MS = IDADE_CICLO_MS - MARGEM_CICLO_MS;
 /** Motivos que já têm tratamento pronto e podem voltar. */
-export const MOTIVOS_DEVOLVIVEIS = ["adiado:echo"] as const;
+export const MOTIVOS_DEVOLVIVEIS = ["adiado:echo", "adiado:status"] as const;
 export type MotivoDevolvivel = (typeof MOTIVOS_DEVOLVIVEIS)[number];
 
 type Db = Pick<PrismaClient, "$queryRaw" | "$transaction">;

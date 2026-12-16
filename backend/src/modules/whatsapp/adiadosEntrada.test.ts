@@ -18,11 +18,11 @@ test("script: por padrão só conta; aplicar exige --esperado", async () => {
   assert.deepEqual(lerArgs(["--help"]), { ajuda: true });
 });
 
-test("só motivos com tratamento pronto: hoje adiado:echo; status e optout recusados sem tocar no banco", async () => {
+test("só motivos com tratamento pronto: hoje adiado:echo e adiado:status; optout recusado sem tocar no banco", async () => {
   const { MOTIVOS_DEVOLVIVEIS, contarAdiados, devolverAdiados } = await import("./adiadosEntrada.js");
-  assert.deepEqual([...MOTIVOS_DEVOLVIVEIS], ["adiado:echo"]);
+  assert.deepEqual([...MOTIVOS_DEVOLVIVEIS], ["adiado:echo", "adiado:status"]);
   const db = new Proxy({}, { get: () => { throw new Error("tocou no banco"); } }) as any;
-  await assert.rejects(contarAdiados(db, ["adiado:status"]), /sem tratamento pronto/);
+  await assert.rejects(contarAdiados(db, ["adiado:optout"]), /sem tratamento pronto/);
   await assert.rejects(devolverAdiados(db, { esperado: 0, motivos: ["adiado:optout"] }), /sem tratamento pronto/);
   await assert.rejects(contarAdiados(db, []), /nenhum motivo/);
 });
