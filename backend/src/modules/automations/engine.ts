@@ -52,7 +52,9 @@ export type Efeito =
   | (Comum & { tipo: "etiqueta"; etiqueta: string; acao: "adicionar" | "remover" })
   | (Comum & { tipo: "campo"; campo: string; valor: string })
   | (Comum & { tipo: "humano"; nota: string })
-  | (Comum & { tipo: "iniciar_lead"; campos: Record<string, string> });
+  | (Comum & { tipo: "iniciar_lead"; campos: Record<string, string> })
+  | (Comum & { tipo: "mover_etapa"; etapa: string })
+  | (Comum & { tipo: "criar_tarefa"; titulo: string });
 
 export interface EntradaDecisao {
   grafo: Grafo;
@@ -79,6 +81,11 @@ export interface OpcoesDecisao {
   pararNoEnvio?: boolean;
   /** Teto de nós seguidos nesta chamada; ao bater, espera com MOTIVO.tetoPassos e segue na próxima. */
   maxNos?: number;
+  /**
+   * 4.4: o gatilho já casou fora do grafo (gatilho do CRM, 4.3, em automation_triggers). A execução
+   * nova começa no início com o evento "tempo", sem conferir palavra.
+   */
+  gatilhoExterno?: boolean;
 }
 
 export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo; conta: ContaCanal }): Execucao {
@@ -130,7 +137,8 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     proximo = est.continuarEm;
     est.continuarEm = null;
   } else if (est.status === "nova") {
-    if (evento?.tipo !== "comentario" || !casaPalavra(evento.texto, grafo.gatilho.palavras)) {
+    const externo = opcoes.gatilhoExterno === true && evento?.tipo === "tempo";
+    if (!externo && (evento?.tipo !== "comentario" || !casaPalavra(evento.texto, grafo.gatilho.palavras))) {
       est.motivo = MOTIVO.semGatilho;
       return saida();
     }
@@ -222,6 +230,14 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
         return saida();
       case "iniciar_lead":
         efeitos.push({ ...comum, tipo: "iniciar_lead", campos: { ...contato.campos, ...est.campos } });
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "mover_etapa":
+        efeitos.push({ ...comum, tipo: "mover_etapa", etapa: no.etapa });
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
+      case "criar_tarefa":
+        efeitos.push({ ...comum, tipo: "criar_tarefa", titulo: no.titulo });
         proximo = destino(grafo, no.id, "proximo");
         continue;
       case "fim":

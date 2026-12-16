@@ -1,3 +1,5 @@
+import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave.js";
+
 /**
  * Formato do grafo de automação (fonte única). Mudar este formato depois de publicado
  * exige schemaVersion novo e conversor com teste (plano 3.04).
@@ -15,6 +17,8 @@ export const TIPOS_NO = [
   "humano",
   "pedir_dado",
   "iniciar_lead",
+  "mover_etapa",
+  "criar_tarefa",
   "fim",
 ] as const;
 export type TipoNo = (typeof TIPOS_NO)[number];
@@ -32,8 +36,16 @@ export const SIDE_EFFECT_POR_TIPO = {
   humano: "atendimento",
   pedir_dado: "envio",
   iniciar_lead: "crm",
+  mover_etapa: "crm",
+  criar_tarefa: "atendimento",
   fim: "nenhum",
 } as const satisfies Record<TipoNo, SideEffect>;
+
+/** Etapas do funil (cópia de traffic.stages.ts, que o motor não importa; graph.test confere). */
+export const ETAPAS_FUNIL = ["NOVO", "CONTATO", "QUALIFICADO", "VENDA"] as const;
+export type EtapaFunil = (typeof ETAPAS_FUNIL)[number];
+/** DECISAO PROVISÓRIA (4.4): título da tarefa do passo, como o da tarefa comum. */
+export const TITULO_TAREFA_MAX = 200;
 
 type Base<T extends TipoNo> = { id: string; tipo: T; sideEffect: (typeof SIDE_EFFECT_POR_TIPO)[T] };
 
@@ -53,6 +65,13 @@ export type NoPedirDado = Base<"pedir_dado"> & {
   campo: string;
 };
 export type NoIniciarLead = Base<"iniciar_lead">;
+/**
+ * 4.4: muda a etapa do lead da execução pelo caminho do funil. DECISAO PROVISÓRIA: sem
+ * DESQUALIFICADO (pede motivo de quem decide) e sem valor de venda.
+ */
+export type NoMoverEtapa = Base<"mover_etapa"> & { etapa: EtapaFunil };
+/** 4.4: tarefa para a equipe, com o título escrito no fluxo. */
+export type NoCriarTarefa = Base<"criar_tarefa"> & { titulo: string };
 export type NoFim = Base<"fim">;
 
 export type No =
@@ -65,6 +84,8 @@ export type No =
   | NoHumano
   | NoPedirDado
   | NoIniciarLead
+  | NoMoverEtapa
+  | NoCriarTarefa
   | NoFim;
 
 export interface Aresta {
@@ -98,6 +119,8 @@ const ROTULOS: Record<TipoNo, readonly string[]> = {
   humano: [],
   pedir_dado: ["valido", "invalido"],
   iniciar_lead: ["proximo"],
+  mover_etapa: ["proximo"],
+  criar_tarefa: ["proximo"],
   fim: [],
 };
 
@@ -111,6 +134,10 @@ function rotulosAceitos(no: No): string[] {
 
 export function destino(grafo: Grafo, de: string, rotulo: string): string | null {
   return grafo.arestas.find((a) => a.de === de && a.rotulo === rotulo)?.para ?? null;
+}
+
+export function tituloValido(t: unknown): t is string {
+  return typeof t === "string" && t.trim().length > 0 && Array.from(t).length <= TITULO_TAREFA_MAX;
 }
 
 /** Lista de erros; vazia quando o grafo pode rodar. */
@@ -130,6 +157,9 @@ export function validarGrafo(grafo: Grafo): string[] {
     if (no.sideEffect !== SIDE_EFFECT_POR_TIPO[no.tipo]) {
       erros.push(`sideEffect de ${no.id} deve ser ${SIDE_EFFECT_POR_TIPO[no.tipo]}`);
     }
+    if ((NOS_DA_CHAVE as readonly string[]).includes(no.tipo) && !automacoesWhatsAppOn()) erros.push(`${MOTIVO_NO_SEM_CHAVE}: ${no.id}`);
+    if (no.tipo === "mover_etapa" && !(ETAPAS_FUNIL as readonly string[]).includes(no.etapa)) erros.push(`etapa inválida em ${no.id}`);
+    if (no.tipo === "criar_tarefa" && !tituloValido(no.titulo)) erros.push(`título da tarefa inválido em ${no.id}`);
   }
   if (!porId.has(grafo.inicio)) erros.push(`início ${grafo.inicio} não existe`);
 

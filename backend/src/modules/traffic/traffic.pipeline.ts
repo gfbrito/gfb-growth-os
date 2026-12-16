@@ -214,11 +214,28 @@ export async function aplicarMudanca(
   pedido: EtapaPedido,
   ctx: { userId: string; userName: string | null; moeda: string; lote?: boolean }
 ): Promise<{ resultado: ResultadoMudanca; pendente: boolean }> {
+  const r = await prisma.$transaction((tx) => aplicarMudancaTx(tx, clientId, leadId, pedido, { ...ctx, agora: new Date() }), TX_FUNIL);
+  if (r.crmPendente) await sincronizarCrm(clientId, leadId); // nunca lança
+  return { resultado: r.resultado, pendente: r.pendente };
+}
+
+/**
+ * Corpo de aplicarMudanca dentro da transação de quem chama (4.4: passo "mover etapa" do motor).
+ * Mesmas regras. Com `crmPendente`, quem chama roda sincronizarCrm depois do commit ou deixa para
+ * reprocessarCrmPendentes (o lead fica marcado com crm_sync_pending_at).
+ */
+export async function aplicarMudancaTx(
+  tx: Prisma.TransactionClient,
+  clientId: string,
+  leadId: string,
+  pedido: EtapaPedido,
+  ctx: { userId: string; userName: string | null; moeda: string; lote?: boolean; agora: Date }
+): Promise<{ resultado: ResultadoMudanca; pendente: boolean; crmPendente: boolean }> {
   let crmPendente = false;
-  const r = await prisma.$transaction(async (tx) => {
+  const r = await (async () => {
     const l = await tx.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } }, select: LEAD_ETAPA_SELECT });
     if (!l) return { resultado: "NAO_ENCONTRADO" as const, pendente: false };
-    const agora = new Date();
+    const agora = ctx.agora;
     const plano = planejarMudanca(
       { ...l, saleValue: l.saleValue === null ? null : Number(String(l.saleValue)) },
       pedido,
@@ -273,9 +290,8 @@ export async function aplicarMudanca(
       crmPendente = true;
     }
     return { resultado: "ATUALIZADO" as const, pendente: meta.metaStatus === "PENDENTE" || liberada };
-  }, TX_FUNIL);
-  if (crmPendente) await sincronizarCrm(clientId, leadId); // nunca lança
-  return r;
+  })();
+  return { ...r, crmPendente };
 }
 
 /** Timeout explícito da transação da etapa (o padrão do Prisma é 5 s). */

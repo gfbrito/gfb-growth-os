@@ -56,6 +56,10 @@ function descreverEfeito(e: Efeito): string {
       const dados = Object.entries(e.campos).map(([k, v]) => `${k}: ${v}`).join(", ");
       return `Robô criou o lead no CRM${dados ? ` (${dados})` : ""}.`;
     }
+    case "mover_etapa":
+      return `Robô mudou a etapa do lead para ${e.etapa}.`;
+    case "criar_tarefa":
+      return `Robô criou a tarefa para a equipe: "${e.titulo}".`;
   }
 }
 

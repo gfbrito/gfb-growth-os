@@ -21,6 +21,8 @@ export interface EntradaGatilho {
   agora: Date;
   /** Só rebaixa o modo do fluxo (`real` em fluxo em_teste continua `sem_envio`). */
   modo?: ModoExecucao;
+  /** 4.4: lead do CRM que abriu a execução (gatilho lead criado ou etapa); vai para lead_ref. */
+  leadRef?: string | null;
 }
 
 /**
@@ -35,12 +37,12 @@ export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada:
   const estado: EstadoGravado = { evento: gravarEvento(g.evento) };
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id,
-      channel_contact_id, trigger_key, status, state, mode, next_run_at, created_at, updated_at)
+      channel_contact_id, trigger_key, status, state, mode, next_run_at, created_at, updated_at, lead_ref)
     SELECT ${genId("arun")}, f.client_id, f.organization_id, f.id, f.current_version_id, ${g.channelAccountId},
       ${g.channelContactId}, ${g.triggerKey}, 'nova', ${JSON.stringify(estado)}::jsonb,
       CASE WHEN ${pedido} = 'simulacao' THEN 'simulacao'
         WHEN f.status = 'em_teste' OR ${pedido} = 'sem_envio' THEN 'sem_envio' ELSE 'real' END,
-      ${g.agora}, ${g.agora}, ${g.agora}
+      ${g.agora}, ${g.agora}, ${g.agora}, ${g.leadRef ?? null}
     FROM automation_flows f
     WHERE f.id = ${g.flowId} AND f.client_id = ${g.clientId} AND f.organization_id = ${g.organizationId}
       AND EXISTS (SELECT 1 FROM channel_accounts a WHERE a.id = ${g.channelAccountId} AND a.scope <> 'MASTER')
@@ -51,31 +53,4 @@ export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada:
   return rows[0] ? { criada: true, runId: rows[0].id } : { criada: false };
 }
 
-/**
- * Resultado de um passo que ficou aguardando (ex.: envio da fila da IG.6). Só grava, sem rede
- * (L901 rodada 4 (b)). Chave desconhecida ou passo já final: devolve false.
- */
-export async function reportStepOutcome(
-  tx: Sql,
-  idempotencyKey: string,
-  outcome: "feito" | "falhou",
-  agora: Date,
-  motivo?: string,
-): Promise<boolean> {
-  const [p] = await tx.$queryRaw<Array<{ run_id: string }>>`
-    UPDATE automation_run_steps SET state = ${outcome}, outcome = ${outcome}, done_at = ${agora}, updated_at = ${agora}
-    WHERE idempotency_key = ${idempotencyKey} AND state IN ('pendente', 'aguardando')
-    RETURNING run_id`;
-  if (!p) return false;
-  if (outcome === "feito") {
-    await tx.$executeRaw`
-      UPDATE automation_runs SET status = 'esperando', next_run_at = ${agora}, reason = NULL, updated_at = ${agora}
-      WHERE id = ${p.run_id} AND status = 'aguardando'`;
-  } else {
-    const razao = motivo && motivo.trim() ? motivo.trim().slice(0, 200) : "envio falhou";
-    await tx.$executeRaw`
-      UPDATE automation_runs SET status = 'parada', reason = ${razao}, next_run_at = NULL, finished_at = ${agora}, updated_at = ${agora}
-      WHERE id = ${p.run_id} AND status = 'aguardando'`;
-  }
-  return true;
-}
+export { reportStepOutcome } from "./resultado.js";

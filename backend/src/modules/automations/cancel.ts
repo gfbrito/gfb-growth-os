@@ -32,8 +32,14 @@ export async function cancelOpenFor(tx: CancelTx, alcance: CancelScope, motivo: 
       SET state = 'cancelado', updated_at = ${agora}
       FROM runs
       WHERE s.run_id = runs.id AND s.state IN ('pendente', 'aguardando')
-      RETURNING s.id
+      RETURNING s.id, s.idempotency_key
+    ), fila_wa AS (
+      -- 4.4: envio do WhatsApp que ainda não saiu não sai mais (linha em envio já foi para o provedor).
+      UPDATE whatsapp_outbox o SET status = 'CANCELED', status_reason = ${motivo}
+      FROM passos WHERE o.source_type = 'AUTOMATION' AND o.source_id = passos.idempotency_key AND o.status IN ('PENDING', 'RETRY')
+      RETURNING o.id
     )
-    SELECT (SELECT count(*) FROM runs)::int AS execucoes, (SELECT count(*) FROM passos)::int AS passos`;
+    SELECT (SELECT count(*) FROM runs)::int AS execucoes, (SELECT count(*) FROM passos)::int AS passos,
+      (SELECT count(*) FROM fila_wa)::int AS fila`;
   return { execucoes: r?.execucoes ?? 0, passos: r?.passos ?? 0 };
 }

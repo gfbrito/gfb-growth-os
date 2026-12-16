@@ -5,6 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCHEMA_VERSION, SIDE_EFFECT_POR_TIPO, TIPOS_NO, validarGrafo, type Grafo } from "./graph.js";
 
+// 4.4: nós mover_etapa e criar_tarefa só existem com a chave; cada arquivo de teste roda no seu processo.
+process.env.AUTOMATIONS_WHATSAPP_ENABLED = "1";
+
 const base: Grafo = {
   schemaVersion: 1,
   id: "g",
@@ -20,7 +23,8 @@ const base: Grafo = {
 test("schemaVersion 1 e lista fechada de tipos de nó", () => {
   assert.equal(SCHEMA_VERSION, 1);
   assert.deepEqual([...TIPOS_NO], [
-    "mensagem", "botoes", "espera", "condicao", "etiqueta", "campo", "humano", "pedir_dado", "iniciar_lead", "fim",
+    "mensagem", "botoes", "espera", "condicao", "etiqueta", "campo", "humano", "pedir_dado", "iniciar_lead",
+    "mover_etapa", "criar_tarefa", "fim",
   ]);
   assert.deepEqual(Object.keys(SIDE_EFFECT_POR_TIPO).sort(), [...TIPOS_NO].sort());
 });
@@ -59,4 +63,32 @@ test("sideEffect ausente reprova", () => {
 test("nó sem a aresta obrigatória reprova", () => {
   const g: Grafo = { ...base, arestas: [] };
   assert.match(validarGrafo(g).join("\n"), /oi precisa da aresta "proximo"/);
+});
+
+test("4.4: mover etapa só para etapa do funil sem detalhe; tarefa com título de 1 a 200", () => {
+  const com = (no: Record<string, unknown>) =>
+    validarGrafo({ ...base, inicio: "n", nos: [{ id: "n", ...no } as never, base.nos[1]], arestas: [{ de: "n", rotulo: "proximo", para: "fim" }] }).join("\n");
+  assert.equal(com({ tipo: "mover_etapa", sideEffect: "crm", etapa: "QUALIFICADO" }), "");
+  assert.equal(com({ tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" }), "");
+  for (const etapa of ["DESQUALIFICADO", "qualificado", "", undefined]) {
+    assert.match(com({ tipo: "mover_etapa", sideEffect: "crm", etapa }), /etapa inválida em n/, String(etapa));
+  }
+  for (const titulo of ["", "   ", "x".repeat(201), 3, undefined]) {
+    assert.match(com({ tipo: "criar_tarefa", sideEffect: "atendimento", titulo }), /título da tarefa inválido em n/, String(titulo));
+  }
+  assert.equal(com({ tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "x".repeat(200) }), "");
+});
+
+test("4.4: chave desligada recusa mover_etapa e criar_tarefa (fluxo do Instagram também)", () => {
+  const antes = process.env.AUTOMATIONS_WHATSAPP_ENABLED;
+  delete process.env.AUTOMATIONS_WHATSAPP_ENABLED;
+  try {
+    for (const no of [{ tipo: "mover_etapa", sideEffect: "crm", etapa: "QUALIFICADO" }, { tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" }]) {
+      const g = { ...base, inicio: "n", nos: [{ id: "n", ...no } as never, base.nos[1]], arestas: [{ de: "n", rotulo: "proximo", para: "fim" }] };
+      assert.match(validarGrafo(g).join("\n"), /nó exige AUTOMATIONS_WHATSAPP_ENABLED: n/);
+    }
+    assert.deepEqual(validarGrafo(base), []);
+  } finally {
+    process.env.AUTOMATIONS_WHATSAPP_ENABLED = antes;
+  }
 });

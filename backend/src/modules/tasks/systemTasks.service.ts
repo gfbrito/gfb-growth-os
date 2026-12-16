@@ -40,9 +40,14 @@ async function systemTaskOrganization(
  * - link é guardado na tarefa e vira no detalhe o botão "Abrir onde resolver".
  */
 export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<MockTask> {
+  return prisma.$transaction((tx) => ensureSystemTaskTx(tx, params));
+}
+
+/** O mesmo, dentro da transação de quem chama (4.4: passo "criar tarefa" do motor). */
+export async function ensureSystemTaskTx(tx: Prisma.TransactionClient, params: EnsureSystemTaskParams): Promise<MockTask> {
   const { clientId, sourceRef, title, area, priority, link, descriptionMarkdown, instanceKey } = params;
 
-  return prisma.$transaction(async (tx) => {
+  {
     // Se já existe tarefa aberta com o mesmo sourceRef, retorna ela sem duplicar
     const existingOpen = await tx.task.findFirst({
       where: { deletedAt: null, source: "SYSTEM", sourceRef, status: { not: "DONE" } },
@@ -100,7 +105,7 @@ export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<
     });
 
     return newTask;
-  });
+  }
 }
 
 /**

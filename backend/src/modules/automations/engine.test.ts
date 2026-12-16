@@ -9,6 +9,9 @@ import { politicaInstagramSimulada } from "./policy.js";
 import { stepKey } from "./stepKey.js";
 import { grafoEmail, grafoGuia, grafoLembrete } from "./cenarios.js";
 
+// 4.4: nós mover_etapa e criar_tarefa só existem com a chave; cada arquivo de teste roda no seu processo.
+process.env.AUTOMATIONS_WHATSAPP_ENABLED = "1";
+
 const conta = { id: "conta-ig-1", provider: "instagram", scope: "instagram_manage_messages" };
 const t0 = new Date("2026-12-13T10:00:00Z");
 const mais = (d: Date, min: number) => new Date(d.getTime() + min * 60_000);
@@ -190,4 +193,51 @@ test("teto de nós por chamada: para em esperando e a chamada seguinte segue do 
   const sim = decideNext({ ...entrada, execucao: exec(g), evento: comentario("quero") });
   assert.equal(sim.proximoEstado.status, "concluida");
   assert.equal(sim.efeitos.length, 25);
+});
+
+// 4.4: gatilho do CRM (evento "tempo") e passos mover etapa e criar tarefa.
+const grafoCrm: Grafo = {
+  schemaVersion: 1,
+  id: "g-crm",
+  gatilho: { tipo: "comentario", palavras: ["nunca-usada"] },
+  inicio: "m",
+  nos: [
+    { id: "m", tipo: "mensagem", sideEffect: "envio", texto: "Oi, vi seu cadastro" },
+    { id: "e", tipo: "mover_etapa", sideEffect: "crm", etapa: "CONTATO" },
+    { id: "t", tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" },
+    { id: "f", tipo: "fim", sideEffect: "nenhum" },
+  ],
+  arestas: [
+    { de: "m", rotulo: "proximo", para: "e" },
+    { de: "e", rotulo: "proximo", para: "t" },
+    { de: "t", rotulo: "proximo", para: "f" },
+  ],
+};
+const tempo: Evento = { id: "lead-criado:1", tipo: "tempo", em: t0 };
+
+test("4.4: evento tempo só abre a execução com gatilhoExterno; sem ele, sem gatilho", () => {
+  const c = contato({ ultimaMensagemEm: mais(t0, -60) });
+  const sem = decideNext({ grafo: grafoCrm, execucao: exec(grafoCrm), evento: tempo, contato: c, politica: politicaInstagramSimulada, agora: t0 });
+  assert.equal(sem.efeitos.length, 0);
+  assert.equal(sem.proximoEstado.motivo, MOTIVO.semGatilho);
+  const com = decideNext({ grafo: grafoCrm, execucao: exec(grafoCrm), evento: tempo, contato: c, politica: politicaInstagramSimulada, agora: t0 }, { gatilhoExterno: true });
+  assert.deepEqual(com.efeitos.map((e) => e.tipo), ["enviar", "mover_etapa", "criar_tarefa"]);
+  const [, mover, tarefa] = com.efeitos;
+  assert.equal(mover.tipo === "mover_etapa" && mover.etapa, "CONTATO");
+  assert.equal(tarefa.tipo === "criar_tarefa" && tarefa.titulo, "Ligar");
+  assert.equal(tarefa.chave, stepKey({ clientId: "cli-1", runId: "run-1", nodeId: "t", passagem: 1 }));
+  assert.equal(com.proximoEstado.status, "concluida");
+});
+
+test("4.4: gatilhoExterno não abre com comentário sem a palavra nem com mensagem", () => {
+  for (const ev of [comentario("oi"), mensagem("oi", t0, "m1")]) {
+    const r = decideNext({ grafo: grafoCrm, execucao: exec(grafoCrm), evento: ev, contato: contato(), politica: politicaInstagramSimulada, agora: t0 }, { gatilhoExterno: true });
+    assert.equal(r.efeitos.length, 0);
+  }
+});
+
+test("4.4: gatilho externo com janela fechada para antes do envio e não move etapa", () => {
+  const r = decideNext({ grafo: grafoCrm, execucao: exec(grafoCrm), evento: tempo, contato: contato(), politica: politicaInstagramSimulada, agora: t0 }, { gatilhoExterno: true });
+  assert.equal(r.efeitos.length, 0);
+  assert.equal(r.proximoEstado.status, "parada");
 });

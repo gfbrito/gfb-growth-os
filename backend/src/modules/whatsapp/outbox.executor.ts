@@ -36,6 +36,7 @@ import { chipCompartilhadoServe, chipPertenceAoCliente, SHARED_CHIP_REFUSED } fr
 import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
+import { reportarAutomacao, SOURCE_AUTOMACAO, type DbVolta } from "./automationOutbox.js";
 
 const TICK_MS = 5_000;
 const FIRST_TICK_MS = 20_000;
@@ -157,6 +158,15 @@ async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, re
       await syncLeadNotify(ldb, row);
     } catch (err) {
       logger.error({ outboxId: row.id, clientId: row.clientId, err: (err as Error)?.message }, "Aviso de lead: falha ao gravar o resultado da fila no lead");
+    }
+  } else if (row.sourceType === SOURCE_AUTOMACAO) {
+    // 4.4: só leva o resultado ao passo do motor (source_id = stepKey); nada muda no envio. Falha aqui
+    // não desfaz a linha: o passo fica aguardando e a varredura do motor (reconciliarFilaWhatsApp) fecha depois.
+    try {
+      const vdb = ("$transaction" in db ? db : prisma) as unknown as DbVolta;
+      await reportarAutomacao(row, status, reason, new Date(), vdb);
+    } catch (err) {
+      logger.error({ outboxId: row.id, clientId: row.clientId, err: (err as Error)?.message }, "Automação: falha ao gravar o resultado da fila no passo");
     }
   }
 }

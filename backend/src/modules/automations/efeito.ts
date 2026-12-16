@@ -7,6 +7,8 @@ import { logger } from "../../utils/logger.js";
 import type { Efeito } from "./engine.js";
 import type { Sql } from "./executor.js";
 import type { SideEffect } from "./graph.js";
+import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave.js";
+import { porta } from "./portas.js";
 
 export const MODOS = ["simulacao", "sem_envio", "real"] as const;
 export type ModoExecucao = (typeof MODOS)[number];
@@ -17,6 +19,8 @@ export const CATEGORIA_POR_EFEITO = {
   campo: "contato",
   humano: "atendimento",
   iniciar_lead: "crm",
+  mover_etapa: "crm",
+  criar_tarefa: "atendimento",
 } as const satisfies Record<Efeito["tipo"], Exclude<SideEffect, "nenhum">>;
 
 /** DECISAO PROVISÓRIA (IG.4b): limites de etiqueta e campo por contato. */
@@ -43,10 +47,33 @@ export interface RunEfeito {
   channelAccountId: string;
   channelContactId: string;
   mode: ModoExecucao;
+  /** Canal da conta; sem ele vale instagram (IG.6). */
+  canal?: "instagram" | "whatsapp";
+  /** Lead do CRM que abriu a execução (4.3); sem lead, mover etapa é pulado. */
+  leadRef?: string | null;
 }
+
+export { registrarPortasEfeito, limparPortasEfeito, type PortasEfeito } from "./portas.js";
+
+/**
+ * DECISAO PROVISÓRIA (4.4): a mensagem de automação no WhatsApp vence 6 h depois de entrar na
+ * fila (plano, Fase 4: "chip parado segura a execução, e depois de 6 h vira NOT_SENT").
+ */
+export const VALIDADE_WHATSAPP_MS = 6 * 3600_000;
+export const JANELA_WHATSAPP_MS = 24 * 3600_000;
+
+/** Vence no que vier primeiro: 6 h na fila ou a janela de 24 h desde a última mensagem do contato. */
+export function validadeWhatsApp(agora: Date, ultimaEntrada: Date | null): Date {
+  const fila = agora.getTime() + VALIDADE_WHATSAPP_MS;
+  const janela = ultimaEntrada ? ultimaEntrada.getTime() + JANELA_WHATSAPP_MS : fila;
+  return new Date(Math.min(fila, janela));
+}
+export const prefixoTarefa = "automacao:";
 
 export interface ContextoEfeito {
   agora: Date;
+  /** Última mensagem do contato (WhatsApp: a linha vence quando a janela de 24 h fecha). */
+  ultimaEntrada?: Date | null;
   commentId: string | null;
   expiresAt: Date;
   atrasoMs: () => number;
@@ -60,12 +87,30 @@ export function modoValido(m: unknown): m is ModoExecucao {
 export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: ContextoEfeito): Promise<number> {
   if (!Object.hasOwn(CATEGORIA_POR_EFEITO, efeito.tipo)) throw new Error(`efeito desconhecido: ${String(efeito.tipo)}`);
   if (!modoValido(run.mode)) throw new Error(`modo de execução desconhecido: ${String(run.mode)}`);
+  if ((NOS_DA_CHAVE as readonly string[]).includes(efeito.tipo) && !automacoesWhatsAppOn()) throw new Error(MOTIVO_NO_SEM_CHAVE);
   if (run.mode !== "real") return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: true });
 
   switch (efeito.tipo) {
     case "enviar": {
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "aguardando", simulado: false });
-      if (n > 0) await enfileirar(tx, run, efeito, ctx);
+      if (n > 0 && run.canal === "whatsapp") await enfileirarWhatsApp(tx, run, efeito, ctx);
+      else if (n > 0) await enfileirar(tx, run, efeito, ctx);
+      return n;
+    }
+    case "mover_etapa": {
+      if (!run.leadRef) return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false, outcome: "pulado: sem lead" });
+      const mover = porta("moverEtapa");
+      const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
+      if (n > 0) {
+        const r = await mover(tx, { clientId: run.clientId, leadId: run.leadRef, etapa: efeito.etapa, agora: ctx.agora });
+        await tx.$executeRaw`UPDATE automation_run_steps SET outcome = ${r} WHERE idempotency_key = ${efeito.chave}`;
+      }
+      return n;
+    }
+    case "criar_tarefa": {
+      const criar = porta("criarTarefa");
+      const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
+      if (n > 0) await criar(tx, { clientId: run.clientId, organizationId: run.organizationId, sourceRef: prefixoTarefa + efeito.chave, titulo: efeito.titulo });
       return n;
     }
     case "etiqueta":
@@ -123,13 +168,32 @@ async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { t
   if (r && !r.aplicado && (r.total ?? 0) >= CAMPOS_MAX) recusar({ ...base, motivo: "limite de campos", campos: r.total });
 }
 
-async function gravarPasso(tx: Sql, run: RunEfeito, e: Efeito, agora: Date, p: { estado: "feito" | "aguardando"; simulado: boolean }): Promise<number> {
+async function gravarPasso(tx: Sql, run: RunEfeito, e: Efeito, agora: Date, p: { estado: "feito" | "aguardando"; simulado: boolean; outcome?: string }): Promise<number> {
   const { chave, ...efeito } = e;
   return tx.$executeRaw`
-    INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, done_at, simulated, updated_at)
+    INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, done_at, simulated, outcome, created_at, updated_at)
     VALUES (${run.id}, ${run.clientId}, ${run.organizationId}, ${e.nodeId}, ${e.passagem}, ${chave},
-      ${p.estado}, ${JSON.stringify(efeito)}::jsonb, ${p.estado === "feito" ? agora : null}::timestamptz, ${p.simulado}, ${agora})
+      ${p.estado}, ${JSON.stringify(efeito)}::jsonb, ${p.estado === "feito" ? agora : null}::timestamptz, ${p.simulado}, ${p.outcome ?? null}, ${agora}, ${agora})
     ON CONFLICT (idempotency_key) DO NOTHING`;
+}
+
+/**
+ * Fila do WhatsApp (4.4): nunca envio direto. Portão (opt-out, teto, horário, chave) fica com o
+ * executor da fila. A porta confere que conta e contato são do cliente e da organização da execução;
+ * sem linha, lança (a transação do passo volta e nada fica aguardando à toa).
+ */
+async function enfileirarWhatsApp(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "enviar" }>, ctx: ContextoEfeito): Promise<void> {
+  const ok = await porta("enfileirarWhatsApp")(tx, {
+    clientId: run.clientId,
+    organizationId: run.organizationId,
+    channelAccountId: run.channelAccountId,
+    channelContactId: run.channelContactId,
+    sourceId: e.chave,
+    texto: e.texto,
+    agora: ctx.agora,
+    expiresAt: validadeWhatsApp(ctx.agora, ctx.ultimaEntrada ?? null),
+  });
+  if (!ok) throw new Error("fila do WhatsApp recusou a linha: conta ou contato fora do cliente");
 }
 
 /** Fila do Instagram (IG.6/a) com `e.chave` (stepKey) como `source_id`. */

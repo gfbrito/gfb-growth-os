@@ -7,12 +7,15 @@ import assert from "node:assert/strict";
 import { SIDE_EFFECT_POR_TIPO, TIPOS_NO, type Aresta, type Grafo, type No, type TipoNo } from "./graph.js";
 import type { Efeito } from "./engine.js";
 
+// 4.4: nós mover_etapa e criar_tarefa só existem com a chave; cada arquivo de teste roda no seu processo.
+process.env.AUTOMATIONS_WHATSAPP_ENABLED = "1";
+
 process.env.DATABASE_URL ||= "postgresql://test:test@127.0.0.1:1/test";
 process.env.JWT_ACCESS_SECRET ||= "x".repeat(32);
 process.env.JWT_REFRESH_SECRET ||= "x".repeat(32);
 process.env.COOKIE_SECRET ||= "x".repeat(16);
 
-const { applyEffect, CATEGORIA_POR_EFEITO, MODOS } = await import("./efeito.js");
+const { applyEffect, CATEGORIA_POR_EFEITO, MODOS, registrarPortasEfeito, limparPortasEfeito, VALIDADE_WHATSAPP_MS } = await import("./efeito.js");
 const { decideNext, novaExecucao } = await import("./engine.js");
 
 const T0 = new Date("2026-12-15T12:00:00.000Z");
@@ -28,6 +31,8 @@ const AMOSTRA = {
   humano: () => ({ no: { id: "n", tipo: "humano", sideEffect: "atendimento", nota: "ver" }, rotulos: [] }),
   pedir_dado: () => ({ no: { id: "n", tipo: "pedir_dado", sideEffect: "envio", texto: "Email?", dado: "email", campo: "email" }, rotulos: ["valido", "invalido"] }),
   iniciar_lead: () => ({ no: { id: "n", tipo: "iniciar_lead", sideEffect: "crm" }, rotulos: ["proximo"] }),
+  mover_etapa: () => ({ no: { id: "n", tipo: "mover_etapa", sideEffect: "crm", etapa: "QUALIFICADO" }, rotulos: ["proximo"] }),
+  criar_tarefa: () => ({ no: { id: "n", tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" }, rotulos: ["proximo"] }),
   fim: () => ({ no: { id: "n", tipo: "fim", sideEffect: "nenhum" }, rotulos: [] }),
 } satisfies Record<TipoNo, () => { no: Record<string, unknown>; rotulos: string[] }>;
 
@@ -99,6 +104,8 @@ test("fora de real: só o passo, com simulated e feito; nada na fila", async () 
     { chave: "k3", nodeId: "c1", passagem: 1, tipo: "campo", campo: "c", valor: "v" },
     { chave: "k4", nodeId: "h1", passagem: 1, tipo: "humano", nota: "ver" },
     { chave: "k5", nodeId: "l1", passagem: 1, tipo: "iniciar_lead", campos: {} },
+    { chave: "k6", nodeId: "me", passagem: 1, tipo: "mover_etapa", etapa: "VENDA" },
+    { chave: "k7", nodeId: "ta", passagem: 1, tipo: "criar_tarefa", titulo: "Ligar" },
   ];
   for (const mode of ["sem_envio", "simulacao"]) {
     for (const e of efeitos) {
@@ -179,4 +186,142 @@ test("IG.4b: fora do formato o passo fica feito e o contato não muda", async ()
     await applyEffect(tx, run("real"), e, ctx);
     assert.equal(noContato(chamadas).length, 1);
   }
+});
+
+// 4.4: passos do WhatsApp pelas portas registradas.
+type Pedido = { porta: string; p: Record<string, unknown> };
+function portasFalsas(ok = true) {
+  const pedidos: Pedido[] = [];
+  registrarPortasEfeito({
+    enfileirarWhatsApp: async (_tx, p) => { pedidos.push({ porta: "fila", p }); return ok; },
+    moverEtapa: async (_tx, p) => { pedidos.push({ porta: "etapa", p }); return "ATUALIZADO"; },
+    criarTarefa: async (_tx, p) => { pedidos.push({ porta: "tarefa", p }); },
+  });
+  return pedidos;
+}
+const runWa = (mode: string, leadRef: string | null = "L1") => ({ ...(run(mode) as object), canal: "whatsapp", leadRef }) as never;
+const moverEtapa: Efeito = { chave: "k6", nodeId: "me", passagem: 1, tipo: "mover_etapa", etapa: "QUALIFICADO" };
+const criarTarefa: Efeito = { chave: "k7", nodeId: "ta", passagem: 1, tipo: "criar_tarefa", titulo: "Ligar para o lead" };
+const TRES: Efeito[] = [enviar, moverEtapa, criarTarefa];
+
+test("4.4 real WhatsApp: envio vai para a fila do WhatsApp com a chave do passo, nunca para a do Instagram", async () => {
+  const pedidos = portasFalsas();
+  try {
+    const { chamadas, tx } = txFalso();
+    assert.equal(await applyEffect(tx, runWa("real"), enviar, ctx), 1);
+    assert.equal(chamadas.length, 1);
+    assert.ok(chamadas[0].valores.includes("aguardando"));
+    assert.equal(chamadas.filter((c) => /instagram_outbox/.test(c.sql)).length, 0);
+    assert.equal(pedidos.length, 1);
+    assert.deepEqual(
+      { ...pedidos[0].p },
+      { clientId: "c1", organizationId: "o1", channelAccountId: "ca", channelContactId: "ct", sourceId: "k1", texto: "Oi", agora: T0, expiresAt: new Date(T0.getTime() + VALIDADE_WHATSAPP_MS) },
+    );
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4: fila recusa (conta ou contato fora do cliente) lança para a transação voltar", async () => {
+  portasFalsas(false);
+  try {
+    const { tx } = txFalso();
+    await assert.rejects(applyEffect(tx, runWa("real"), enviar, ctx), /fila do WhatsApp recusou/);
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4: passo repetido (mesma chave) não chama porta nenhuma", async () => {
+  const pedidos = portasFalsas();
+  try {
+    for (const e of TRES) {
+      const { tx } = txContato(0);
+      assert.equal(await applyEffect(tx, runWa("real"), e, ctx), 0);
+    }
+    assert.equal(pedidos.length, 0);
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4: fora de real nenhuma porta é chamada", async () => {
+  const pedidos = portasFalsas();
+  try {
+    for (const mode of ["sem_envio", "simulacao"]) {
+      for (const e of TRES) {
+        const { tx } = txFalso();
+        assert.equal(await applyEffect(tx, runWa(mode), e, ctx), 1);
+      }
+    }
+    assert.equal(pedidos.length, 0);
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4 real: mover etapa usa a porta do funil com o lead e o cliente da execução e grava o resultado", async () => {
+  const pedidos = portasFalsas();
+  try {
+    const { chamadas, tx } = txFalso();
+    assert.equal(await applyEffect(tx, runWa("real"), moverEtapa, ctx), 1);
+    assert.deepEqual(pedidos, [{ porta: "etapa", p: { clientId: "c1", leadId: "L1", etapa: "QUALIFICADO", agora: T0 } }]);
+    assert.match(chamadas[1].sql, /UPDATE automation_run_steps SET outcome/);
+    assert.ok(chamadas[1].valores.includes("ATUALIZADO"));
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4 real: sem lead na execução, mover etapa fica feito e pulado, sem porta", async () => {
+  const pedidos = portasFalsas();
+  try {
+    const { chamadas, tx } = txFalso();
+    assert.equal(await applyEffect(tx, runWa("real", null), moverEtapa, ctx), 1);
+    assert.equal(pedidos.length, 0);
+    assert.ok(chamadas[0].valores.includes("pulado: sem lead"));
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4 real: criar tarefa leva cliente, organização da execução e sourceRef pela chave", async () => {
+  const pedidos = portasFalsas();
+  try {
+    const { tx } = txFalso();
+    assert.equal(await applyEffect(tx, runWa("real"), criarTarefa, ctx), 1);
+    assert.deepEqual(pedidos, [{ porta: "tarefa", p: { clientId: "c1", organizationId: "o1", sourceRef: "automacao:k7", titulo: "Ligar para o lead" } }]);
+  } finally { limparPortasEfeito(); }
+});
+
+test("4.4: porta não registrada lança (nada sai pela metade)", async () => {
+  limparPortasEfeito();
+  for (const e of TRES) {
+    const { tx } = txFalso();
+    await assert.rejects(applyEffect(tx, runWa("real"), e, ctx), /porta|recusou/);
+  }
+});
+
+test("4.4: chave desligada, applyEffect recusa mover etapa e criar tarefa em todo modo, sem gravar", async () => {
+  const pedidos = portasFalsas();
+  delete process.env.AUTOMATIONS_WHATSAPP_ENABLED;
+  try {
+    for (const mode of MODOS) {
+      for (const e of [moverEtapa, criarTarefa]) {
+        const { chamadas, tx } = txFalso();
+        await assert.rejects(applyEffect(tx, run(mode), e, ctx), /AUTOMATIONS_WHATSAPP_ENABLED/);
+        assert.equal(chamadas.length, 0);
+      }
+    }
+    assert.equal(pedidos.length, 0);
+    const { tx } = txFalso();
+    assert.equal(await applyEffect(tx, run("real"), enviar, ctx), 1, "envio do Instagram segue igual");
+  } finally {
+    process.env.AUTOMATIONS_WHATSAPP_ENABLED = "1";
+    limparPortasEfeito();
+  }
+});
+
+test("4.4: a linha do WhatsApp vence no que vier primeiro, 6 h ou 24 h desde a última mensagem", async () => {
+  const pedidos = portasFalsas();
+  try {
+    for (const [ultima, vence] of [
+      [new Date(T0.getTime() - 20 * 3600_000), new Date(T0.getTime() + 4 * 3600_000)],
+      [new Date(T0.getTime() - 3600_000), new Date(T0.getTime() + VALIDADE_WHATSAPP_MS)],
+      [null, new Date(T0.getTime() + VALIDADE_WHATSAPP_MS)],
+    ] as Array<[Date | null, Date]>) {
+      pedidos.length = 0;
+      const { tx } = txFalso();
+      await applyEffect(tx, runWa("real"), enviar, { ...ctx, ultimaEntrada: ultima });
+      assert.deepEqual(pedidos[0].p.expiresAt, vence, String(ultima));
+    }
+  } finally { limparPortasEfeito(); }
 });

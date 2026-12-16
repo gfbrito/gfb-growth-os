@@ -13,7 +13,11 @@ import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } f
 import { applyEffect, type ModoExecucao } from "./efeito.js";
 import { decideNext, MOTIVO, novaExecucao, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
-import { canalInstagram, politicaInstagramSimulada } from "./policy.js";
+import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp } from "./policy.js";
+
+import { automacoesWhatsAppOn } from "./chave.js";
+import { reportStepOutcome } from "./resultado.js";
+export { automacoesWhatsAppOn } from "./chave.js";
 
 export const LOTE = 50;
 export const ALUGUEL_MS = 5 * 60_000;
@@ -144,6 +148,7 @@ type RunRow = {
   attempts: number;
   lock_owner: string | null;
   mode: ModoExecucao;
+  lead_ref: string | null;
 };
 
 type Ctx = {
@@ -183,7 +188,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
   return db.$transaction(async (tx) => {
     const [r] = await tx.$queryRaw<RunRow[]>`
       SELECT id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id,
-        status, state, attempts, lock_owner, mode
+        status, state, attempts, lock_owner, mode, lead_ref
       FROM automation_runs WHERE id = ${runId} FOR UPDATE`;
     if (!r || r.lock_owner !== dono) return { tipo: "solta", passos: 0 } as const;
 
@@ -210,7 +215,10 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const [c] = await tx.$queryRaw<Ctx[]>`
       SELECT v.graph, ct.channel, ct.external_id,
         GREATEST(ct.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i
-          WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message')) AS last_inbound_at,
+          WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message'),
+          -- 4.4: no WhatsApp quem grava a entrada é a conversa (1.9/1, chave cliente, número = conta, contato).
+          (SELECT max(cc.last_inbound_at) FROM chat_conversations cc
+            WHERE cc.client_id = ${r.client_id} AND cc.number_id = a.id AND cc.contact_key = ct.external_id)) AS last_inbound_at,
         ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
@@ -234,18 +242,20 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       await fechar("esperando", { proxima: c.human_takeover_until, motivo: "segurada: pessoa com atendente" });
       return { tipo: "segurada", passos: 0 } as const;
     }
-    if (c.scope === "MASTER" || c.channel !== "instagram") {
+    const whatsapp = c.channel === "whatsapp" && automacoesWhatsAppOn();
+    if (c.scope === "MASTER" || (c.channel !== "instagram" && !whatsapp)) {
       await fechar("parada", { proxima: null, motivo: "canal sem motor", fim: true });
       return { tipo: "parada", passos: 0 } as const;
     }
-    const freio = await sendAllowed({ channel: "instagram", clientId: r.client_id, channelAccountId: r.channel_account_id }, tx);
+    const canal = whatsapp ? "whatsapp" : "instagram";
+    const freio = await sendAllowed({ channel: canal, clientId: r.client_id, channelAccountId: r.channel_account_id }, tx);
     if (!freio.ok) {
       await fechar("esperando", { proxima: new Date(agora.getTime() + SEGURA_MS), motivo: `segurada: ${switchHoldText(freio.motivo)}` });
       return { tipo: "segurada", passos: 0 } as const;
     }
     // Descadastro conferido a cada chamada, antes de qualquer efeito (L384 (b)); lança sem a chave do hash.
     const saiu = await contatoDescadastrado(tx, {
-      channel: "instagram",
+      channel: canal,
       clientId: r.client_id,
       organizationId: r.organization_id,
       contactKey: c.external_id,
@@ -261,16 +271,17 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
     const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
     const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
-    const commentId = enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
+    const commentId = !whatsapp && enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
     // Fora de real vários envios cabem numa chamada: o comentário só libera o primeiro.
     let janelasPedidas = 0;
-    const politica = { ...politicaInstagramSimulada, windowFor: () => canalInstagram(janelasPedidas++ === 0 ? commentId : null, ultima, agora) === "fechado"
+    const politica = whatsapp ? politicaWhatsApp : { ...politicaInstagramSimulada, windowFor: () => canalInstagram(janelasPedidas++ === 0 ? commentId : null, ultima, agora) === "fechado"
       ? { aberta: false, fechaEm: null, motivo: "janela de 24 h" }
       : { aberta: true, fechaEm: null, motivo: null } };
     // Fora de real o envio não espera a fila: a execução segue na mesma chamada.
     const d = decideNext(
       { grafo, execucao, evento, contato, politica, agora },
-      { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS },
+      // WhatsApp: a execução nasce do gatilho do CRM (4.3), que já casou em automation_triggers.
+      { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS, gatilhoExterno: whatsapp },
     );
 
     const baseExpMs = estado.evento ? Date.parse(estado.evento.em) : agora.getTime();
@@ -280,10 +291,11 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const runEf = {
       id: r.id, clientId: r.client_id, organizationId: r.organization_id,
       channelAccountId: r.channel_account_id, channelContactId: r.channel_contact_id, mode: r.mode,
-    };
+      canal, leadRef: r.lead_ref,
+    } as const;
     let passos = 0;
     for (const e of d.efeitos) {
-      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs });
+      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima });
     }
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
@@ -302,6 +314,51 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const continuada = status === "esperando" && !!d.proximoEstado.continuarEm;
     return { tipo: continuada ? "continuada" : status, passos };
   });
+}
+
+/** 4.4: passo aguardando com linha AUTOMATION já terminal há mais que isto volta pela varredura. */
+export const FILA_PRESA_MS = 10 * 60_000;
+/** 4.4: passo aguardando sem linha na fila, mais velho que a validade da linha (6 h) mais esta folga, falha. */
+export const FILA_SUMIDA_FOLGA_MS = 30 * 60_000;
+export const VALIDADE_FILA_WA_MS = 6 * 3600_000;
+export const MOTIVO_FILA_SUMIDA = "envio sumiu da fila do WhatsApp";
+const LOTE_VARREDURA = 100;
+
+/**
+ * 4.4: a volta da fila (syncSource) só loga em erro; esta varredura fecha o que ficou para trás.
+ * Linha AUTOMATION terminal e passo ainda aguardando há > FILA_PRESA_MS: grava o resultado.
+ * Passo de conta do WhatsApp aguardando sem linha nenhuma e mais velho que 6 h + folga: falhou.
+ * Cada passo na sua transação curta; sem rede.
+ */
+export async function reconciliarFilaWhatsApp(db: Db, agora: Date): Promise<{ voltaram: number; sumidas: number }> {
+  const presos = new Date(agora.getTime() - FILA_PRESA_MS);
+  const terminais = await db.$queryRaw<Array<{ chave: string; client_id: string; status: string; motivo: string | null }>>`
+    SELECT s.idempotency_key AS chave, s.client_id, o.status, o.status_reason AS motivo
+    FROM automation_run_steps s
+    JOIN whatsapp_outbox o ON o.source_type = 'AUTOMATION' AND o.source_id = s.idempotency_key AND o.client_id = s.client_id
+    WHERE s.state = 'aguardando' AND s.created_at <= ${presos}
+      AND o.status IN ('SENT', 'FAILED', 'NOT_SENT', 'SKIPPED', 'CANCELED')
+    ORDER BY s.created_at LIMIT ${LOTE_VARREDURA}`;
+  let voltaram = 0;
+  for (const t of terminais) {
+    const ok = await db.$transaction((tx) => reportStepOutcome(tx, t.chave, t.status === "SENT" ? "feito" : "falhou", agora, t.motivo ?? undefined, t.client_id));
+    if (ok) voltaram++;
+  }
+  const velho = new Date(agora.getTime() - VALIDADE_FILA_WA_MS - FILA_SUMIDA_FOLGA_MS);
+  const sumidas = await db.$queryRaw<Array<{ chave: string; client_id: string }>>`
+    SELECT s.idempotency_key AS chave, s.client_id
+    FROM automation_run_steps s
+    JOIN automation_runs r ON r.id = s.run_id AND r.client_id = s.client_id
+    JOIN channel_accounts a ON a.id = r.channel_account_id AND a.channel = 'whatsapp'
+    WHERE s.state = 'aguardando' AND s.created_at <= ${velho}
+      AND NOT EXISTS (SELECT 1 FROM whatsapp_outbox o WHERE o.source_type = 'AUTOMATION' AND o.source_id = s.idempotency_key)
+    ORDER BY s.created_at LIMIT ${LOTE_VARREDURA}`;
+  let n = 0;
+  for (const t of sumidas) {
+    if (await db.$transaction((tx) => reportStepOutcome(tx, t.chave, "falhou", agora, MOTIVO_FILA_SUMIDA, t.client_id))) n++;
+  }
+  if (voltaram || n) logger.info({ voltaram, sumidas: n }, "Motor: varredura da fila do WhatsApp fechou passos");
+  return { voltaram, sumidas: n };
 }
 
 /** Só o código e o tipo do erro: a mensagem pode trazer dado do contato. */
@@ -345,6 +402,11 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
   if (!(await automationsRunOn(db))) return { bloqueado: "automations.run" };
   const cont = ZERO();
   if (stopClaiming()) return cont;
+  try {
+    await reconciliarFilaWhatsApp(db, agora);
+  } catch (err) {
+    logger.warn({ erro: erroCurto(err) }, "Motor: varredura da fila do WhatsApp falhou; tenta no próximo ciclo");
+  }
   const dono = o.dono ?? `motor:${randomUUID()}`;
   const runs = await alugar(db, agora, dono, o.lote ?? LOTE);
   cont.alugadas = runs.length;

@@ -12,6 +12,10 @@ import { contactKey } from "../../utils/phone.js";
 import { automationsRunOn, contatoDescadastrado } from "../channels/sendAllowed.js";
 import type { Sql } from "./executor.js";
 import { emitTrigger } from "./index.js";
+import { AUTOR_SISTEMA } from "./chave.js";
+
+/** 4.4: autor das mudanças de etapa feitas pelo motor; o gatilho etapa_mudou ignora (sem laço entre fluxos). */
+export { AUTOR_SISTEMA };
 
 export const GATILHOS_CRM = ["lead_criado", "etapa_mudou", "etiqueta_aplicada"] as const;
 /** Registrados para a 4.3-b, sem código: mensagem_recebida espera a 1.9/1, sem_resposta a 1.7-c, aniversario a D33. */
@@ -95,6 +99,8 @@ type Candidato = {
   telefone?: string | null;
   adId?: string | null;
   ultimaEntrada?: Date | null;
+  /** 4.4: lead do CRM (lead criado e etapa), para o passo mover etapa. */
+  leadId?: string;
 };
 
 const zerada = (): ContagemGatilho => ({
@@ -192,24 +198,28 @@ async function buscar(
         AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.flow_id = ${g.flow_id} AND r.trigger_key = 'lead-criado:' || l.id)
       ORDER BY l.created_time, l.id
       LIMIT ${lote}`;
-    return rows.map((l) => ({ triggerKey: chaveLeadCriado(l.id), em: l.em, telefone: l.phone, adId: l.ad_id }));
+    return rows.map((l) => ({ triggerKey: chaveLeadCriado(l.id), em: l.em, telefone: l.phone, adId: l.ad_id, leadId: l.id }));
   }
   if (g.kind === "etapa_mudou") {
-    const rows = await db.$queryRaw<Array<{ id: string; phone: string | null; ad_id: string | null; em: Date }>>`
-      SELECT e.id, l.phone, l.ad_id, e.created_at AS em FROM ads_lead_stage_events e
+    const rows = await db.$queryRaw<Array<{ id: string; lead_id: string; phone: string | null; ad_id: string | null; em: Date }>>`
+      SELECT e.id, l.id AS lead_id, l.phone, l.ad_id, e.created_at AS em FROM ads_lead_stage_events e
       JOIN ads_leads l ON l.client_id = e.client_id AND l.id = e.lead_id
       WHERE e.client_id = ${g.client_id} AND l.erased_at IS NULL AND e.to_stage = ANY(${filtro})
+        AND e.user_id IS DISTINCT FROM ${AUTOR_SISTEMA}
         AND e.created_at > ${desde} AND e.created_at <= ${agora}
         AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.flow_id = ${g.flow_id} AND r.trigger_key = 'etapa:' || e.id)
       ORDER BY e.created_at, e.id
       LIMIT ${lote}`;
-    return rows.map((e) => ({ triggerKey: chaveEtapa(e.id), em: e.em, telefone: e.phone, adId: e.ad_id }));
+    return rows.map((e) => ({ triggerKey: chaveEtapa(e.id), em: e.em, telefone: e.phone, adId: e.ad_id, leadId: e.lead_id }));
   }
   const rows = await db.$queryRaw<
     Array<{ chave: string; em: Date; contato_id: string; external_id: string; last_inbound_at: Date | null }>
   >`
     SELECT s.idempotency_key AS chave, coalesce(s.done_at, s.created_at) AS em,
-      ct.id AS contato_id, ct.external_id, ct.last_inbound_at
+      ct.id AS contato_id, ct.external_id,
+      -- 4.4: a entrada do WhatsApp fica na conversa (1.9/1), não no contato.
+      GREATEST(ct.last_inbound_at, (SELECT max(cc.last_inbound_at) FROM chat_conversations cc
+        WHERE cc.client_id = ct.client_id AND cc.number_id = ct.channel_account_id AND cc.contact_key = ct.external_id)) AS last_inbound_at
     FROM automation_run_steps s
     JOIN automation_runs r ON r.id = s.run_id AND r.client_id = s.client_id
     JOIN channel_contacts ct ON ct.id = r.channel_contact_id AND ct.channel_account_id = r.channel_account_id
@@ -263,6 +273,7 @@ async function criar(
     evento: { id: c.triggerKey, tipo: "tempo", em: c.em },
     triggerKey: c.triggerKey,
     agora,
+    leadRef: c.leadId ?? null,
   });
   if (r.criada) return "criadas";
   const [ja] = await tx.$queryRaw<Array<{ id: string }>>`

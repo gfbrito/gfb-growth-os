@@ -52,3 +52,19 @@ export const politicaInstagramSimulada: PoliticaCanal = {
     return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };
   },
 };
+
+/**
+ * WhatsApp (4.4). DECISAO PROVISÓRIA D31: chip não oficial só envia para quem escreveu nas
+ * últimas 24 h; número oficial também, porque texto livre fora da janela de 24 h é proibido e o
+ * modelo aprovado só entra na 4.10 (4B). Mesma regra para os dois até a D31 e a 4.10.
+ */
+export const politicaWhatsApp: PoliticaCanal = {
+  channel: "whatsapp",
+  windowFor(contato, _conta, agora) {
+    const t = contato.ultimaMensagemEm?.getTime();
+    if (t === undefined || !Number.isFinite(t)) return { aberta: false, fechaEm: null, motivo: MOTIVO_JANELA };
+    const fechaEm = new Date(t + JANELA_MS);
+    const aberta = t <= agora.getTime() && agora.getTime() - t < JANELA_MS;
+    return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };
+  },
+};
