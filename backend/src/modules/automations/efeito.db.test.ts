@@ -312,3 +312,124 @@ test("sem_envio passa pelo mesmo freio: chave, atendente, descadastro e janela d
   assert.deepEqual((await passos(r4!)).map((x) => x.node_id), ["m1"]);
   assert.equal((await fila(c4.cli)).length + (await fila(c1.cli)).length + (await fila(c2.cli)).length + (await fila(c3.cli)).length, 0);
 });
+
+// IG.4b: etiqueta e campo gravados no contato só em real; a execução seguinte lê o que ficou.
+const etq = (id: string, etiqueta: string, acao = "adicionar") => no({ id, tipo: "etiqueta", sideEffect: "contato", etiqueta, acao });
+const cmp = (id: string, campo: string, valor: string) => no({ id, tipo: "campo", sideEffect: "contato", campo, valor });
+const G_CONTATO = grafo("g-contato", [etq("e1", "cliente_quente"), cmp("c1", "cidade", "Goiânia"), fim], [["e1", "proximo", "c1"], ["c1", "proximo", "f"]]);
+const G_SE = grafo(
+  "g-se",
+  [no({ id: "q1", tipo: "condicao", sideEffect: "nenhum", se: { etiqueta: "cliente_quente" } }), etq("sim1", "seguiu_sim"), etq("nao1", "seguiu_nao"), fim],
+  [["q1", "sim", "sim1"], ["q1", "nao", "nao1"], ["sim1", "proximo", "f"], ["nao1", "proximo", "f"]],
+);
+
+/** Segundo fluxo no ar na mesma conta. */
+async function outroFluxo(c: Cenario, g: Grafo): Promise<Cenario> {
+  const p = await db();
+  const flow = `${f!.prefixo}-fl-${++seq}`;
+  const { cli, conta } = c;
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+    VALUES (${flow}, ${cli.id}, ${cli.organizationId}, ${conta}, 'fluxo', 'no_ar')`;
+  await p.$executeRaw`INSERT INTO automation_flow_versions (id, flow_id, client_id, organization_id, version, schema_version, graph, graph_hash, published_at)
+    VALUES (${`${flow}-v1`}, ${flow}, ${cli.id}, ${cli.organizationId}, 1, 1, ${JSON.stringify(g)}::jsonb, 'h1', now())`;
+  await p.$executeRaw`UPDATE automation_flows SET current_version_id = ${`${flow}-v1`} WHERE id = ${flow}`;
+  return { cli, conta, flow };
+}
+
+type Ct = { tags: string[] | null; custom_fields: Record<string, unknown> };
+async function ctRow(id: string): Promise<Ct> {
+  const [r] = await (await db()).$queryRaw<Ct[]>`SELECT tags, custom_fields FROM channel_contacts WHERE id = ${id}`;
+  return r;
+}
+
+test("IG.4b: no ar grava etiqueta e campo no contato; em teste o contato fica intacto", { skip }, async () => {
+  await ligar();
+  const real = await cenario(G_CONTATO, "no_ar");
+  const ct = await contato(real);
+  await emitir(real, { contato: ct });
+  await ciclo();
+  assert.deepEqual(await ctRow(ct), { tags: ["cliente_quente"], custom_fields: { cidade: "Goiânia" } });
+
+  const teste = await cenario(G_CONTATO, "em_teste");
+  const ct2 = await contato(teste);
+  await emitir(teste, { contato: ct2 });
+  await ciclo();
+  assert.deepEqual(await ctRow(ct2), { tags: [], custom_fields: {} });
+});
+
+test("IG.4b: segundo fluxo com condição por etiqueta segue pelo sim", { skip }, async () => {
+  await ligar();
+  const a = await cenario(G_CONTATO, "no_ar");
+  const ct = await contato(a);
+  await emitir(a, { contato: ct });
+  await ciclo();
+  const b = await outroFluxo(a, G_SE);
+  const { runId } = await emitir(b, { contato: ct });
+  await ciclo();
+  assert.deepEqual((await passos(runId!)).map((x) => x.node_id), ["sim1"]);
+  assert.deepEqual((await ctRow(ct)).tags, ["cliente_quente", "seguiu_sim"]);
+});
+
+test("IG.4b: remover tira só a etiqueta pedida; repetir adicionar não duplica", { skip }, async () => {
+  await ligar();
+  const g = grafo("g-rm", [etq("e1", "a"), etq("e2", "b", "remover"), fim], [["e1", "proximo", "e2"], ["e2", "proximo", "f"]]);
+  const c = await cenario(g, "no_ar");
+  const ct = await contato(c);
+  await (await db()).$executeRaw`UPDATE channel_contacts SET tags = ARRAY['a', 'b', 'B'] WHERE id = ${ct}`;
+  await emitir(c, { contato: ct });
+  await ciclo();
+  assert.deepEqual((await ctRow(ct)).tags, ["a", "B"]);
+});
+
+test("IG.4b: limites; etiqueta de 41 caracteres, a 51ª etiqueta, chave inválida e a 51ª chave não entram; passo feito; log sem texto", { skip }, async () => {
+  await ligar();
+  const longa = "x".repeat(41);
+  const g = grafo(
+    "g-lim",
+    [etq("e1", longa), etq("e2", "etq_nova"), cmp("c1", "Cidade", "Rio"), cmp("c2", "nova_chave", "valor_secreto"), cmp("c3", "k0", "y".repeat(501)), fim],
+    [["e1", "proximo", "e2"], ["e2", "proximo", "c1"], ["c1", "proximo", "c2"], ["c2", "proximo", "c3"], ["c3", "proximo", "f"]],
+  );
+  const c = await cenario(g, "no_ar");
+  const ct = await contato(c);
+  const cheias = Array.from({ length: 50 }, (_, i) => `t${i}`);
+  const campos = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, "v"]));
+  await (await db()).$executeRaw`UPDATE channel_contacts SET tags = ${cheias}, custom_fields = ${JSON.stringify(campos)}::jsonb WHERE id = ${ct}`;
+  const { logger } = await import("../../utils/logger.js");
+  const linhas: unknown[] = [];
+  const orig = logger.info;
+  (logger as { info: unknown }).info = (...a: unknown[]) => linhas.push(a);
+  try {
+    const { runId } = await emitir(c, { contato: ct });
+    await ciclo();
+    const s = await passos(runId!);
+    assert.equal(s.length, 5);
+    assert.ok(s.every((x) => x.state === "feito" && !x.simulated));
+  } finally {
+    (logger as { info: unknown }).info = orig;
+  }
+  assert.deepEqual(await ctRow(ct), { tags: cheias, custom_fields: campos });
+  const log = JSON.stringify(linhas);
+  for (const proibido of [longa, "etq_nova", "Cidade", "Rio", "valor_secreto"]) assert.ok(!log.includes(`"${proibido}`), `log com ${proibido}`);
+  assert.match(log, /"etiquetas":50/);
+});
+
+test("IG.4b: passo reprocessado com a mesma chave não aplica de novo", { skip }, async () => {
+  const { applyEffect } = await import("./efeito.js");
+  const c = await cenario(G_CONTATO, "no_ar");
+  const ct = await contato(c);
+  const { runId } = await emitir(c, { contato: ct });
+  const p = await db();
+  const runEf = { id: runId!, clientId: c.cli.id, organizationId: c.cli.organizationId, channelAccountId: c.conta, channelContactId: ct, mode: "real" as const };
+  const ctx = { agora: T0, commentId: null, expiresAt: at(H), atrasoMs: () => 0 };
+  const e = { chave: `${runId}-k1`, nodeId: "e1", passagem: 1, tipo: "etiqueta" as const, etiqueta: "cliente_quente", acao: "adicionar" as const };
+  assert.equal(await p.$transaction((tx) => applyEffect(tx, runEf, e, ctx)), 1);
+  assert.deepEqual((await ctRow(ct)).tags, ["cliente_quente"]);
+  await p.$executeRaw`UPDATE channel_contacts SET tags = '{}' WHERE id = ${ct}`;
+  assert.equal(await p.$transaction((tx) => applyEffect(tx, runEf, e, ctx)), 0);
+  assert.deepEqual((await ctRow(ct)).tags, []);
+  // Contato de outro cliente: a escrita filtra pelo client_id da execução.
+  const outro = await cenario(G_CONTATO, "no_ar");
+  const ctOutro = await contato(outro);
+  await p.$transaction((tx) => applyEffect(tx, { ...runEf, channelContactId: ctOutro }, { ...e, chave: `${runId}-k2`, nodeId: "e9" }, ctx));
+  assert.deepEqual((await ctRow(ctOutro)).tags, []);
+});

@@ -239,10 +239,13 @@ export function criarProcessadorComentario(opts: { db?: Db; agora?: () => Date }
     const clientId = it.client_id;
     const organizationId = it.organization_id;
     const res = await db.$transaction(async (tx) => {
+      // IG.4b: origem post; a primeira origem vence.
       await tx.$executeRaw`
-        INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at)
-        VALUES (${genId("ctt")}, ${contaId}, ${clientId}, ${organizationId}, 'instagram', ${remetente}, ${agora})
-        ON CONFLICT (channel_account_id, external_id) DO NOTHING`;
+        INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at, origin_kind, origin_ref, origin_at)
+        VALUES (${genId("ctt")}, ${contaId}, ${clientId}, ${organizationId}, 'instagram', ${remetente}, ${agora}, 'post', ${c.mediaId}, ${agora})
+        ON CONFLICT (channel_account_id, external_id) DO UPDATE
+          SET origin_kind = EXCLUDED.origin_kind, origin_ref = EXCLUDED.origin_ref, origin_at = EXCLUDED.origin_at, updated_at = EXCLUDED.updated_at
+          WHERE channel_contacts.origin_kind IS NULL AND channel_contacts.client_id = EXCLUDED.client_id`;
       const [ct] = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM channel_contacts
         WHERE channel_account_id = ${contaId} AND external_id = ${remetente} AND client_id = ${clientId}`;

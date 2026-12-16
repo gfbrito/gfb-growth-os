@@ -105,7 +105,7 @@ async function cenario(): Promise<Cenario> {
 }
 
 /** Evento e item gravados como a webhook (IG.2r) grava. */
-async function comentario(c: Cenario, o: { texto: string; de?: string; em: Date }): Promise<InboundItem> {
+async function comentario(c: Cenario, o: { texto: string; de?: string; em: Date; post?: string }): Promise<InboundItem> {
   const p = await db();
   const cid = `${Date.now()}${++seq}`;
   const de = o.de ?? "5550001";
@@ -114,7 +114,7 @@ async function comentario(c: Cenario, o: { texto: string; de?: string; em: Date 
     entry: [{
       id: c.ext,
       time: Math.floor(o.em.getTime() / 1000),
-      changes: [{ field: "comments", value: { id: cid, text: o.texto, from: { id: de, username: "fulano" }, media: { id: "m1" } } }],
+      changes: [{ field: "comments", value: { id: cid, text: o.texto, from: { id: de, username: "fulano" }, media: { id: o.post ?? "m1" } } }],
     }],
   };
   const [ev] = await p.$queryRaw<Array<{ id: bigint }>>`
@@ -266,4 +266,34 @@ test("item via poll de comentário feito antes do gatilho fica ignorado; via web
   const rw = await processar(web, at(2 * H));
   assert.equal(rw.r, "feito");
   assert.equal((await runs(c.flow)).length, 1);
+});
+
+type Origem = { origin_kind: string | null; origin_ref: string | null; origin_at: Date | null };
+const origem = async (c: Cenario, de: string) => {
+  const [r] = await (await db()).$queryRaw<Origem[]>`
+    SELECT origin_kind, origin_ref, origin_at FROM channel_contacts WHERE channel_account_id = ${c.conta} AND external_id = ${de}`;
+  return r;
+};
+
+test("IG.4b: comentário grava origem post com o id do post; a primeira origem vence", { skip }, async () => {
+  await ligar();
+  const c = await cenario();
+  assert.equal((await processar(await comentario(c, { texto: "quero", em: T0, post: "post-1" }), T0)).r, "feito");
+  assert.deepEqual(await origem(c, "5550001"), { origin_kind: "post", origin_ref: "post-1", origin_at: T0 });
+
+  await (await db()).$executeRaw`UPDATE automation_runs SET status = 'concluida', finished_at = ${at(H)}, next_run_at = NULL WHERE flow_id = ${c.flow}`;
+  const t = at(24 * H + MIN);
+  assert.equal((await processar(await comentario(c, { texto: "quero", em: t, post: "post-2" }), t)).r, "feito");
+  assert.equal((await runs(c.flow)).length, 2);
+  assert.deepEqual(await origem(c, "5550001"), { origin_kind: "post", origin_ref: "post-1", origin_at: T0 });
+});
+
+test("IG.4b: contato que já existe sem origem ganha a origem do comentário", { skip }, async () => {
+  await ligar();
+  const c = await cenario();
+  await (await db()).$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id)
+    VALUES (${`${f!.prefixo}-ct-${++seq}`}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', '5550003')`;
+  assert.equal((await processar(await comentario(c, { texto: "quero", de: "5550003", em: T0, post: "post-9" }), T0)).r, "feito");
+  assert.deepEqual(await origem(c, "5550003"), { origin_kind: "post", origin_ref: "post-9", origin_at: T0 });
+  assert.equal((await contatos(c)).length, 1);
 });

@@ -121,3 +121,62 @@ test("real: envio grava passo aguardando e a linha da fila", async () => {
   assert.ok(chamadas[0].valores.includes(false), "simulated = false");
   assert.match(chamadas[1].sql, /INSERT INTO instagram_outbox/);
 });
+
+/** Passo gravado (`passo` linhas) e contato que devolve `contagem` para o limite. */
+function txContato(passo: number, contagem = 0) {
+  const chamadas: Chamada[] = [];
+  const grava = async (s: TemplateStringsArray, ...valores: unknown[]) => {
+    chamadas.push({ sql: s.join("?"), valores });
+    return /automation_run_steps/.test(s.join("?")) ? passo : 1;
+  };
+  const le = async (s: TemplateStringsArray, ...valores: unknown[]) => {
+    chamadas.push({ sql: s.join("?"), valores });
+    return [{ aplicado: false, total: contagem }];
+  };
+  return { chamadas, tx: { $executeRaw: grava, $queryRaw: le } as never };
+}
+const noContato = (c: Chamada[]) => c.filter((x) => /channel_contacts/.test(x.sql));
+const etiqueta = (t: string, acao: "adicionar" | "remover" = "adicionar"): Efeito => ({ chave: "k", nodeId: "e1", passagem: 1, tipo: "etiqueta", etiqueta: t, acao });
+const campo = (k: string, v: string): Efeito => ({ chave: "k", nodeId: "c1", passagem: 1, tipo: "campo", campo: k, valor: v });
+
+test("IG.4b real: etiqueta e campo escrevem uma vez no contato, filtrado por id e cliente", async () => {
+  for (const e of [etiqueta("cliente_quente"), etiqueta("cliente_quente", "remover"), campo("cidade", "Goiânia")]) {
+    const { chamadas, tx } = txContato(1);
+    assert.equal(await applyEffect(tx, run("real"), e, ctx), 1);
+    const ct = noContato(chamadas);
+    assert.equal(ct.length, 1, `${e.tipo}`);
+    assert.match(ct[0].sql, /UPDATE channel_contacts/);
+    assert.ok(ct[0].valores.includes("ct") && ct[0].valores.includes("c1"), "id e client_id");
+  }
+});
+
+test("IG.4b: passo já gravado (mesma chave) não escreve no contato; fora de real também não", async () => {
+  for (const e of [etiqueta("x"), campo("c", "v")]) {
+    const { chamadas, tx } = txContato(0);
+    assert.equal(await applyEffect(tx, run("real"), e, ctx), 0);
+    assert.equal(noContato(chamadas).length, 0);
+    for (const mode of ["sem_envio", "simulacao"]) {
+      const t = txContato(1);
+      await applyEffect(t.tx, run(mode), e, ctx);
+      assert.equal(noContato(t.chamadas).length, 0, mode);
+    }
+  }
+});
+
+test("IG.4b: fora do formato o passo fica feito e o contato não muda", async () => {
+  const ruins = [
+    etiqueta("x".repeat(41)), etiqueta(""), etiqueta(" lead"), etiqueta("lead "),
+    campo("Cidade", "v"), campo("", "v"), campo("a".repeat(41), "v"), campo("cidade-1", "v"), campo("cidade", "v".repeat(501)),
+  ];
+  for (const e of ruins) {
+    const { chamadas, tx } = txContato(1);
+    assert.equal(await applyEffect(tx, run("real"), e, ctx), 1);
+    assert.equal(noContato(chamadas).length, 0, JSON.stringify(e).slice(0, 80));
+    assert.ok(chamadas[0].valores.includes("feito"));
+  }
+  for (const e of [etiqueta("x".repeat(40)), etiqueta("çã"), campo("a_1", "v".repeat(500))]) {
+    const { chamadas, tx } = txContato(1);
+    await applyEffect(tx, run("real"), e, ctx);
+    assert.equal(noContato(chamadas).length, 1);
+  }
+});

@@ -707,3 +707,28 @@ test("emitTrigger: gatilho de conta mestre não dispara; de conta comum dispara"
   const [depois] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_runs WHERE flow_id = ${flow}`;
   assert.equal(depois.n, 1);
 });
+
+test("IG.4b: condição lê etiquetas e campos do contato; tags nula vira lista vazia e campo que não é texto é ignorado", { skip }, async () => {
+  await ligar();
+  const p = await db();
+  const etq = (id: string) => no({ id, tipo: "etiqueta", sideEffect: "contato", etiqueta: id, acao: "adicionar" });
+  const se = (id: string, cond: Record<string, string>) => no({ id, tipo: "condicao", sideEffect: "nenhum", se: cond });
+  const g = grafo(
+    "g-le",
+    [se("q1", { etiqueta: "vip" }), se("q2", { campo: "cidade" }), se("q3", { campo: "idade" }), etq("s3"), etq("n3"), fim],
+    [["q1", "sim", "q2"], ["q1", "nao", "f"], ["q2", "sim", "q3"], ["q2", "nao", "f"], ["q3", "sim", "s3"], ["q3", "nao", "n3"], ["s3", "proximo", "f"], ["n3", "proximo", "f"]],
+  );
+  const c = await cenario(g);
+  const ct = await contato(c);
+  await p.$executeRaw`UPDATE channel_contacts SET tags = ARRAY['vip'], custom_fields = '{"cidade":"Goiânia","idade":30}'::jsonb WHERE id = ${ct}`;
+  const { runId } = await emitir(c, { contato: ct });
+  await ciclo();
+  assert.deepEqual((await passos(runId!)).map((x) => x.node_id), ["n3"]);
+
+  const ct2 = await contato(c);
+  await p.$executeRaw`UPDATE channel_contacts SET tags = NULL WHERE id = ${ct2}`;
+  const { runId: r2 } = await emitir(c, { contato: ct2 });
+  await ciclo();
+  assert.equal((await run(r2!)).status, "concluida");
+  assert.deepEqual(await passos(r2!), []);
+});

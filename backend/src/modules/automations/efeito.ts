@@ -3,6 +3,7 @@
  * fica para depois do commit (L662). Fora de `real` o efeito vira só um passo `simulated = true`.
  */
 import { genId } from "../../services/db.js";
+import { logger } from "../../utils/logger.js";
 import type { Efeito } from "./engine.js";
 import type { Sql } from "./executor.js";
 import type { SideEffect } from "./graph.js";
@@ -17,6 +18,23 @@ export const CATEGORIA_POR_EFEITO = {
   humano: "atendimento",
   iniciar_lead: "crm",
 } as const satisfies Record<Efeito["tipo"], Exclude<SideEffect, "nenhum">>;
+
+/** DECISAO PROVISÓRIA (IG.4b): limites de etiqueta e campo por contato. */
+export const ETIQUETA_MAX_CHARS = 40;
+export const ETIQUETAS_MAX = 50;
+export const CAMPO_CHAVE = /^[a-z0-9_]{1,40}$/;
+export const CAMPO_VALOR_MAX_CHARS = 500;
+export const CAMPOS_MAX = 50;
+
+const chars = (s: string) => Array.from(s).length;
+
+export function etiquetaValida(t: unknown): t is string {
+  return typeof t === "string" && t === t.trim() && chars(t) >= 1 && chars(t) <= ETIQUETA_MAX_CHARS;
+}
+
+export function campoValido(k: unknown, v: unknown): boolean {
+  return typeof k === "string" && CAMPO_CHAVE.test(k) && typeof v === "string" && chars(v) <= CAMPO_VALOR_MAX_CHARS;
+}
 
 export interface RunEfeito {
   id: string;
@@ -50,9 +68,13 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
       if (n > 0) await enfileirar(tx, run, efeito, ctx);
       return n;
     }
-    // IG.4b: a escrita de etiqueta e campo no contato entra aqui.
     case "etiqueta":
-    case "campo":
+    case "campo": {
+      // A linha do passo decide: reprocessar a mesma chave não escreve de novo.
+      const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
+      if (n > 0) await escreverNoContato(tx, run, efeito, ctx.agora);
+      return n;
+    }
     case "humano":
     case "iniciar_lead":
       return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
@@ -61,6 +83,44 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
       throw new Error(`efeito desconhecido: ${String((nunca as { tipo?: unknown }).tipo)}`);
     }
   }
+}
+
+type Recusa = { runId: string; nodeId: string; motivo: string } & Record<string, unknown>;
+const recusar = (r: Recusa) => logger.info(r, "Motor: etiqueta ou campo não entrou no contato");
+
+/** Uma instrução por efeito, só no contato da execução. Log sem etiqueta, chave ou valor. */
+async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "etiqueta" | "campo" }>, agora: Date): Promise<void> {
+  const base = { runId: run.id, nodeId: e.nodeId };
+  if (e.tipo === "etiqueta") {
+    if (!etiquetaValida(e.etiqueta)) return recusar({ ...base, motivo: "etiqueta fora do formato" });
+    if (e.acao === "remover") {
+      await tx.$executeRaw`
+        UPDATE channel_contacts SET tags = array_remove(tags, ${e.etiqueta}), updated_at = ${agora}
+        WHERE id = ${run.channelContactId} AND client_id = ${run.clientId} AND ${e.etiqueta} = ANY(tags)`;
+      return;
+    }
+    // `total` lê o contato antes do UPDATE (mesmo snapshot da instrução).
+    const [r] = await tx.$queryRaw<Array<{ aplicado: boolean; total: number | null }>>`
+      WITH u AS (
+        UPDATE channel_contacts SET tags = array_append(coalesce(tags, '{}'), ${e.etiqueta}), updated_at = ${agora}
+        WHERE id = ${run.channelContactId} AND client_id = ${run.clientId}
+          AND NOT (${e.etiqueta} = ANY(coalesce(tags, '{}'))) AND cardinality(coalesce(tags, '{}')) < ${ETIQUETAS_MAX}
+        RETURNING 1)
+      SELECT EXISTS (SELECT 1 FROM u) AS aplicado,
+        (SELECT cardinality(coalesce(tags, '{}'))::int FROM channel_contacts WHERE id = ${run.channelContactId} AND client_id = ${run.clientId}) AS total`;
+    if (r && !r.aplicado && (r.total ?? 0) >= ETIQUETAS_MAX) recusar({ ...base, motivo: "limite de etiquetas", etiquetas: r.total });
+    return;
+  }
+  if (!campoValido(e.campo, e.valor)) return recusar({ ...base, motivo: "campo fora do formato" });
+  const [r] = await tx.$queryRaw<Array<{ aplicado: boolean; total: number | null }>>`
+    WITH u AS (
+      UPDATE channel_contacts SET custom_fields = custom_fields || jsonb_build_object(${e.campo}::text, ${e.valor}::text), updated_at = ${agora}
+      WHERE id = ${run.channelContactId} AND client_id = ${run.clientId}
+        AND (jsonb_exists(custom_fields, ${e.campo}) OR (SELECT count(*) FROM jsonb_object_keys(custom_fields)) < ${CAMPOS_MAX})
+      RETURNING 1)
+    SELECT EXISTS (SELECT 1 FROM u) AS aplicado,
+      (SELECT count(*)::int FROM channel_contacts c, jsonb_object_keys(c.custom_fields) WHERE c.id = ${run.channelContactId} AND c.client_id = ${run.clientId}) AS total`;
+  if (r && !r.aplicado && (r.total ?? 0) >= CAMPOS_MAX) recusar({ ...base, motivo: "limite de campos", campos: r.total });
 }
 
 async function gravarPasso(tx: Sql, run: RunEfeito, e: Efeito, agora: Date, p: { estado: "feito" | "aguardando"; simulado: boolean }): Promise<number> {

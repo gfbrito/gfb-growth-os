@@ -153,7 +153,19 @@ type Ctx = {
   last_inbound_at: Date | null;
   human_takeover_until: Date | null;
   scope: string;
+  tags: unknown;
+  custom_fields: unknown;
 };
+
+/** Etiquetas e campos gravados no contato (IG.4b). Só texto entra. */
+export function lerContato(tags: unknown, campos: unknown): { etiquetas: string[]; campos: Record<string, string> } {
+  const etiquetas = Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [];
+  const obj = typeof campos === "object" && campos !== null && !Array.isArray(campos) ? campos : {};
+  // Sem protótipo: chave como `constructor` não vira campo preenchido.
+  const lidos: Record<string, string> = Object.create(null);
+  for (const [k, v] of Object.entries(obj)) if (typeof v === "string") lidos[k] = v;
+  return { etiquetas, campos: lidos };
+}
 
 export type Passo =
   | { tipo: "solta" | "segurada" | "expirada"; passos: 0 }
@@ -199,7 +211,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       SELECT v.graph, ct.channel, ct.external_id,
         GREATEST(ct.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i
           WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message')) AS last_inbound_at,
-        ct.human_takeover_until, a.scope
+        ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
@@ -247,7 +259,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
     const doEvento = estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-    const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, etiquetas: [], campos: {} };
+    const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
     const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
     const commentId = enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
     // Fora de real vários envios cabem numa chamada: o comentário só libera o primeiro.
