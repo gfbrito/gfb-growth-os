@@ -97,6 +97,8 @@ model Organization {
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
   automationLinks        AutomationLink[]
+  automationLinkClicks   AutomationLinkClick[]
+  automationAllowedDomains AutomationAllowedDomain[]
 
   @@map("organizations")
 }
@@ -273,6 +275,7 @@ model Client {
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
   automationLinks        AutomationLink[]
+  automationLinkClicks   AutomationLinkClick[]
   instagramOutbox InstagramOutbox[]
 
   termsAcceptances TermsAcceptance[]
@@ -2184,6 +2187,7 @@ model ChannelContact {
   organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   runs            AutomationRun[]
   instagramOutbox InstagramOutbox[]
+  linkClicks AutomationLinkClick[]
 
   @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
   @@unique([id, clientId])
@@ -2334,6 +2338,7 @@ model AutomationRun {
   /// contato da mesma conta; o cliente vem pela conta
   channelContact ChannelContact        @relation(fields: [channelContactId, channelAccountId], references: [id, channelAccountId], onDelete: Restrict)
   steps          AutomationRunStep[]
+  linkClicks     AutomationLinkClick[]
 
   @@unique([flowId, triggerKey])
   @@unique([id, clientId])
@@ -2367,11 +2372,49 @@ model AutomationLink {
   /// versão do mesmo fluxo; o cliente vem pelo fluxo
   flowVersion  AutomationFlowVersion @relation(fields: [flowVersionId, flowId], references: [id, flowId], onDelete: Restrict)
 
+  clicks AutomationLinkClick[]
+
   @@unique([flowVersionId, nodeId])
   @@index([clientId])
   @@index([organizationId])
   @@index([flowId])
   @@map("automation_links")
+}
+
+/// Clique individual do link rastreado; não armazena IP.
+model AutomationLinkClick {
+  id               String   @id @default(cuid())
+  linkId           String   @map("link_id")
+  runId            String   @map("run_id")
+  channelContactId String?  @map("channel_contact_id")
+  clientId         String   @map("client_id")
+  organizationId   String   @map("organization_id")
+  clickedAt        DateTime @default(now()) @map("clicked_at") @db.Timestamptz(3)
+
+  link           AutomationLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  run            AutomationRun @relation(fields: [runId, clientId], references: [id, clientId], onDelete: Restrict)
+  channelContact ChannelContact? @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+  client         Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([linkId])
+  @@index([runId])
+  @@index([channelContactId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("automation_link_clicks")
+}
+
+/// Domínios liberados pelo ADMIN da agência para links rastreados.
+model AutomationAllowedDomain {
+  id             String @id @default(cuid())
+  organizationId String @map("organization_id")
+  domain         String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, domain])
+  @@map("automation_allowed_domains")
 }
 
 /// Passo de uma execução, um por (nó, passagem). Grava a IG.3b; intenções pós-commit saem daqui (L662).
