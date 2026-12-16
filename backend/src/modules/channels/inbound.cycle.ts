@@ -24,7 +24,23 @@ export interface InboundItem {
 }
 
 export type InboundResult = "feito" | "ignorado";
-export type InboundHandler = (item: InboundItem) => Promise<InboundResult>;
+/**
+ * Ignorado com motivo gravado em last_error (ex.: "adiado:echo"). Motivo só com letras minúsculas, "_" e ":",
+ * nunca dado pessoal. Serve para uma tarefa futura devolver esses itens a 'recebido' (1.9/1).
+ */
+export type InboundIgnoredWithReason = { ignorado: string };
+export type InboundHandler = (item: InboundItem) => Promise<InboundResult | InboundIgnoredWithReason>;
+
+export const MOTIVO_IGNORADO_RE = /^[a-z_]{1,24}(:[a-z_]{1,24})?$/;
+
+type Outcome = InboundResult | InboundIgnoredWithReason | { error: string };
+
+function validarResposta(r: unknown): Outcome {
+  if (r === "feito" || r === "ignorado") return r;
+  const m = (r as { ignorado?: unknown } | null)?.ignorado;
+  if (typeof m === "string" && MOTIVO_IGNORADO_RE.test(m)) return { ignorado: m };
+  return { error: "resposta inválida do processador" };
+}
 
 export interface InboundCycleCounts {
   alugados: number;
@@ -211,7 +227,15 @@ async function claim(db: Db, channels: string[], now: Date, perAccount: number, 
 }
 
 /** Grava o fim do item; o filtro por attempts ignora um aluguel que já foi tomado por outro ciclo. */
-async function finish(db: Db, it: ItemRow, outcome: InboundResult | { error: string }, now: Date, out: InboundCycleCounts) {
+async function finish(db: Db, it: ItemRow, outcome: Outcome, now: Date, out: InboundCycleCounts) {
+  if (typeof outcome === "object" && "ignorado" in outcome) {
+    const motivo = outcome.ignorado;
+    await db.$executeRaw`
+      UPDATE inbound_items SET state = 'ignorado', locked_until = NULL, last_error = ${motivo}, updated_at = ${now}
+      WHERE id = ${it.id} AND state = 'processando' AND attempts = ${it.attempts}`;
+    out.ignorados++;
+    return;
+  }
   if (typeof outcome === "string") {
     await db.$executeRaw`
       UPDATE inbound_items SET state = ${outcome}, locked_until = NULL, last_error = NULL, updated_at = ${now}
@@ -308,14 +332,13 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
       out.pulados = pulados;
       for (const it of items) {
         const fn = activeHandlers.get(it.channel);
-        let outcome: InboundResult | { error: string };
+        let outcome: Outcome;
         try {
           if (it.channel === "whatsapp" && it.scope === "MASTER" && it.kind === "message") {
             outcome = "ignorado";
           } else {
             if (!fn) throw new Error("sem processador");
-            const r = await fn(toItem(it));
-            outcome = r === "feito" || r === "ignorado" ? r : { error: "resposta inválida do processador" };
+            outcome = validarResposta(await fn(toItem(it)));
           }
         } catch (err) {
           // Só o tipo do erro: a mensagem pode trazer dado pessoal.

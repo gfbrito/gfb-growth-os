@@ -23,7 +23,11 @@ test("ciclo de WhatsApp é desligado por padrão e independe do envio lento", as
     const executor = runExecutorTick({ launch: async () => ({}), outbox: async () => { started(); await pending; return {}; }, finalize: async () => ({}) });
     await startedPromise;
     try {
-      assert.deepEqual(await runWhatsAppInboundOnce(handler, run), { alugados: 1 });
+      // Com a trava (tratamentos faltando) o ciclo não roda; com todos prontos, roda
+      assert.equal(await runWhatsAppInboundOnce(handler, run), null);
+      assert.equal(runs, 0);
+      const { TRATAMENTOS_EXIGIDOS } = await import("./whatsappInbound.cycle.js");
+      assert.deepEqual(await runWhatsAppInboundOnce(handler, run, TRATAMENTOS_EXIGIDOS), { alugados: 1 });
       assert.equal(runs, 1);
     } finally { release(); await executor; }
   } finally { delete process.env.WHATSAPP_INBOUND_CYCLE_ENABLED; }

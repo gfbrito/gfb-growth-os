@@ -395,10 +395,11 @@ test("WhatsApp processa itens do mesmo evento independentemente, sem processar I
   const bad = await item({ ext, cli, sender: "a", eventId: ev.id, channel: "whatsapp" });
   const good = await item({ ext, cli, sender: "b", eventId: ev.id, channel: "whatsapp" });
   const ig = await item({ ext, cli, sender: "c" });
-  const { runWhatsAppInboundOnce } = await import("./whatsappInbound.cycle.js");
+  const { runWhatsAppInboundOnce, TRATAMENTOS_EXIGIDOS } = await import("./whatsappInbound.cycle.js");
   process.env.WHATSAPP_INBOUND_CYCLE_ENABLED = "1";
   try {
-    await runWhatsAppInboundOnce(async it => { if (it.id === bad) throw new Error("erro"); return "feito"; });
+    // 1.9/1: sem os tratamentos prontos o ciclo fica parado; aqui o teste é do ciclo, então declara todos
+    await runWhatsAppInboundOnce(async it => { if (it.id === bad) throw new Error("erro"); return "feito"; }, undefined, TRATAMENTOS_EXIGIDOS);
     assert.equal((await linha(bad)).state, "recebido");
     assert.equal((await linha(bad)).attempts, 1);
     assert.equal((await linha(good)).state, "feito");
