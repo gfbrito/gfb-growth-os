@@ -1,6 +1,6 @@
 import { clientWhere, requireOrganization, scopedClient } from "../../middlewares/orgScope.js";
 import { Router, Request, Response, NextFunction, RequestHandler } from "express";
-import { Prisma, Client } from "@prisma/client";
+import { Prisma, Client, UserRole } from "@prisma/client";
 import { triggerClientSync } from "../organic/organic.sync.js";
 import { redact } from "../organic/organic.graph.js";
 import { graphGetWithToken, graphGetAllWithToken } from "../traffic/traffic.graph.js";
@@ -10,6 +10,8 @@ import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
 import { resolveMetaTarget } from "../capi/metaTarget.js";
 import { SCOPED_CLIENT_FIELDS, SCOPED_CLIENT_LIST_FIELDS, pickFields } from "./clientFields.js";
 import { parseMainResultType, parseGoalProducts } from "./clientGoals.js";
+import { requireRole } from "../../middlewares/scope.js";
+import { validarPedido, encerrarCliente } from "./encerrarCliente.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -705,6 +707,40 @@ router.post(
     }
 
     return res.json(result);
+  })
+);
+
+// POST /api/clients/:id/encerrar: só OWNER e com o nome digitado. Freia o cliente e abre o pedido de exclusão.
+router.post(
+  "/api/clients/:id/encerrar",
+  requireRole(UserRole.OWNER),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!requireOrganization(req, res)) return;
+    const client = await scopedClient(req, String(req.params.id));
+    if (!client) return res.status(404).json({ error: "Cliente não encontrado" });
+
+    const v = validarPedido({ confirm: req.body?.confirm, motivo: req.body?.motivo, nome: client.name });
+    if (!v.ok) {
+      const error =
+        v.code === "NOME"
+          ? "Digite o nome do cliente exatamente como está no cadastro."
+          : "Escreva o motivo do encerramento (de 5 a 300 letras).";
+      return res.status(400).json({ error, code: v.code });
+    }
+
+    const r = await encerrarCliente(prisma, {
+      clientId: client.id,
+      organizationId: client.organizationId,
+      userId: req.user!.id,
+      motivo: v.motivo,
+    });
+    return res.json({
+      success: true,
+      encerradoEm: r.encerradoEm.toISOString(),
+      apagarAte: r.apagarAte.toISOString(),
+      contas: r.contas,
+      fluxos: r.fluxos,
+    });
   })
 );
 
