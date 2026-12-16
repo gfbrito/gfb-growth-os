@@ -1,0 +1,11 @@
+-- 3.2-e: índice do cursor sem bloquear as escritas; um único comando, sem lock_timeout.
+-- Sem IF NOT EXISTS: uma tentativa interrompida pode deixar um índice inválido com este nome.
+-- Conferir após o deploy:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"chat_conversations_client_id_updated_at_id_idx"'::regclass;
+-- Recuperação se falhar ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "chat_conversations_client_id_updated_at_id_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261221150100_3_2_e_chat_conversations_cursor_idx
+--   3. Aplicar novamente as migrações e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "chat_conversations_client_id_updated_at_id_idx";
+CREATE INDEX CONCURRENTLY "chat_conversations_client_id_updated_at_id_idx" ON "chat_conversations"("client_id", "updated_at", "id");

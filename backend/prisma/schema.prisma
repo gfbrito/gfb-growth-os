@@ -697,6 +697,7 @@ model ChatConversation {
   lastMessageTime String   @default("") @map("last_message_time")
   lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
   lastInboundAt   DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  updatedAt       DateTime? @map("updated_at") @db.Timestamptz(3)
   contactKey      String?   @map("contact_key")
   numberId        String?   @map("number_id")
   tags            String[] @default([])
@@ -705,6 +706,7 @@ model ChatConversation {
   messages        Json     @default("[]")
 
   @@index([clientId])
+  @@index([clientId, updatedAt, id])
   @@map("chat_conversations")
 }
 
@@ -732,7 +734,9 @@ model ChatMessage {
   outboxId        String?  @map("outbox_id")
   createdByUserId String?  @map("created_by_user_id")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime? @map("updated_at") @db.Timestamptz(3)
 
+  @@index([clientId, updatedAt, id])
   @@index([conversationId, createdAt])
   @@index([conversationId, createdAt(sort: Desc), id])
   @@map("chat_messages")
