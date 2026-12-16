@@ -53,6 +53,7 @@ const PARAMS: Record<string, string> = {
   id: S.cli,
   mes: "2026-12",
   pixel_key: S.pixelKey,
+  instanceKey: "chip-semtoken", // 1.24: GET qr-risk (chip inexistente; o que importa é a resposta sem token)
 };
 
 /** Rotas GET que o teste não chama, com o motivo. Rota nova sem parâmetro conhecido falha até entrar aqui. */
