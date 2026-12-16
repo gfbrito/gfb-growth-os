@@ -851,3 +851,24 @@ test("1.8a copia o id ao chat somente com a chave ligada e envio aceito", async 
     assert.equal(w2.chats[0].providerMessageId, "wamid-eco");
   } finally { if (previous === undefined) delete process.env.WHATSAPP_CHAT_IDENTITY_ENABLED; else process.env.WHATSAPP_CHAT_IDENTITY_ENABLED = previous; }
 });
+
+test("1B.10 conta Cloud com janela fechada encerra fila sem reserva ou envio; chave desligada mantém envio", async () => {
+  const prev = process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED;
+  const key = process.env.APP_ENCRYPTION_KEY;
+  process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("base64");
+  try {
+    for (const enabled of [false, true]) {
+      if (enabled) process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED = "1"; else delete process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED;
+      const w = world(outboxRow({ channelAccountId: "cloud1" })); const s = setup(w);
+      let reads = 0;
+      s.deps.db.whatsAppCloudAccount = { findUnique: async () => { reads++; return { channelAccount: { clientId: "c1", channel: "whatsapp", status: "active" } }; } };
+      s.deps.db.chatConversation = { findFirst: async (args: any) => { assert.equal(args.where.clientId, "c1"); assert.equal(args.where.numberId, "cloud1"); return { lastInboundAt: new Date(NOW.getTime() - 24 * 3600_000) }; } };
+      assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), enabled ? "NOT_SENT" : "SENT");
+      assert.equal(reads, enabled ? 1 : 0);
+      if (enabled) { assert.equal(w.outbox[0].statusReason, "não enviado: janela de atendimento de 24 horas fechada"); assert.equal(w.outbox[0].attempts, 0); assert.equal(s.reserves.length, 0); assert.equal(s.sends.length, 0); }
+    }
+  } finally {
+    if (prev === undefined) delete process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED; else process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED = prev;
+    if (key === undefined) delete process.env.APP_ENCRYPTION_KEY; else process.env.APP_ENCRYPTION_KEY = key;
+  }
+});

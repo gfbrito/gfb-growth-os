@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { contactKey } from "../../utils/phone.js";
 import { chatIdentityEnabled } from "./chatIdentity.js";
 import { chatCursorEnabled, comCursor, idsMensagemDaFila, tocarMensagens } from "../inbox/chatCursor.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
@@ -87,6 +88,7 @@ interface OutboxRow {
   id: string;
   clientId: string;
   instanceKey: string | null;
+  channelAccountId?: string | null;
   sourceType: string;
   sourceId: string;
   recipient: string;
@@ -109,6 +111,8 @@ export interface OutboxDb {
   whatsAppInstance: { findUnique: Fn };
   chatMessage: { updateMany: Fn };
   launchInboxMessage: { updateMany: Fn };
+  whatsAppCloudAccount?: { findUnique: Fn };
+  chatConversation?: { findFirst: Fn };
 }
 export interface OutboxDeps {
   db: OutboxDb;
@@ -252,6 +256,16 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   const sharedRefused = !!instance && instance.clientId === null && !chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType });
   const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 
+  let officialWindow: { lastInboundAt: Date | null } | undefined;
+  if (process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED === "1" && row.channelAccountId) {
+    const account = await db.whatsAppCloudAccount!.findUnique({ where: { channelAccountId: row.channelAccountId }, select: { channelAccount: { select: { clientId: true, channel: true, status: true } } } });
+    if (account?.channelAccount?.clientId === row.clientId && account.channelAccount.channel === "whatsapp" && account.channelAccount.status === "active") {
+      const key = row.recipientKind === "CONTACT" ? contactKey(row.recipient) : null;
+      const conversation = key ? await db.chatConversation!.findFirst({ where: { clientId: row.clientId, numberId: row.channelAccountId, contactKey: key }, select: { lastInboundAt: true } }) : null;
+      officialWindow = { lastInboundAt: conversation?.lastInboundAt ?? null };
+    }
+  }
+
   const gateVerdict = gateDecision({
     now,
     expiresAt: row.expiresAt,
@@ -263,6 +277,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     optedOut,
     // Janela 08h–21h por SENDING_HOURS_BY_SOURCE; tipo fora da tabela respeita
     automatic: respectsSendingHours(row.sourceType),
+    ...(officialWindow ? { officialWindow } : {}),
   });
   // Recusa do chip da agência tem motivo próprio, no lugar de "chip não cadastrado"
   const verdict =
@@ -396,6 +411,7 @@ export function findDueOutboxRows(now: Date, take: number, db: typeof prisma = p
       select: {
         id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
         recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
+        ...(process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED === "1" ? { channelAccountId: true } : {}),
       },
     });
 }

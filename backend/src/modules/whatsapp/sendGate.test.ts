@@ -252,3 +252,14 @@ test("varredura: todo sourceType gravado no código está na tabela, e a tabela 
   const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
   assert.deepEqual([...found].sort(), table);
 });
+
+test("1B.10 janela oficial fecha dez minutos antes das 24 horas", async () => {
+  const { gateDecision } = await import("./sendGate.js");
+  const inbound = new Date("2026-12-10T12:00:00Z");
+  const base = { expiresAt: new Date("2026-12-13T00:00:00Z"), globalDisabled: false, clientPaused: false, gatewayReady: true, instance: { status: "CONNECTED" }, instanceKey: "x", optedOut: false, automatic: false };
+  for (const [minutes, expected] of [[1429, "SEND"], [1430, "NOT_SENT"], [1439, "NOT_SENT"], [1440, "NOT_SENT"], [1450, "NOT_SENT"]] as const) {
+    assert.equal(gateDecision({ ...base, now: new Date(inbound.getTime() + minutes * 60_000), officialWindow: { lastInboundAt: inbound } }).action, expected);
+  }
+  assert.equal(gateDecision({ ...base, now: inbound, officialWindow: { lastInboundAt: null } }).action, "NOT_SENT");
+  assert.equal(gateDecision({ ...base, now: new Date(inbound.getTime() + 25 * 3600_000) }).action, "SEND");
+});

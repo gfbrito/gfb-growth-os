@@ -41,6 +41,7 @@ export const NOT_SENT_WHY = {
   NO_CHIP: "nenhum chip escolhido",
   CHIP_NOT_FOUND: "chip não cadastrado",
   OPT_OUT: "contato pediu para não receber (opt-out)",
+  WINDOW_CLOSED: "janela de atendimento de 24 horas fechada",
 } as const;
 
 /** Texto de exibição de um motivo de não envio. */
@@ -130,6 +131,7 @@ export interface GateContext {
   optedOut: boolean;
   /** Respeita a janela 08h–21h (ver SENDING_HOURS_BY_SOURCE). */
   automatic: boolean;
+  officialWindow?: { lastInboundAt: Date | null };
 }
 
 /** Tabela única: quem tem janela de envio. Tipo fora da tabela respeita a janela. */
@@ -163,6 +165,7 @@ export function gateDecision(c: GateContext): GateVerdict {
   if (c.instance.status === "QUARANTINED") return hold("chip em quarentena", new Date(c.now.getTime() + RECHECK_MS));
   if (c.instance.status !== "CONNECTED") return hold("chip desconectado", new Date(c.now.getTime() + RECHECK_MS));
   if (c.optedOut) return { action: "SKIP", reason: notSentText(NOT_SENT_WHY.OPT_OUT) };
+  if (c.officialWindow && (!c.officialWindow.lastInboundAt || c.now.getTime() >= c.officialWindow.lastInboundAt.getTime() + 24 * 3600_000 - 10 * 60_000)) return { action: "NOT_SENT", reason: notSentText(NOT_SENT_WHY.WINDOW_CLOSED) };
   if (c.automatic && !isWithinSendingHours(c.now)) return hold("fora da janela de envio (08h–21h)", nextSendingWindow(c.now));
   return { action: "SEND" };
 }
