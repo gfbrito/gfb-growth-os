@@ -89,6 +89,7 @@ import {
   listChatMessages,
   linkChatLead,
 } from "../modules/whatsapp/whatsapp.controller.js";
+import { requireQrRiskAccepted, getQrRisk, postQrRisk } from "../modules/whatsapp/qrRiskAcceptance.js";
 import { getWhatsAppStatus, getGatewaySettings, putGatewaySettings, getGatewayChipTokens, putGatewayChipToken, setClientSendsPaused } from "../modules/whatsapp/whatsapp.admin.controller.js";
 import { getEntradaContador } from "../modules/whatsapp/entradaRetencao.js";
 import { requireRole } from "../middlewares/scope.js";
@@ -279,13 +280,12 @@ router.post("/api/launches/:id/webhooks", requireScopedLaunch, createWebhook);
 router.post("/api/launches/:id/webhooks/:webhookId/test", requireScopedLaunch, testWebhook);
 router.get("/api/launches/:id/webhooks/:webhookId/deliveries", requireScopedLaunch, listWebhookDeliveries);
 
-
 // WhatsApp Routes
 router.get("/api/whatsapp/instances", listInstances);
 router.post("/api/whatsapp/instances", createInstance);
 router.post("/api/whatsapp/instances/refresh-status", refreshInstancesStatus);
 router.patch("/api/whatsapp/instances/:instanceKey", toggleInstanceStatus);
-router.get("/api/whatsapp/connect/:instanceKey?", connectInstance);
+router.get("/api/whatsapp/connect/:instanceKey?", requireQrRiskAccepted, connectInstance);
 router.get("/api/whatsapp/chats", listChats);
 router.post("/api/whatsapp/chats/open", openChat);
 router.post("/api/whatsapp/chats/send", sendChatMessage);
@@ -357,6 +357,9 @@ router.get("/api/crm/conversions/audit-logs", listAuditLogs);
 router.patch("/api/crm/conversions/settings", updateConversionSettings);
 router.post("/api/whatsapp/click-redirect", createWebsiteTrackingClick);
 router.post("/api/whatsapp/inbound-webhook", handleInboundWhatsAppMessage);
+// 1.24: aceite de risco do QR por número (só OWNER grava)
+router.get("/api/whatsapp/instances/:instanceKey/qr-risk", getQrRisk);
+router.post("/api/whatsapp/instances/:instanceKey/qr-risk", requireRole(UserRole.OWNER), postQrRisk);
 router.post("/api/crm/conversions/mark-sale", markManualSale);
 
 // Payment & Checkout Webhooks (Identity Graph & CAPI)

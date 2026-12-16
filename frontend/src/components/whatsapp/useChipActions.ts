@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type React from 'react';
 import { toast } from '../ui/Toast';
+import { interpretarConnect, QR_ERRO_PADRAO, type QrRiskPrompt } from './qrRisk';
 
 interface ChipActionsDeps {
   /** Recarrega conversas e chips (o loadData do contêiner). */
@@ -21,6 +22,11 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  // 1.24: sem aceite de risco o connect responde 409 e abre a janela de risco
+  const [qrRisk, setQrRisk] = useState<(QrRiskPrompt & { instanceKey: string }) | null>(null);
+  const [qrRiskAccepting, setQrRiskAccepting] = useState(false);
+  const [qrRiskError, setQrRiskError] = useState<string | null>(null);
+
   // Instance QR Connect
   const handleOpenQrModal = (instanceKey: string) => {
     setActiveInstanceKey(instanceKey);
@@ -29,14 +35,45 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
     fetch(`/api/whatsapp/connect/${encodeURIComponent(instanceKey)}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.qrCodeBase64) setQrError(data.error || 'Não foi possível gerar o QR Code agora.');
-        else setQrCodeData(data.qrCodeBase64);
+        const r = interpretarConnect(res.status, data);
+        if (r.tipo === 'pedir_aceite') {
+          setQrRiskError(null);
+          setQrRisk({ instanceKey, versao: r.versao, texto: r.texto, podeAceitar: r.podeAceitar });
+          return;
+        }
+        if (r.tipo === 'qr') setQrCodeData(r.qr);
+        else setQrError(r.mensagem);
         setShowQrModal(true);
       })
       .catch(() => {
-        setQrError('Não foi possível gerar o QR Code agora.');
+        setQrError(QR_ERRO_PADRAO);
         setShowQrModal(true);
       });
+  };
+
+  const closeQrRisk = () => {
+    setQrRisk(null);
+    setQrRiskError(null);
+  };
+
+  const handleAcceptQrRisk = () => {
+    if (!qrRisk || qrRiskAccepting) return;
+    const { instanceKey, versao } = qrRisk;
+    setQrRiskAccepting(true);
+    setQrRiskError(null);
+    fetch(`/api/whatsapp/instances/${encodeURIComponent(instanceKey)}/qr-risk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ versao }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Não deu para salvar o aceite. Tente de novo.');
+        setQrRisk(null);
+        handleOpenQrModal(instanceKey);
+      })
+      .catch((err) => setQrRiskError(err?.message || 'Não deu para salvar o aceite. Tente de novo.'))
+      .finally(() => setQrRiskAccepting(false));
   };
 
   // Atualizar status: consulta o gateway agora (o mesmo trabalho do job de 5 min)
@@ -104,6 +141,11 @@ export function useChipActions({ reloadAll, setActiveInstanceKey }: ChipActionsD
     setShowQrModal,
     qrCodeData,
     qrError,
+    qrRisk,
+    qrRiskAccepting,
+    qrRiskError,
+    closeQrRisk,
+    handleAcceptQrRisk,
     showAddInstanceModal,
     setShowAddInstanceModal,
     newInstanceName,
