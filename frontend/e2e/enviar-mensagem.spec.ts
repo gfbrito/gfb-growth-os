@@ -21,6 +21,9 @@ test.describe('Jornada principal: login, caixa de entrada e envio na fila', () =
     const { email, password } = getE2eCredentials();
     const sufixo = `dsk-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
     const cenario = seedE2eChatClient({ suffix: sufixo });
+    expect(cenario.chipPhone).toBeTruthy();
+    expect(cenario.contactPhone).toBeTruthy();
+    expect(cenario.chipPhone).not.toBe(cenario.contactPhone);
     const textoMensagem = `Mensagem E2E na fila ${sufixo}`;
 
     const pageErrors: Error[] = [];
@@ -174,6 +177,8 @@ test.describe('Jornada principal: login, caixa de entrada e envio na fila', () =
     expect(estadoBanco.outbox?.status).toBe('PENDING');
     expect(estadoBanco.outbox?.sourceType).toBe('CHAT');
     expect(estadoBanco.outbox?.instanceKey).toBe(cenario.chipKey);
+    expect(estadoBanco.outbox?.recipient).toBe(cenario.contactPhone.replace(/\D/g, ''));
+    expect(estadoBanco.outbox?.recipient).not.toBe(cenario.chipPhone.replace(/\D/g, ''));
     expect(estadoBanco.outbox?.text).toBe(textoMensagem);
     expect(estadoBanco.outbox?.attempts).toBe(0);
     expect(estadoBanco.outbox?.sentAt).toBeNull();

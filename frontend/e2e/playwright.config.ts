@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
-import { assertTestDatabase } from './seed.mjs';
+import { assertTestDatabase, DISABLE_DOTENV_IMPORT, sanitizeE2eEnv } from './seed.mjs';
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 const backendDir = path.resolve(e2eDir, '../../backend');
@@ -57,11 +57,9 @@ const DISABLED_FLAGS: Record<string, string> = {
 };
 
 function buildBackendEnv(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // Remove qualquer gateway de ambiente herdado do shell para nunca apontar para fora.
+  // Limpa explicitamente EVOLUTION_API_URL, EVOLUTION_API_KEY e outras credenciais de provedor
+  // herdadas do shell; o preload DISABLE_DOTENV_IMPORT impede dotenv.config() de recarregar backend/.env.
+  const env: Record<string, string> = sanitizeE2eEnv(process.env);
   delete env.EVOLUTION_API_URL;
   delete env.EVOLUTION_API_KEY;
   return {
@@ -70,6 +68,11 @@ function buildBackendEnv(): Record<string, string> {
     PORT: '3001',
     API_BASE_URL: baseURL,
     FRONTEND_URL: baseURL,
+    // Segredos fictícios apenas para o backend de teste quando ausentes no ambiente
+    // (como o dotenv está desligado no E2E, o processo não lê segredos de backend/.env).
+    JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET || 'e2e-access-secret-0000000000000000000000',
+    JWT_REFRESH_SECRET: env.JWT_REFRESH_SECRET || 'e2e-refresh-secret-000000000000000000000',
+    COOKIE_SECRET: env.COOKIE_SECRET || 'e2e-cookie-secret-0000',
     ...DISABLED_FLAGS,
   };
 }
@@ -122,7 +125,7 @@ export default defineConfig({
   webServer: useExternalServer
     ? undefined
     : {
-        command: 'node --import tsx src/server.ts',
+        command: `node --import "${DISABLE_DOTENV_IMPORT}" --import tsx src/server.ts`,
         cwd: backendDir,
         url: `${baseURL}/health`,
         reuseExistingServer: false,
