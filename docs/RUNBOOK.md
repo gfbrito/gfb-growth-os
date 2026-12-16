@@ -99,6 +99,22 @@ Todos saem de `alertOps(chave, mensagem)` em `backend/src/modules/ops/alertOps.t
 **Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43). O nível certo da chave fica pendente (proposta 0.44-b).
 **Como desfazer:** para voltar ao teste, ponha o código de volta no pixel. Os eventos que entraram como teste nesse período não otimizaram as campanhas.
 
+### Teto diário do número mestre em 80% (`master-cap:`)
+
+**Sintoma:** mensagem "Número da agência: 80% do teto de hoje (N de M envios). Ao atingir o teto, novos envios pelo mestre ficam recusados até a meia-noite." Sai de `backend/src/modules/channels/masterCap.ts` (função `reserveMasterDailySlot`), só com `WHATSAPP_MASTER_CAP_ENABLED=1` e `WHATSAPP_TEMPLATES_ENABLED=1`. Hoje o nível é aviso.
+**Causa provável:** pico de envios ou teto diário reduzido abaixo do volume do dia.
+**Primeira ação:** Confira o volume de envios do número mestre e o teto diário; ao fechar o teto, novos envios pelo mestre ficam recusados até a meia-noite. Hoje o nível é aviso. Se o volume for inesperado, reduza o teto ou acione a chave `master.send`.
+**Quem decide:** o dono (MASTER_AGENCY) pode subir ou baixar o teto; o ADMIN só pode reduzir o teto. Substituto pendente (0.45, D43).
+**Como desfazer:** o contador zera sozinho à meia-noite de Brasília. Se precisar ajustar o teto no mesmo dia, o OWNER ajusta por `PUT /api/admin/whatsapp/master/:id/cap` com motivo registrado em `governance_events`.
+
+### Modelo reclassificado como MARKETING no mestre (`master-marketing:`)
+
+**Sintoma:** mensagem "Número da agência: o modelo X (idioma) foi classificado como MARKETING pela Meta e ficou bloqueado no número mestre." Sai de `backend/src/modules/channels/whatsappTemplates.ts` e `backend/src/modules/channels/whatsappCloud.webhook.ts`, só com `WHATSAPP_MASTER_CAP_ENABLED=1` e `WHATSAPP_TEMPLATES_ENABLED=1`. Hoje o nível é crítico.
+**Causa provável:** a Meta aprovou ou reclassificou um modelo do número mestre como MARKETING, cujo custo é muito maior que UTILITY.
+**Primeira ação:** Revise o modelo reclassificado como MARKETING na Meta; novos envios com esse modelo pelo mestre ficam recusados até voltar a utilidade. Hoje o nível é crítico. O portão bloqueia o modelo automaticamente no número mestre.
+**Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43).
+**Como desfazer:** o bloqueio é automático enquanto a categoria na Meta for MARKETING. Depois de ajustar o modelo para UTILITY na Meta (ou receber a atualização pelo webhook e sincronizar os modelos), o envio pelo mestre volta a passar.
+
 ## Alertas do vigia
 
 Os dois vigias rodam por cron fora do backend. Os scripts, as variáveis e o cron estão em `docs/VIGIA.md`; aqui está só o que fazer quando a mensagem chega. Chegam por Telegram e e-mail.

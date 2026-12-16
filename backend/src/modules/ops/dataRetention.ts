@@ -12,7 +12,7 @@ import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js";
-import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js";
+import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js"; import { brtDayKey, MASTER_COUNT_KEY_PREFIX, MASTER_COUNT_RETENTION_DAYS, masterGuardActive } from "../channels/masterCap.js";
 
 const DAY_MS = 86400_000;
 export const WEBHOOK_DELIVERY_DAYS = 30;
@@ -55,7 +55,7 @@ export interface RetentionDeps {
   now?: Date;
   /** Padrão: DATA_RETENTION_DELETE === "1". */
   deleteEnabled?: boolean;
-  /** Só para o ensaio com banco provar o teto sem milhares de linhas. Padrão: DELETE_BATCH e MAX_BATCHES. */
+  masterCapEnabled?: boolean;
   batchSize?: number;
   maxBatches?: number;
   /** Retenção da entrada do WhatsApp (1.9/3). Padrão: purgarEntradaWhatsapp, só com a chave ligada. */
@@ -67,7 +67,7 @@ export interface RetentionStats {
   webhookDeliveriesOld: number;
   webhookDeliveriesDeleted: number;
   webhookBatches: number;
-  outboxFinalOld: number;
+  outboxFinalOld: number; masterCountsDeleted?: number;
   /** Só com WHATSAPP_INBOUND_RETENTION_ENABLED=1. */
   whatsappEntrada?: RetencaoResultado;
 }
@@ -98,7 +98,7 @@ export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<Retent
       if (n < batchSize) break;
     }
   }
-  const stats: RetentionStats = { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld };
+  const stats: RetentionStats = { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld, ...(await cleanMasterCountsIfEnabled(db, deps.now ?? new Date(), batchSize, maxBatches, deps.masterCapEnabled)) };
   if (entradaRetencaoLigada()) {
     stats.whatsappEntrada = await (deps.whatsappEntrada ?? ((agora: Date) => purgarEntradaWhatsapp({ agora })))(now);
   }
@@ -137,4 +137,29 @@ export function startDataRetention(): void {
     iv.unref?.();
   }, FIRST_TICK_MS));
   first.unref?.();
+}
+
+/** Dia de corte (YYYY-MM-DD BRT): contadores do mestre estritamente anteriores a este dia têm mais de 7 dias. */
+export function masterCountCutoffDay(now: Date): string {
+  return brtDayKey(new Date(now.getTime() - MASTER_COUNT_RETENTION_DAYS * DAY_MS));
+}
+
+/** Limpa app_settings whatsapp.master.count:<conta>:<dia> com mais de 7 dias (só com as chaves do mestre ligadas). */
+export async function cleanMasterCountsIfEnabled(
+  db: Pick<RetentionDb, "$executeRaw">,
+  now: Date,
+  batchSize = DELETE_BATCH,
+  maxBatches = MAX_BATCHES,
+  enabled?: boolean,
+): Promise<{ masterCountsDeleted?: number }> {
+  if (!(enabled ?? masterGuardActive())) return {};
+  const cutoffDay = masterCountCutoffDay(now);
+  const prefixLike = `${MASTER_COUNT_KEY_PREFIX}%`;
+  let deleted = 0;
+  for (let b = 0; b < maxBatches; b++) {
+    const n = await db.$executeRaw`DELETE FROM "app_settings" WHERE ("organization_id", "key") IN (SELECT "organization_id", "key" FROM "app_settings" WHERE "key" LIKE ${prefixLike} AND right("key", 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND substring("key" from length("key") - 10 for 1) = ':' AND right("key", 10) < ${cutoffDay} LIMIT ${batchSize})`;
+    deleted += n;
+    if (n < batchSize) break;
+  }
+  return { masterCountsDeleted: deleted };
 }

@@ -6,6 +6,7 @@
  * Puro, salvo checkTemplateForSend (lê whatsapp_templates). Sem import do gateway (evita ciclo).
  */
 import type { TemplateComponent } from "./cloudApiGateway.js";
+import { MASTER_MARKETING_REFUSED_TEXT, masterGuardActive } from "./masterCap.js";
 
 /** "1" liga a sincronização de modelos e a conferência de parâmetros no sendTemplate (V3.14a). */
 export function templatesEnabled(): boolean {
@@ -82,7 +83,9 @@ export function deriveParameterSpec(components: unknown, parameterFormat?: unkno
   return spec;
 }
 
-export type TemplateCheck = { ok: true } | { ok: false; erros: string[] };
+export type TemplateCheck =
+  | { ok: true }
+  | { ok: false; erros: string[]; code?: "MARKETING_BLOCKED" };
 
 const label = (s: { component: string; index?: string }) => (s.component === "button" ? `botão ${s.index}` : s.component);
 const key = (component: string, index?: string) => `${component}:${component === "button" ? (index ?? "") : ""}`;
@@ -164,24 +167,46 @@ export function validateTemplateParams(spec: readonly ParamSlot[], components: r
 
 export interface TemplateRowForCheck {
   status: string;
+  category?: string | null;
   missingSince: Date | null;
   parameterSpec: unknown;
+  whatsappCloudAccount?: {
+    channelAccount?: {
+      scope?: string | null;
+    } | null;
+  } | null;
 }
 
 export interface TemplateCheckDb {
   whatsAppTemplate: {
     findUnique: (args: {
       where: { whatsappCloudAccountId_name_language: { whatsappCloudAccountId: string; name: string; language: string } };
-      select: { status: true; missingSince: true; parameterSpec: true };
+      select: {
+        status: true;
+        category: true;
+        missingSince: true;
+        parameterSpec: true;
+        whatsappCloudAccount: { select: { channelAccount: { select: { scope: true } } } };
+      };
     }) => Promise<TemplateRowForCheck | null>;
   };
 }
 
-/** Modelo sincronizado, aprovado, presente na Meta e com os parâmetros certos. */
+export interface CheckTemplateOptions {
+  /** V3.14b: quando true, recusa modelos MARKETING na conta MASTER. Padrão: masterGuardActive() (exige ambas as chaves). */
+  masterGuardEnabled?: boolean;
+  /** Quando false (ex.: só V3.14b ligada), pula conferência de parâmetros mas mantém situação e recusa de MARKETING. */
+  validateParams?: boolean;
+  /** Escopo da conta quando já conhecido pelo chamador (MASTER | CLIENT). Se omitido, usa o escopo vindo do banco. */
+  accountScope?: string | null;
+}
+
+/** Modelo sincronizado, aprovado, presente na Meta, permitido no mestre (V3.14b) e com os parâmetros certos. */
 export async function checkTemplateForSend(
   cloudAccountId: string,
   input: { templateName: string; languageCode: string; components?: readonly TemplateComponent[] },
   db?: TemplateCheckDb,
+  opts: CheckTemplateOptions = {},
 ): Promise<TemplateCheck> {
   const client = db ?? ((await import("../../services/db.js")).prisma as unknown as TemplateCheckDb);
   const row = await client.whatsAppTemplate.findUnique({
@@ -192,11 +217,28 @@ export async function checkTemplateForSend(
         language: input.languageCode.trim(),
       },
     },
-    select: { status: true, missingSince: true, parameterSpec: true },
+    select: {
+      status: true,
+      category: true,
+      missingSince: true,
+      parameterSpec: true,
+      whatsappCloudAccount: { select: { channelAccount: { select: { scope: true } } } },
+    },
   });
   if (!row) return { ok: false, erros: ["modelo não sincronizado para esta conta e idioma"] };
   if (row.missingSince) return { ok: false, erros: ["modelo sumiu da Meta na última sincronização"] };
   if (row.status !== "APPROVED") return { ok: false, erros: [`modelo não aprovado na Meta (${row.status})`] };
+
+  const guardOn = opts.masterGuardEnabled ?? masterGuardActive();
+  if (guardOn) {
+    const scope = String(opts.accountScope ?? row.whatsappCloudAccount?.channelAccount?.scope ?? "").trim().toUpperCase();
+    const category = String(row.category ?? "").trim().toUpperCase();
+    if (scope === "MASTER" && category === "MARKETING") {
+      return { ok: false, code: "MARKETING_BLOCKED", erros: [MASTER_MARKETING_REFUSED_TEXT] };
+    }
+  }
+
+  if (opts.validateParams === false) return { ok: true };
   const spec = Array.isArray(row.parameterSpec) ? (row.parameterSpec as ParamSlot[]) : [];
   return validateTemplateParams(spec, input.components);
 }

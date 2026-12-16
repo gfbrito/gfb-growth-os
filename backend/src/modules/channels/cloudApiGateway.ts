@@ -11,7 +11,15 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { sendAllowed, switchHoldText } from "./sendAllowed.js";
 import { normalizePhoneDigits } from "../../utils/phone.js";
-import { checkTemplateForSend, templatesEnabled, type TemplateCheck } from "./templateParams.js";
+import { checkTemplateForSend, templatesEnabled, type CheckTemplateOptions, type TemplateCheck } from "./templateParams.js";
+import {
+  masterCapEnabled,
+  releaseMasterDailySlot,
+  reserveMasterDailySlot,
+  shouldRefundMasterCapSlot,
+  warnMasterCapMissingTemplatesOnce,
+  type MasterCapReservation,
+} from "./masterCap.js";
 
 export const CLOUD_API_GRAPH_ORIGIN = "https://graph.facebook.com";
 /** Versão única da Graph API configurada no projeto (`META_GRAPH_API_VERSION`). */
@@ -27,6 +35,8 @@ const LANGUAGE_CODE_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
 export interface CloudApiAccount {
   id: string;
   channelAccountId?: string;
+  organizationId?: string;
+  scope?: string;
   phoneNumberId: string;
   wabaId?: string | null;
   /** Token em texto plano já decifrado pela extensão Prisma (`prisma.secrets.ts`). */
@@ -111,8 +121,18 @@ export interface CloudApiDeps {
   sendAllowed?: typeof sendAllowed;
   /** V3.14a: chave da conferência do modelo; padrão WHATSAPP_TEMPLATES_ENABLED=1. */
   templatesEnabled?: () => boolean;
-  /** V3.14a: conferência do modelo sincronizado (situação e parâmetros) antes de chamar a Meta. */
-  checkTemplate?: (cloudAccountId: string, input: SendTemplateInput) => Promise<TemplateCheck>;
+  /** V3.14a/b: conferência do modelo sincronizado (situação, categoria no mestre e parâmetros) antes de chamar a Meta. */
+  checkTemplate?: (cloudAccountId: string, input: SendTemplateInput, opts?: CheckTemplateOptions) => Promise<TemplateCheck>;
+  /** V3.14b: chave do teto diário do número mestre e recusa de MARKETING; padrão WHATSAPP_MASTER_CAP_ENABLED=1 (só vale junto de WHATSAPP_TEMPLATES_ENABLED=1). */
+  masterCapEnabled?: () => boolean;
+  /** V3.14b: reserva atômica de vaga no teto diário do número mestre antes de chamar a Meta. */
+  reserveMasterCap?: (account: CloudApiAccount, now?: Date) => Promise<MasterCapReservation>;
+  /** V3.14b: devolução de vaga após recusa definitiva 4xx da Meta que não seja limite. */
+  releaseMasterCap?: (account: CloudApiAccount, now?: Date) => Promise<boolean | void>;
+  /** Alerta ao operador (80% do teto); injetável em teste. */
+  alertOps?: (key: string, message: string) => Promise<void> | void;
+  /** Relógio injetável para testes determinísticos do teto diário. */
+  now?: () => Date;
 }
 
 export interface CloudAccountRow {
@@ -126,6 +146,8 @@ export interface CloudAccountRow {
     externalId: string;
     channel: string;
     status: string;
+    organizationId?: string;
+    scope?: string;
   } | null;
 }
 
@@ -145,6 +167,8 @@ export interface CloudAccountDb {
             externalId: true;
             channel: true;
             status: true;
+            organizationId: true;
+            scope: true;
           };
         };
       };
@@ -233,6 +257,8 @@ export async function loadCloudAccountForSend(
           externalId: true,
           channel: true,
           status: true,
+          organizationId: true,
+          scope: true,
         },
       },
     },
@@ -243,6 +269,8 @@ export async function loadCloudAccountForSend(
   return {
     id: row.id,
     channelAccountId: row.channelAccountId,
+    organizationId: row.channelAccount.organizationId,
+    scope: row.channelAccount.scope,
     phoneNumberId: row.channelAccount.externalId,
     wabaId: row.wabaId,
     accessToken: row.accessToken,
@@ -313,14 +341,41 @@ export async function sendTemplate(
     return failure({ message: "conta sem token de acesso válido", ambiguo: false });
   }
 
-  if ((deps.templatesEnabled ?? templatesEnabled)()) {
-    const check = await (deps.checkTemplate ?? checkTemplateForSend)(account.id, input);
+  const templatesOn = (deps.templatesEnabled ?? templatesEnabled)();
+  const capFlagOn = (deps.masterCapEnabled ?? masterCapEnabled)();
+  if (capFlagOn && !templatesOn) {
+    warnMasterCapMissingTemplatesOnce(log);
+  }
+  // Teto e recusa de MARKETING só valem com as duas chaves ligadas (não derruba o mestre sem modelos sincronizados).
+  const masterGuardOn = templatesOn && capFlagOn;
+  if (templatesOn) {
+    const checkOpts: CheckTemplateOptions = {
+      masterGuardEnabled: masterGuardOn,
+      validateParams: true,
+      accountScope: account.scope,
+    };
+    const check = deps.checkTemplate
+      ? await deps.checkTemplate(account.id, input, checkOpts)
+      : await checkTemplateForSend(account.id, input, undefined, checkOpts);
     if (!check.ok) {
+      const isMarketing = check.code === "MARKETING_BLOCKED";
       log.warn(
-        { tipo: "whatsapp_cloud_send_template_modelo_recusado", accountId: account.id, toMasked, templateName: input.templateName, erros: check.erros },
-        "WhatsApp Cloud: modelo ou parâmetros não batem com o modelo aprovado; nada enviado",
+        {
+          tipo: isMarketing ? "whatsapp_cloud_send_template_marketing_recusado" : "whatsapp_cloud_send_template_modelo_recusado",
+          accountId: account.id,
+          toMasked,
+          templateName: input.templateName,
+          erros: check.erros,
+        },
+        isMarketing
+          ? "WhatsApp Cloud: modelo da categoria MARKETING recusado no número mestre; nada enviado"
+          : "WhatsApp Cloud: modelo ou parâmetros não batem com o modelo aprovado; nada enviado",
       );
-      return failure({ message: `modelo recusado antes do envio: ${check.erros.join("; ")}`, type: "TEMPLATE_INVALID", ambiguo: false });
+      return failure({
+        message: isMarketing ? check.erros[0] : `modelo recusado antes do envio: ${check.erros.join("; ")}`,
+        type: isMarketing ? "TEMPLATE_MARKETING_BLOCKED" : "TEMPLATE_INVALID",
+        ambiguo: false,
+      });
     }
   }
 
@@ -337,6 +392,44 @@ export async function sendTemplate(
     );
     return failure({ message: msg, ambiguo: false });
   }
+
+  let slotReserved = false;
+  let capNow: Date | undefined;
+  if (masterGuardOn) {
+    capNow = (deps.now ?? (() => new Date()))();
+    const reserved = deps.reserveMasterCap
+      ? await deps.reserveMasterCap(account, capNow)
+      : await reserveMasterDailySlot(account, { log, alertOps: deps.alertOps, now: () => capNow! });
+    if (!reserved.ok) {
+      log.warn(
+        {
+          tipo: "whatsapp_cloud_send_template_teto_mestre",
+          accountId: account.id,
+          toMasked,
+          templateName: payload.template.name,
+          dailyCap: reserved.dailyCap,
+          sentToday: reserved.sentToday,
+        },
+        "WhatsApp Cloud: teto diário do número mestre atingido; nada enviado",
+      );
+      return failure({ message: reserved.motivo, type: "MASTER_DAILY_CAP", ambiguo: false });
+    }
+    slotReserved = !reserved.skipped;
+  }
+
+  const refundIfDefinitive = async (resFail: CloudApiFailure): Promise<CloudApiFailure> => {
+    if (!slotReserved || !shouldRefundMasterCapSlot(resFail)) return resFail;
+    try {
+      if (deps.releaseMasterCap) await deps.releaseMasterCap(account, capNow);
+      else await releaseMasterDailySlot(account, { log, now: () => capNow! });
+    } catch (err) {
+      log.warn(
+        { tipo: "whatsapp_cloud_teto_devolucao_falhou", accountId: account.id, err: String((err as Error)?.message ?? err).slice(0, 120) },
+        "WhatsApp Cloud: falha ao devolver vaga do teto diário",
+      );
+    }
+    return resFail;
+  };
 
   let res: Response;
   try {
@@ -393,7 +486,7 @@ export async function sendTemplate(
       },
       "WhatsApp Cloud: falha ao ler corpo da resposta da Meta",
     );
-    return failure({ httpStatus: res.status, message, isTimeout, isNetworkError: !isTimeout, ambiguo: is2xx });
+    return refundIfDefinitive(failure({ httpStatus: res.status, message, isTimeout, isNetworkError: !isTimeout, ambiguo: is2xx }));
   }
 
   let parsed: unknown = null;
@@ -433,7 +526,7 @@ export async function sendTemplate(
       },
       "WhatsApp Cloud: envio de modelo recusado pela Meta",
     );
-    return failure({ httpStatus: res.status, code, subcode, type, fbtraceId, message, ambiguo: false });
+    return refundIfDefinitive(failure({ httpStatus: res.status, code, subcode, type, fbtraceId, message, ambiguo: false }));
   }
 
   const messages = Array.isArray(body?.messages) ? body.messages : [];

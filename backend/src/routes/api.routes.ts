@@ -392,6 +392,10 @@ router.put("/api/instagram/clients/:clientId/accounts/:accountId/ice-breakers", 
 // IG.8/a: simulador de fluxos, publicação por hash e ativação com trava (AUTOMATIONS_SIMULATOR_ENABLED=1)
 import { automationsRoutes } from "./automations.routes.js";
 router.use(automationsRoutes);
+// V3.14b (C3): teto diário do número mestre (WHATSAPP_MASTER_CAP_ENABLED=1; desligada responde 404).
+import { getMasterDailyCap, putMasterDailyCap } from "../modules/channels/masterCap.controller.js";
+router.get("/api/admin/whatsapp/master/:id/cap", getMasterDailyCap);
+router.put("/api/admin/whatsapp/master/:id/cap", putMasterDailyCap);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);

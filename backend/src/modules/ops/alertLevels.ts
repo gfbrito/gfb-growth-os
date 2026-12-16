@@ -22,6 +22,8 @@ const TABELA: ReadonlyArray<{ prefixo: string; nivel: Nivel; acao: string }> = [
   { prefixo: "meta-token:", nivel: "aviso", acao: "Reconecte o token da Meta no cadastro do cliente." },
   { prefixo: "monthly-report:", nivel: "aviso", acao: "Abra o relatório do mês na tela do cliente e envie de novo." },
   { prefixo: "media-missing-files", nivel: "aviso", acao: "Rode a limpeza de mídia ou restaure os arquivos que faltam." },
+  { prefixo: "master-cap:", nivel: "aviso", acao: "Confira o volume de envios do número mestre e o teto diário; ao fechar o teto, novos envios pelo mestre ficam recusados até a meia-noite." },
+  { prefixo: "master-marketing:", nivel: "critico", acao: "Revise o modelo reclassificado como MARKETING na Meta; novos envios com esse modelo pelo mestre ficam recusados até voltar a utilidade." },
 ];
 const ACAO_PADRAO = "Leia o log do backend e procure a chave deste alerta.";
 

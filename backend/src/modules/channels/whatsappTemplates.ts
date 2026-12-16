@@ -12,6 +12,7 @@ import { logger } from "../../utils/logger.js";
 import { CLOUD_API_GRAPH_ORIGIN, CLOUD_API_GRAPH_VERSION, CLOUD_API_TIMEOUT_MS, redactCloudApiText } from "./cloudApiGateway.js";
 import type { CloudApiLogger } from "./cloudApiGateway.js";
 import { deriveParameterSpec, templatesEnabled } from "./templateParams.js";
+import { masterCapEnabled, masterMarketingReclassifiedText } from "./masterCap.js";
 
 export { templatesEnabled };
 
@@ -39,6 +40,8 @@ export interface SyncDeps {
   graphVersion?: string;
   log?: CloudApiLogger;
   enabled?: () => boolean;
+  masterCapEnabled?: () => boolean;
+  alertOps?: (key: string, message: string) => Promise<void> | void;
   now?: () => Date;
 }
 
@@ -168,7 +171,7 @@ export async function syncWhatsAppTemplates(cloudAccountId: string, deps: SyncDe
   // id junto com accessToken: a extensão (prisma.secrets.ts) decifra enc:v3 preso à linha.
   const acc = await prisma.whatsAppCloudAccount.findUnique({
     where: { id: cloudAccountId },
-    select: { id: true, wabaId: true, accessToken: true, channelAccount: { select: { organizationId: true, clientId: true, channel: true } } },
+    select: { id: true, wabaId: true, accessToken: true, channelAccount: { select: { organizationId: true, clientId: true, channel: true, scope: true } } },
   });
   if (!acc || acc.channelAccount.channel !== "whatsapp") return { ok: false, motivo: "conta oficial não encontrada" };
   const token = typeof acc.accessToken === "string" ? acc.accessToken.trim() : "";
@@ -183,10 +186,13 @@ export async function syncWhatsAppTemplates(cloudAccountId: string, deps: SyncDe
 
   const now = (deps.now ?? (() => new Date()))();
   const out = { criados: 0, atualizados: 0, iguais: 0, sumiram: 0, ignorados: got.ignorados };
+  const masterMarketingAlertas: Array<{ name: string; language: string }> = [];
+  const isMaster = acc.channelAccount.scope === "MASTER";
+  const masterGuardOn = (deps.masterCapEnabled ?? masterCapEnabled)();
   await prisma.$transaction(async (tx) => {
     const existing = await tx.whatsAppTemplate.findMany({
       where: { whatsappCloudAccountId: acc.id },
-      select: { id: true, name: true, language: true, contentHash: true, version: true, missingSince: true },
+      select: { id: true, name: true, language: true, category: true, contentHash: true, version: true, missingSince: true },
     });
     const byKey = new Map(existing.map((r) => [`${r.name}\u0000${r.language}`, r]));
     const seen = new Set<string>();
@@ -205,6 +211,9 @@ export async function syncWhatsAppTemplates(cloudAccountId: string, deps: SyncDe
         contentHash: hash,
       };
       const row = byKey.get(k);
+      if (masterGuardOn && isMaster && t.category === "MARKETING" && (!row || row.category !== "MARKETING")) {
+        masterMarketingAlertas.push({ name: t.name, language: t.language });
+      }
       if (!row) {
         await tx.whatsAppTemplate.create({
           data: {
@@ -232,6 +241,26 @@ export async function syncWhatsAppTemplates(cloudAccountId: string, deps: SyncDe
     }
     out.sumiram = sumiram.length;
   }, { timeout: 60_000 });
+  if (masterMarketingAlertas.length) {
+    const alertFn = deps.alertOps ?? (await import("../ops/alertOps.js")).alertOps;
+    for (const item of masterMarketingAlertas) {
+      log.warn(
+        { tipo: "whatsapp_templates_reclassificado_marketing", accountId: acc.id, templateName: item.name, language: item.language },
+        "WhatsApp mestre: modelo classificado como MARKETING pela Meta e bloqueado no mestre",
+      );
+      try {
+        await alertFn(
+          `master-marketing:${acc.channelAccount.organizationId}:${acc.id}:${item.name}:${item.language}`,
+          masterMarketingReclassifiedText(item.name, item.language),
+        );
+      } catch (err) {
+        log.warn(
+          { tipo: "whatsapp_templates_alerta_falhou", accountId: acc.id, err: String((err as Error)?.message ?? err).slice(0, 120) },
+          "WhatsApp mestre: falha ao avisar reclassificação para MARKETING",
+        );
+      }
+    }
+  }
   log.info({ tipo: "whatsapp_templates_sync_ok", accountId: acc.id, ...out }, "WhatsApp Cloud: modelos sincronizados");
   return { ok: true, ...out };
 }

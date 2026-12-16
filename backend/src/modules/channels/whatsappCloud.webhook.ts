@@ -7,8 +7,11 @@ import { logger } from "../../utils/logger.js";
 import { fixedWindowCounter } from "../../middlewares/rateLimit.js";
 import { metaSignatureGuard } from "../webhooks/metaSignature.js";
 import { cleanForPg, type ChannelAccountRow } from "../instagram/instagram.webhook.js";
+import { flag } from "../../config/flags.js";
 import { dedupeKey } from "./dedupeKey.js";
 import { limparSegredos } from "./evogoInbound.js";
+import { extractTemplateWebhookUpdates, masterGuardActive, masterMarketingReclassifiedText } from "./masterCap.js";
+import { templatesEnabled } from "./templateParams.js";
 import { cloudAccountKeys, defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const WHATSAPP_CLOUD_PATH = "/api/webhooks/meta/whatsapp";
@@ -110,11 +113,16 @@ export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
   return router;
 }
 async function save(body: unknown, bytes: number, items: Item[], invalidos: number): Promise<number> {
-  return prisma.$transaction(async tx => {
+  const masterMarketingAlerts: Array<{ orgId: string; accountId: string; name: string; language: string }> = [];
+  const count = await prisma.$transaction(async tx => {
     const wabas = [...new Set(items.map(i => i.waba))];
-    const accounts = wabas.length ? await tx.$queryRaw<Array<ChannelAccountRow & { waba_id: string }>>(Prisma.sql`SELECT c.id, c.external_id, c.client_id, c.organization_id, c.scope, c.meta_app_key, w.waba_id FROM channel_accounts c JOIN whatsapp_cloud_accounts w ON w.channel_account_id = c.id WHERE c.channel = 'whatsapp' AND c.status = 'active' AND w.waba_id IN (${Prisma.join(wabas)})`) : [];
+    const accounts = wabas.length
+      ? await tx.$queryRaw<Array<ChannelAccountRow & { waba_id: string; cloud_account_id: string }>>(
+          Prisma.sql`SELECT c.id, c.external_id, c.client_id, c.organization_id, c.scope, c.meta_app_key, w.waba_id, w.id AS cloud_account_id FROM channel_accounts c JOIN whatsapp_cloud_accounts w ON w.channel_account_id = c.id WHERE c.channel = 'whatsapp' AND c.status = 'active' AND w.waba_id IN (${Prisma.join(wabas)})`,
+        )
+      : [];
     const [event] = await tx.$queryRaw<Array<{id: bigint}>>`INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes) VALUES ('whatsapp', ${APP}, ${JSON.stringify(limparSegredos(cleanForPg(body)))}::jsonb, ${bytes}) RETURNING id`;
-    let count = 0, sem_dono = 0;
+    let inserted = 0, sem_dono = 0;
     for (let offset = 0; offset < items.length; offset += 500) {
       const values = items.slice(offset, offset + 500).map(i => {
         const candidates = accounts.filter(a => a.waba_id === i.waba && (i.account === i.waba || a.external_id === i.account) && a.meta_app_key === APP && ((a.scope === "MASTER" && a.organization_id) || (a.scope === "CLIENT" && a.client_id)));
@@ -125,12 +133,89 @@ async function save(body: unknown, bytes: number, items: Item[], invalidos: numb
         const scope = a?.scope === "MASTER" ? "MASTER" : a?.scope === "CLIENT" ? "CLIENT" : "UNKNOWN";
         return Prisma.sql`(${event.id}, 'whatsapp', ${a?.id ?? null}, ${i.account}, ${i.sender}, ${scope === "CLIENT" ? a?.client_id ?? null : null}, ${a?.organization_id ?? null}, ${scope}, ${i.kind}, ${i.key}, ${valid ? "recebido" : "ignorado"}, ${APP}, ${i.at})`;
       });
-      count += await tx.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
+      inserted += await tx.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING`;
     }
-    logger.info({ tipo: "whatsapp_cloud_webhook", invalidos, sem_dono, gravados: count }, "Webhook WhatsApp recebido");
-    if (!count && items.length && !invalidos) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
-    return count;
+    if (templatesEnabled() && !flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED")) {
+      const tplUpdates = extractTemplateWebhookUpdates(body);
+      for (const u of tplUpdates) {
+        const candidates = accounts.filter(
+          a => a.waba_id === u.wabaId && a.meta_app_key === APP && ((a.scope === "MASTER" && a.organization_id) || (a.scope === "CLIENT" && a.client_id)),
+        );
+        const owners = new Set(candidates.map(a => `${a.scope}:${a.organization_id}:${a.client_id ?? ""}`));
+        if (owners.size !== 1) continue;
+        const ownerOrgId = candidates[0].organization_id!;
+        const cloudIds = [...new Set(candidates.map(a => a.cloud_account_id))];
+        // UPDATE atômico só no campo do evento (categoria OU situação/motivo), sem tocar synced_at nem missing_since.
+        if (u.field === "template_category_update" && u.newCategory) {
+          const updated = await tx.$queryRaw<Array<{ id: string; whatsapp_cloud_account_id: string }>>(Prisma.sql`
+            UPDATE whatsapp_templates
+               SET category = ${u.newCategory},
+                   meta_template_id = COALESCE(meta_template_id, ${u.metaTemplateId}),
+                   version = version + 1,
+                   updated_at = now()
+             WHERE organization_id = ${ownerOrgId}
+               AND whatsapp_cloud_account_id IN (${Prisma.join(cloudIds)})
+               AND name = ${u.name}
+               AND language = ${u.language}
+               AND category IS DISTINCT FROM ${u.newCategory}
+             RETURNING id, whatsapp_cloud_account_id`);
+          for (const row of updated) {
+            logger.info(
+              { tipo: "whatsapp_cloud_template_webhook_atualizado", accountId: row.whatsapp_cloud_account_id, field: u.field, templateName: u.name, language: u.language, category: u.newCategory },
+              "Webhook WhatsApp: categoria do modelo atualizada",
+            );
+            if (masterGuardActive() && candidates[0].scope === "MASTER" && u.newCategory === "MARKETING") {
+              masterMarketingAlerts.push({ orgId: ownerOrgId, accountId: row.whatsapp_cloud_account_id, name: u.name, language: u.language });
+            }
+          }
+        } else if (u.field === "message_template_status_update" && u.newStatus) {
+          const updated = await tx.$queryRaw<Array<{ id: string; whatsapp_cloud_account_id: string }>>(Prisma.sql`
+            UPDATE whatsapp_templates
+               SET status = ${u.newStatus},
+                   status_reason = ${u.statusReason},
+                   meta_template_id = COALESCE(meta_template_id, ${u.metaTemplateId}),
+                   version = version + 1,
+                   updated_at = now()
+             WHERE organization_id = ${ownerOrgId}
+               AND whatsapp_cloud_account_id IN (${Prisma.join(cloudIds)})
+               AND name = ${u.name}
+               AND language = ${u.language}
+               AND (status IS DISTINCT FROM ${u.newStatus} OR status_reason IS DISTINCT FROM ${u.statusReason})
+             RETURNING id, whatsapp_cloud_account_id`);
+          for (const row of updated) {
+            logger.info(
+              { tipo: "whatsapp_cloud_template_webhook_atualizado", accountId: row.whatsapp_cloud_account_id, field: u.field, templateName: u.name, language: u.language, status: u.newStatus },
+              "Webhook WhatsApp: situação do modelo atualizada",
+            );
+          }
+        }
+      }
+    }
+    logger.info({ tipo: "whatsapp_cloud_webhook", invalidos, sem_dono, gravados: inserted }, "Webhook WhatsApp recebido");
+    if (!inserted && items.length && !invalidos) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
+    return inserted;
   });
+  if (masterMarketingAlerts.length) {
+    try {
+      const { alertOps } = await import("../ops/alertOps.js");
+      for (const a of masterMarketingAlerts) {
+        logger.warn(
+          { tipo: "whatsapp_templates_reclassificado_marketing", accountId: a.accountId, templateName: a.name, language: a.language },
+          "WhatsApp mestre: modelo reclassificado como MARKETING pelo webhook da Meta",
+        );
+        await alertOps(
+          `master-marketing:${a.orgId}:${a.accountId}:${a.name}:${a.language}`,
+          masterMarketingReclassifiedText(a.name, a.language),
+        );
+      }
+    } catch (err) {
+      logger.warn(
+        { tipo: "whatsapp_templates_alerta_falhou", err: String((err as Error)?.message ?? err).slice(0, 120) },
+        "WhatsApp mestre: falha ao avisar reclassificação pelo webhook",
+      );
+    }
+  }
+  return count;
 }
 export function whatsappCloudDeps(): WhatsAppCloudDeps {
   return { enabled: () => process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED === "1", secrets: () => process.env.META_APP_SECRET_WHATSAPP?.trim() ? [process.env.META_APP_SECRET_WHATSAPP, process.env.META_APP_SECRET_WHATSAPP_PREV] : [], token: () => process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP, save, limitsEnabled: isWhatsAppWebhookLimitsEnabled, semaphore: defaultWebhookSemaphore };

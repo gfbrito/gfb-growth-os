@@ -484,3 +484,196 @@ test("master.send no banco bloqueia o adaptador e liberá-la permite envio", asy
   assert.equal((await sendTemplateReal(ACCOUNT, input, deps)).ok, true);
   assert.equal(fetches, 1);
 });
+
+test("V3.14b: chave desligada não chama teto; ligada recusa MARKETING sem queimar vaga e aplica teto antes da Meta", async () => {
+  const secretBody = "Texto privado do lead 123";
+  const input = {
+    to: FAKE_RECIPIENT,
+    templateName: "aviso_lead_novo",
+    languageCode: "pt_BR",
+    components: [{ type: "body" as const, parameters: [{ type: "text" as const, text: secretBody }] }],
+  };
+  const masterAccount = { ...ACCOUNT, organizationId: "org_m1", scope: "MASTER" };
+  let fetches = 0;
+  let capCalls = 0;
+  const spyFetch: typeof fetch = async () => {
+    fetches++;
+    return new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200 });
+  };
+
+  // 1. Chave desligada: nada muda (nem checkTemplate nem reserveMasterCap rodam)
+  const offRes = await sendTemplate(masterAccount, input, {
+    fetch: spyFetch,
+    log: makeLogCapture().log,
+    masterCapEnabled: () => false,
+    templatesEnabled: () => false,
+    reserveMasterCap: async () => {
+      capCalls++;
+      return { ok: false, motivo: "nao deveria rodar", dailyCap: 1, sentToday: 1 };
+    },
+  });
+  assert.equal(offRes.ok, true);
+  assert.equal(fetches, 1);
+  assert.equal(capCalls, 0);
+
+  // 2. Chave ligada + MARKETING no mestre: recusa antes do teto e antes da Meta, sem vazar telefone/texto/token
+  const mktLog = makeLogCapture();
+  const mktRes = await sendTemplate(masterAccount, input, {
+    fetch: spyFetch,
+    log: mktLog.log,
+    masterCapEnabled: () => true,
+    templatesEnabled: () => true,
+    checkTemplate: async (_id, _inp, opts) => {
+      assert.equal(opts?.masterGuardEnabled, true);
+      assert.equal(opts?.accountScope, "MASTER");
+      return { ok: false, code: "MARKETING_BLOCKED", erros: ["Modelo da categoria MARKETING recusado no número mestre da agência."] };
+    },
+    reserveMasterCap: async () => {
+      capCalls++;
+      return { ok: true, sentToday: 1, dailyCap: 250 };
+    },
+  });
+  assert.equal(mktRes.ok, false);
+  if (!mktRes.ok) {
+    assert.equal(mktRes.type, "TEMPLATE_MARKETING_BLOCKED");
+    assert.equal(mktRes.ambiguo, false);
+    assert.match(mktRes.message, /MARKETING/);
+  }
+  assert.equal(capCalls, 0, "recusa de MARKETING não pode consumir vaga do teto diário");
+  assert.equal(fetches, 1);
+  assert.ok(!mktLog.serialized().includes(FAKE_TOKEN));
+  assert.ok(!mktLog.serialized().includes(FAKE_RECIPIENT));
+  assert.ok(!mktLog.serialized().includes(secretBody));
+
+  // 3. Chave ligada + teto atingido: recusa com MASTER_DAILY_CAP sem chamar Meta nem vazar dados
+  const capLog = makeLogCapture();
+  const capRes = await sendTemplate(masterAccount, input, {
+    fetch: spyFetch,
+    log: capLog.log,
+    masterCapEnabled: () => true,
+    templatesEnabled: () => true,
+    checkTemplate: async () => ({ ok: true }),
+    reserveMasterCap: async () => {
+      capCalls++;
+      return { ok: false, motivo: "Teto diário do número mestre atingido (5 envios hoje).", dailyCap: 5, sentToday: 5 };
+    },
+  });
+  assert.equal(capRes.ok, false);
+  if (!capRes.ok) {
+    assert.equal(capRes.type, "MASTER_DAILY_CAP");
+    assert.equal(capRes.ambiguo, false);
+    assert.match(capRes.message, /Teto diário/);
+  }
+  assert.equal(capCalls, 1);
+  assert.equal(fetches, 1);
+  assert.ok(!capLog.serialized().includes(FAKE_TOKEN));
+  assert.ok(!capLog.serialized().includes(FAKE_RECIPIENT));
+  assert.ok(!capLog.serialized().includes(secretBody));
+
+  // 4. Chave ligada + UTILITY válido + vaga disponível: reserva e envia
+  const okRes = await sendTemplate(masterAccount, input, {
+    fetch: spyFetch,
+    log: makeLogCapture().log,
+    masterCapEnabled: () => true,
+    templatesEnabled: () => true,
+    checkTemplate: async () => ({ ok: true }),
+    reserveMasterCap: async () => {
+      capCalls++;
+      return { ok: true, sentToday: 1, dailyCap: 5 };
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(capCalls, 2);
+  assert.equal(fetches, 2);
+});
+
+test("V3.14b revisão: só WHATSAPP_MASTER_CAP_ENABLED sem WHATSAPP_TEMPLATES_ENABLED não derruba o mestre e avisa uma vez", async () => {
+  const { resetMasterCapWarnForTests } = await import("./masterCap.js");
+  resetMasterCapWarnForTests();
+  const masterAccount = { ...ACCOUNT, organizationId: "org_m1", scope: "MASTER" };
+  const input = { to: FAKE_RECIPIENT, templateName: "aviso_lead_novo", languageCode: "pt_BR" };
+  let fetches = 0;
+  let checks = 0;
+  let reserves = 0;
+  const spyFetch: typeof fetch = async () => {
+    fetches++;
+    return new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200 });
+  };
+  const capLog = makeLogCapture();
+
+  for (let i = 0; i < 2; i++) {
+    const r = await sendTemplate(masterAccount, input, {
+      fetch: spyFetch,
+      log: capLog.log,
+      templatesEnabled: () => false,
+      masterCapEnabled: () => true,
+      checkTemplate: async () => {
+        checks++;
+        return { ok: false, erros: ["nao deveria chamar"] };
+      },
+      reserveMasterCap: async () => {
+        reserves++;
+        return { ok: false, motivo: "nao deveria chamar", dailyCap: 1, sentToday: 1 };
+      },
+    });
+    assert.equal(r.ok, true);
+  }
+  assert.equal(fetches, 2);
+  assert.equal(checks, 0);
+  assert.equal(reserves, 0);
+  const depWarns = capLog.entries.filter((e) => e.obj.tipo === "whatsapp_master_cap_sem_templates");
+  assert.equal(depWarns.length, 1, "aviso de dependência entre chaves deve sair uma única vez");
+  resetMasterCapWarnForTests();
+});
+
+test("V3.14b revisão: recusa definitiva 4xx (não limite) devolve vaga; ambíguo, 5xx e limite não devolvem", async () => {
+  const masterAccount = { ...ACCOUNT, organizationId: "org_m1", scope: "MASTER" };
+  const input = { to: FAKE_RECIPIENT, templateName: "aviso_lead_novo", languageCode: "pt_BR" };
+  const baseDeps = {
+    log: makeLogCapture().log,
+    templatesEnabled: () => true,
+    masterCapEnabled: () => true,
+    checkTemplate: async () => ({ ok: true as const }),
+    reserveMasterCap: async () => ({ ok: true as const, sentToday: 1, dailyCap: 5 }),
+  };
+
+  // 1. 4xx definitivo sem limite (131026) -> devolve vaga
+  let released = 0;
+  const fx131026 = metaFixtures.apiErrors[131026];
+  const r131026 = await sendTemplate(masterAccount, input, {
+    ...baseDeps,
+    fetch: async () => new Response(JSON.stringify(fx131026.body), { status: fx131026.status }),
+    releaseMasterCap: async () => { released++; },
+  });
+  assert.equal(r131026.ok, false);
+  assert.equal(released, 1, "4xx definitivo (131026) deve devolver vaga");
+
+  // 2. 4xx de limite (131048) -> NÃO devolve vaga
+  const fx131048 = metaFixtures.apiErrors[131048];
+  const r131048 = await sendTemplate(masterAccount, input, {
+    ...baseDeps,
+    fetch: async () => new Response(JSON.stringify(fx131048.body), { status: fx131048.status }),
+    releaseMasterCap: async () => { released++; },
+  });
+  assert.equal(r131048.ok, false);
+  assert.equal(released, 1, "erro de limite (131048) não pode devolver vaga");
+
+  // 3. HTTP 500 -> NÃO devolve vaga
+  const r500 = await sendTemplate(masterAccount, input, {
+    ...baseDeps,
+    fetch: async () => new Response(JSON.stringify({ error: { message: "Internal", code: 131000 } }), { status: 500 }),
+    releaseMasterCap: async () => { released++; },
+  });
+  assert.equal(r500.ok, false);
+  assert.equal(released, 1, "HTTP 500 não devolve vaga");
+
+  // 4. Ambíguo (erro de rede) -> NÃO devolve vaga
+  const rNet = await sendTemplate(masterAccount, input, {
+    ...baseDeps,
+    fetch: async () => { throw new Error("ECONNRESET"); },
+    releaseMasterCap: async () => { released++; },
+  });
+  assert.equal(rNet.ok, false);
+  if (!rNet.ok) assert.equal(rNet.ambiguo, true);
+  assert.equal(released, 1, "falha ambígua não pode devolver vaga");
+});

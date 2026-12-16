@@ -127,3 +127,38 @@ test("ciclo normal marca beatOk; erro no meio marca beatFail", async () => {
   assert.equal(st?.consecutiveFails, 1);
   assert.equal(st?.lastError?.includes("banco caiu"), true);
 });
+
+test("V3.14b: contadores do número mestre (> 7 dias) só são limpos com a chave ligada", async () => {
+  assert.equal(dr.masterCountCutoffDay(NOW), "2026-12-06");
+  const prevCap = process.env.WHATSAPP_MASTER_CAP_ENABLED;
+  const prevTpl = process.env.WHATSAPP_TEMPLATES_ENABLED;
+  try {
+    delete process.env.WHATSAPP_MASTER_CAP_ENABLED;
+    delete process.env.WHATSAPP_TEMPLATES_ENABLED;
+    const off = fakeDb({ webhookOld: 0, outboxOld: 0, deleteReturns: [5] });
+    const sOff = await dr.runRetentionOnce({ db: off.db, now: NOW });
+    assert.equal(off.sql.length, 0);
+    assert.equal("masterCountsDeleted" in sOff, false);
+
+    // Só WHATSAPP_MASTER_CAP_ENABLED sem WHATSAPP_TEMPLATES_ENABLED: também não limpa
+    process.env.WHATSAPP_MASTER_CAP_ENABLED = "1";
+    const half = fakeDb({ webhookOld: 0, outboxOld: 0, deleteReturns: [5] });
+    const sHalf = await dr.runRetentionOnce({ db: half.db, now: NOW });
+    assert.equal(half.sql.length, 0);
+    assert.equal("masterCountsDeleted" in sHalf, false);
+
+    // Ambas ligadas: limpa app_settings whatsapp.master.count:% com mais de 7 dias
+    process.env.WHATSAPP_TEMPLATES_ENABLED = "1";
+    const on = fakeDb({ webhookOld: 0, outboxOld: 0, deleteReturns: [3] });
+    const sOn = await dr.runRetentionOnce({ db: on.db, now: NOW });
+    assert.equal(sOn.masterCountsDeleted, 3);
+    assert.equal(on.sql.length, 1);
+    assert.match(on.sql[0], /DELETE FROM "app_settings"/);
+    assert.match(on.sql[0], /right\("key", 10\) < \?/);
+  } finally {
+    if (prevCap === undefined) delete process.env.WHATSAPP_MASTER_CAP_ENABLED;
+    else process.env.WHATSAPP_MASTER_CAP_ENABLED = prevCap;
+    if (prevTpl === undefined) delete process.env.WHATSAPP_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_TEMPLATES_ENABLED = prevTpl;
+  }
+});
