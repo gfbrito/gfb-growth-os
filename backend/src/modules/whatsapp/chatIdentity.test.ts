@@ -31,5 +31,5 @@ test("colunas da mensagem: kind padrão text e origin nunca nulo", () => {
     clientId: "c1", numberId: null, direction: "OUT", kind: "text", origin: "PANEL",
   });
   assert.equal(colunasMensagem({ direction: "IN", origin: "INBOUND", clientId: "c1", numberId: "n1", kind: "image" }).kind, "image");
-  assert.deepEqual([...ORIGENS], ["HISTORY", "PANEL", "INBOUND"]);
+  assert.deepEqual([...ORIGENS], ["HISTORY", "PANEL", "INBOUND", "PHONE"]);
 });

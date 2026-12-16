@@ -7,6 +7,7 @@ process.env.COOKIE_SECRET ||= "z".repeat(20);
 
 const FLAG = "WHATSAPP_INBOUND_CYCLE_ENABLED";
 const antes = process.env[FLAG];
+const reg0 = () => (() => { throw new Error("não devia registrar"); }) as any;
 afterEach(() => { if (antes === undefined) delete process.env[FLAG]; else process.env[FLAG] = antes; });
 
 test("id do provedor sai só de chave message:<id>", async () => {
@@ -19,6 +20,22 @@ test("id do provedor sai só de chave message:<id>", async () => {
   assert.equal(idDoProvedor("message:"), null);
 });
 
+test("id do eco sai só de chave echo:<id>", async () => {
+  const { idDoEco } = await import("./entradaMensagem.js");
+  assert.equal(idDoEco("echo:3EB0ABC"), "3EB0ABC");
+  assert.equal(idDoEco("message:3EB0ABC"), null);
+  assert.equal(idDoEco("status:3EB0ABC:read"), null);
+  assert.equal(idDoEco("hash:abc"), null);
+  assert.equal(idDoEco("echo:"), null);
+});
+
+test("EcoAguardandoFila: o ciclo grava só o nome do erro, sem dado pessoal", async () => {
+  const { EcoAguardandoFila } = await import("./entradaMensagem.js");
+  const e = new EcoAguardandoFila();
+  assert.equal(e.name, "EcoAguardandoFila");
+  assert.ok(!/\d{6,}/.test(e.message));
+});
+
 test("chave desligada: não registra processador e não toca no banco", async () => {
   const { registrarEntradaWhatsapp, processarEntrada } = await import("./entradaMensagem.js");
   delete process.env[FLAG];
@@ -29,12 +46,13 @@ test("chave desligada: não registra processador e não toca no banco", async ()
   await assert.rejects(processarEntrada({ id: "1" }, db as any), /desligada/);
 });
 
-test("chave ligada com a trava (eco, status e descadastro sem tratamento): nada registrado", async () => {
+test("chave ligada com a trava (status e descadastro sem tratamento; eco pronto na 1.9/2): nada registrado", async () => {
   const { registrarEntradaWhatsapp } = await import("./entradaMensagem.js");
   const { TRATAMENTOS_PRONTOS, tratamentosFaltando } = await import("../channels/whatsappInbound.cycle.js");
   process.env[FLAG] = "1";
-  assert.deepEqual([...TRATAMENTOS_PRONTOS], []);
-  assert.deepEqual(tratamentosFaltando(), ["echo", "status", "optout"]);
+  assert.deepEqual([...TRATAMENTOS_PRONTOS], ["echo"]);
+  assert.deepEqual(tratamentosFaltando(), ["status", "optout"]);
+  assert.equal(registrarEntradaWhatsapp(reg0()), false);
   const chamadas: unknown[] = [];
   const reg = ((...a: unknown[]) => { chamadas.push(a); }) as any;
   assert.equal(registrarEntradaWhatsapp(reg), false);

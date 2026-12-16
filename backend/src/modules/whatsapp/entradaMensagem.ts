@@ -16,9 +16,22 @@
  * respondida e a 1.22 publicada. Com isso `kind` fica nulo (o tipo só se sabe lendo o corpo).
  *
  * Mestre (V3.11d) e item sem contato (grupo, lista de transmissão) são ignorados com motivo.
- * Eco `fromMe` (1.9/2), Receipt/status (1.9/3) e pedido de descadastro (1.10b) ficam ignorados com
- * last_error 'adiado:echo' | 'adiado:status' | 'adiado:optout', para essas tarefas devolverem o item a
- * 'recebido' dentro da janela de 14 dias. O pedido de descadastro nunca vira 'feito' aqui.
+ * Receipt/status (1.9/3) e pedido de descadastro (1.10b) ficam ignorados com last_error
+ * 'adiado:status' | 'adiado:optout', para essas tarefas devolverem o item a 'recebido' dentro da janela
+ * de 14 dias (adiadosEntrada.ts). O pedido de descadastro nunca vira 'feito' aqui.
+ *
+ * 1.9/2, eco `fromMe` (item kind 'echo', chave `echo:<id>`): o que o próprio chip mandou.
+ *  - O id já está na fila (whatsapp_outbox do mesmo cliente: painel, lançamento, resposta da caixa) ou já
+ *    há mensagem do mesmo cliente e número com esse id: só confirma ('feito'), nada é gravado.
+ *  - Não está: se há envio da fila em andamento (SENDING ou RETRY) para o mesmo contato pelo mesmo chip e
+ *    o item tem menos de 5 min, lança EcoAguardandoFila e o ciclo tenta de novo (1, 2, 4 min): o executor
+ *    ainda pode estar gravando o id (plano 1.8a: eco com id sem dono espera até 5 min).
+ *  - Senão foi mandada pelo celular: grava uma vez OUT, origin PHONE, sender AGENT, status SENT, texto
+ *    vazio (D17), na conversa (cliente, número, contato), sob a mesma trava consultiva da entrada.
+ *  Limite registrado: envio da fila que terminou SENT sem id do provedor não é reconhecido pelo eco e vira
+ *  PHONE (sem texto, D17, não há como casar sem arriscar engolir mensagem real do celular). FAILED/NOT_SENT
+ *  sem id também não seguram o eco.
+ *  Busca por (number_id, provider_message_id): índice único chat_messages_number_provider_message_uq (1.9-1-e).
  * O motivo de todo item ignorado vai para last_error. Log só com ids e motivo; texto, telefone e nome nunca.
  *
  * Relógio do provedor: provider_at no futuro é limitado a agora + 5 min antes de message_at e de marcarEntrada.
@@ -34,7 +47,7 @@ import { registerInboundHandler, type InboundHandler, type InboundItem, type Inb
 import { entradaWhatsappPodeRodar, TRATAMENTOS_PRONTOS, type TratamentoEntrada } from "../channels/whatsappInbound.cycle.js";
 import { publish } from "../inbox/bus.js";
 import { inboxSseEnabled } from "../inbox/sse.js";
-import { acharOuCriarConversa, marcarEntrada } from "./chatIdentity.js";
+import { acharOuCriarConversa, marcarEntrada, marcarSaida } from "./chatIdentity.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
 
@@ -76,10 +89,27 @@ type Linha = {
 };
 
 const ID_PROVEDOR_RE = /^message:([A-Za-z0-9_.:-]{1,128})$/;
+const ID_ECO_RE = /^echo:([A-Za-z0-9_.:-]{1,128})$/;
 
 /** `message:<id>` vira o id do provedor; chave por hash (provedor sem id) não serve para idempotência. */
 export function idDoProvedor(dedupeKey: string): string | null {
   return ID_PROVEDOR_RE.exec(dedupeKey)?.[1] ?? null;
+}
+
+/** `echo:<id>` vira o id do provedor (eco fromMe, 1.9/2). */
+export function idDoEco(dedupeKey: string): string | null {
+  return ID_ECO_RE.exec(dedupeKey)?.[1] ?? null;
+}
+
+/** Quanto o eco espera um envio da fila em andamento antes de ser tratado como mandado pelo celular. */
+export const ESPERA_FILA_MS = 5 * 60_000;
+
+/** Eco sem id conhecido com envio da fila em andamento: o ciclo tenta de novo. Sem dado pessoal na mensagem. */
+export class EcoAguardandoFila extends Error {
+  constructor() {
+    super("eco aguardando a fila");
+    this.name = "EcoAguardandoFila";
+  }
 }
 
 function ignorar(itemId: string, motivo: MotivoIgnorado): InboundResult {
@@ -93,10 +123,12 @@ export interface ResultadoEntrada {
   conversationId?: string;
   messageId?: string;
   gravou?: boolean;
+  /** Só no eco: 'fila' = id da fila; 'mensagem' = já gravada; 'celular' = gravada agora ou antes como PHONE. */
+  eco?: "fila" | "mensagem" | "celular";
 }
 
 /** Processa um item; devolve detalhes para teste. O processador do ciclo usa só `resultado`. */
-export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = prisma): Promise<ResultadoEntrada> {
+export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = prisma, agora: Date = new Date()): Promise<ResultadoEntrada> {
   if (!entradaLigada()) throw new Error("entrada de WhatsApp desligada");
   const ig = (motivo: MotivoIgnorado): ResultadoEntrada => ({ resultado: ignorar(item.id, motivo), motivo });
 
@@ -107,16 +139,16 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     FROM inbound_items WHERE id = ${BigInt(item.id)} AND channel = 'whatsapp'`;
   if (!it) return ig("item_sumiu");
   if (it.scope === "MASTER") return ig("mestre");
-  if (it.kind === "echo") return ig("adiado:echo");
   if (it.kind === "status") return ig("adiado:status");
   if (it.optout_candidate) return ig("adiado:optout");
-  if (it.kind !== "message") return ig("tipo_nao_tratado");
+  const eco = it.kind === "echo";
+  if (it.kind !== "message" && !eco) return ig("tipo_nao_tratado");
   if (it.scope !== "CLIENT" || !it.client_id || !it.organization_id || !it.channel_account_id) return ig("sem_dono");
   if (!it.sender_external_id) return ig("sem_contato");
   const telefone = `+${it.sender_external_id}`;
   const chave = contactKey(telefone);
   if (!chave) return ig("sem_contato");
-  const providerMessageId = idDoProvedor(it.dedupe_key);
+  const providerMessageId = eco ? idDoEco(it.dedupe_key) : idDoProvedor(it.dedupe_key);
   if (!providerMessageId) return ig("sem_id_provedor");
 
   // Isolamento: a conta do número ainda é do mesmo cliente, da mesma organização, e o cliente é da organização.
@@ -134,19 +166,28 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
   const clientId = it.client_id;
   const numberId = it.channel_account_id;
   const organizationId = it.organization_id;
-  const quando = limitarRelogio(it.provider_at ?? it.created_at);
-
-  const conv = await acharOuCriarConversa(db, { clientId, numberId, contactKey: chave }, {
+  const quando = limitarRelogio(it.provider_at ?? it.created_at, agora);
+  const chipKey = conta.instance_key ?? it.external_account_id;
+  const conversa = () => acharOuCriarConversa(db, { clientId, numberId, contactKey: chave }, {
     phone: telefone,
     contactName: "Contato",
     contactPhone: telefone,
-    chipKey: conta.instance_key ?? it.external_account_id,
+    chipKey,
     stage: "Atendimento",
     lastMessage: "",
     lastMessageTime: "",
     tags: [],
     at: quando,
   });
+
+  if (eco) {
+    return processarEco(db, {
+      clientId, numberId, organizationId, chave, chipKey, providerMessageId, quando,
+      idade: agora.getTime() - it.created_at.getTime(), conversa,
+    });
+  }
+
+  const conv = await conversa();
 
   const gravada = await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`chat_in:${numberId}:${providerMessageId}`}, 0))`;
@@ -177,6 +218,97 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     });
   }
   return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova };
+}
+
+type Consulta = Pick<Db, "$queryRaw">;
+
+/**
+ * whatsapp_outbox.recipient pode estar com DDI ("5511...") ou sem (legado de 10/11 dígitos, "11...").
+ * Compara as duas leituras: só dígitos (ganha 55 se tiver 10/11) e com "+" (DDI já presente, estrangeiro).
+ */
+export function mesmoContato(recipient: string, chave: string): boolean {
+  const d = recipient.replace(/\D/g, "");
+  return contactKey(d) === chave || contactKey(`+${d}`) === chave;
+}
+
+/** Id do provedor já conhecido no cliente: na fila (qualquer envio) ou numa mensagem do mesmo número. */
+async function ecoConhecido(q: Consulta, clientId: string, numberId: string, pid: string): Promise<{ eco: "fila" | "mensagem" | "celular"; id: string } | null> {
+  const [m] = await q.$queryRaw<Array<{ id: string; origin: string | null }>>`
+    SELECT id, origin FROM chat_messages
+    WHERE number_id = ${numberId} AND provider_message_id = ${pid} AND client_id = ${clientId}
+    ORDER BY id LIMIT 1`;
+  if (m) return { eco: m.origin === "PHONE" ? "celular" : "mensagem", id: m.id };
+  const [f] = await q.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM whatsapp_outbox WHERE client_id = ${clientId} AND provider_message_id = ${pid} LIMIT 1`;
+  return f ? { eco: "fila", id: f.id } : null;
+}
+
+interface DadosEco {
+  clientId: string;
+  numberId: string;
+  organizationId: string;
+  chave: string;
+  chipKey: string;
+  providerMessageId: string;
+  quando: Date;
+  idade: number;
+  conversa: () => Promise<{ id: string }>;
+}
+
+/** 1.9/2: eco fromMe. Ver o cabeçalho. */
+async function processarEco(db: Db, e: DadosEco): Promise<ResultadoEntrada> {
+  const { clientId, numberId, providerMessageId: pid } = e;
+  const conhecido = await ecoConhecido(db, clientId, numberId, pid);
+  if (conhecido) {
+    return { resultado: "feito", eco: conhecido.eco, messageId: conhecido.eco === "fila" ? undefined : conhecido.id, gravou: false };
+  }
+
+  if (e.idade < ESPERA_FILA_MS) {
+    // Envio da fila ainda sem resultado gravado para o mesmo contato e chip: o id pode chegar daqui a pouco.
+    const voando = await db.$queryRaw<Array<{ recipient: string }>>`
+      SELECT recipient FROM whatsapp_outbox
+      WHERE client_id = ${clientId} AND status IN ('SENDING', 'RETRY') AND recipient_kind = 'CONTACT'
+        AND (channel_account_id = ${numberId} OR instance_key = ${e.chipKey})`;
+    if (voando.some((r) => mesmoContato(r.recipient, e.chave))) throw new EcoAguardandoFila();
+  }
+
+  const conv = await e.conversa();
+  const gravada = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`chat_in:${numberId}:${pid}`}, 0))`;
+    const ja = await ecoConhecido(tx, clientId, numberId, pid);
+    if (ja) return { ...ja, nova: false };
+    const id = `msg_${randomUUID()}`;
+    const criou = await tx.$executeRaw`
+      INSERT INTO chat_messages
+        (id, conversation_id, client_id, number_id, direction, kind, origin, message_at, provider_message_id,
+         sender, text, status)
+      VALUES (${id}, ${conv.id}, ${clientId}, ${numberId}, 'OUT', NULL, 'PHONE', ${e.quando}, ${pid},
+         'AGENT', '', 'SENT')
+      ON CONFLICT (number_id, provider_message_id) WHERE provider_message_id IS NOT NULL AND number_id IS NOT NULL
+      DO NOTHING`;
+    // Índice único da 1.9-1-e: a mesma (number_id, id) já gravada por outro cliente (chip trocou de dono) não duplica.
+    if (!criou) return { eco: "mensagem" as const, id: "", nova: false };
+    await marcarSaida(tx, conv.id, e.quando);
+    return { eco: "celular" as const, id, nova: true };
+  });
+
+  if (gravada.nova && inboxSseEnabled()) {
+    publish({
+      id: gravada.id,
+      type: "message.new",
+      organizationId: e.organizationId,
+      clientId,
+      data: { conversationId: conv.id, messageId: gravada.id, numberId },
+    });
+  }
+  if (gravada.nova) logger.info({ messageId: gravada.id, conversationId: conv.id }, "Entrada WhatsApp: eco do celular gravado");
+  return {
+    resultado: "feito",
+    eco: gravada.eco,
+    conversationId: gravada.nova ? conv.id : undefined,
+    messageId: gravada.eco === "fila" || !gravada.id ? undefined : gravada.id,
+    gravou: gravada.nova,
+  };
 }
 
 /** Processador no formato do ciclo (1.6). */

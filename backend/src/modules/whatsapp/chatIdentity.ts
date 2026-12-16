@@ -22,8 +22,11 @@ export const chatIdentityEnabled = () => process.env.WHATSAPP_CHAT_IDENTITY_ENAB
 /** Id novo de conversa: não colide no mesmo milissegundo (o legado usa chat_<Date.now()>). */
 export const novoIdConversa = () => `chat_${randomUUID()}`;
 
-/** Origem da mensagem. HISTORY = migrada sem data real (D18); PANEL = equipe pela tela; INBOUND = contato pelo provedor. */
-export const ORIGENS = ["HISTORY", "PANEL", "INBOUND"] as const;
+/**
+ * Origem da mensagem. HISTORY = migrada sem data real (D18); PANEL = equipe pela tela; INBOUND = contato pelo provedor;
+ * PHONE = equipe pelo celular do chip (eco fromMe sem envio da fila, 1.9/2).
+ */
+export const ORIGENS = ["HISTORY", "PANEL", "INBOUND", "PHONE"] as const;
 export type OrigemMensagem = (typeof ORIGENS)[number];
 export type DirecaoMensagem = "IN" | "OUT";
 
