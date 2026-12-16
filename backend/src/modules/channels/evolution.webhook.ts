@@ -7,6 +7,7 @@ import { wrapAsyncRouter } from "../../utils/asyncHandler.js";
 import { cleanForPg } from "../instagram/instagram.webhook.js";
 import { chavesDoAmbiente, confereAssinatura } from "../webhooks/pathSignature.js";
 import { itensDoEvento, limparSegredos, type ContaDoChip } from "./evogoInbound.js";
+import { defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const EVOLUTION_PATH = "/api/webhooks/whatsapp/evolution/:numberId/:sig";
 type Chip = { instanceKey: string; conta: ContaDoChip };
@@ -15,6 +16,9 @@ export interface EvolutionDeps {
   secret: () => string | undefined;
   lookup: (id: string) => Promise<Chip | null>;
   save: (body: unknown, bytes: number, chip: Chip) => Promise<void>;
+  limitsEnabled?: () => boolean;
+  semaphore?: WebhookSemaphore;
+  numberAbuseMax?: number;
 }
 const hash = (s: string) => createHash("sha256").update(s).digest();
 const obj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -44,22 +48,46 @@ export function itensEvolution(body: unknown, conta: ContaDoChip) {
 export function createEvolutionRouter(deps: EvolutionDeps): Router {
   const router = wrapAsyncRouter(Router());
   const limiter = fixedWindowCounter({ windowMs: 60_000, max: 60 });
+  const numberLimiter = fixedWindowCounter({ windowMs: 60_000, max: deps.numberAbuseMax ?? 60 });
+  const limitsEnabled = deps.limitsEnabled ?? isWhatsAppWebhookLimitsEnabled;
+  const semaphore = deps.semaphore ?? defaultWebhookSemaphore;
   router.post(EVOLUTION_PATH, async (req, res) => {
     if (!deps.enabled()) return void res.sendStatus(404);
     const refuse = () => {
       const hit = limiter.hit(req.ip ?? "unknown");
-      if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); res.sendStatus(429); }
-      else res.sendStatus(401);
+      const numHit = limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
+      if (hit.limited || numHit?.limited) {
+        const retryAfterS = Math.max(hit.limited ? hit.retryAfterS : 0, numHit?.limited ? numHit.retryAfterS : 0);
+        res.setHeader("Retry-After", String(retryAfterS));
+        res.sendStatus(429);
+      } else {
+        res.sendStatus(401);
+      }
     };
     const secret = deps.secret();
     const received = req.get("x-webhook-secret");
     if (!secret || secret.length < 32 || !received || !timingSafeEqual(hash(secret), hash(received)) || !confereAssinatura(`evolution:${req.params.numberId}`, req.params.sig, chavesDoAmbiente())) return void refuse();
+    let release: (() => void) | undefined;
+    if (limitsEnabled()) {
+      const lease = semaphore.tryAcquire(`evolution:${req.params.numberId}`);
+      if (!lease.ok) {
+        (req as Request & { rawBody?: Buffer }).rawBody = undefined;
+        logger.warn({ tipo: "whatsapp_webhook_sobrecarga", provedor: "evolution", motivo: lease.reason, retryAfterS: lease.retryAfterS }, "Webhook evolution recusado por concorrência");
+        res.setHeader("Retry-After", String(lease.retryAfterS));
+        return void res.sendStatus(503);
+      }
+      release = lease.release;
+    }
     try {
       const chip = await deps.lookup(req.params.numberId);
       if (!chip || !obj(req.body) || req.body.instance !== chip.instanceKey) return void refuse();
-      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, chip);
+      const rawReq = req as Request & { rawBody?: Buffer };
+      const bytes = rawReq.rawBody?.length ?? 0;
+      if (limitsEnabled()) rawReq.rawBody = undefined;
+      await deps.save(limparSegredos(req.body), bytes, chip);
       res.sendStatus(200);
     } catch { logger.error({ code: "EVOLUTION_WEBHOOK_FAILURE" }, "Falha no webhook evolution"); res.sendStatus(500); }
+    finally { release?.(); }
   });
   return router;
 }
@@ -78,4 +106,4 @@ async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
     if (!count) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${event.id}`;
   });
 }
-export function evolutionDeps(): EvolutionDeps { return { enabled: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_ENABLED === "1", secret: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_SECRET, lookup, save }; }
+export function evolutionDeps(): EvolutionDeps { return { enabled: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_ENABLED === "1", secret: () => process.env.WHATSAPP_EVOLUTION_WEBHOOK_SECRET, lookup, save, limitsEnabled: isWhatsAppWebhookLimitsEnabled, semaphore: defaultWebhookSemaphore }; }

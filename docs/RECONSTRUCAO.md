@@ -173,6 +173,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `WHATSAPP_OUTBOX_PRIORITY_ENABLED` | não | V3.7-a | grava e ordena a fila por prioridade; ligar somente após conferir a migração `20261216100000_v3_7_outbox_prioridade` em `_prisma_migrations` |
 | `WHATSAPP_CHAT_IDENTITY_ENABLED` | não | 1.7-c, 1.8-c | "1" liga a conversa pela chave (cliente, número, contato) sem duplicar em corrida, as datas reais da conversa, a lista por `lastMessageAt` com cursor e as colunas novas da mensagem (`direction`, `numberId`, `kind`, `origin`, `clientId`); desligada, nada muda no que é gravado; ligar só com o índice `chat_conversations_client_number_contact_key` válido (`indisvalid = true`) |
 | `WHATSAPP_OUTBOX_PARALLEL_ENABLED` | não | 1.11 | executor paralelo da fila de WhatsApp por chip e cliente |
+| `WHATSAPP_WEBHOOK_LIMITS_ENABLED` | não | 1.5c | "1" liga o limite de recusas por numberId e o semáforo de POSTs simultâneos (por conta e global, 503 com Retry-After curto) nos webhooks de entrada do WhatsApp; D55 provisória, desligada por padrão |
 | `APP_ENCRYPTION_KEY_ID` | não | V3.8-a | identificador da chave de cifra atual |
 | `APP_ENCRYPTION_KEY_PREVIOUS` | não | V3.8-a | chave anterior, aceita durante a troca |
 | `APP_ENCRYPTION_KEY_PREVIOUS_ID` | não | V3.8-a | identificador da chave anterior |

@@ -51,6 +51,7 @@ export const OTHER_ENV: Record<string, string> = {
   WHATSAPP_EVOGO_QUARANTINE_ENABLED: "\"1\" põe em quarentena o chip ao receber banimento ou logout da EvoGo e abre tarefa urgente; desligado por padrão.",
   WHATSAPP_EVOGO_WEBHOOK_ENABLED: "\"1\" habilita a porta EvoGo; ausente mantém fechada (404).",
   WHATSAPP_CLOUD_WEBHOOK_ENABLED: "\"1\" habilita a porta oficial do WhatsApp; ausente mantém a porta fechada (404).",
+  WHATSAPP_WEBHOOK_LIMITS_ENABLED: "\"1\" liga o limite de recusas por numberId e o semáforo de POSTs simultâneos (por conta e global, 503 com Retry-After curto) nos webhooks de entrada do WhatsApp (evogo, evolution e cloud); lido em channels/webhookLimits.ts. D55 provisória; desligada por padrão.",
   META_APP_SECRET_LEADGEN: "Segredo do app de anúncios da Meta para conferir o HMAC do webhook leadgen; vazio recusa todo POST (401). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_INSTAGRAM: "Token da verificação (hub.verify_token) do webhook do Instagram; vazio recusa a verificação (403). Nome provisório (D92).",
   META_WEBHOOK_VERIFY_TOKEN_LEADGEN: "Token da verificação (hub.verify_token) do webhook leadgen; vazio recusa a verificação (403). Nome provisório (D92).",

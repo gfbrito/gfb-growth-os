@@ -10,6 +10,7 @@ import { cleanForPg } from "../instagram/instagram.webhook.js";
 import { chavesDoAmbiente, confereAssinatura } from "../webhooks/pathSignature.js";
 import { chipTokenKey } from "../whatsapp/chipToken.js";
 import { eventoDoChip, itensDoEvento, limparSegredos, tokenDoCorpo, type ContaDoChip } from "./evogoInbound.js";
+import { defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const EVOGO_PATH = "/api/webhooks/whatsapp/evogo/:numberId/:sig";
 type Chip = { instanceKey: string; providerInstanceId: string | null; conta: ContaDoChip; token: string };
@@ -17,28 +18,55 @@ export interface EvogoDeps {
   enabled: () => boolean;
   lookup: (id: string, permitirCompartilhado: boolean) => Promise<Chip | null>;
   save: (body: unknown, bytes: number, chip: Chip) => Promise<void>;
+  limitsEnabled?: () => boolean;
+  semaphore?: WebhookSemaphore;
+  numberAbuseMax?: number;
 }
 const hash = (s: string) => createHash("sha256").update(s).digest();
 export function createEvogoRouter(deps: EvogoDeps): Router {
   const router = wrapAsyncRouter(Router());
   const limiter = fixedWindowCounter({ windowMs: 60_000, max: 60 });
+  const numberLimiter = fixedWindowCounter({ windowMs: 60_000, max: deps.numberAbuseMax ?? 60 });
+  const limitsEnabled = deps.limitsEnabled ?? isWhatsAppWebhookLimitsEnabled;
+  const semaphore = deps.semaphore ?? defaultWebhookSemaphore;
   router.post(EVOGO_PATH, async (req, res) => {
     if (!deps.enabled()) return void res.sendStatus(404);
     const refuse = () => {
       const hit = limiter.hit(req.ip ?? "unknown");
-      if (hit.limited) { res.setHeader("Retry-After", String(hit.retryAfterS)); res.sendStatus(429); }
-      else res.sendStatus(401);
+      const numHit = limitsEnabled() && req.params.numberId ? numberLimiter.hit(req.params.numberId.slice(0, 128)) : null;
+      if (hit.limited || numHit?.limited) {
+        const retryAfterS = Math.max(hit.limited ? hit.retryAfterS : 0, numHit?.limited ? numHit.retryAfterS : 0);
+        res.setHeader("Retry-After", String(retryAfterS));
+        res.sendStatus(429);
+      } else {
+        res.sendStatus(401);
+      }
     };
     if (!confereAssinatura(req.params.numberId, req.params.sig, chavesDoAmbiente())) return void refuse();
+    let release: (() => void) | undefined;
+    if (limitsEnabled()) {
+      const lease = semaphore.tryAcquire(`evogo:${req.params.numberId}`);
+      if (!lease.ok) {
+        (req as Request & { rawBody?: Buffer }).rawBody = undefined;
+        logger.warn({ tipo: "whatsapp_webhook_sobrecarga", provedor: "evogo", motivo: lease.reason, retryAfterS: lease.retryAfterS }, "Webhook evogo recusado por concorrência");
+        res.setHeader("Retry-After", String(lease.retryAfterS));
+        return void res.sendStatus(503);
+      }
+      release = lease.release;
+    }
     try {
       const event = req.body?.event;
       const permitirCompartilhado = process.env.WHATSAPP_EVOGO_QUARANTINE_ENABLED === "1" && (event === "TemporaryBan" || event === "LoggedOut");
       const chip = await deps.lookup(req.params.numberId, permitirCompartilhado);
       const token = tokenDoCorpo(req.body);
       if (!chip || !token || !timingSafeEqual(hash(chip.token), hash(token)) || !eventoDoChip(req.body, chip)) return void refuse();
-      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, chip);
+      const rawReq = req as Request & { rawBody?: Buffer };
+      const bytes = rawReq.rawBody?.length ?? 0;
+      if (limitsEnabled()) rawReq.rawBody = undefined;
+      await deps.save(limparSegredos(req.body), bytes, chip);
       res.sendStatus(200);
     } catch { logger.error({ code: "EVOGO_WEBHOOK_FAILURE" }, "Falha no webhook evogo"); res.sendStatus(500); }
+    finally { release?.(); }
   });
   return router;
 }
@@ -85,4 +113,4 @@ async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
     });
   }
 }
-export function evogoDeps(): EvogoDeps { return { enabled: () => process.env.WHATSAPP_EVOGO_WEBHOOK_ENABLED === "1", lookup, save }; }
+export function evogoDeps(): EvogoDeps { return { enabled: () => process.env.WHATSAPP_EVOGO_WEBHOOK_ENABLED === "1", lookup, save, limitsEnabled: isWhatsAppWebhookLimitsEnabled, semaphore: defaultWebhookSemaphore }; }

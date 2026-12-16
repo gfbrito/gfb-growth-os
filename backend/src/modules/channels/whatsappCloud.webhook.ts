@@ -9,6 +9,7 @@ import { metaSignatureGuard } from "../webhooks/metaSignature.js";
 import { cleanForPg, type ChannelAccountRow } from "../instagram/instagram.webhook.js";
 import { dedupeKey } from "./dedupeKey.js";
 import { limparSegredos } from "./evogoInbound.js";
+import { cloudAccountKeys, defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const WHATSAPP_CLOUD_PATH = "/api/webhooks/meta/whatsapp";
 const APP = "whatsapp_cloud";
@@ -53,10 +54,14 @@ export interface WhatsAppCloudDeps {
   secrets: () => Array<string | undefined>;
   token: () => string | undefined;
   save: (body: unknown, bytes: number, items: Item[], invalidos: number) => Promise<number>;
+  limitsEnabled?: () => boolean;
+  semaphore?: WebhookSemaphore;
 }
 const digest = (s: string) => createHash("sha256").update(s).digest();
 export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
   const router = wrapAsyncRouter(Router());
+  const limitsEnabled = deps.limitsEnabled ?? isWhatsAppWebhookLimitsEnabled;
+  const semaphore = deps.semaphore ?? defaultWebhookSemaphore;
   router.use(WHATSAPP_CLOUD_PATH, (_req, res, next) => deps.enabled() ? next() : res.sendStatus(404));
   const abuse = fixedWindowCounter({ windowMs: 60_000, max: 60 });
   router.get(WHATSAPP_CLOUD_PATH, (req, res) => {
@@ -76,13 +81,30 @@ export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
       res.status(400).json({ error: "Objeto não aceito nesta rota.", code: "WRONG_OBJECT" });
       return;
     }
+    let release: (() => void) | undefined;
     try {
       const { items, invalidos } = splitWhatsAppBody(req.body);
-      await deps.save(limparSegredos(req.body), (req as Request & { rawBody?: Buffer }).rawBody?.length ?? 0, items, invalidos);
+      if (limitsEnabled()) {
+        const lease = semaphore.tryAcquire(cloudAccountKeys(req.body, items));
+        if (!lease.ok) {
+          (req as Request & { rawBody?: Buffer }).rawBody = undefined;
+          logger.warn({ tipo: "whatsapp_webhook_sobrecarga", provedor: "whatsapp_cloud", motivo: lease.reason, retryAfterS: lease.retryAfterS }, "Webhook WhatsApp Cloud recusado por concorrência");
+          res.setHeader("Retry-After", String(lease.retryAfterS));
+          res.status(503).json({ error: "Servidor ocupado. Tente novamente em instantes.", code: "WEBHOOK_BUSY", retryAfterS: lease.retryAfterS });
+          return;
+        }
+        release = lease.release;
+      }
+      const rawReq = req as Request & { rawBody?: Buffer };
+      const bytes = rawReq.rawBody?.length ?? 0;
+      if (limitsEnabled()) rawReq.rawBody = undefined;
+      await deps.save(limparSegredos(req.body), bytes, items, invalidos);
       res.status(200).json({ ok: true });
     } catch {
       logger.error({ tipo: "whatsapp_cloud_falha_gravacao" }, "Webhook WhatsApp: falha ao gravar");
       res.status(500).json({ error: "Falha ao gravar.", code: "STORE_FAILED" });
+    } finally {
+      release?.();
     }
   });
   return router;
@@ -111,5 +133,5 @@ async function save(body: unknown, bytes: number, items: Item[], invalidos: numb
   });
 }
 export function whatsappCloudDeps(): WhatsAppCloudDeps {
-  return { enabled: () => process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED === "1", secrets: () => process.env.META_APP_SECRET_WHATSAPP?.trim() ? [process.env.META_APP_SECRET_WHATSAPP, process.env.META_APP_SECRET_WHATSAPP_PREV] : [], token: () => process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP, save };
+  return { enabled: () => process.env.WHATSAPP_CLOUD_WEBHOOK_ENABLED === "1", secrets: () => process.env.META_APP_SECRET_WHATSAPP?.trim() ? [process.env.META_APP_SECRET_WHATSAPP, process.env.META_APP_SECRET_WHATSAPP_PREV] : [], token: () => process.env.META_WEBHOOK_VERIFY_TOKEN_WHATSAPP, save, limitsEnabled: isWhatsAppWebhookLimitsEnabled, semaphore: defaultWebhookSemaphore };
 }
