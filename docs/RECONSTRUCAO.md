@@ -169,6 +169,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `IG_PUBLIC_REPLY_ENABLED` | não | IG.6/c | "1" aceita o nó `resposta_publica` e envia a resposta pública ao comentário pela fila do Instagram (uma por comentário, teto próprio de 30/h por conta, ambíguo = falha sem reenvio, D106 provisória); desligada, o nó é tipo desconhecido e a linha pública que estiver na fila fica segurada |
 | `IG_ICE_BREAKERS_ENABLED` | não | IG.6/c | "1" liga `PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers` (perguntas iniciais do Direct, só OWNER/ADMIN); desligada, 404 |
 | `IG_CONNECTION_PAUSE_ENABLED` | não | IG.6b-a | token do Instagram inválido pausa as automações no ar do cliente e avisa os OWNER 1x a cada 24 h |
+| `IG_SEND_LIMITS_ENABLED` | não | IG.8/c | teto do app do Instagram (600/h, 4.800/dia, D93 provisória; `instagram.appCap` em app_settings só baixa), parada do fluxo com mais de 20% de falha na última hora (mínimo 20 envios, vira `pausado_por_sinal`, sem volta automática) e `cancelOpenFor` por fluxo e conta |
 | `LEAD_NOTIFY_EXPIRED_ALERT_ENABLED` | não | 0.11 | alerta (aviso) à agência do lead descartado depois de 6 h na fila; D25 provisória |
 | `WHATSAPP_QR_RISK_GATE_ENABLED` | não | 1.24 | QR só depois do aceite de risco do OWNER |
 | `PUSH_DEDUPE_RELEASE_ON_FAIL` | não | 0.11 | push devolve a janela de dedupe na falha total; D25 provisória |

@@ -26,6 +26,7 @@ import { alvoDaLinha, PREFIXO_PUBLICA, respostaPublicaLigada, TETO_PUBLICA_HORA 
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
 import { GraphError, graphWrite } from "../organic/organic.graph.js";
+import { fluxoDaLinhaNoAr, limitesIgLigados, MOTIVO_FLUXO_FORA, MOTIVO_TETO_APP, pararFluxosPorFalha, vagaNoTetoApp } from "./igLimites.js";
 import { AdsGraphError, getPageToken } from "../traffic/traffic.graph.js";
 
 export type IgOutboxStatus = "PENDING" | "SENDING" | "RETRY" | "SENT" | "FAILED" | "NOT_SENT" | "SKIPPED" | "CANCELED";
@@ -755,6 +756,20 @@ async function reservarVagaConta(
       return { ok: false as const, deferUntil: new Date(deferMs), motivo: "teto por hora da resposta pública" };
     }
 
+    // IG.8/c: teto do app (todas as contas), depois da trava da conta; no teto a linha espera.
+    if (limitesIgLigados()) {
+      const app = await vagaNoTetoApp(tx, agora);
+      if (!app.ok) {
+        const nextStatus: IgOutboxStatus = row.attempts > 0 ? "RETRY" : "PENDING";
+        await tx.$executeRaw`
+          UPDATE instagram_outbox
+          SET status = ${nextStatus}, next_attempt_at = ${app.deferUntil},
+              last_error = ${MOTIVO_TETO_APP}, locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
+          WHERE id = ${row.id} AND lock_owner = ${dono} AND status = 'SENDING'`;
+        return { ok: false as const, deferUntil: app.deferUntil, motivo: MOTIVO_TETO_APP };
+      }
+    }
+
     const [reserved] = await tx.$queryRaw<Array<{ attempts: number }>>`
       UPDATE instagram_outbox
       SET attempts = attempts + 1, attempt_times = array_append(attempt_times, ${agora}::timestamptz), last_attempt_at = ${agora}, updated_at = ${agora}
@@ -909,6 +924,13 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       const why = switchHoldText(freio.motivo);
       await liberarLinha(db, row, dono, agora, new Date(agora.getTime() + HOLD_RECHECK_MS), why);
       cont.seguradas++;
+      continue;
+    }
+
+    // IG.8/c: linha de fluxo que não está no ar (pausado, parado por falha) não sai.
+    if (limitesIgLigados() && row.source_type === "AUTOMATION" && !(await fluxoDaLinhaNoAr(db, row.client_id, row.source_id))) {
+      await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: MOTIVO_FLUXO_FORA }, opts.onComplete);
+      cont.canceladas++;
       continue;
     }
 
@@ -1246,6 +1268,14 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   }
 
   if (cont.alugadas > 0) logger.info({ ...cont }, "Instagram outbox: ciclo terminou");
+  // IG.8/c: parada automática do fluxo com mais de 20% de falha na última hora.
+  if (limitesIgLigados() && cont.alugadas > 0) {
+    try {
+      await pararFluxosPorFalha(db, new Date(agoraInicial.getTime() + Date.now() - inicioRelogio));
+    } catch (err) {
+      logger.error({ code: "IG_PARADA_FALHOU", erro: (err as Error)?.name ?? "erro" }, "Instagram: conferência da parada por falha falhou");
+    }
+  }
   return cont;
 }
 
