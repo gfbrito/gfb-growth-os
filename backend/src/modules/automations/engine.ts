@@ -2,7 +2,7 @@
  * decideNext: lógica pura do motor. Sem banco, sem relógio próprio (o tempo vem em `agora`),
  * sem import de canal. O executor (IG.3b) carrega os dados, chama, grava o estado e aplica os efeitos.
  */
-import { destino, validarGrafo, type Grafo, type No } from "./graph.js";
+import { destino, RE_VARIAVEL, validarGrafo, type Grafo, type No, type Variavel } from "./graph.js";
 import { casaPalavra, dadoValido, opcaoEscolhida, pediuSaida } from "./match.js";
 import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 import { MAX_PASSAGENS, stepKey } from "./stepKey.js";
@@ -18,6 +18,50 @@ export const MOTIVO = {
   semSaida: "grafo sem saída",
   tetoPassos: "passos seguidos demais",
 } as const;
+
+/** D95 provisória: vai no 1º envio de cada execução, depois de uma linha em branco. */
+export const AVISO_AUTOMATICO = "Mensagem automática.";
+
+export type Variaveis = Partial<Record<Variavel, string | null>>;
+
+const MAX_PRIMEIRO_NOME = 40;
+
+/** Valor limpo para o texto: sem chaves (não vira variável) e sem quebra de linha. */
+function limparValor(v: string | null | undefined): string {
+  return (v ?? "").replace(/[{}\u0000]/g, "").replace(/\s+/g, " ").trim();
+}
+
+/** first_name = 1ª palavra do nome de exibição (até 40 caracteres); username sem mudança. */
+export function variaveisDoContato(c: { display_name?: string | null; username?: string | null }): Variaveis {
+  const primeiro = Array.from(limparValor(c.display_name).split(" ")[0] ?? "").slice(0, MAX_PRIMEIRO_NOME).join("");
+  const username = limparValor(c.username);
+  return { first_name: primeiro || null, username: username || null };
+}
+
+const VAZIA = "\u0000";
+
+/**
+ * Troca {{first_name}} e {{username}} numa passada só. Variável sem valor ou desconhecida some,
+ * levando junto o espaço que sobraria (e a vírgula antes de pontuação).
+ */
+export function preencherTexto(texto: string, vars: Variaveis): string {
+  const cheio = texto.replace(/\u0000/g, "").replace(RE_VARIAVEL, (_, nome: string) => {
+    const v = nome === "first_name" || nome === "username" ? limparValor(vars[nome]) : "";
+    if (!v) return VAZIA;
+    return nome === "username" && !v.startsWith("@") ? `@${v}` : v;
+  });
+  return cheio.replace(/,?[ \t]*\u0000(?:[ \t]*\u0000)*[ \t]*([,;:][ \t]*)?/g, (m: string, rabo: string | undefined, pos: number, str: string) => {
+    const antes = str[pos - 1];
+    // No começo da linha some também a vírgula que vinha depois ("{{first_name}}, oi" = "oi").
+    if (antes === undefined || antes === "\n") return "";
+    const nucleo = rabo ? m.slice(0, m.length - rabo.length) : m;
+    const depois = str[pos + nucleo.length];
+    const virgula = m.startsWith(",") ? "," : "";
+    if (depois !== undefined && /[!?,.;:]/.test(depois)) return rabo ?? "";
+    if (depois === undefined || depois === "\n") return virgula;
+    return `${virgula} `;
+  });
+}
 
 export type StatusExecucao = "nova" | "esperando" | "concluida" | "parada" | "humano";
 const TERMINAIS: ReadonlySet<StatusExecucao> = new Set(["concluida", "parada", "humano"]);
@@ -39,6 +83,8 @@ export interface Execucao {
   campos: Record<string, string>;
   /** Nó que falta rodar depois do teto de `maxNos`; a chamada seguinte começa nele. */
   continuarEm?: string | null;
+  /** Já saiu o aviso de mensagem automática; ausente = não. */
+  avisou?: boolean;
 }
 
 export type Evento =
@@ -65,6 +111,8 @@ export interface EntradaDecisao {
   contato: ContatoCanal;
   politica: PoliticaCanal;
   agora: Date;
+  /** Valores de {{first_name}} e {{username}}; ausentes somem do texto. */
+  variaveis?: Variaveis;
 }
 
 export interface Decisao {
@@ -113,6 +161,14 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
 
   const est = structuredClone(entrada.execucao);
   const efeitos: Efeito[] = [];
+  // Texto final do envio: variáveis trocadas e aviso no 1º da execução. A chave não depende dele.
+  // O aviso é do Instagram (IG.7a); a execução do WhatsApp (4.4) segue sem ele, como no main.
+  const textoFinal = (bruto: string): string => {
+    const t = preencherTexto(bruto, entrada.variaveis ?? {});
+    if (est.avisou || est.conta.provider === "whatsapp") return t;
+    est.avisou = true;
+    return `${t}\n\n${AVISO_AUTOMATICO}`;
+  };
   const saida = (): Decisao => ({
     efeitos,
     proximoEstado: est,
@@ -192,15 +248,15 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
 
     switch (no.tipo) {
       case "mensagem":
-        efeitos.push({ ...comum, tipo: "enviar", texto: no.texto });
+        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto) });
         if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
         proximo = destino(grafo, no.id, "proximo");
         continue;
       case "botoes":
-        efeitos.push({ ...comum, tipo: "enviar", texto: no.texto, opcoes: [...no.opcoes] });
+        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto), opcoes: [...no.opcoes] });
         return esperar(est, agora, saida);
       case "pedir_dado":
-        efeitos.push({ ...comum, tipo: "enviar", texto: passagem > 1 ? (no.textoInvalido ?? no.texto) : no.texto });
+        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(passagem > 1 ? (no.textoInvalido ?? no.texto) : no.texto) });
         return esperar(est, agora, saida);
       case "espera":
         return esperar(est, agora, saida);

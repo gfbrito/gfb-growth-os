@@ -11,7 +11,7 @@ import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { applyEffect, type ModoExecucao } from "./efeito.js";
-import { decideNext, MOTIVO, novaExecucao, type Decisao, type Evento, type Execucao } from "./engine.js";
+import { decideNext, MOTIVO, novaExecucao, variaveisDoContato, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp } from "./policy.js";
 
@@ -162,6 +162,8 @@ type Ctx = {
   scope: string;
   tags: unknown;
   custom_fields: unknown;
+  username: string | null;
+  display_name: string | null;
 };
 
 /** Etiquetas e campos gravados no contato (IG.4b). Só texto entra. */
@@ -221,7 +223,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
           -- 4.4: no WhatsApp quem grava a entrada é a conversa (1.9/1, chave cliente, número = conta, contato).
           (SELECT max(cc.last_inbound_at) FROM chat_conversations cc
             WHERE cc.client_id = ${r.client_id} AND cc.number_id = a.id AND cc.contact_key = ct.external_id)) AS last_inbound_at,
-        ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields
+        ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields, ct.username, ct.display_name
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
@@ -284,7 +286,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       : { aberta: true, fechaEm: null, motivo: null } };
     // Fora de real o envio não espera a fila: a execução segue na mesma chamada.
     const d = decideNext(
-      { grafo, execucao, evento, contato, politica, agora },
+      { grafo, execucao, evento, contato, politica, agora, variaveis: variaveisDoContato(c) },
       // WhatsApp: a execução nasce do gatilho do CRM (4.3), que já casou em automation_triggers.
       { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS, gatilhoExterno: whatsapp },
     );

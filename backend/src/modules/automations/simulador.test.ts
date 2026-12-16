@@ -69,3 +69,15 @@ test("simulador grava a conversa e ela bate com o arquivo esperado", () => {
   assert.equal(readFileSync(arquivo, "utf8"), esperado);
   assert.equal(textoDosCenarios(), esperado);
 });
+
+test("simulação mostra o texto preenchido e o aviso no 1º envio, como o executor", async () => {
+  const { AVISO_AUTOMATICO, variaveisDoContato } = await import("./engine.js");
+  const g = {
+    ...grafoGuia,
+    nos: [{ id: "guia", tipo: "mensagem" as const, sideEffect: "envio" as const, texto: "Oi {{first_name}}! Guia aqui." }, grafoGuia.nos[1]],
+  };
+  const r = simular(opcoes({ grafo: g, variaveis: variaveisDoContato({ display_name: "Ana Souza", username: "ana.s" }) }), [evento]);
+  assert.equal(r.envios[0]?.texto, `Oi Ana! Guia aqui.\n\n${AVISO_AUTOMATICO}`);
+  assert.match(r.linhas.join("\n"), /Robô \(Direct\): "Oi Ana! Guia aqui\.\n\nMensagem automática\."/);
+  assert.equal(simular(opcoes({ grafo: g }), [evento]).envios[0]?.texto, `Oi! Guia aqui.\n\n${AVISO_AUTOMATICO}`);
+});

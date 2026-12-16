@@ -26,6 +26,25 @@ export const TIPOS_NO = [
 ] as const;
 export type TipoNo = (typeof TIPOS_NO)[number];
 
+/** Variáveis que o texto pode usar como {{nome}}. */
+export const VARIAVEIS = ["first_name", "username"] as const;
+export type Variavel = (typeof VARIAVEIS)[number];
+/** {{ nome }} com ou sem espaço dentro; o grupo 1 é o nome. */
+export const RE_VARIAVEL = /\{\{\s*([^{}]*?)\s*\}\}/g;
+
+/** Textos do nó que vão para a pessoa. */
+export function textosDoNo(no: No): string[] {
+  switch (no.tipo) {
+    case "mensagem":
+    case "botoes":
+      return [no.texto];
+    case "pedir_dado":
+      return no.textoInvalido === undefined ? [no.texto] : [no.texto, no.textoInvalido];
+    default:
+      return [];
+  }
+}
+
 /** O que o nó faz fora do motor. "envio" passa pela janela do canal; "publico" (IG.6/c) responde no comentário, fora da janela. */
 export type SideEffect = "nenhum" | "envio" | "contato" | "atendimento" | "crm" | "publico";
 
@@ -176,6 +195,12 @@ export function validarGrafo(grafo: Grafo): string[] {
     if (no.tipo === "criar_tarefa" && !tituloValido(no.titulo)) erros.push(`título da tarefa inválido em ${no.id}`);
     if (no.tipo === "resposta_publica" && (typeof no.texto !== "string" || !no.texto.trim())) {
       erros.push(`${no.id} precisa do texto da resposta pública`);
+    }
+    for (const texto of textosDoNo(no)) {
+      if (typeof texto !== "string") continue;
+      for (const [, nome] of texto.matchAll(RE_VARIAVEL)) {
+        if (!(VARIAVEIS as readonly string[]).includes(nome)) erros.push(`variável desconhecida em ${no.id}: ${nome}`);
+      }
     }
   }
   if (!porId.has(grafo.inicio)) erros.push(`início ${grafo.inicio} não existe`);

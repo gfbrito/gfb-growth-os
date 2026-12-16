@@ -133,11 +133,12 @@ async function versaoNova(cli: Cli, flow: string, id: string, v: number, g: Graf
   await p.$executeRaw`UPDATE automation_flows SET current_version_id = ${id} WHERE id = ${flow}`;
 }
 
-async function contato(c: Cenario, extra: { takeover?: Date; ultima?: Date } = {}): Promise<string> {
+async function contato(c: Cenario, extra: { takeover?: Date; ultima?: Date; nome?: string; username?: string } = {}): Promise<string> {
   const p = await db();
   const id = `${f!.prefixo}-ct-${++seq}`;
-  await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until, last_inbound_at)
-    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? T0}::timestamptz)`;
+  await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until, last_inbound_at, display_name, username)
+    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? T0}::timestamptz,
+      ${extra.nome ?? null}, ${extra.username ?? null})`;
   return id;
 }
 
@@ -731,4 +732,43 @@ test("IG.4b: condição lê etiquetas e campos do contato; tags nula vira lista 
   await ciclo();
   assert.equal((await run(r2!)).status, "concluida");
   assert.deepEqual(await passos(r2!), []);
+});
+
+test("variáveis: a fila recebe o texto preenchido, com aviso só no 1º envio e igual ao simulador", { skip }, async () => {
+  await ligar();
+  const { AVISO_AUTOMATICO, variaveisDoContato } = await import("./engine.js");
+  const { simular } = await import("./simulador.js");
+  const g = grafo("g-vars", [msg("m1", "Oi {{first_name}}!"), msg("m2", "Valeu, {{ username }}."), fim], [["m1", "proximo", "m2"], ["m2", "proximo", "f"]]);
+  const c = await cenario(g);
+  const ct = await contato(c, { nome: "Ana Souza", username: "ana.s" });
+  const { runId } = await emitir(c, { contato: ct });
+  const p = await db();
+  const texto = async (key: string) =>
+    (await p.$queryRaw<Array<{ text: string }>>`SELECT text FROM instagram_outbox WHERE source_id = ${key}`)[0]?.text;
+
+  await ciclo(T0);
+  let s = await passos(runId!);
+  assert.equal(s.length, 1);
+  assert.equal(await texto(s[0].idempotency_key), `Oi Ana!\n\n${AVISO_AUTOMATICO}`);
+  assert.equal((s[0].effect as { texto?: string }).texto, `Oi Ana!\n\n${AVISO_AUTOMATICO}`);
+  await relatar(s[0].idempotency_key, "feito");
+  await ciclo(at(2000));
+  s = await passos(runId!);
+  assert.equal(s.length, 2);
+  assert.equal(await texto(s[1].idempotency_key), "Valeu, @ana.s.");
+
+  const fila = await p.$queryRaw<Array<{ text: string }>>`SELECT text FROM instagram_outbox WHERE client_id = ${c.cli.id}`;
+  assert.ok(fila.length >= 2 && fila.every((x) => !x.text.includes("{{")));
+
+  const sim = simular(
+    {
+      grafo: g,
+      clientId: c.cli.id,
+      conta: { id: c.conta, provider: "instagram", scope: "CLIENT" },
+      contato: { id: ct, ultimaMensagemEm: T0, saiu: false, etiquetas: [], campos: {} },
+      variaveis: variaveisDoContato({ display_name: "Ana Souza", username: "ana.s" }),
+    },
+    [{ evento: { id: "ev-sim", tipo: "comentario", texto: "quero!", em: T0 } }],
+  );
+  assert.deepEqual(sim.envios.map((e) => e.texto), [await texto(s[0].idempotency_key), await texto(s[1].idempotency_key)]);
 });

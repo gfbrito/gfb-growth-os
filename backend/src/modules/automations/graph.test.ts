@@ -131,3 +131,23 @@ test("IG.6/c: chave ligada, resposta_publica com texto vale; sem texto não", ()
     assert.deepEqual(validarGrafo(semAresta), ['pub precisa da aresta "proximo"']);
   });
 });
+
+test("variável desconhecida no texto reprova; first_name e username passam", async () => {
+  const { VARIAVEIS } = await import("./graph.js");
+  assert.deepEqual([...VARIAVEIS], ["first_name", "username"]);
+  const com = (texto: string): Grafo => ({ ...base, nos: [{ id: "oi", tipo: "mensagem", sideEffect: "envio", texto }, base.nos[1]] });
+  assert.deepEqual(validarGrafo(com("Oi {{first_name}}, {{ username }}")), []);
+  assert.deepEqual(validarGrafo(com("Oi {{nome}}")), ["variável desconhecida em oi: nome"]);
+  assert.deepEqual(validarGrafo(com("Oi {{ email }}")), ["variável desconhecida em oi: email"]);
+  const pedir: Grafo = {
+    ...base,
+    nos: [{ id: "oi", tipo: "pedir_dado", sideEffect: "envio", texto: "Qual seu e-mail?", textoInvalido: "{{x}} inválido", dado: "email", campo: "email" }, base.nos[1]],
+    arestas: [{ de: "oi", rotulo: "valido", para: "fim" }, { de: "oi", rotulo: "invalido", para: "oi" }],
+  };
+  assert.deepEqual(validarGrafo(pedir), ["variável desconhecida em oi: x"]);
+});
+
+test("grafos dos cenários continuam válidos", async () => {
+  const { grafoGuia, grafoLembrete, grafoEmail } = await import("./cenarios.js");
+  for (const g of [grafoGuia, grafoLembrete, grafoEmail]) assert.deepEqual(validarGrafo(g), [], g.id);
+});

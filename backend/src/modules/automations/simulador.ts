@@ -2,7 +2,7 @@
  * Simulador: roda decideNext sobre uma lista de eventos e escreve a conversa.
  * Não envia nada. O dedupe aqui é em memória; a garantia real vem com a tabela (índice único).
  */
-import { decideNext, MOTIVO, novaExecucao, type Efeito, type Evento, type Execucao } from "./engine.js";
+import { decideNext, MOTIVO, novaExecucao, type Efeito, type Evento, type Execucao, type Variaveis } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { opcaoEscolhida } from "./match.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
@@ -18,6 +18,8 @@ export interface OpcoesSimulacao {
   conta: ContaCanal;
   contato: ContatoCanal;
   politica?: PoliticaCanal;
+  /** Mesmos valores que o executor tira do contato (variaveisDoContato). */
+  variaveis?: Variaveis;
   /** Padrão true. false serve só para provar que o dedupe é que segura o segundo disparo. */
   dedupeEventos?: boolean;
 }
@@ -85,7 +87,7 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
   let ultimo: { antes: Execucao; evento: Evento } | null = null;
 
   const rodar = (antes: Execucao, evento: Evento) => {
-    const { efeitos: novos, proximoEstado } = decideNext({ grafo, execucao: antes, evento, contato, politica, agora: evento.em });
+    const { efeitos: novos, proximoEstado } = decideNext({ grafo, execucao: antes, evento, contato, politica, agora: evento.em, variaveis: opcoes.variaveis });
     const h = hora(evento.em);
     let enviou = false;
     for (const ef of novos) {

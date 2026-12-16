@@ -241,3 +241,75 @@ test("4.4: gatilho externo com janela fechada para antes do envio e não move et
   assert.equal(r.efeitos.length, 0);
   assert.equal(r.proximoEstado.status, "parada");
 });
+
+test("preencherTexto: troca as variáveis e nunca deixa chave crua", async () => {
+  const { preencherTexto, variaveisDoContato } = await import("./engine.js");
+  const ana = variaveisDoContato({ display_name: "Ana Souza", username: "ana.s" });
+  assert.deepEqual(ana, { first_name: "Ana", username: "ana.s" });
+  assert.equal(preencherTexto("Oi {{first_name}}!", ana), "Oi Ana!");
+  assert.equal(preencherTexto("Oi {{ first_name }}!", ana), "Oi Ana!");
+  assert.equal(preencherTexto("Oi {{first_name}}!", {}), "Oi!");
+  assert.equal(preencherTexto("Oi, {{first_name}}! Tudo bem?", { first_name: "  " }), "Oi! Tudo bem?");
+  assert.equal(preencherTexto("Oi {{first_name}} tudo bem", {}), "Oi tudo bem");
+  assert.equal(preencherTexto("{{first_name}}, tudo bem?", {}), "tudo bem?");
+  assert.equal(preencherTexto("Oi, {{first_name}}, tudo bem?", {}), "Oi, tudo bem?");
+  assert.equal(preencherTexto("Oi {{first_name}}", {}), "Oi");
+  assert.equal(preencherTexto("{{username}}", ana), "@ana.s");
+  assert.equal(preencherTexto("{{username}}", { username: "@ana.s" }), "@ana.s");
+  assert.equal(preencherTexto("Oi {{desconhecida}}.", ana), "Oi.");
+  assert.equal(preencherTexto("Oi {{First_Name}}!", ana), "Oi!", "caixa exata");
+  // Uma passada só: valor com chave não é trocado de novo nem sai cru.
+  const torto = variaveisDoContato({ display_name: "{{username}} x", username: "ana.s" });
+  const t = preencherTexto("Oi {{first_name}}!", torto);
+  assert.ok(!t.includes("@ana.s") && !t.includes("{{"), t);
+  assert.equal(variaveisDoContato({ display_name: "A".repeat(60), username: null }).first_name, "A".repeat(40));
+  assert.deepEqual(variaveisDoContato({ display_name: "   ", username: "" }), { first_name: null, username: null });
+});
+
+test("aviso de mensagem automática só no 1º envio da execução; chave não muda com o texto", async () => {
+  const { AVISO_AUTOMATICO } = await import("./engine.js");
+  const g: Grafo = {
+    schemaVersion: 1,
+    id: "vars",
+    gatilho: { tipo: "comentario", palavras: ["QUERO"] },
+    inicio: "a",
+    nos: [
+      { id: "a", tipo: "mensagem", sideEffect: "envio", texto: "Oi {{first_name}}!" },
+      { id: "b", tipo: "mensagem", sideEffect: "envio", texto: "Até mais, {{username}}." },
+      { id: "fim", tipo: "fim", sideEffect: "nenhum" },
+    ],
+    arestas: [{ de: "a", rotulo: "proximo", para: "b" }, { de: "b", rotulo: "proximo", para: "fim" }],
+  };
+  const variaveis = { first_name: "Ana", username: "ana.s" };
+  const entrada = { grafo: g, execucao: exec(g), evento: comentario("QUERO"), contato: contato({ ultimaMensagemEm: t0 }), politica: politicaInstagramSimulada, agora: t0 };
+  const r = decideNext({ ...entrada, variaveis });
+  const [e1, e2] = envios(r.efeitos);
+  assert.equal(e1?.texto, `Oi Ana!\n\n${AVISO_AUTOMATICO}`);
+  assert.equal(e2?.texto, "Até mais, @ana.s.");
+  assert.equal(r.proximoEstado.avisou, true);
+  const sem = decideNext(entrada);
+  assert.equal(envios(sem.efeitos)[0]?.texto, `Oi!\n\n${AVISO_AUTOMATICO}`);
+  assert.deepEqual(envios(sem.efeitos).map((e) => e.chave), [e1?.chave, e2?.chave]);
+
+  // Executor: para em cada envio; reprocessar o 1º passo dá o mesmo texto e a 2ª chamada vem sem aviso.
+  const p1 = decideNext({ ...entrada, variaveis }, { pararNoEnvio: true });
+  assert.deepEqual(decideNext({ ...entrada, variaveis }, { pararNoEnvio: true }), p1);
+  const p2 = decideNext({ ...entrada, execucao: p1.proximoEstado, evento: undefined, variaveis }, { pararNoEnvio: true });
+  assert.equal(envios(p2.efeitos)[0]?.texto, "Até mais, @ana.s.");
+
+  // Execução antiga sem o campo conta como não avisada.
+  const antiga = { ...exec(g) } as Execucao;
+  delete (antiga as { avisou?: boolean }).avisou;
+  assert.match(envios(decideNext({ ...entrada, execucao: antiga }).efeitos)[0]?.texto ?? "", /Mensagem automática\.$/);
+});
+
+test("WhatsApp (4.4): variáveis trocadas, sem o aviso de mensagem automática do Instagram", () => {
+  const wa = novaExecucao({ clientId: "cli-1", runId: "run-wa", grafo: grafoCrm, conta: { id: "wa-1", provider: "whatsapp", scope: "CLIENT" } });
+  const g: Grafo = { ...grafoCrm, nos: grafoCrm.nos.map((n) => (n.id === "m" ? { ...n, texto: "Oi {{first_name}}" } : n)) as Grafo["nos"] };
+  const r = decideNext(
+    { grafo: g, execucao: { ...wa, grafoId: g.id }, evento: tempo, contato: contato({ ultimaMensagemEm: mais(t0, -60) }), politica: politicaInstagramSimulada, agora: t0, variaveis: { first_name: "Ana" } },
+    { gatilhoExterno: true },
+  );
+  assert.equal(envios(r.efeitos)[0]?.texto, "Oi Ana");
+  assert.notEqual(r.proximoEstado.avisou, true);
+});
