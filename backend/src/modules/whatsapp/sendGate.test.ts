@@ -249,6 +249,9 @@ test("varredura: todo sourceType gravado no código está na tabela, e a tabela 
   const ln = readFileSync(join(srcDir, "modules", "notifications", "leadNotify.outbox.ts"), "utf8").match(/LEAD_NOTIFY_SOURCE\s*=\s*"([A-Z_]+)"/);
   assert.ok(ln, "LEAD_NOTIFY_SOURCE não encontrado");
   found.add(ln[1]);
+  const ut = readFileSync(join(srcDir, "modules", "whatsapp", "utilityTemplateOutbox.ts"), "utf8").match(/UTILITY_TEMPLATE_SOURCE\s*=\s*"([A-Z_]+)"/);
+  assert.ok(ut, "UTILITY_TEMPLATE_SOURCE não encontrado");
+  found.add(ut[1]);
   const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
   assert.deepEqual([...found].sort(), table);
 });

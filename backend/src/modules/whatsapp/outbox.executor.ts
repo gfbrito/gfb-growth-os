@@ -3,6 +3,7 @@ import { contactKey } from "../../utils/phone.js";
 import { chatIdentityEnabled } from "./chatIdentity.js";
 import { chatCursorEnabled, comCursor, idsMensagemDaFila, tocarMensagens } from "../inbox/chatCursor.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
+import { isUtilityTemplateRow, processUtilityTemplateOutboxRow, type UtilityTemplateOutboxDeps } from "./utilityTemplateOutbox.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
  *
@@ -84,7 +85,7 @@ export function failureOutcome(attempt: number, err: unknown): { status: OutboxS
   return { status: "FAILED", reason: `falhou ${attempt} vezes: ${msg}`, retryInMs: null };
 }
 
-interface OutboxRow {
+export interface OutboxRow {
   id: string;
   clientId: string;
   instanceKey: string | null;
@@ -119,6 +120,7 @@ export interface OutboxDeps {
   gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut };
   sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
   ensureSystemTask: typeof ensureSystemTask;
+  utilityTemplate?: UtilityTemplateOutboxDeps;
 }
 export const defaultOutboxDeps = (): OutboxDeps => ({
   db: prisma,
@@ -179,6 +181,11 @@ async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, re
 export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = new Date(), deps: OutboxDeps = defaultOutboxDeps()): Promise<string> {
   const { db, gate } = deps;
   const open = { status: row.status, attempts: row.attempts };
+
+  // V3.15b: linha de modelo de utilidade (mediaType = TEMPLATE) segue pela Cloud API, atrás de chave desligada
+  if (isUtilityTemplateRow(row)) {
+    return processUtilityTemplateOutboxRow(row, ctx, now, deps, (data, where) => settle(db, row, data, where));
+  }
 
   // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
   if (row.status === "SENDING" && row.attempts >= MAX_ATTEMPTS) {
@@ -409,7 +416,7 @@ export function findDueOutboxRows(now: Date, take: number, db: typeof prisma = p
       orderBy: outboxOrderBy(),
       take,
       select: {
-        id: true, clientId: true, instanceKey: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
+        id: true, clientId: true, instanceKey: true, channelAccountId: true, sourceType: true, sourceId: true, recipient: true, recipientKind: true,
         recipientName: true, text: true, mediaUrl: true, mediaType: true, status: true, attempts: true, expiresAt: true,
         ...(process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED === "1" ? { channelAccountId: true } : {}),
       },

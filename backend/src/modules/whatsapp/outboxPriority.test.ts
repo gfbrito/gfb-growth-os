@@ -22,6 +22,7 @@ test("tabela por tipo de origem", () => {
     CHAT: 0,
     LAUNCH_INBOX: 0,
     LEAD_NOTIFY: 0,
+    UTILITY_TEMPLATE: 1,
     AUTOMATION: 1,
     LAUNCH_MESSAGE: 2,
     CRM_BROADCAST: 2,

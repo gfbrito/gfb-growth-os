@@ -13,10 +13,11 @@ import { fileURLToPath } from "node:url";
 
 const MODULES = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FILES = [
-  "whatsapp/sendGate.ts", "whatsapp/outbox.executor.ts", "whatsapp/whatsapp.controller.ts",
+  "whatsapp/sendGate.ts", "whatsapp/outbox.executor.ts", "whatsapp/utilityTemplateOutbox.ts", "whatsapp/whatsapp.controller.ts",
   "crm/broadcast.audience.ts", "launches/launch.executor.ts", "notifications/leadNotify.ts",
   "notifications/leadNotify.admin.routes.ts", "ops/alertOps.ts",
   "whatsapp/sendGate.test.ts", "whatsapp/notSentReason.test.ts", "whatsapp/outbox.executor.test.ts",
+  "whatsapp/utilityTemplateOutbox.test.ts",
   "whatsapp/tickContext.test.ts", "launches/launch.executor.test.ts", "notifications/leadNotify.test.ts",
   "crm/broadcast.test.ts", "whatsapp/whatsapp.controller.test.ts",
 ];
