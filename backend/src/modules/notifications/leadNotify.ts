@@ -38,11 +38,17 @@ import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
 import { sendAllowed, switchHoldText, type SwitchDb } from "../channels/sendAllowed.js";
 import { flag } from "../../config/flags.js";
 import { isWithinSendingHours, nextSendingWindow } from "../whatsapp/sendGate.js";
+import { avisoLeadNovoInput, inFallback, leadNotifyMasterOn, previousEmail, MASTER_FALLBACK_TAG, type AvisoLeadNovoInput } from "./leadNotifyMaster.js";
 
 const TICK_MS = 60_000;
 const FIRST_TICK_MS = 30_000;
 /** Idade máxima na fila, contada desde o sync (synced_at). */
 export const MAX_AGE_MS = 6 * 3600_000;
+/**
+ * V3.16b, DECISAO PROVISÓRIA: teto de idade do lead na reserva do mestre (24 h). A reserva não usa o limite de 6 h,
+ * mas também não manda aviso velho quando o freio do cliente sai depois de dias.
+ */
+export const RESERVA_MAX_AGE_MS = 24 * 3600_000;
 /** Lead que chega ao sistema mais tarde que isto depois de criado no Meta é histórico (1ª carga), não aviso. */
 export const MAX_LAG_MS = 48 * 3600_000;
 /** Leads por ciclo (o resto fica para o minuto seguinte). */
@@ -52,6 +58,8 @@ export const WA_GAP_MS = 3_000;
 /** Aluguel do lead durante o envio. Maior que o pior envio (vários números × 30 s + e-mail). */
 export const LEASE_MS = 10 * 60_000;
 export const MAX_ATTEMPTS = 4;
+/** V3.16b: a reserva (depois da recusa do mestre) ganha uma tentativa além de MAX_ATTEMPTS. */
+export const RESERVA_EXTRA_ATTEMPTS = 1;
 /** Espera depois da 1ª, 2ª e 3ª falha. */
 export const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
 /** Nome de exibição do remetente do e-mail. */
@@ -193,6 +201,20 @@ function buildLeadText(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[]
   ).filter(Boolean) as string[];
   if (origin.length) lines.push(...(plain ? [""] : ["━━━━━━━━━━━━━━━"]), ...origin);
   return lines.join("\n");
+}
+
+/** V3.16b: os 7 parâmetros do modelo aviso_lead_novo, com as mesmas peças do texto sem emoji. */
+export function buildMasterParams(clientName: string, l: LeadForNotify, cfg: LeadFieldCfg[] = []): AvisoLeadNovoInput {
+  const plat = platformLabel(l);
+  return avisoLeadNovoInput({
+    title: (l.formName || clientName).toUpperCase(),
+    when: `${formatBrt(l.createdTime)}${plat ? ` • ${plat}` : ""}`,
+    name: l.name,
+    phoneFormatted: formatPhone(l.phone),
+    email: l.email,
+    answerLines: questionLines(l.fieldData, cfg, l.formQuestions, false),
+    waDigits: normalizePhone(l.phone),
+  });
 }
 
 /**
@@ -480,7 +502,9 @@ export async function sendLeadNotification(
   opts: {
     channels: Channels; fields: LeadFieldCfg[]; org: { whatsapp: WhatsappSettings; smtp: SmtpSettings }; pace?: () => Promise<void>;
     /** V3.16a: recebe os destinos e o texto no lugar do envio direto (quem chama cria as linhas da fila). */
-    outbox?: (phones: string[], text: string) => void;
+    outbox?: (phones: string[], text: string, master: AvisoLeadNovoInput) => void;
+    /** V3.16b: destinos que o mestre já entregou (a reserva não manda de novo). */
+    skipPhones?: string[];
   }
 ): Promise<NotifyResult> {
   const clientName = client.tradeName || client.name;
@@ -509,12 +533,13 @@ export async function sendLeadNotification(
     }
   }
 
-  const phones = splitList(client.leadNotifyWhatsapp).map(normalizePhone).filter((p): p is string => !!p);
+  const skipPhones = new Set(opts.skipPhones ?? []);
+  const phones = splitList(client.leadNotifyWhatsapp).map(normalizePhone).filter((p): p is string => !!p && !skipPhones.has(p));
   if (!channels.whatsapp) res.whatsapp.skipped = SKIP.CHANNEL_OFF;
   else if (!phones.length) res.whatsapp.skipped = SKIP.NO_PHONE;
   else if (opts.outbox) {
     // Mesmo texto do envio direto; quem chama grava as linhas
-    opts.outbox(phones, buildWhatsappText(clientName, lead, fields));
+    opts.outbox(phones, buildWhatsappText(clientName, lead, fields), buildMasterParams(clientName, lead, fields));
     res.whatsapp.queued = phones.length;
   } else if (!whatsappReady(org.whatsapp)) res.whatsapp.skipped = SKIP.WHATSAPP_OFF;
   else {
@@ -627,14 +652,16 @@ function waitStart(syncedAt: Date, now: number, hoursOn: boolean): number | null
 export function notifySkip(
   p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date },
   now: number,
-  hoursOn = false
+  hoursOn = false,
+  /** V3.16b: teto de idade (padrão MAX_AGE_MS; a reserva do mestre usa RESERVA_MAX_AGE_MS). */
+  maxAgeMs = MAX_AGE_MS
 ): { error: string | null; expired?: true } | null {
   if (!p.clientEnabled || !p.formEnabled) return { error: null };
   const lag = p.syncedAt.getTime() - p.createdTime.getTime();
   if (lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
   const start = waitStart(p.syncedAt, now, hoursOn);
   const wait = start == null ? 0 : now - start;
-  if (wait > MAX_AGE_MS) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio`, expired: true };
+  if (wait > maxAgeMs) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio`, expired: true };
   return null;
 }
 
@@ -681,7 +708,7 @@ export function outcomeData(o: NotifyOutcome, now: number) {
   };
 }
 
-const DISPATCH_SELECT = { ...LEAD_SELECT, syncedAt: true, notifyAttempts: true } as const;
+const DISPATCH_SELECT = { ...LEAD_SELECT, syncedAt: true, notifyAttempts: true, notifyChannels: true } as const;
 
 type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** O pedaço do Prisma que o despachante usa (os testes passam um falso, sem banco). */
@@ -713,6 +740,12 @@ export interface DispatchDeps {
   outboxChip?: (organizationId: string, clientId: string) => Promise<string | null>;
   /** V3.16a: lead QUEUED e linhas na mesma transação (padrão: queueLeadNotify). */
   queueLead?: (i: import("./leadNotify.outbox.js").QueueLeadInput) => Promise<boolean>;
+  /** V3.16b: aviso pelo número mestre ligado (padrão: leadNotifyMasterOn, com as dependentes). */
+  masterOn?: () => boolean;
+  /** V3.16b: põe o aviso na fila pelo mestre (padrão: queueLeadNotifyMaster). */
+  queueMaster?: (i: import("./leadNotify.outbox.js").QueueMasterInput) => Promise<{ ok: true } | { ok: false; motivo: string; lost?: boolean }>;
+  /** V3.16b: destinos que o mestre já entregou (padrão: masterSentPhones). */
+  masterSent?: (clientId: string, leadId: string) => Promise<string[]>;
 }
 /** Importação tardia: leadNotify.outbox.ts importa este arquivo. */
 const outboxMod = () => import("./leadNotify.outbox.js");
@@ -753,7 +786,7 @@ function firePush(deps: DispatchDeps, c: ClientRow, l: PendingLead, formName: st
 interface PendingLead {
   clientId: string; id: string; formId: string; name: string | null; email: string | null; phone: string | null; createdTime: Date;
   campaignName: string | null; adsetName: string | null; adName: string | null; platform: string | null; isOrganic: boolean; fieldData: unknown;
-  syncedAt: Date; notifyAttempts: number;
+  syncedAt: Date; notifyAttempts: number; notifyChannels?: unknown;
 }
 interface ClientRow extends ClientCfg { organizationId: string; leadNotifyEnabled: boolean }
 
@@ -819,6 +852,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
   const orgs = new Map<string, Awaited<ReturnType<typeof loadOrgChannels>>>();
   const hoursOn = (deps.hours ?? leadNotifyHoursEnabled)();
   const outboxOn = (deps.outboxOn ?? leadNotifyOutboxEnabled)();
+  const masterOn = (deps.masterOn ?? leadNotifyMasterOn)();
   const chips = new Map<string, Promise<string | null>>();
   const chipOf = (c: ClientRow) => {
     if (!chips.has(c.id)) chips.set(c.id, deps.outboxChip ? deps.outboxChip(c.organizationId, c.id) : outboxMod().then((m) => m.resolveOutboxChip(c.organizationId, c.id)));
@@ -838,7 +872,10 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     // Mesma condição da busca + tentativas iguais às lidas: outra réplica que já pegou → count 0 → pula
     const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)) };
 
-    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now, hoursOn);
+    // V3.16b: lead na volta da reserva (o mestre não entregou) não é descartado por idade nem por tentativas
+    const reserva = inFallback(l.notifyChannels);
+    // (com teto próprio de 24 h: passado ele, SKIPPED com o motivo de idade de hoje)
+    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now, hoursOn, reserva ? RESERVA_MAX_AGE_MS : MAX_AGE_MS);
     if (skip || !c) {
       const r = await db.adsLead.updateMany({
         where: mine,
@@ -858,7 +895,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     }
 
     // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
-    if (l.notifyAttempts >= MAX_ATTEMPTS) {
+    if (l.notifyAttempts >= (reserva ? MAX_ATTEMPTS + RESERVA_EXTRA_ATTEMPTS : MAX_ATTEMPTS)) {
       const r = await db.adsLead.updateMany({
         where: mine,
         data: { notifyStatus: "FAILED", notifyNextAt: null, notifyError: "Envio interrompido (reinício do servidor) na última tentativa" },
@@ -905,21 +942,46 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       const app = channels.app && attempt === 1 && firstTime(paneled, lk);
       // V3.16a: com a chave e chip do aviso, o WhatsApp vira linhas da fila
       const chip = outboxOn ? await chipOf(c) : null;
-      let plan: { phones: string[]; text: string } | null = null;
-      const r = await deps.send(
+      // V3.16b: volta da reserva (o mestre não entregou): só WhatsApp, só os destinos que faltam, nunca o mestre de novo
+      // (vale mesmo com a chave desligada depois: lead já em reserva não repete e-mail nem painel)
+      const fallback = reserva;
+      const useMaster = masterOn && !fallback;
+      const skipPhones = fallback ? await (deps.masterSent ?? (async (cid: string, lid: string) => (await outboxMod()).masterSentPhones(cid, lid)))(l.clientId, l.id) : undefined;
+      let plan: { phones: string[]; text: string; master: AvisoLeadNovoInput } | null = null;
+      const leadIn = { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) };
+      const fields = parseFieldCfg(fc?.fields);
+      let r = await deps.send(
         c,
-        { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) },
+        leadIn,
         {
-          channels: { ...channels, app }, fields: parseFieldCfg(fc?.fields), org: orgs.get(c.organizationId)!,
-          ...(chip ? { outbox: (phones: string[], text: string) => { plan = { phones, text }; } } : {}),
+          channels: fallback ? { app: false, whatsapp: channels.whatsapp, email: false } : { ...channels, app }, fields, org: orgs.get(c.organizationId)!,
+          ...(chip || useMaster ? { outbox: (phones: string[], text: string, master: AvisoLeadNovoInput) => { plan = { phones, text, master }; } } : {}),
+          ...(skipPhones ? { skipPhones } : {}),
         }
       );
-      const queued = plan as { phones: string[]; text: string } | null;
+      // Na reserva, o e-mail é o do 1º envio (não sai de novo)
+      if (fallback) r = { ...r, email: { ...previousEmail(l.notifyChannels), skipped: null } };
+      const queued = plan as { phones: string[]; text: string; master: AvisoLeadNovoInput } | null;
+      const mailOnly = () => notifyOutcome({ ...r, whatsapp: { sent: 0, failed: 0, skipped: null } }, attempt);
+      if (useMaster && queued && queued.phones.length) {
+        const m = await (deps.queueMaster ?? (async (x: import("./leadNotify.outbox.js").QueueMasterInput) => (await outboxMod()).queueLeadNotifyMaster(x)))({
+          clientId: l.clientId, organizationId: c.organizationId, leadId: l.id, sourceId: l.id, phones: queued.phones, params: queued.master,
+          guard: { notifyNextAt: lease }, email: r.email, note: mailOnly().error, now: new Date(deps.now()),
+        });
+        if (m.ok) {
+          stats.queued = (stats.queued ?? 0) + 1;
+          forget(lk);
+          logger.info(avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: "QUEUED", via: "mestre" }, r), "Aviso de novo lead: na fila do número mestre");
+          continue;
+        }
+        if (m.lost) continue;
+        // Recusa do mestre antes de gravar: segue pelo caminho de hoje neste mesmo ciclo (nada foi gravado no mestre)
+        logger.warn({ clientId: c.id, leadId: l.id, motivo: m.motivo }, "Aviso de novo lead: número mestre recusou, segue pelo caminho de hoje");
+      }
       if (chip && queued && queued.phones.length) {
-        const mailOnly = notifyOutcome({ ...r, whatsapp: { sent: 0, failed: 0, skipped: null } }, attempt);
         const ok = await (deps.queueLead ?? (async (x: import("./leadNotify.outbox.js").QueueLeadInput) => (await outboxMod()).queueLeadNotify(x)))({
-          clientId: l.clientId, leadId: l.id, sourceId: l.id, instanceKey: chip, phones: queued.phones, text: queued.text,
-          guard: { notifyNextAt: lease }, email: r.email, note: mailOnly.error, now: new Date(deps.now()),
+          clientId: l.clientId, leadId: l.id, sourceId: fallback ? `${l.id}#r${MASTER_FALLBACK_TAG}` : l.id, instanceKey: chip, phones: queued.phones, text: queued.text,
+          guard: { notifyNextAt: lease }, email: r.email, note: mailOnly().error, now: new Date(deps.now()), ...(fallback ? { fallback: true } : {}),
         });
         if (ok) {
           stats.queued = (stats.queued ?? 0) + 1;
@@ -928,6 +990,11 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
         }
         continue;
       }
+      if (queued && queued.phones.length) {
+        // Mestre recusou e não há chip do aviso: WhatsApp direto de hoje, só ele (e-mail e painel já resolvidos acima)
+        const w = await deps.send(c, leadIn, { channels: { app: false, whatsapp: true, email: false }, fields, org: orgs.get(c.organizationId)!, ...(skipPhones ? { skipPhones } : {}) });
+        r = { ...r, whatsapp: w.whatsapp };
+      }
       // Freio ligou no meio do envio e nada saiu: segura o lead inteiro (com algo enviado, fecha com a nota)
       if (r.whatsapp.held && !r.whatsapp.sent && !r.whatsapp.failed && !r.email.sent && !r.email.failed) {
         await holdLead(db, l, lease, new Date(deps.now() + HELD_RETRY_MS), HELD_TEXT);
@@ -935,6 +1002,8 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
         logger.warn({ clientId: c.id, leadId: l.id }, "Aviso de lead segurado pelo freio no envio");
         continue;
       }
+      // V3.16b: o que o mestre já entregou conta no resultado (mestre entregou A e a reserva de B falhou = PARCIAL)
+      if (fallback && skipPhones?.length) r = { ...r, whatsapp: { ...r.whatsapp, sent: r.whatsapp.sent + skipPhones.length } };
       outcome = notifyOutcome(r, attempt);
       const log = avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status }, r);
       if (outcome.status === "RETRY" || outcome.status === "FAILED") logger.error(log, "Aviso de novo lead: falhou");

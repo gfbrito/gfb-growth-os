@@ -52,6 +52,8 @@ import type { TickContext } from "./tickContext.js";
 export const UTILITY_TEMPLATE_MEDIA_TYPE = "TEMPLATE";
 export const UTILITY_TEMPLATE_SOURCE = "UTILITY_TEMPLATE";
 export const UTILITY_TEMPLATE_CATEGORY = "UTILITY";
+/** V3.16b: origem do aviso de lead (mesmo valor de notifications/leadNotify.outbox.ts LEAD_NOTIFY_SOURCE). */
+const LEAD_NOTIFY_SOURCE_TYPE = "LEAD_NOTIFY";
 export const AMBIGUOUS_SEND_REASON = "envio ambíguo na Meta: não reenviado automaticamente para evitar duplicata";
 
 const SWITCH_RECHECK_MS = 5 * 60_000;
@@ -415,26 +417,22 @@ export type EnqueueUtilityTemplateResult =
   | { ok: true; outboxId: string; duplicada: boolean }
   | { ok: false; motivo: string };
 
+export type PrepareUtilityTemplateResult =
+  | { ok: true; clientId: string; organizationId: string; channelAccountId: string; scope: "CLIENT" | "MASTER"; text: string }
+  | { ok: false; motivo: string };
+
 /**
- * Coloca um envio de modelo de utilidade na fila whatsapp_outbox.
- * Desligada (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED != "1"): não grava nada.
- * Confere isolamento (cliente/organização, conta, modelo, contato), categoria UTILITY, aprovação e parâmetros antes de gravar.
+ * Confere tudo o que o enfileiramento confere (chave, cliente, conta, contato, modelo UTILITY aprovado e
+ * parâmetros) sem gravar nada. Devolve o texto da linha (payload versionado). V3.16b usa para gravar a linha
+ * do aviso de lead na mesma transação do lead.
  */
-export async function enqueueUtilityTemplate(
-  input: EnqueueUtilityTemplateInput,
-  deps: { db?: UtilityTemplateDb; enabled?: () => boolean; log?: UtilityTemplateLogger } = {},
-): Promise<EnqueueUtilityTemplateResult> {
-  const log = deps.log ?? logger;
+export async function prepareUtilityTemplate(
+  input: Pick<EnqueueUtilityTemplateInput, "clientId" | "channelAccountId" | "channelContactId" | "templateName" | "languageCode" | "components">,
+  deps: { db?: UtilityTemplateDb; enabled?: () => boolean } = {},
+): Promise<PrepareUtilityTemplateResult> {
   if (!(deps.enabled ?? utilityTemplateSendEnabled)()) {
     return { ok: false, motivo: "envio por modelo de utilidade desligado (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED)" };
   }
-
-  const phone = normalizePhoneDigits(input.recipient);
-  if (!phone) return { ok: false, motivo: "número de destino inválido" };
-
-  const sourceType = (input.sourceType ?? UTILITY_TEMPLATE_SOURCE).trim();
-  const sourceId = input.sourceId.trim();
-  if (!sourceType || !sourceId) return { ok: false, motivo: "origem da fila inválida" };
   if (!input.channelAccountId?.trim()) return { ok: false, motivo: "nenhuma conta oficial escolhida" };
 
   let serialized: string;
@@ -482,6 +480,45 @@ export async function enqueueUtilityTemplate(
     { templateName: input.templateName, languageCode: input.languageCode, components: input.components },
   );
   if (!tplCheck.ok) return tplCheck;
+
+  return {
+    ok: true,
+    clientId: client.id,
+    organizationId: client.organizationId,
+    channelAccountId: accCheck.loaded.account.channelAccountId!,
+    scope: accCheck.loaded.scope,
+    text: serialized,
+  };
+}
+
+/**
+ * Coloca um envio de modelo de utilidade na fila whatsapp_outbox.
+ * Desligada (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED != "1"): não grava nada.
+ * Confere isolamento (cliente/organização, conta, modelo, contato), categoria UTILITY, aprovação e parâmetros antes de gravar.
+ */
+export async function enqueueUtilityTemplate(
+  input: EnqueueUtilityTemplateInput,
+  deps: { db?: UtilityTemplateDb; enabled?: () => boolean; log?: UtilityTemplateLogger } = {},
+): Promise<EnqueueUtilityTemplateResult> {
+  const log = deps.log ?? logger;
+  if (!(deps.enabled ?? utilityTemplateSendEnabled)()) {
+    return { ok: false, motivo: "envio por modelo de utilidade desligado (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED)" };
+  }
+
+  const phone = normalizePhoneDigits(input.recipient);
+  if (!phone) return { ok: false, motivo: "número de destino inválido" };
+
+  const sourceType = (input.sourceType ?? UTILITY_TEMPLATE_SOURCE).trim();
+  const sourceId = input.sourceId.trim();
+  if (!sourceType || !sourceId) return { ok: false, motivo: "origem da fila inválida" };
+  if (!input.channelAccountId?.trim()) return { ok: false, motivo: "nenhuma conta oficial escolhida" };
+
+  const db = deps.db ?? (prisma as unknown as UtilityTemplateDb);
+  const prep = await prepareUtilityTemplate(input, { db, enabled: () => true });
+  if (!prep.ok) return prep;
+  const serialized = prep.text;
+  const client = { id: prep.clientId };
+  const accCheck = { loaded: { account: { channelAccountId: prep.channelAccountId } } };
 
   const now = input.now ?? new Date();
   const expiresAt = input.expiresAt ?? new Date(now.getTime() + MAX_HOLD_MS);
@@ -578,8 +615,11 @@ export async function processUtilityTemplateOutboxRow(
     await settle({ status: "NOT_SENT", statusReason: notSentText(why) }, open);
     return "NOT_SENT";
   };
+  // V3.16b: aviso de lead pelo número mestre tem reserva (caminho de hoje); o que só segura o mestre fecha na hora
+  const failFastMaster = row.sourceType === LEAD_NOTIFY_SOURCE_TYPE;
 
   if (!(uDeps.enabled ?? utilityTemplateSendEnabled)()) {
+    if (failFastMaster) return failNotSent("envio por modelo de utilidade desligado (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED)");
     if (now.getTime() > row.expiresAt.getTime()) {
       return failNotSent("envio por modelo de utilidade desligado até expirar");
     }
@@ -624,7 +664,10 @@ export async function processUtilityTemplateOutboxRow(
       clientId: row.clientId,
       channelAccountId,
     });
-    if (!sw.ok) return holdOrExpire(switchHoldText(sw.motivo), new Date(now.getTime() + SWITCH_RECHECK_MS));
+    if (!sw.ok) {
+      if (failFastMaster && scope === "MASTER") return failNotSent(switchHoldText(sw.motivo));
+      return holdOrExpire(switchHoldText(sw.motivo), new Date(now.getTime() + SWITCH_RECHECK_MS));
+    }
   }
 
   if (payload.channelContactId) {
@@ -757,8 +800,9 @@ export async function processUtilityTemplateOutboxRow(
 
   if (result.type === "SEND_BLOCKED") {
     const until = new Date(now.getTime() + SWITCH_RECHECK_MS);
-    if (until.getTime() > row.expiresAt.getTime()) {
-      await settle({ status: "NOT_SENT", statusReason: notSentText(`${result.message} até expirar`) }, { nextAttemptAt: lease });
+    if ((failFastMaster && scope === "MASTER") || until.getTime() > row.expiresAt.getTime()) {
+      const why = failFastMaster && scope === "MASTER" ? result.message : `${result.message} até expirar`;
+      await settle({ status: "NOT_SENT", statusReason: notSentText(why) }, { nextAttemptAt: lease });
       return "NOT_SENT";
     }
     await db.whatsAppOutbox.updateMany({
