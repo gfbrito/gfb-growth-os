@@ -62,6 +62,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "POST /api/whatsapp/instances": ORG("chip novo nasce com a chave e a organização de orgDoUsuario; restrito só no próprio cliente (clientAllowed)"),
   "POST /api/whatsapp/instances/refresh-status": ORG(WA_ORG),
   "PATCH /api/whatsapp/instances/:instanceKey": ORG(WA_ORG),
+  "PATCH /api/whatsapp/instances/:instanceKey/cap": ORG(WA_ORG),
   "GET /api/whatsapp/connect/:instanceKey?": ORG(WA_ORG),
   "GET /api/whatsapp/chats": ORG(WA_ORG),
   "POST /api/whatsapp/chats/open": ORG(WA_ORG),

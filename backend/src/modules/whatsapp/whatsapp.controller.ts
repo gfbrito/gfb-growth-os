@@ -15,6 +15,7 @@ import { instanceScope } from "./instanceScope.js";
 import { comCursor, chatCursorEnabled, tocarConversas, tocarMensagens, travarEscrita } from "../inbox/chatCursor.js";
 import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
+import { capRulesOn, decidirMudancaTeto, decidirTetoCadastro, tetoInicial } from "./chipCap.js";
 
 
 async function clientAllowed(req: Request, clientId: string): Promise<boolean> {
@@ -101,6 +102,20 @@ export async function createInstance(req: Request, res: Response): Promise<void>
     res.status(400).json({ error: "Telefone inválido" });
     return;
   }
+  let capData: { dailySendCap?: number } =
+    Number.isInteger(Number(req.body.dailySendCap)) && Number(req.body.dailySendCap) > 0
+      ? { dailySendCap: Math.min(1000, Number(req.body.dailySendCap)) }
+      : {};
+  if (capRulesOn()) {
+    const scoped = isScopedUser(req.user);
+    const inicial = await tetoInicial(prisma, { organizationId: orgId, clientId: scoped ? req.user?.clientId ?? null : null });
+    const d = decidirTetoCadastro({ pedido: req.body.dailySendCap, irrestrito: !scoped, tetoInicial: inicial });
+    if ("erro" in d) {
+      res.status(d.erro).json({ error: d.mensagem, code: d.code });
+      return;
+    }
+    capData = { dailySendCap: d.teto };
+  }
   // Nada inventado: sem telefone, proxy, aquecimento ou risco fictícios. Nasce desconectado até parear.
   const instanceData = {
     id: genId("inst"),
@@ -111,9 +126,7 @@ export async function createInstance(req: Request, res: Response): Promise<void>
     status: "DISCONNECTED",
     warmingScore: 0,
     banRiskScore: 0,
-    ...(Number.isInteger(Number(req.body.dailySendCap)) && Number(req.body.dailySendCap) > 0
-      ? { dailySendCap: Math.min(1000, Number(req.body.dailySendCap)) }
-      : {}),
+    ...capData,
     sentTodayCount: 0,
     lastActive: null,
     proxy: null,
@@ -623,4 +636,57 @@ export async function previewSendGate(req: Request, res: Response): Promise<void
     isCoffeeBreak: false,
     diagnostic: `Intervalo sorteado de ${p.delaySeconds}s entre envios do mesmo chip (mínimo de 15s). Só pré-visualização: nada foi enviado.`,
   });
+}
+
+/** PATCH /api/whatsapp/instances/:instanceKey/cap: muda o teto diário (0.35). Subir é só da agência. */
+export async function setInstanceCap(req: Request, res: Response): Promise<void> {
+  if (!capRulesOn()) { res.status(404).json({ error: "Rota não encontrada" }); return; }
+  if (denyAttendant(req, res, "alterar chips")) return;
+  const instanceKey = String(req.params.instanceKey);
+  const current = await prisma.whatsAppInstance.findUnique({ where: { instanceKey } });
+  if (!current || !(await canManageInstance(req, current))) {
+    res.status(404).json({ error: "Instância não encontrada" });
+    return;
+  }
+  const scoped = isScopedUser(req.user);
+  const d = decidirMudancaTeto({ atual: current.dailySendCap, novo: req.body?.dailySendCap, irrestrito: !scoped, motivo: req.body?.motivo });
+  if ("erro" in d) {
+    res.status(d.erro).json({ error: d.mensagem, code: d.code });
+    return;
+  }
+  if ("semMudanca" in d) {
+    res.json({ success: true, instance: { ...current, proxy: maskProxy(current.proxy, scoped) } });
+    return;
+  }
+  let inst;
+  try {
+    inst = await prisma.$transaction(async (tx) => {
+      // Só grava se o teto ainda é o lido: o before do evento fica certo
+      const atualizado = await tx.whatsAppInstance.update({
+        where: { instanceKey, dailySendCap: current.dailySendCap },
+        data: { dailySendCap: d.teto },
+      });
+      await tx.governanceEvent.create({
+        data: {
+          organizationId: orgDoUsuario(req),
+          clientId: current.clientId,
+          actorUserId: req.user?.id ?? null,
+          kind: "teto",
+          target: `whatsapp.chip:${instanceKey}`,
+          before: { dailySendCap: current.dailySendCap },
+          after: { dailySendCap: d.teto },
+          motivo: d.motivo,
+          approvalVia: d.subiu ? "atestado_admin" : null,
+        },
+      });
+      return atualizado;
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+      res.status(409).json({ error: "O limite deste número mudou agora. Abra de novo e tente outra vez.", code: "CAP_MUDOU" });
+      return;
+    }
+    throw err;
+  }
+  res.json({ success: true, instance: { ...inst, proxy: maskProxy(inst.proxy, scoped) } });
 }

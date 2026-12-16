@@ -79,7 +79,7 @@ import {
 import {
   listInstances,
   createInstance,
-  toggleInstanceStatus,
+  toggleInstanceStatus, setInstanceCap,
   refreshInstancesStatus,
   connectInstance,
   listChats,
@@ -389,6 +389,9 @@ router.put("/api/instagram/clients/:clientId/accounts/:accountId/ice-breakers", 
 // IG.8/a: simulador de fluxos, publicação por hash e ativação com trava (AUTOMATIONS_SIMULATOR_ENABLED=1)
 import { automationsRoutes } from "./automations.routes.js";
 router.use(automationsRoutes);
+
+// 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
+router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);
 
 export const apiRoutes = router;
 
