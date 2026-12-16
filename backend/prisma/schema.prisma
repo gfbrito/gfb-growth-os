@@ -731,6 +731,9 @@ model ChatMessage {
   origin          String?
   messageAt       DateTime? @map("message_at") @db.Timestamptz(3)
   providerMessageId String? @map("provider_message_id")
+  /// Categoria e cobrança informadas no status da Meta; nulo = ainda desconhecido.
+  pricingCategory String?  @map("pricing_category")
+  pricingBillable Boolean? @map("pricing_billable")
   deliveryStatus  String?  @map("delivery_status")
   deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
   readAt          DateTime? @map("read_at") @db.Timestamptz(3)
