@@ -400,6 +400,10 @@ router.put("/api/admin/whatsapp/master/:id/cap", putMasterDailyCap);
 import { getMasterQuality, putMasterSendSwitch } from "../modules/channels/masterQuality.controller.js";
 router.get("/api/admin/whatsapp/master/:id/quality", getMasterQuality);
 router.put("/api/admin/whatsapp/master/:id/send", putMasterSendSwitch);
+import { assumirConversa, soltarConversa } from "../modules/inbox/responsavel.js";
+// 2.1a: responsável da conversa (CONVERSATION_ASSIGN_ENABLED; desligada = 404)
+router.post("/api/whatsapp/chats/:id/assign", assumirConversa);
+router.post("/api/whatsapp/chats/:id/release", soltarConversa);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);
