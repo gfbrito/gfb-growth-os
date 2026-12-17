@@ -28,6 +28,7 @@ export type FlagName = keyof typeof FLAGS;
 
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
+  AI_SUGGESTIONS_ENABLED: "Reservada para sugestões de IA; desligada por padrão. Não habilitar antes da implementação e da cobertura LGPD da 6.10.",
   AUTOMATIONS_WHATSAPP_ENABLED: "\"1\" deixa o motor de automações rodar execução de conta do WhatsApp (4.4): enviar texto pela whatsapp_outbox (source_type AUTOMATION, portão de sempre), mover etapa do lead e criar tarefa; ausente, a execução do WhatsApp para com \"canal sem motor\" e os nós mover_etapa e criar_tarefa são recusados (validarGrafo e applyEffect), em qualquer canal. Lido em automations/executor.ts. D31 provisória: só envia para quem escreveu nas últimas 24 h.",
   IG_PUBLIC_REPLY_ENABLED: "\"1\" (IG.6/c) aceita o nó resposta_publica no fluxo e envia essas linhas da fila do Instagram (POST /{comment-id}/replies), uma por comentário, com teto próprio por hora; ambíguo = falha sem reenvio (D106 provisória). Desligada, o nó é tipo desconhecido e linha pública na fila fica segurada. Lido em automations/respostaPublica.ts.",
   IG_ICE_BREAKERS_ENABLED: "\"1\" (IG.6/c) liga PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers (perguntas iniciais do Direct pela Messenger Profile API, só OWNER/ADMIN); desligada, a rota responde 404. Lido em instagram/iceBreakers.ts.",

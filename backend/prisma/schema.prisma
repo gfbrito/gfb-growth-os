@@ -67,6 +67,7 @@ model User {
   pushSubscriptions PushSubscription[]
   pushPreference    PushPreference?
   costRates         CostRate[]
+  aiReviewedSuggestions AiSuggestion[]
 
   @@map("users")
 }
@@ -82,6 +83,8 @@ model Organization {
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
+  aiSuggestions AiSuggestion[]
+  aiUsage AiUsage[]
   tasks Task[]
   taskRoutines TaskRoutine[]
   conversationNotes ChatConversationNote[]
@@ -284,6 +287,8 @@ model Client {
   instagramOutbox InstagramOutbox[]
 
   termsAcceptances TermsAcceptance[]
+  aiSuggestions AiSuggestion[]
+  aiUsage AiUsage[]
 
   @@unique([organizationId, slug])
   @@index([organizationId, status])
@@ -453,9 +458,11 @@ model Lead {
   createdAt         DateTime?  @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime?  @map("updated_at") @db.Timestamptz(3)
 
+  aiSuggestions AiSuggestion[]
   identities LeadIdentity[]
   client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
+  @@unique([id, clientId], map: "leads_id_client_id_key")
   @@index([clientId, email])
   @@index([clientId, phone])
   @@index([clientId, temperature])
@@ -2270,6 +2277,7 @@ model ChannelContact {
   runs            AutomationRun[]
   instagramOutbox InstagramOutbox[]
   linkClicks AutomationLinkClick[]
+  aiSuggestions AiSuggestion[]
 
   @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
   @@unique([id, clientId])
@@ -2693,4 +2701,58 @@ model InstagramOutbox {
   @@index([channelAccountId, sentAt])
   @@index([channelContactId])
   @@map("instagram_outbox")
+}
+
+
+model AiSuggestion {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  leadId         String?  @map("lead_id")
+  channelContactId String? @map("channel_contact_id")
+  /// LEAD_QUALIFICATION | INSTAGRAM_COMMENT_REPLY | WHATSAPP_REPLY | CONVERSATION_SUMMARY
+  type           String
+  inputSummary   String   @map("input_summary")
+  output         String
+  model          String
+  inputTokens    Int      @map("input_tokens")
+  outputTokens   Int      @map("output_tokens")
+  costUsd        Decimal  @map("cost_usd") @db.Decimal(18, 8)
+  /// PENDING | APPROVED | EDITED | REJECTED
+  status         String   @default("PENDING")
+  editedOutput   String?  @map("edited_output")
+  reviewedById   String?  @map("reviewed_by_id")
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client         Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  reviewedBy     User? @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  lead           Lead? @relation(fields: [leadId, clientId], references: [id, clientId], onDelete: Restrict)
+  channelContact ChannelContact? @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+
+  @@index([organizationId, clientId, status, createdAt], map: "ai_suggestions_organization_id_client_id_status_created_at_idx")
+  @@index([organizationId, clientId, createdAt], map: "ai_suggestions_org_client_created_idx")
+  @@index([leadId, clientId], map: "ai_suggestions_lead_client_idx")
+  @@index([channelContactId, clientId], map: "ai_suggestions_contact_client_idx")
+  @@index([reviewedById], map: "ai_suggestions_reviewed_by_id_idx")
+  @@map("ai_suggestions")
+}
+
+model AiUsage {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  month          DateTime @db.Date
+  inputTokens    BigInt   @default(0) @map("input_tokens")
+  outputTokens   BigInt   @default(0) @map("output_tokens")
+  costUsd        Decimal  @default(0) @map("cost_usd") @db.Decimal(18, 8)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client         Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, clientId, month], map: "ai_usage_organization_id_client_id_month_key")
+  @@index([month], map: "ai_usage_month_idx")
+  @@map("ai_usage")
 }

@@ -66,6 +66,7 @@ Esquema de `backend/src/config/env.ts`:
 | `SHUTDOWN_WAIT_TICKS` | não | espera os ciclos em andamento ao desligar |
 | `DB_CONNECTION_LIMIT` | não | teto de conexões do pool do Prisma |
 | `DB_POOL_TIMEOUT` | não | espera por conexão livre, em segundos |
+| `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
 
