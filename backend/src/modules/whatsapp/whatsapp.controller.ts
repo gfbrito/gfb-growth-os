@@ -16,6 +16,7 @@ import { comCursor, chatCursorEnabled, tocarConversas, tocarMensagens, travarEsc
 import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
 import { capRulesOn, decidirMudancaTeto, decidirTetoCadastro, tetoInicial } from "./chipCap.js";
+import { conferirEnvio, EnvioBloqueado, responderEnvioBloqueado } from "../inbox/responsavel.js";
 
 
 async function clientAllowed(req: Request, clientId: string): Promise<boolean> {
@@ -554,6 +555,8 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
   try {
     created = await createChatMessage();
   } catch (err) {
+    // 2.1b: conversa com outro responsável (CONVERSATION_SEND_LOCK_ENABLED); nada foi gravado
+    if (err instanceof EnvioBloqueado) { await responderEnvioBloqueado(res, err); return; }
     // P2002 tem que ser tratado fora da transação: dentro dela a transação já abortou
     if (!(clientRequestId && gateway && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
     const row = await prisma.whatsAppOutbox.findUnique({
@@ -573,6 +576,8 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
       // 3.2: trava do cursor antes de qualquer escrita (ver inbox/chatCursor.ts)
       const cursor = chatCursorEnabled();
       if (cursor) await travarEscrita(tx, target.clientId);
+      // 2.1b: só o responsável envia numa conversa assumida (chave desligada: não confere)
+      await conferirEnvio(tx, target.id, target.clientId, req.user?.id);
       if (gateway) {
         await tx.whatsAppOutbox.create({
           data: {

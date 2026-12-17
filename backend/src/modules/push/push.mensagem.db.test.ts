@@ -143,6 +143,7 @@ test("isolamento: responsável sem o módulo whatsapp no cliente não recebe", {
   const c = await cenario();
   const enviados = await transporte();
   const m1 = await chega(c, "5511977776666");
+  await esperar(); // push da 1ª mensagem (sem await) termina antes de atribuir
   const p = await db();
   await p.clientMember.updateMany({ where: { clientId: c.cli.id, userId: c.bia.id }, data: { modules: ["tasks"] } });
   await atribuir(m1.conversationId, c.bia.id);
@@ -156,6 +157,7 @@ test("isolamento: conversa lida pelo cliente certo; outro cliente não acha", { 
   const c = await cenario();
   const outro = await f!.cliente(c.org);
   const m1 = await chega(c, "5511966665555");
+  await esperar(); // push da 1ª mensagem (sem await) termina antes de atribuir
   await atribuir(m1.conversationId, c.owner.id);
   const { pushMensagemRecebida } = await import("./push.mensagem.js");
   const chamadas: unknown[] = [];
@@ -173,6 +175,7 @@ test("falha no push não derruba a gravação da mensagem", { skip }, async () =
   ligar();
   const c = await cenario();
   const m1 = await chega(c, "5511955554444");
+  await esperar(); // push da 1ª mensagem (sem await) termina antes de atribuir
   await atribuir(m1.conversationId, c.ana.id);
   await transporte({ quebrar: true });
   const m2 = await chega(c, "5511955554444");
@@ -185,6 +188,8 @@ test("chave desligada: nada sai, mesmo com responsável", { skip }, async () => 
   const c = await cenario();
   const enviados = await transporte();
   const m1 = await chega(c, "5511944443333");
+  // O push da 1ª mensagem sai sem await e lê o responsável depois: espera antes de atribuir.
+  await esperar();
   await atribuir(m1.conversationId, c.ana.id);
   delete process.env.PUSH_MENSAGEM_RECEBIDA_ENABLED;
   await chega(c, "5511944443333");

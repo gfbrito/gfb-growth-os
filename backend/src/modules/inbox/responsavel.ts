@@ -21,11 +21,13 @@
  * Cursor da 3.2: com CHAT_CURSOR_ENABLED=1, a trava compartilhada do cliente vem antes da trava da
  * linha e updated_at é marcado na mesma transação (como as outras escritas de conversa).
  * Evento SSE (INBOX_SSE_ENABLED=1): conversation.updated só com ids.
+ * 2.1b (fim do arquivo): transferir (mesma chave) e bloqueio do envio por quem não é o responsável
+ * (CONVERSATION_SEND_LOCK_ENABLED, regras em responsavelRegras.ts).
  * Registro: log estruturado "conversa.responsavel" com ids (DECISAO PROVISÓRIA: governance_events tem
  * CHECK de kind fechado e a 2.1a não leva migração; histórico próprio fica para a 2.1b ou a 2.1c).
  */
 import type { Request, Response } from "express";
-import { UserRole } from "@prisma/client";
+import { UserRole, type Prisma } from "@prisma/client";
 import { prisma, genId } from "../../services/db.js";
 import { scopedClient } from "../../middlewares/orgScope.js";
 import { hasModule } from "../../middlewares/access.js";
@@ -34,7 +36,10 @@ import { publish } from "./bus.js";
 import { inboxSseEnabled } from "./sse.js";
 import { logger } from "../../utils/logger.js";
 
-export const conversationAssignEnabled = () => process.env.CONVERSATION_ASSIGN_ENABLED === "1";
+import { conversationAssignEnabled, conversationSendLockEnabled, envioBloqueado, lerPedidoTransferir, podeTransferir, TEXTO_21B } from "./responsavelRegras.js";
+import { loadAuthenticatedUser } from "../../middlewares/auth.js";
+
+export { conversationAssignEnabled, conversationSendLockEnabled, TEXTO_21B };
 
 export const TEXTO = {
   naoEncontrada: "Conversa não encontrada",
@@ -64,7 +69,7 @@ function visao(convId: string, e: Estado) {
   return { id: convId, assignedUserId: e.assignedUserId, assignedAt: e.assignedAt ? e.assignedAt.toISOString() : null };
 }
 
-function avisar(conv: Conversa, acao: "assumiu" | "soltou", actorUserId: string, antes: string | null, depois: string | null): void {
+function avisar(conv: Conversa, acao: "assumiu" | "soltou" | "transferiu", actorUserId: string, antes: string | null, depois: string | null): void {
   logger.info({ evento: "conversa.responsavel", acao, conversationId: conv.id, clientId: conv.clientId, organizationId: conv.organizationId, actorUserId, antes, depois }, "responsável da conversa");
   if (!inboxSseEnabled()) return;
   publish({
@@ -74,6 +79,15 @@ function avisar(conv: Conversa, acao: "assumiu" | "soltou", actorUserId: string,
     clientId: conv.clientId,
     data: { conversationId: conv.id, assignedUserId: depois },
   });
+}
+
+/** Id e nome do responsável só se ele for membro da organização da conversa (sem vazar outra organização). */
+async function responsavelVisivel(userId: string, organizationId: string): Promise<{ id: string; name: string } | null> {
+  const membro = await prisma.organizationMember.findFirst({
+    where: { userId, organizationId },
+    select: { user: { select: { name: true } } },
+  });
+  return membro ? { id: userId, name: membro.user.name } : null;
 }
 
 type Linha = { assigned_user_id: string | null; assigned_at: Date | null };
@@ -115,16 +129,11 @@ export async function assumirConversa(req: Request, res: Response): Promise<void
     if (r.estado.assignedUserId === me) { res.json({ conversation: visao(conv.id, r.estado) }); return; }
     if (r.estado.assignedUserId) {
       const outro = r.estado.assignedUserId;
-      // Nome só de quem é membro da organização da conversa
-      const membro = await prisma.organizationMember.findFirst({
-        where: { userId: outro, organizationId: conv.organizationId },
-        select: { user: { select: { name: true } } },
-      });
-      const nome = membro?.user.name ?? null;
+      const u = await responsavelVisivel(outro, conv.organizationId);
       res.status(409).json({
-        error: nome ? TEXTO.comOutroNome(nome) : TEXTO.comOutro,
+        error: u ? TEXTO.comOutroNome(u.name) : TEXTO.comOutro,
         code: "CONVERSA_COM_OUTRO",
-        assignedUser: membro ? { id: outro, name: nome } : null,
+        assignedUser: u,
       });
       return;
     }
@@ -154,4 +163,101 @@ export async function soltarConversa(req: Request, res: Response): Promise<void>
   if (r.tipo === "proibido") { res.status(403).json({ error: TEXTO.soltarProibido, code: "SOLTAR_PROIBIDO" }); return; }
   if (r.tipo === "soltou") avisar(conv, "soltou", me, r.antes, null);
   res.json({ conversation: visao(conv.id, { assignedUserId: null, assignedAt: null }) });
+}
+
+/**
+ * 2.1b: POST /api/whatsapp/chats/:id/transfer  { toUserId, expectedAssignedUserId }
+ *   - quem transfere: o responsável atual ou OWNER/ADMIN (403 TRANSFERIR_PROIBIDO); conversa livre só OWNER/ADMIN.
+ *   - destino: usuário ativo da mesma organização da conversa com o módulo whatsapp no cliente dela;
+ *     senão 404 DESTINO_NAO_ENCONTRADO (igual para usuário que não existe, de outra organização ou sem acesso).
+ *   - UPDATE condicional: WHERE assigned_user_id IS NOT DISTINCT FROM o responsável que a tela viu; se mudou
+ *     (alguém soltou, assumiu ou transferiu no meio), 409 CONVERSA_MUDOU com o responsável de agora.
+ *   - destino igual ao atual: 200 sem regravar.
+ * Atrás de CONVERSATION_ASSIGN_ENABLED (desligada = 404), com cursor, SSE e log como assumir e soltar.
+ */
+export async function transferirConversa(req: Request, res: Response): Promise<void> {
+  if (!conversationAssignEnabled()) { naoEncontrada(res); return; }
+  const conv = await conversaVisivel(req);
+  if (!conv) { naoEncontrada(res); return; }
+  const pedido = lerPedidoTransferir(req.body);
+  if (!pedido) { res.status(400).json({ error: TEXTO_21B.pedidoInvalido, code: "PEDIDO_INVALIDO" }); return; }
+  const me = req.user!.id;
+  const admin = req.user!.role === UserRole.OWNER || req.user!.role === UserRole.ADMIN;
+  if (!podeTransferir(me, admin, pedido.expectedAssignedUserId)) {
+    res.status(403).json({ error: TEXTO_21B.transferirProibido, code: "TRANSFERIR_PROIBIDO" });
+    return;
+  }
+  // Destino com acesso ao cliente da conversa, olhando o acesso como no login dele
+  const destino = await loadAuthenticatedUser(pedido.toUserId);
+  if (!destino || destino.organizationId !== conv.organizationId || !hasModule(destino, conv.clientId, ["whatsapp"])) {
+    res.status(404).json({ error: TEXTO_21B.destinoNaoEncontrado, code: "DESTINO_NAO_ENCONTRADO" });
+    return;
+  }
+  const para = destino.id;
+  const esperado = pedido.expectedAssignedUserId;
+  const cursor = chatCursorEnabled();
+  const r = await prisma.$transaction(async (tx) => {
+    if (cursor) await travarEscrita(tx, conv.clientId);
+    // Mesmo destino que o atual: não regrava (assignedAt fica)
+    if (esperado === para) {
+      const atual = await tx.$queryRaw<Linha[]>`SELECT assigned_user_id, assigned_at FROM chat_conversations WHERE id = ${conv.id}`;
+      if (!atual.length) return { tipo: "sumiu" as const };
+      if (atual[0].assigned_user_id === para) return { tipo: "igual" as const, estado: { assignedUserId: para, assignedAt: atual[0].assigned_at } };
+      return { tipo: "mudou" as const, atual: atual[0].assigned_user_id };
+    }
+    const gravou = await tx.$queryRaw<Linha[]>`
+      UPDATE chat_conversations SET assigned_user_id = ${para}, assigned_at = clock_timestamp()
+      WHERE id = ${conv.id} AND assigned_user_id IS NOT DISTINCT FROM ${esperado}
+      RETURNING assigned_user_id, assigned_at`;
+    if (gravou.length) {
+      if (cursor) await tocarConversas(tx, conv.clientId, [conv.id]);
+      return { tipo: "transferiu" as const, estado: { assignedUserId: gravou[0].assigned_user_id, assignedAt: gravou[0].assigned_at } };
+    }
+    const atual = await tx.$queryRaw<Linha[]>`SELECT assigned_user_id, assigned_at FROM chat_conversations WHERE id = ${conv.id}`;
+    if (!atual.length) return { tipo: "sumiu" as const };
+    return { tipo: "mudou" as const, atual: atual[0].assigned_user_id };
+  });
+  if (r.tipo === "sumiu") { naoEncontrada(res); return; }
+  if (r.tipo === "mudou") {
+    const u = r.atual ? await responsavelVisivel(r.atual, conv.organizationId) : null;
+    res.status(409).json({
+      error: u ? TEXTO_21B.mudouNome(u.name) : r.atual ? TEXTO_21B.mudou : TEXTO_21B.mudouLivre,
+      code: "CONVERSA_MUDOU",
+      assignedUser: u,
+    });
+    return;
+  }
+  if (r.tipo === "transferiu") avisar(conv, "transferiu", me, esperado, para);
+  res.json({ conversation: visao(conv.id, r.estado) });
+}
+
+/** Erro que o envio do chat joga dentro da transação quando a conversa está com outro (2.1b). */
+export class EnvioBloqueado extends Error {
+  constructor(readonly responsavelId: string, readonly clientId: string) {
+    super("conversa com outro responsável");
+  }
+}
+
+/**
+ * 2.1b: dentro da transação do envio, depois da trava do cursor: trava a linha da conversa (o envio já
+ * grava nela logo depois) e recusa se ela estiver com outro. Assim assumir, soltar ou transferir no meio
+ * esperam o envio, ou o envio vê o responsável novo. Chave desligada: não faz nada.
+ */
+export async function conferirEnvio(tx: Prisma.TransactionClient, conversationId: string, clientId: string, me: string | null | undefined): Promise<void> {
+  if (!conversationSendLockEnabled()) return;
+  const atual = await tx.$queryRaw<Array<{ assigned_user_id: string | null }>>`
+    SELECT assigned_user_id FROM chat_conversations WHERE id = ${conversationId} FOR UPDATE`;
+  const resp = atual[0]?.assigned_user_id ?? null;
+  if (envioBloqueado(resp, me)) throw new EnvioBloqueado(resp!, clientId);
+}
+
+/** Resposta 403 do envio recusado; nome só se o responsável for membro da organização do cliente. */
+export async function responderEnvioBloqueado(res: Response, err: EnvioBloqueado): Promise<void> {
+  const cli = await prisma.client.findUnique({ where: { id: err.clientId }, select: { organizationId: true } });
+  const u = cli ? await responsavelVisivel(err.responsavelId, cli.organizationId) : null;
+  res.status(403).json({
+    error: u ? TEXTO_21B.envioBloqueadoNome(u.name) : TEXTO_21B.envioBloqueado,
+    code: "ENVIO_BLOQUEADO_RESPONSAVEL",
+    assignedUser: u,
+  });
 }
