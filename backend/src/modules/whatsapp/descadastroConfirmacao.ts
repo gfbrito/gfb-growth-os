@@ -28,7 +28,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { contactHash, isSuppressed, recordSuppression } from "../channels/suppressions.js";
-import { contactKey } from "../../utils/phone.js";
+import { contactKey, phoneVariants } from "../../utils/phone.js";
 import { outboxPriorityEnabled, priorityForSource } from "./outboxPriority.js";
 
 /** Textos aprovados pelo dono (D27/D70). */
@@ -45,6 +45,8 @@ export const INTERVALO_PERGUNTA_MS = 10 * 60_000;
 /** Como a automação (4.4): a resposta vence 6 h depois de entrar na fila, ou antes, quando a janela fecha. */
 export const VALIDADE_FILA_MS = 6 * 3600_000;
 export const JANELA_WHATSAPP_MS = 24 * 3600_000;
+/** 1.10b-1b: SAIR com mais de 6 h (item devolvido de adiado:optout ou preso na fila) não pergunta mais: fecha sem mandar nada. */
+export const IDADE_MAX_PERGUNTA_MS = 6 * 3600_000;
 
 export const MOTIVO_ENTRAR = "contato mandou ENTRAR";
 export const REVOGADO_PELO_CONTATO = "self";
@@ -79,6 +81,7 @@ export interface ItemDescadastro {
 export type AcaoDescadastro =
   | "perguntou"
   | "pergunta_recente"
+  | "pedido_antigo"
   | "ja_descadastrado"
   | "descadastrou"
   | "sem_pedido"
@@ -150,11 +153,15 @@ async function tratarSair(db: DbDescadastro, it: ItemDescadastro, agora: Date): 
       channel: "whatsapp", clientId: it.clientId, organizationId: it.organizationId, contactKey: it.chave,
     });
     if (jaSuprimido) return { consumiu: true, acao: "ja_descadastrado" as const };
+    // Fora de hora: o SAIR ficou velho demais para a pergunta fazer sentido (o SIM ainda vale pelo prazo dele).
+    if (agora.getTime() - it.recebidoEm.getTime() > IDADE_MAX_PERGUNTA_MS) return { consumiu: true, acao: "pedido_antigo" as const, enfileirou: false };
     const desde = new Date(agora.getTime() - INTERVALO_PERGUNTA_MS);
+    // O contato pode estar escrito de outro jeito na fila (com ou sem 55, com ou sem o 9): compara pelas variantes.
+    const fones = phoneVariants(it.sender);
     const [recente] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM whatsapp_outbox
-      WHERE client_id = ${it.clientId} AND source_type = ${SOURCE_PERGUNTA} AND recipient = ${it.sender}
-        AND created_at > ${desde} AND source_id <> ${`item:${it.itemId}`}
+      WHERE client_id = ${it.clientId} AND source_type = ${SOURCE_PERGUNTA} AND recipient = ANY(${fones})
+        AND (created_at > ${desde} OR created_at >= ${it.recebidoEm}) AND source_id <> ${`item:${it.itemId}`}
       LIMIT 1`;
     if (recente) return { consumiu: true, acao: "pergunta_recente" as const, enfileirou: false };
     const enfileirou = await enfileirarResposta(tx, it, SOURCE_PERGUNTA, TEXTO_PERGUNTA, agora);
@@ -183,7 +190,7 @@ async function tratarSim(db: DbDescadastro, it: ItemDescadastro, agora: Date): P
       WHERE channel = 'whatsapp' AND scope = 'CLIENT' AND optout_candidate
         AND client_id = ${it.clientId} AND organization_id = ${it.organizationId}
         AND channel_account_id = ${it.numberId}
-        AND sender_external_id = ${it.sender} AND id <> ${BigInt(it.itemId)}
+        AND sender_external_id = ANY(${phoneVariants(it.sender)}) AND id <> ${BigInt(it.itemId)}
         AND created_at <= ${it.recebidoEm} AND created_at >= ${desde}
       ORDER BY created_at DESC, id DESC
       LIMIT 1`;

@@ -18,13 +18,27 @@ test("script: por padrão só conta; aplicar exige --esperado", async () => {
   assert.deepEqual(lerArgs(["--help"]), { ajuda: true });
 });
 
-test("só motivos com tratamento pronto: hoje adiado:echo e adiado:status; optout recusado sem tocar no banco", async () => {
-  const { MOTIVOS_DEVOLVIVEIS, contarAdiados, devolverAdiados } = await import("./adiadosEntrada.js");
-  assert.deepEqual([...MOTIVOS_DEVOLVIVEIS], ["adiado:echo", "adiado:status"]);
+test("motivos devolvíveis: echo, status e optout (1.10b-1b); optout só com as duas chaves, senão recusado sem tocar no banco", async () => {
+  const { MOTIVOS_DEVOLVIVEIS, motivosPadrao, contarAdiados, devolverAdiados } = await import("./adiadosEntrada.js");
+  // adiado:optout entra porque a 1.10b-1 já trata o SAIR; sem a chave ligada voltaria só para ser adiado de novo.
+  assert.deepEqual([...MOTIVOS_DEVOLVIVEIS], ["adiado:echo", "adiado:status", "adiado:optout"]);
   const db = new Proxy({}, { get: () => { throw new Error("tocou no banco"); } }) as any;
-  await assert.rejects(contarAdiados(db, ["adiado:optout"]), /sem tratamento pronto/);
-  await assert.rejects(devolverAdiados(db, { esperado: 0, motivos: ["adiado:optout"] }), /sem tratamento pronto/);
-  await assert.rejects(contarAdiados(db, []), /nenhum motivo/);
+  const k = ["WHATSAPP_SUPPRESSIONS_ENABLED", "WHATSAPP_SUPPRESSION_REVOKE_ENABLED"] as const;
+  const antes = k.map((x) => process.env[x]);
+  try {
+    for (const x of k) delete process.env[x];
+    assert.deepEqual(motivosPadrao(), ["adiado:echo", "adiado:status"]);
+    await assert.rejects(contarAdiados(db, ["adiado:optout"]), /sem tratamento pronto/);
+    await assert.rejects(devolverAdiados(db, { esperado: 0, motivos: ["adiado:optout"] }), /sem tratamento pronto/);
+    await assert.rejects(contarAdiados(db, []), /nenhum motivo/);
+    await assert.rejects(contarAdiados(db, ["adiado:outro"]), /sem tratamento pronto/);
+    process.env.WHATSAPP_SUPPRESSIONS_ENABLED = "1";
+    assert.deepEqual(motivosPadrao(), ["adiado:echo", "adiado:status"], "só uma chave não basta");
+    process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED = "1";
+    assert.deepEqual(motivosPadrao(), ["adiado:echo", "adiado:status", "adiado:optout"]);
+  } finally {
+    k.forEach((x, i) => (antes[i] === undefined ? delete process.env[x] : (process.env[x] = antes[i])));
+  }
 });
 
 const BACKEND = fileURLToPath(new URL("../../..", import.meta.url));

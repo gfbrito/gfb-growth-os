@@ -1,7 +1,10 @@
 /**
  * 1.9/2: devolve a 'recebido' os itens de entrada do WhatsApp que a 1.9/1 deixou 'ignorado' com
  * last_error 'adiado:<tratamento>', quando o tratamento ficou pronto. Hoje 'adiado:echo' (1.9/2) e
- * 'adiado:status' (1.8a-status). 'adiado:optout' (1.10b) entra aqui quando a tarefa ficar pronta.
+ * 'adiado:status' (1.8a-status). 'adiado:optout' (1.10b-1: SAIR que chegou com as chaves desligadas) só
+ * conta e volta com WHATSAPP_SUPPRESSIONS_ENABLED=1 e WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1: com elas o
+ * item volta a 'recebido' e a entrada pergunta (descadastroConfirmacao.ts); sem elas voltaria só para ser
+ * adiado de novo.
  *
  * Nada roda sozinho: só o script scripts/devolver-adiados.mjs chama, e por padrão só conta.
  * Devolver exige `esperado` igual à contagem do momento (como a 0.2); se mudou, nada muda.
@@ -12,6 +15,7 @@
  * Nunca lê nem devolve texto, telefone ou nome: só contagens e datas.
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { suppressionRevokeEnabled } from "./optout.js";
 
 export const JANELA_ADIADOS_MS = 14 * 24 * 3600_000;
 export const IDADE_CICLO_MS = 24 * 3600_000;
@@ -19,7 +23,18 @@ export const IDADE_CICLO_MS = 24 * 3600_000;
 export const MARGEM_CICLO_MS = 3600_000;
 export const JANELA_DEVOLVER_MS = IDADE_CICLO_MS - MARGEM_CICLO_MS;
 /** Motivos que já têm tratamento pronto e podem voltar. */
-export const MOTIVOS_DEVOLVIVEIS = ["adiado:echo", "adiado:status"] as const;
+export const MOTIVOS_DEVOLVIVEIS = ["adiado:echo", "adiado:status", "adiado:optout"] as const;
+/** Motivos que só têm tratamento com a chave ligada. */
+const MOTIVOS_COM_CHAVE = new Set<string>(["adiado:optout"]);
+
+function motivoPronto(m: string): boolean {
+  return !MOTIVOS_COM_CHAVE.has(m) || suppressionRevokeEnabled();
+}
+
+/** Padrão: os que têm tratamento pronto agora. */
+export function motivosPadrao(): string[] {
+  return MOTIVOS_DEVOLVIVEIS.filter(motivoPronto);
+}
 export type MotivoDevolvivel = (typeof MOTIVOS_DEVOLVIVEIS)[number];
 
 type Db = Pick<PrismaClient, "$queryRaw" | "$transaction">;
@@ -45,7 +60,7 @@ export class ContagemAdiadosMudou extends Error {
 function validar(motivos: readonly string[]): string[] {
   if (!motivos.length) throw new Error("nenhum motivo");
   for (const m of motivos) {
-    if (!(MOTIVOS_DEVOLVIVEIS as readonly string[]).includes(m)) throw new Error(`motivo sem tratamento pronto: ${m}`);
+    if (!(MOTIVOS_DEVOLVIVEIS as readonly string[]).includes(m) || !motivoPronto(m)) throw new Error(`motivo sem tratamento pronto: ${m}`);
   }
   return [...new Set(motivos)];
 }
@@ -74,7 +89,7 @@ async function contar(q: Q, motivos: string[], agora: Date): Promise<ContagemAdi
 }
 
 /** Só conta; não grava. */
-export async function contarAdiados(db: Pick<PrismaClient, "$queryRaw">, motivos: readonly string[] = MOTIVOS_DEVOLVIVEIS, agora = new Date()): Promise<ContagemAdiados> {
+export async function contarAdiados(db: Pick<PrismaClient, "$queryRaw">, motivos: readonly string[] = motivosPadrao(), agora = new Date()): Promise<ContagemAdiados> {
   return contar(db, validar(motivos), agora);
 }
 
@@ -86,7 +101,7 @@ export async function devolverAdiados(
   db: Db,
   o: { esperado: number; motivos?: readonly string[]; agora?: Date },
 ): Promise<{ devolvidos: number }> {
-  const motivos = validar(o.motivos ?? MOTIVOS_DEVOLVIVEIS);
+  const motivos = validar(o.motivos ?? motivosPadrao());
   const agora = o.agora ?? new Date();
   const desde = new Date(agora.getTime() - JANELA_DEVOLVER_MS);
   return db.$transaction(async (tx) => {

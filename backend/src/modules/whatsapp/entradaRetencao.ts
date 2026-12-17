@@ -183,11 +183,13 @@ export async function contarEntrada(
         SELECT state, scope, last_error, (organization_id IS NULL) AS sem_org, count(*) AS n
         FROM inbound_items
         WHERE channel = 'whatsapp' AND created_at >= ${o.desde} AND created_at < ${o.ate}
+          AND dedupe_key NOT LIKE 'legacy:%'
         GROUP BY 1, 2, 3, 4`
     : await db.$queryRaw<LinhaContador[]>`
         SELECT i.state, i.scope, i.last_error, false AS sem_org, count(*) AS n
         FROM inbound_items i
         WHERE i.channel = 'whatsapp' AND i.created_at >= ${o.desde} AND i.created_at < ${o.ate}
+          AND i.dedupe_key NOT LIKE 'legacy:%'
           AND i.organization_id = ${o.organizationId}
           AND (i.client_id IS NULL OR EXISTS (
             SELECT 1 FROM clients c WHERE c.id = i.client_id AND c.organization_id = ${o.organizationId}))

@@ -22,7 +22,8 @@ import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.type
 import { isScopedUser } from "../../middlewares/access.js";
 import { identityService } from "../../services/identityService.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
-import { registrarSaidaWhatsapp } from "../whatsapp/optout.js";
+import { registrarSaidaWhatsapp, suppressionRevokeEnabled } from "../whatsapp/optout.js";
+import { tratarMensagemLegado } from "../whatsapp/optoutLegado.js";
 import { centsToBigInt } from "../../utils/money.js";
 import { recordSaleTx } from "../crm/sales.service.js";
 import { resolveMetaTarget, describeMetaTargets } from "../capi/metaTarget.js";
@@ -514,7 +515,13 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
     // Descadastro (1.10a): só a palavra de saída grava; erro vai para o log e não muda a resposta.
     if (sender === "LEAD") {
       try {
-        await registrarSaidaWhatsapp(prisma, { clientId, phone, texto: messageText });
+        if (suppressionRevokeEnabled()) {
+          // 1.10b-1b (D27): com a chave da 1.10b-1 o caminho antigo também pergunta e espera o SIM.
+          const r = await tratarMensagemLegado(prisma, { clientId, phone, texto: messageText });
+          if (r.acao !== "ignorado") logger.info({ clientId, leadId: lead.id, acao: r.acao, enfileirou: r.enfileirou }, "[inbound-webhook] descadastro do WhatsApp");
+        } else {
+          await registrarSaidaWhatsapp(prisma, { clientId, phone, texto: messageText });
+        }
       } catch (err: any) {
         logger.error(
           { clientId, leadId: lead.id, code: err?.code, semChave: /APP_ENCRYPTION_KEY/.test(String(err?.message)) },

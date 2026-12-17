@@ -1,7 +1,8 @@
 /**
  * Descadastro do WhatsApp do contato do cliente (1.10a), atrás de WHATSAPP_SUPPRESSIONS_ENABLED.
  * A mensagem inteira tem que ser só a palavra de saída (D27: SAIR, PARAR, CANCELAR).
- * registrarSaidaWhatsapp (entrada antiga, conversion.controller) grava direto, sem confirmação.
+ * registrarSaidaWhatsapp (entrada antiga, conversion.controller) grava direto, sem confirmação, só com a
+ * chave da 1.10b-1 desligada; com ela ligada o controller usa optoutLegado.ts (pergunta e SIM, 1.10b-1b).
  * Com WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1 a entrada nova (1.9) pede confirmação antes (1.10b-1,
  * D27/D70: SAIR pergunta, SIM em 24 h descadastra, ENTRAR reativa destinatário de aviso); ver
  * descadastroConfirmacao.ts.
@@ -79,6 +80,8 @@ export async function registrarSaidaWhatsapp(
   m: { clientId: string; phone: string; texto: unknown }
 ): Promise<{ gravada: boolean }> {
   if (!suppressionsEnabled() || !pediuSaidaWhatsapp(m.texto)) return { gravada: false };
+  // 1.10b-1b (D27): com as chaves da 1.10b-1 ligadas não se descadastra direto; ver optoutLegado.ts.
+  if (suppressionRevokeEnabled()) return { gravada: false };
   const key = contactKey(m.phone);
   if (!key) return { gravada: false };
   const organizationId = await organizacaoDoCliente(db, m.clientId);
