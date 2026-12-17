@@ -106,6 +106,8 @@ export interface FluxoLista {
   /** Texto da resposta da versão alvo; null quando o grafo não é do formulário. */
   resposta: string | null;
   editavel: boolean;
+  /** IG.9b: grafo da versão alvo (rascunho, senão a publicada), para o editor em lista; null sem versão. */
+  grafo: unknown;
   ultimaExecucaoEm: string | null;
   /** Há versão nova ainda não ativada (editada depois de ligada). */
   alteracaoPendente: boolean;
@@ -161,6 +163,7 @@ export async function listarFluxos(db: SqlSimulacao, scope: EscopoFluxo, clientI
       gatilho: { tipo: "comentario", palavras },
       resposta: form?.resposta ?? null,
       editavel: alvo === null || form !== null,
+      grafo: alvo,
       ultimaExecucaoEm: l.ultima ? new Date(l.ultima).toISOString() : null,
       alteracaoPendente,
       simulada: podeLigar ? await versaoFoiSimulada(db, { clientId: l.client_id, flowId: l.id, status: l.status, grafo: alvo }) : false,

@@ -19,6 +19,8 @@ export interface FluxoLista {
   gatilho: { tipo: 'comentario'; palavras: string[] };
   resposta: string | null;
   editavel: boolean;
+  /** IG.9b: grafo da versão alvo, para o editor em lista. */
+  grafo?: unknown;
   ultimaExecucaoEm: string | null;
   alteracaoPendente: boolean;
   simulada: boolean;
@@ -183,7 +185,7 @@ export interface RelatoSimulacao {
   motivoFalha: string | null;
   gatilhoCasou: boolean;
   envios: Array<{ nodeId: string; texto: string }>;
-  cobertura?: { completa: boolean };
+  cobertura?: { completa: boolean; nosEnvioFaltantes?: string[]; ramosBotoesFaltantes?: string[] };
   liberadoParaAtivar: boolean;
 }
 

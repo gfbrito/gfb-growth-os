@@ -3,12 +3,14 @@ import { ApiError, apiFetch } from '../../api';
 import { Button } from '../ui/Button';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
+import { PassosEditor } from './PassosEditor';
 import { toast } from '../ui/Toast';
 import {
   corpoDaSimulacao, corpoDoFormulario, formularioDoFluxo, formularioVazio, mensagemDoErro, passoDaAtivacao,
   podeLigarDesligar, podeMontar, resumoDaSimulacao, rotuloEstado, textoGatilho, textoUltimaExecucao, validarFormulario,
   PALAVRAS_MAX, RESPOSTA_MAX, type FluxoLista, type Formulario, type RelatoSimulacao,
 } from './automacoes';
+import { alvosFaltantes, cenarioParaAlvo, igEditorPassosLigado, lerGrafo, textoNaoCobriu, type AlvoCobertura, type CenarioSimulacao } from './passos';
 
 const COR = { ligado: 'var(--accent-green)', teste: 'var(--warning, #d97706)', desligado: 'var(--text-muted)' } as const;
 const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border, #334155)', borderRadius: 'var(--radius-md, 8px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
@@ -28,22 +30,26 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
   const [editando, setEditando] = useState<{ id: string | null; form: Formulario } | null>(null);
   const [tentou, setTentou] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown } | null>(null);
+  const editorLigado = igEditorPassosLigado();
   const [relatos, setRelatos] = useState<Record<string, ReturnType<typeof resumoDaSimulacao>>>({});
   const montar = podeMontar(role);
   const ligar = podeLigarDesligar(role);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (): Promise<FluxoLista[] | null> => {
     setErro(null);
     try {
       const r = await apiFetch<{ fluxos: FluxoLista[] }>(`/api/automations/flows?clientId=${encodeURIComponent(clientId)}`);
       setFluxos(r.fluxos);
+      return r.fluxos;
     } catch (e) {
       setFluxos(null);
       setErro(erroDe(e, 'Não foi possível carregar.'));
+      return null;
     }
   }, [clientId]);
 
-  useEffect(() => { setFluxos(null); setEditando(null); void carregar(); }, [carregar]);
+  useEffect(() => { setFluxos(null); setEditando(null); setPassosDe(null); void carregar(); }, [carregar]);
 
   const rodar = async (chave: string, fn: () => Promise<void>) => {
     setOcupado(chave);
@@ -56,18 +62,50 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
     if (Object.keys(validarFormulario(editando.form)).length > 0) return;
     void rodar('salvar', async () => {
       const corpo = corpoDoFormulario(editando.form);
+      let novoId: string | null = null;
       if (editando.id) await apiFetch(`/api/automations/flows/${encodeURIComponent(editando.id)}`, { method: 'PUT', body: corpo });
-      else await apiFetch('/api/automations/flows', { method: 'POST', body: { ...corpo, clientId } });
-      toast('Automação salva. Simule antes de ligar.', 'success');
+      else novoId = (await apiFetch<{ flowId: string }>('/api/automations/flows', { method: 'POST', body: { ...corpo, clientId } })).flowId;
+      toast(novoId && editorLigado ? 'Automação criada. Monte os passos ou simule e ligue.' : 'Automação salva. Simule antes de ligar.', 'success');
       if (editando.id) setRelatos((r) => { const { [editando.id!]: _, ...resto } = r; return resto; });
       setEditando(null); setTentou(false);
-      await carregar();
+      const lista = await carregar();
+      const nova = novoId ? lista?.find((x) => x.id === novoId) : undefined;
+      if (editorLigado && nova && lerGrafo(nova.grafo).ok) setPassosDe({ id: nova.id, nome: nova.nome, grafo: nova.grafo });
     });
   };
 
   const simular = (f: FluxoLista) => rodar(`sim:${f.id}`, async () => {
-    const r = await apiFetch<RelatoSimulacao>(`/api/automations/flows/${encodeURIComponent(f.id)}/simulate`, { method: 'POST', body: corpoDaSimulacao(f) });
-    setRelatos((x) => ({ ...x, [f.id]: resumoDaSimulacao(r) }));
+    const url = `/api/automations/flows/${encodeURIComponent(f.id)}/simulate`;
+    const lido = editorLigado ? lerGrafo(f.grafo) : null;
+    const palavra = f.gatilho.palavras[0] ?? '';
+    const base: CenarioSimulacao | null = lido?.ok ? cenarioParaAlvo(lido.passos, palavra) : null;
+    let r: RelatoSimulacao;
+    let aviso = '';
+    if (lido?.ok && base && (lido.passos.length > 1 || lido.passos.some((p) => p.tipo === 'botoes'))) {
+      // O servidor só libera Ligar com todos os passos de envio e botões cobertos (soma das simulações). Simula o caminho
+      // base e depois, a cada rodada, o caminho mais curto até o que o servidor ainda diz que falta.
+      const envios: RelatoSimulacao['envios'] = [];
+      const rodar = async (c: CenarioSimulacao) => {
+        const x = await apiFetch<RelatoSimulacao>(url, { method: 'POST', body: { eventos: c.eventos, contato: c.contato } });
+        envios.push(...x.envios);
+        return x;
+      };
+      let atual = await rodar(base);
+      const tentados = new Set<string>();
+      for (let volta = 0; volta < 40 && atual.sucesso && atual.cobertura && !atual.cobertura.completa; volta += 1) {
+        const alvo = alvosFaltantes(atual.cobertura).find((x) => !tentados.has(JSON.stringify(x)));
+        if (!alvo) break;
+        tentados.add(JSON.stringify(alvo));
+        const c = cenarioParaAlvo(lido.passos, palavra, alvo);
+        if (c) atual = await rodar(c);
+      }
+      r = { ...atual, envios };
+      if (atual.sucesso && atual.cobertura && !atual.cobertura.completa) aviso = textoNaoCobriu(alvosFaltantes(atual.cobertura), lido.passos);
+    } else {
+      r = await apiFetch<RelatoSimulacao>(url, { method: 'POST', body: corpoDaSimulacao(f) });
+    }
+    const resumo = resumoDaSimulacao(r);
+    setRelatos((x) => ({ ...x, [f.id]: aviso ? { ...resumo, ok: false, titulo: aviso } : resumo }));
     await carregar();
   });
 
@@ -98,10 +136,21 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
           <h2 id="ig-aut-titulo" style={{ margin: 0, fontSize: 'var(--fs-lg, 1.125rem)' }}>Automações</h2>
           <p style={mudo}>{clientName}: quando alguém comenta uma palavra, recebe um Direct.</p>
         </div>
-        {montar && !editando && (
+        {montar && !editando && !passosDe && (
           <Button type="button" variant="primary" onClick={() => { setEditando({ id: null, form: formularioVazio() }); setTentou(false); }}>Nova automação</Button>
         )}
       </header>
+
+      {passosDe && (
+        <PassosEditor
+          key={passosDe.id}
+          flowId={passosDe.id}
+          nome={passosDe.nome}
+          grafo={passosDe.grafo}
+          onCancel={() => setPassosDe(null)}
+          onSaved={() => { setRelatos((r) => { const { [passosDe.id]: _, ...resto } = r; return resto; }); setPassosDe(null); void carregar(); }}
+        />
+      )}
 
       {editando && (
         <form style={cartao} onSubmit={(e) => { e.preventDefault(); salvar(); }} aria-label={editando.id ? 'Editar automação' : 'Nova automação'} noValidate>
@@ -146,9 +195,10 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
               <p style={mudo}>Última execução: {textoUltimaExecucao(f.ultimaExecucaoEm)}</p>
               {f.resposta && <p style={{ ...mudo, whiteSpace: 'pre-wrap' }}>Resposta: {f.resposta}</p>}
               {f.alteracaoPendente && <p style={mudo}>Há alterações ainda não ativadas. A versão que está no ar continua a anterior.</p>}
-              {!f.editavel && <p style={mudo}>Esta automação foi montada fora da tela e só pode ser editada pela agência.</p>}
+              {!f.editavel && !(editorLigado && lerGrafo(f.grafo).ok) && <p style={mudo}>Esta automação foi montada fora da tela e só pode ser editada pela agência.</p>}
               {relato && <p role="status" aria-live="polite" style={{ margin: 0, color: relato.ok ? 'var(--accent-green)' : 'var(--danger, #dc2626)' }}>{relato.titulo}{relato.envios.length > 0 && ` Direct: "${relato.envios.join('" / "')}"`}</p>}
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+                {montar && editorLigado && lerGrafo(f.grafo).ok && <Button type="button" size="sm" onClick={() => { setEditando(null); setPassosDe({ id: f.id, nome: f.nome, grafo: f.grafo }); }}>Editar passos</Button>}
                 {montar && f.editavel && <Button type="button" size="sm" onClick={() => { setEditando({ id: f.id, form: formularioDoFluxo(f) }); setTentou(false); }}>Editar</Button>}
                 {montar && f.podeLigar && <Button type="button" size="sm" loading={ocupado === `sim:${f.id}`} onClick={() => void simular(f)}>Simular</Button>}
                 {ligar && f.estado !== 'desligado' && <Button type="button" size="sm" variant="danger" loading={ocupado === `des:${f.id}`} onClick={() => void desligarFluxo(f)}>Desligar</Button>}

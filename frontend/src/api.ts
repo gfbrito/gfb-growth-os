@@ -9,8 +9,11 @@ export class ApiError extends Error {
   status: number;
   /** Código do corpo, ou HTTP_<status>, TIMEOUT, NETWORK. */
   code: string;
-  constructor(message: string, status: number, code: string) {
+  /** Corpo JSON do erro HTTP (ex.: `erros` da publicação do fluxo), quando houve. */
+  data?: unknown;
+  constructor(message: string, status: number, code: string, data?: unknown) {
     super(message);
+    this.data = data;
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
@@ -86,7 +89,7 @@ export async function apiFetch<T = any>(url: string, opts: ApiOptions = {}): Pro
     if (!res.ok) {
       const msg = data && (data.error || data.message);
       const fallback = res.status >= 500 ? MSG_SERVER : MSG_REQUEST;
-      throw new ApiError(typeof msg === 'string' && msg ? msg : fallback, res.status, (data && typeof data.code === 'string' && data.code) || `HTTP_${res.status}`);
+      throw new ApiError(typeof msg === 'string' && msg ? msg : fallback, res.status, (data && typeof data.code === 'string' && data.code) || `HTTP_${res.status}`, data ?? undefined);
     }
     return data as T;
   } finally {

@@ -150,6 +150,9 @@ test("IG.9a lista, criar, editar, simular antes de ligar, desligar, papéis e is
     assert.equal(it.simulada, false);
     assert.equal(it.podeLigar, true);
     assert.equal(it.ultimaExecucaoEm, null);
+    // IG.9b: a lista traz o grafo da versão alvo, para o editor em lista
+    assert.equal(it.grafo.inicio, "resposta");
+    assert.deepEqual(it.grafo.nos.map((n: { tipo: string }) => n.tipo).sort(), ["fim", "mensagem"]);
     assert.deepEqual((await gatilho(flowId))?.keywords, ["quero", "Guia"]);
 
     // 4) Ligar sem simular é recusado; GESTOR nunca liga
@@ -243,6 +246,50 @@ test("IG.9a lista, criar, editar, simular antes de ligar, desligar, papéis e is
     assert.equal((await lista(b, "OWNER", b.organizationId)).json.fluxos.length, 0);
     // GESTOR com acesso só ao cliente b não vê a lista do a
     assert.equal((await req("GET", `/api/automations/flows?clientId=${a.id}`, { role: "GESTOR", orgId: orgA, clientId: b.id })).status === 200, false);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("IG.9b editor em lista: palavras trocadas pelo publish valem só na ativação, e a palavra nova passa a disparar", { skip }, async () => {
+  const { casaPalavra } = await import("../modules/automations/match.js");
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  const { server, req } = await montarApp();
+  const gatilho = async (flowId: string) =>
+    (await p.$queryRaw<Array<{ keywords: string[]; enabled: boolean }>>`SELECT keywords, enabled FROM automation_triggers WHERE flow_id = ${flowId}`)[0];
+  try {
+    const criada = await req("POST", "/api/automations/flows", { role: "ADMIN", orgId: orgA, body: { clientId: a.id, nome: "Editor", palavras: ["quero"], resposta: "Oi!" } });
+    assert.equal(criada.status, 201, JSON.stringify(criada.json));
+    const flowId = criada.json.flowId as string;
+    const grafo = {
+      schemaVersion: 1, id: flowId, gatilho: { tipo: "comentario", palavras: ["novidade"] }, inicio: "p1",
+      nos: [
+        { id: "p1", tipo: "mensagem", sideEffect: "envio", texto: "Oi {{first_name}}!" },
+        { id: "p2", tipo: "mensagem", sideEffect: "envio", texto: "Segue o link." },
+        { id: "fim", tipo: "fim", sideEffect: "nenhum" },
+      ],
+      arestas: [{ de: "p1", rotulo: "proximo", para: "p2" }, { de: "p2", rotulo: "proximo", para: "fim" }],
+    };
+    const pub = await req("POST", `/api/automations/flows/${flowId}/publish`, { role: "GESTOR", orgId: orgA, clientId: a.id, body: { grafo } });
+    assert.equal(pub.status, 201, JSON.stringify(pub.json));
+    // A lista devolve o grafo do rascunho e o gatilho antigo segue valendo até ativar
+    const it = (await req("GET", `/api/automations/flows?clientId=${a.id}`, { orgId: orgA })).json.fluxos[0];
+    assert.deepEqual(it.grafo.gatilho.palavras, ["novidade"]);
+    assert.deepEqual((await gatilho(flowId))?.keywords, ["quero"]);
+    const sim = await req("POST", `/api/automations/flows/${flowId}/simulate`, { role: "GESTOR", orgId: orgA, clientId: a.id, body: { eventos: [{ tipo: "comentario", texto: "novidade" }] } });
+    assert.equal(sim.status, 200, JSON.stringify(sim.json));
+    assert.equal(sim.json.cobertura.completa, true);
+    assert.equal((await req("POST", `/api/automations/flows/${flowId}/activate`, { role: "ADMIN", orgId: orgA, body: { status: "no_ar" } })).status, 200);
+    const kw = (await gatilho(flowId))!.keywords;
+    assert.deepEqual(kw, ["novidade"]);
+    assert.equal(casaPalavra("Eu quero a novidade!", kw), true);
+    assert.equal(casaPalavra("quero", kw), false);
   } finally {
     server.closeAllConnections();
     server.close();
