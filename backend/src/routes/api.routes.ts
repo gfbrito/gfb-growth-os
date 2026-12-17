@@ -413,6 +413,9 @@ router.get("/api/whatsapp/chats/:id/notes", listarNotas);
 router.post("/api/whatsapp/chats/:id/notes", criarNota);
 // Fora de /chats/ para o clientResourceGuard não ler "tempo-resposta" como id de conversa
 router.get("/api/whatsapp/tempo-resposta", tempoResposta);
+import { inboxRecursos } from "../modules/inbox/recursos.js";
+// 3.1a: quais recursos da 2.1 estão ligados (só leitura, sem dados; fora de /chats/ para o clientResourceGuard)
+router.get("/api/whatsapp/inbox-recursos", inboxRecursos);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);

@@ -15,6 +15,10 @@ import { useInstances } from './whatsapp/useInstances';
 import { findConversationByPhone } from './whatsapp/helpers';
 import { useChipActions } from './whatsapp/useChipActions';
 import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
+import { caixa31aLigada, telaAntigaBusca } from './inbox/inboxModo';
+
+// Com VITE_INBOX_31A_ENABLED=1 o InboxPanel busca lista e mensagens; a tela antiga não repete as requisições.
+const BUSCA_TELA_ANTIGA = telaAntigaBusca(caixa31aLigada());
 
 export interface ClientWhatsAppProps {
   subTab?: WhatsAppSubTab;
@@ -55,7 +59,7 @@ export function ClientWhatsApp({
   const spintax = useSpintaxPreview(instances);
 
   const loadData = () => {
-    chat.reloadChats();
+    if (BUSCA_TELA_ANTIGA.lista) chat.reloadChats();
     reloadInstances();
   };
 
@@ -75,7 +79,8 @@ export function ClientWhatsApp({
     onChatTargetConsumed,
   });
 
-  useChatMessages(chat);
+  // Sem conversa ativa, useChatMessages não consulta nada (useChats.ts fica igual ao de origin/main).
+  useChatMessages(BUSCA_TELA_ANTIGA.mensagens ? chat : { ...chat, activeConversation: undefined });
 
   const openChatWithPhone = (phone: string) => {
     setWaSubTab('chat');
@@ -96,7 +101,7 @@ export function ClientWhatsApp({
 
       {/* SUBTAB 2: CHAT OMNICHANNEL */}
       {waSubTab === 'chat' && (
-        <ChatTab chat={chat} allLeads={allLeads} onNavigateToCrmLead={onNavigateToCrmLead} clientId={clientId} />
+        <ChatTab chat={chat} allLeads={allLeads} clientId={clientId} instances={instances} onNavigateToCrmLead={onNavigateToCrmLead} />
       )}
 
       {/* SUBTAB 3: CHIPS & ANTI-BAN SENDGATE */}

@@ -7,4 +7,6 @@ interface ImportMetaEnv {
   readonly VITE_LEADS_FUNIL_LISTA_CELULAR?: string;
   /** "1" mostra a janela de aceite dos termos ao usuário do cliente (ver legal/termsAccept.ts). */
   readonly VITE_TERMS_ACCEPT_MODAL?: string;
+  /** "1" liga a caixa de entrada da 3.1a (lista e conversa lado a lado em 1280 px, gaveta de lead e ações da 2.1). */
+  readonly VITE_INBOX_31A_ENABLED?: string;
 }

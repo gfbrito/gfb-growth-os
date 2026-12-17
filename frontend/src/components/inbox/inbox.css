@@ -1,0 +1,556 @@
+/* Caixa de entrada (3.1a): duas colunas lado a lado em 1280 px, uma coluna com Voltar
+   em telas menores, alvo de toque de 44 px sempre e tokens de index.css (DESIGN.md). */
+
+.gfb-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gfb-inbox *,
+.gfb-inbox *::before,
+.gfb-inbox *::after {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.gfb-inbox__crm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-md);
+  color: var(--text-main);
+}
+
+.gfb-inbox__shell {
+  display: grid;
+  grid-template-columns: minmax(300px, 348px) minmax(0, 1fr);
+  height: clamp(540px, calc(100dvh - 230px), 840px);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.gfb-inbox__shell[data-mode="lista"],
+.gfb-inbox__shell[data-mode="conversa"] {
+  grid-template-columns: minmax(0, 1fr);
+  height: clamp(480px, calc(100dvh - 190px), 780px);
+}
+
+.gfb-inbox__shell[data-mode="lista"] .gfb-inbox__chat {
+  display: none;
+}
+
+.gfb-inbox__shell[data-mode="conversa"] .gfb-inbox__list {
+  display: none;
+}
+
+/* Coluna 1: lista de conversas */
+.gfb-inbox__list {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.gfb-inbox__shell[data-mode="lista"] .gfb-inbox__list {
+  border-right: 0;
+}
+
+.gfb-inbox__list-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gfb-inbox__search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.gfb-inbox__search-icon {
+  position: absolute;
+  left: var(--space-3);
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.gfb-inbox__search {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3) var(--space-2) 38px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-main);
+  font-size: var(--fs-base);
+}
+
+.gfb-inbox__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.gfb-inbox__chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gfb-inbox__chip:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-main);
+  border-color: var(--border-highlight);
+}
+
+.gfb-inbox__chip[aria-pressed="true"] {
+  background: var(--accent-green-bg);
+  border-color: var(--accent-green-border);
+  color: var(--text-main);
+}
+
+.gfb-inbox__select {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--input-bg);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-main);
+  font-size: var(--fs-md);
+  font-family: inherit;
+}
+
+.gfb-inbox__items {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.gfb-inbox__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gfb-inbox__row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.gfb-inbox__row[aria-current="true"] {
+  background: var(--bg-surface-active);
+  box-shadow: inset 3px 0 0 var(--accent-green);
+}
+
+.gfb-inbox__row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.gfb-inbox__row-name {
+  font-weight: 700;
+  font-size: var(--fs-base);
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gfb-inbox__row-time {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.gfb-inbox__row-preview {
+  display: block;
+  width: 100%;
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gfb-inbox__row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  margin-top: 2px;
+}
+
+.gfb-inbox__unread {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: var(--accent-green);
+  color: var(--text-inverse);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Coluna 2: conversa aberta */
+.gfb-inbox__chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.gfb-inbox__chat-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.gfb-inbox__chat-head-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.gfb-inbox__chat-title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 220px;
+}
+
+.gfb-inbox__chat-contact {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gfb-inbox__chat-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.gfb-inbox__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gfb-inbox__hint {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.gfb-inbox__transfer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gfb-inbox__status {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-md);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-main);
+}
+
+.gfb-inbox__status--error {
+  background: var(--accent-rose-bg);
+  border-bottom-color: var(--accent-rose-border);
+  color: var(--text-main);
+}
+
+.gfb-inbox__messages {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gfb-inbox__bubble {
+  max-width: min(74%, 560px);
+  padding: 10px 14px;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.gfb-inbox__bubble--agent {
+  align-self: flex-end;
+  background: var(--accent-green);
+  color: var(--text-inverse);
+  border-radius: var(--radius-lg) var(--radius-lg) 2px var(--radius-lg);
+}
+
+.gfb-inbox__bubble--contact {
+  align-self: flex-start;
+  background: var(--bg-surface-elevated);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 2px;
+}
+
+.gfb-inbox__bubble-meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+}
+
+.gfb-inbox__bubble--agent .gfb-inbox__bubble-meta {
+  color: var(--text-inverse);
+  font-weight: 600;
+}
+
+.gfb-inbox__bubble--contact .gfb-inbox__bubble-meta {
+  color: var(--text-muted);
+}
+
+.gfb-inbox__bubble-reason {
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+/* Notas internas (2.1c): área distinta do envio ao contato */
+.gfb-inbox__notes {
+  border-top: 1px solid var(--accent-amber-border);
+  background: var(--bg-surface);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 260px;
+}
+
+.gfb-inbox__notes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.gfb-inbox__notes-hint {
+  font-size: var(--fs-xs);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+.gfb-inbox__notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  max-height: 120px;
+}
+
+.gfb-inbox__note-item {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  font-size: var(--fs-md);
+}
+
+.gfb-inbox__note-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  margin-bottom: var(--space-1);
+}
+
+.gfb-inbox__notes-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: stretch;
+}
+
+.gfb-inbox__notes-input {
+  flex: 1 1 200px;
+  min-height: 44px;
+}
+
+/* Composer */
+.gfb-inbox__composer {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  align-items: center;
+}
+
+.gfb-inbox__composer-input {
+  flex: 1 1 auto;
+  min-height: 44px;
+  font-size: var(--fs-base);
+}
+
+/* Estados (vazio, carregando, erro, sem permissão) */
+.gfb-inbox__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  height: 100%;
+}
+
+.gfb-inbox__state-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.gfb-inbox__state--error {
+  border: 1px solid var(--accent-rose-border);
+  background: var(--accent-rose-bg);
+  border-radius: var(--radius-md);
+  margin: var(--space-3);
+  height: auto;
+}
+
+/* Alvo de toque de 44 px sempre dentro da caixa de entrada (plano 3.1) */
+.gfb-inbox .o-btn {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.gfb-inbox .o-btn--icon {
+  min-width: 44px;
+}
+
+/* Foco visível com contraste >= 3:1 (7,7:1 sobre --bg-card) */
+.gfb-inbox :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* Gaveta de dados do lead */
+.gfb-inbox-drawer {
+  width: min(420px, 100vw);
+  height: 100%;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-default);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.gfb-inbox-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gfb-inbox-drawer__title {
+  font-size: var(--fs-lg);
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.gfb-inbox-drawer__field-label {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  margin-bottom: 2px;
+}
+
+.gfb-inbox-drawer__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.gfb-inbox-drawer .o-btn {
+  min-height: 44px;
+}
+
+.gfb-inbox-drawer :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}

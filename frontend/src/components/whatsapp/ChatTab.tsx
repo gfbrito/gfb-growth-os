@@ -1,24 +1,57 @@
+import { lazy, Suspense } from 'react';
 import { MessageSquare, Search, Send, Zap, CheckCheck, Flame, Snowflake, AlertTriangle } from 'lucide-react';
 import { sendStatusLabel } from '../launches/shared/sendStatus';
 import { activateOnKey } from '../ui/clickable';
-import type { CrmLead } from './types';
+import type { CrmLead, WhatsAppInstance } from './types';
 import type { ChatState } from './useChats';
 import { countUnread, filterConversations, findLinkedLead } from './helpers';
 import { AGENT_BUBBLE_BG, AGENT_BUBBLE_TEXT } from './chatBubble';
 import { Button } from '../ui/Button';
 import { usePresenca } from './usePresenca';
+import { caixa31aLigada } from '../inbox/inboxModo';
+
+// Só entra no build quando VITE_INBOX_31A_ENABLED=1; sem a chave, o bundle e a tela ficam iguais aos de hoje.
+const LazyInboxPanel =
+  import.meta.env.VITE_INBOX_31A_ENABLED === '1' && caixa31aLigada()
+    ? lazy(() => import('../inbox/InboxPanel').then((m) => ({ default: m.InboxPanel })))
+    : null;
 
 interface ChatTabProps {
   chat: ChatState;
   allLeads: CrmLead[];
+  instances?: WhatsAppInstance[];
   onNavigateToCrmLead?: (leadId?: string, crmSubTab?: string) => void;
   /** Cliente da conversa, para o aviso "está vendo" (3.2d); sem ele, nada aparece. */
   clientId?: string;
 }
 
-// Sub-aba "Chat" (inbox omnichannel): lista de conversas, conversa aberta com
-// o composer e a ficha 360° do lead ligado à conversa.
-export function ChatTab({ chat, allLeads, onNavigateToCrmLead, clientId = '' }: ChatTabProps) {
+// Sub-aba "Chat" (inbox omnichannel): sem VITE_INBOX_31A_ENABLED=1 mantém a tela
+// atual; com a chave ligada, carrega a caixa de entrada da 3.1a sob demanda.
+export function ChatTab({ chat, allLeads, clientId = '', instances = [], onNavigateToCrmLead }: ChatTabProps) {
+  if (LazyInboxPanel) {
+    return (
+      <Suspense
+        fallback={
+          <div className="glass-panel" style={{ padding: 'var(--space-6)', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Carregando conversas
+          </div>
+        }
+      >
+        <LazyInboxPanel
+          clientId={clientId}
+          chat={chat}
+          allLeads={allLeads}
+          instances={instances}
+          onNavigateToCrmLead={onNavigateToCrmLead}
+        />
+      </Suspense>
+    );
+  }
+  return <ChatTabAntigo chat={chat} allLeads={allLeads} onNavigateToCrmLead={onNavigateToCrmLead} clientId={clientId} />;
+}
+
+// Tela atual (inclui a presença "está vendo" da 3.2d), idêntica à do main.
+function ChatTabAntigo({ chat, allLeads, onNavigateToCrmLead, clientId = '' }: ChatTabProps) {
   const {
     conversations,
     setActiveChatId,

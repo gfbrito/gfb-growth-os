@@ -75,6 +75,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "POST /api/whatsapp/sendgate/preview": OWN("só pré-visualiza o texto enviado no corpo; não lê nem grava nada do banco"),
   "GET /api/terms/status": OWN("aceite dos termos do próprio usuário: o clientId vem só de req.user (sessão), nunca do pedido"),
   "POST /api/terms/accept": OWN("aceite dos termos do próprio usuário: só papel CLIENT, clientId e userId vêm de req.user (sessão)"),
+  "GET /api/whatsapp/inbox-recursos": OWN("3.1a: devolve só os booleanos das chaves CONVERSATION_ASSIGN_ENABLED e CONVERSATION_SITUATION_ENABLED, sem ler dados de organização; exige login e passa pelo enforceAccess do módulo whatsapp"),
   "POST /api/usage/tab-open": ORG("V0-c: conta aberturas da própria organização (user.organizationId); clientId só aceito se for da organização (client.findFirst com organizationId)"),
 };
 
