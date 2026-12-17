@@ -5,6 +5,7 @@ import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave
  * exige schemaVersion novo e conversor com teste (plano 3.04).
  */
 
+import { condicoesV2On, MOTIVO_CONDICAO_SEM_CHAVE, usaCondicaoV2, validarSe, type SeCondicao } from "./condicao.js";
 import { respostaPublicaLigada } from "./respostaPublica.js";
 
 export const SCHEMA_VERSION = 1 as const;
@@ -76,7 +77,7 @@ export type NoMensagem = Base<"mensagem"> & { texto: string };
 /** Cada opção é também o rótulo da aresta; "outro" pega resposta fora da lista. */
 export type NoBotoes = Base<"botoes"> & { texto: string; opcoes: string[] };
 export type NoEspera = Base<"espera"> & { horas: number };
-export type NoCondicao = Base<"condicao"> & { se: { etiqueta: string } | { campo: string } };
+export type NoCondicao = Base<"condicao"> & { se: SeCondicao };
 export type NoEtiqueta = Base<"etiqueta"> & { etiqueta: string; acao: "adicionar" | "remover" };
 export type NoCampo = Base<"campo"> & { campo: string; valor: string };
 export type NoHumano = Base<"humano"> & { nota: string };
@@ -174,7 +175,7 @@ function tipoAceito(tipo: unknown): tipo is TipoNo {
 }
 
 /** Lista de erros; vazia quando o grafo pode rodar. */
-export function validarGrafo(grafo: Grafo): string[] {
+export function validarGrafo(grafo: Grafo, opcoes: { paraExecucao?: boolean } = {}): string[] {
   const erros: string[] = [];
   if (grafo.schemaVersion !== SCHEMA_VERSION) erros.push(`schemaVersion ${String(grafo.schemaVersion)} não suportada`);
   if (grafo.gatilho?.tipo !== "comentario" || !grafo.gatilho.palavras?.length) erros.push("gatilho sem palavra");
@@ -191,6 +192,12 @@ export function validarGrafo(grafo: Grafo): string[] {
       erros.push(`sideEffect de ${no.id} deve ser ${SIDE_EFFECT_POR_TIPO[no.tipo]}`);
     }
     if ((NOS_DA_CHAVE as readonly string[]).includes(no.tipo) && !automacoesWhatsAppOn()) erros.push(`${MOTIVO_NO_SEM_CHAVE}: ${no.id}`);
+    // 4.9: ligada, o `se` é conferido inteiro; desligada, só recusa as chaves novas (o resto fica como era).
+    // Execução não revalida a condição: versão já publicada com forma desconhecida avalia "não" (falha fechada), sem lançar.
+    if (no.tipo === "condicao" && !opcoes.paraExecucao) {
+      if (condicoesV2On()) erros.push(...validarSe(no.id, no.se));
+      else if (usaCondicaoV2(no.se)) erros.push(`${MOTIVO_CONDICAO_SEM_CHAVE}: ${no.id}`);
+    }
     if (no.tipo === "mover_etapa" && !(ETAPAS_FUNIL as readonly string[]).includes(no.etapa)) erros.push(`etapa inválida em ${no.id}`);
     if (no.tipo === "criar_tarefa" && !tituloValido(no.titulo)) erros.push(`título da tarefa inválido em ${no.id}`);
     if (no.tipo === "resposta_publica" && (typeof no.texto !== "string" || !no.texto.trim())) {

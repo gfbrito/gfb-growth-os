@@ -9,6 +9,8 @@
 import { genId } from "../../services/db.js";
 import { contatoDescadastrado } from "../channels/sendAllowed.js";
 import type { Efeito, Evento, StatusExecucao } from "./engine.js";
+import { condicoesV2On, grafoUsaLead } from "./condicao.js";
+import { lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
 import { validarGrafo, type Grafo } from "./graph.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal } from "./policy.js";
@@ -36,6 +38,9 @@ export interface SimulacaoContatoInput {
   campos?: Record<string, string>;
   saiu?: boolean;
   ultimaMensagemEm?: string | null;
+  /** 4.9: etapa e origem do lead do contato fictício (só valem com AUTOMATION_CONDITIONS_V2_ENABLED). */
+  etapa?: string;
+  origem?: string;
 }
 
 export interface SimulacaoEventoInput {
@@ -152,6 +157,8 @@ interface ContactRow {
   tags: string[] | null;
   custom_fields: unknown;
   last_inbound_at: Date | null;
+  lead_ref: string | null;
+  channel_account_id: string;
 }
 
 interface SimulacaoGovRow {
@@ -188,7 +195,8 @@ async function buscarFluxoNoEscopo(
   return rows[0] ?? null;
 }
 
-function validarGrafoSeguro(raw: unknown): string[] {
+/** `paraExecucao`: versão já publicada (simular, ativar); não revalida a condição, como antes da 4.9. Só a publicação confere a condição. */
+function validarGrafoSeguro(raw: unknown, paraExecucao = false): string[] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return ["grafo ausente ou inválido"];
   const g = raw as Record<string, unknown>;
   const erros: string[] = [];
@@ -226,7 +234,7 @@ function validarGrafoSeguro(raw: unknown): string[] {
     }
   }
   if (erros.length > 0) return erros;
-  return validarGrafo(raw as Grafo);
+  return validarGrafo(raw as Grafo, { paraExecucao });
 }
 
 async function buscarVersao(db: SqlSimulacao, flowId: string, versionId: string): Promise<VersionRow | null> {
@@ -520,6 +528,8 @@ export interface ParamsSimularFluxo {
   flowId: string;
   versionId?: string;
   channelContactId?: string;
+  /** 4.9: lead da execução (lead_ref), como o executor; sem ele vale o do contato. Só com AUTOMATION_CONDITIONS_V2_ENABLED. */
+  leadRef?: string;
   contato?: SimulacaoContatoInput;
   texto?: string;
   tipoEvento?: "comentario" | "mensagem";
@@ -549,7 +559,7 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
   }
 
   const grafo = version.graph;
-  const erros = validarGrafoSeguro(grafo);
+  const erros = validarGrafoSeguro(grafo, true);
   if (erros.length > 0) {
     return {
       ok: false,
@@ -568,7 +578,7 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
   let descadastroConferido = true;
   if (p.channelContactId) {
     const [ct] = await db.$queryRaw<ContactRow[]>`
-      SELECT id, client_id, organization_id, channel, external_id, tags, custom_fields, last_inbound_at
+      SELECT id, client_id, organization_id, channel, external_id, tags, custom_fields, last_inbound_at, lead_ref, channel_account_id
       FROM channel_contacts
       WHERE id = ${p.channelContactId} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
     if (!ct) {
@@ -584,11 +594,19 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
     descadastroConferido = desc.conferido;
     contato = {
       id: ct.id,
-      ultimaMensagemEm: ct.last_inbound_at ? new Date(ct.last_inbound_at) : null,
+      // Mesma função do executor (contatoDados.ts).
+      // Com a chave 4.9 ligada. Desligada, segue o campo do contato como antes.
+      ultimaMensagemEm: condicoesV2On()
+        ? await lerUltimaEntrada(db, { clientId: flow.client_id, contactId: ct.id, accountId: ct.channel_account_id })
+        : ct.last_inbound_at ? new Date(ct.last_inbound_at) : null,
       saiu: desc.saiu,
       etiquetas: Array.isArray(ct.tags) ? [...ct.tags] : [],
       campos: normalizarCampos(ct.custom_fields),
     };
+    // 4.9: lead do contato escolhido, sempre pelo cliente do fluxo; não achado = sem lead (condição falha fechada).
+    if (condicoesV2On() && grafoUsaLead(grafo)) {
+      contato.lead = await lerLeadCondicao(db, { clientId: flow.client_id, accountId: ct.channel_account_id, leadRef: typeof p.leadRef === "string" && p.leadRef ? p.leadRef : null, contatoLead: ct.lead_ref ?? null, externalId: ct.external_id });
+    }
     contatoTipo = "escolhido";
   } else {
     let ultimaMensagemEm: Date | null = null;
@@ -607,6 +625,9 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
       saiu: Boolean(p.contato?.saiu),
       etiquetas: Array.isArray(p.contato?.etiquetas) ? p.contato.etiquetas.filter((x): x is string => typeof x === "string") : [],
       campos,
+      ...(condicoesV2On() && (p.contato?.etapa || p.contato?.origem)
+        ? { lead: { etapa: p.contato?.etapa ?? null, origem: p.contato?.origem ?? null } }
+        : {}),
     };
     contatoTipo = "ficticio";
   }
@@ -769,7 +790,7 @@ export async function ativarFluxo(db: SqlSimulacao, p: ParamsAtivarFluxo): Promi
       return { ok: false, status: 404, code: "VERSION_NOT_FOUND", error: "Versão do fluxo não encontrada." };
     }
 
-    const erros = validarGrafoSeguro(version.graph);
+    const erros = validarGrafoSeguro(version.graph, true);
     if (erros.length > 0) {
       return {
         ok: false,
@@ -869,7 +890,7 @@ export async function versaoFoiSimulada(
   db: SqlSimulacao,
   f: { clientId: string; flowId: string; status: string; grafo: unknown },
 ): Promise<boolean> {
-  if (validarGrafoSeguro(f.grafo).length > 0) return false;
+  if (validarGrafoSeguro(f.grafo, true).length > 0) return false;
   const grafo = f.grafo as Grafo;
   const hash = hashGrafo(grafo);
   const exigirAposPausa = f.status === "pausada" || f.status === "pausado_por_sinal";

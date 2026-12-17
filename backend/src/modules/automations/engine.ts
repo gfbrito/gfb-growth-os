@@ -2,6 +2,7 @@
  * decideNext: lógica pura do motor. Sem banco, sem relógio próprio (o tempo vem em `agora`),
  * sem import de canal. O executor (IG.3b) carrega os dados, chama, grava o estado e aplica os efeitos.
  */
+import { avaliarCondicaoV2, condicoesV2On, usaCondicaoV2 } from "./condicao.js";
 import { destino, RE_VARIAVEL, validarGrafo, type Grafo, type No, type Variavel } from "./graph.js";
 import { casaPalavra, dadoValido, opcaoEscolhida, pediuSaida } from "./match.js";
 import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
@@ -115,8 +116,17 @@ export interface EntradaDecisao {
   variaveis?: Variaveis;
 }
 
+/** 4.9: condição avaliada nesta chamada (só com AUTOMATION_CONDITIONS_V2_ENABLED e chave nova). */
+export interface AvaliacaoCondicao {
+  nodeId: string;
+  sim: boolean;
+  texto: string;
+}
+
 export interface Decisao {
   efeitos: Efeito[];
+  /** 4.9: ausente com a chave desligada. */
+  avaliacoes?: AvaliacaoCondicao[];
   proximoEstado: Execucao;
   /** Visita ao nó em que a execução parou (0 se não entrou em nenhum). */
   passagem: number;
@@ -161,7 +171,7 @@ export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo;
 
 export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}): Decisao {
   const { grafo, evento, politica, agora } = entrada;
-  const erros = validarGrafo(grafo);
+  const erros = validarGrafo(grafo, { paraExecucao: true });
   if (erros.length) throw new Error(`grafo inválido: ${erros.join("; ")}`);
 
   const est = structuredClone(entrada.execucao);
@@ -174,8 +184,10 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     est.avisou = true;
     return `${t}\n\n${AVISO_AUTOMATICO}`;
   };
+  const avaliacoes: AvaliacaoCondicao[] = [];
   const saida = (): Decisao => ({
     efeitos,
+    ...(avaliacoes.length ? { avaliacoes } : {}),
     proximoEstado: est,
     passagem: est.noAtual ? (est.visitas[est.noAtual] ?? 0) : 0,
   });
@@ -189,7 +201,15 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
       ? { ...entrada.contato, ultimaMensagemEm: evento.em }
       : entrada.contato;
 
-  if (contato.saiu || (textoDaPessoa !== null && pediuSaida(textoDaPessoa))) {
+  // 4.9: com a chave ligada e uma condição "descadastrado" no grafo, `contato.saiu` deixa o fluxo decidir o ramo;
+  // o primeiro nó de envio ainda para (abaixo). O pedido de saída escrito pela pessoa para sempre na hora.
+  const saiuDecideNoRamo = condicoesV2On() && grafo.nos.some((n) => n.tipo === "condicao" && (n.se as object as Record<string, unknown>)?.descadastrado === true);
+  // 4.9: a janela da condição vem só de mensagem recebida; comentário não abre janela.
+  const contatoJanela: ContatoCanal =
+    evento?.tipo === "mensagem" && (!entrada.contato.ultimaMensagemEm || entrada.contato.ultimaMensagemEm < evento.em)
+      ? { ...entrada.contato, ultimaMensagemEm: evento.em }
+      : entrada.contato;
+  if ((contato.saiu && !saiuDecideNoRamo) || (textoDaPessoa !== null && pediuSaida(textoDaPessoa))) {
     est.status = "parada";
     est.motivo = MOTIVO.saida;
     return saida();
@@ -243,6 +263,11 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     const comum = { chave: stepKey({ clientId: est.clientId, runId: est.runId, nodeId: no.id, passagem }), nodeId: no.id, passagem };
 
     if (no.sideEffect === "envio") {
+      if (contato.saiu) {
+        est.status = "parada";
+        est.motivo = MOTIVO.saida;
+        return saida();
+      }
       const janela = politica.windowFor(contato, est.conta, agora);
       if (!janela.aberta) {
         est.status = "parada";
@@ -266,10 +291,21 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
       case "espera":
         return esperar(est, agora, saida);
       case "condicao": {
+        if (condicoesV2On()) {
+          const bruto = no.se as unknown;
+          const legado = typeof bruto === "object" && bruto !== null && (typeof (bruto as { etiqueta?: unknown }).etiqueta === "string" || typeof (bruto as { campo?: unknown }).campo === "string") && !usaCondicaoV2(bruto);
+          if (!legado) {
+            const r = avaliarCondicaoV2(bruto, contatoJanela, agora);
+            avaliacoes.push({ nodeId: no.id, sim: r.sim, texto: r.texto });
+            proximo = destino(grafo, no.id, r.sim ? "sim" : "nao");
+            continue;
+          }
+        }
+        const se = no.se as { etiqueta?: string; campo?: string };
         const sim =
-          "etiqueta" in no.se
-            ? new Set([...contato.etiquetas, ...est.etiquetas]).has(no.se.etiqueta)
-            : Boolean(est.campos[no.se.campo] ?? contato.campos[no.se.campo]);
+          "etiqueta" in se
+            ? new Set([...contato.etiquetas, ...est.etiquetas]).has(se.etiqueta as string)
+            : Boolean(est.campos[se.campo as string] ?? contato.campos[se.campo as string]);
         proximo = destino(grafo, no.id, sim ? "sim" : "nao");
         continue;
       }

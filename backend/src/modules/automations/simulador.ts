@@ -87,9 +87,10 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
   let ultimo: { antes: Execucao; evento: Evento } | null = null;
 
   const rodar = (antes: Execucao, evento: Evento) => {
-    const { efeitos: novos, proximoEstado } = decideNext({ grafo, execucao: antes, evento, contato, politica, agora: evento.em, variaveis: opcoes.variaveis });
+    const { efeitos: novos, proximoEstado, avaliacoes } = decideNext({ grafo, execucao: antes, evento, contato, politica, agora: evento.em, variaveis: opcoes.variaveis });
     const h = hora(evento.em);
     let enviou = false;
+    for (const av of avaliacoes ?? []) linhas.push(`${h} ${av.texto}`);
     for (const ef of novos) {
       if (chavesFeitas.has(ef.chave)) {
         bloqueados.push(ef);

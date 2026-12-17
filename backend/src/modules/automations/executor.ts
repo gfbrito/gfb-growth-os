@@ -13,10 +13,12 @@ import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } f
 import { applyEffect, type ModoExecucao } from "./efeito.js";
 import { decideNext, MOTIVO, novaExecucao, variaveisDoContato, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
-import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp } from "./policy.js";
+import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp, type ContatoCanal } from "./policy.js";
 
 import { automacoesWhatsAppOn } from "./chave.js";
+import { condicoesV2On, grafoUsaLead } from "./condicao.js";
 import { reportStepOutcome } from "./resultado.js";
+import { lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
 import { conferirParada, paradasOn, varrerParadas } from "./parada.js";
 import { desfazerReservas, marcarPassoReservado, reservarVagaFluxo, tetosDiariosOn } from "./tetoDiario.js";
 export { automacoesWhatsAppOn } from "./chave.js";
@@ -229,11 +231,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
 
     const [c] = await tx.$queryRaw<Ctx[]>`
       SELECT v.graph, ct.channel, ct.external_id,
-        GREATEST(ct.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i
-          WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = ct.external_id AND i.kind = 'message'),
-          -- 4.4: no WhatsApp quem grava a entrada é a conversa (1.9/1, chave cliente, número = conta, contato).
-          (SELECT max(cc.last_inbound_at) FROM chat_conversations cc
-            WHERE cc.client_id = ${r.client_id} AND cc.number_id = a.id AND cc.contact_key = ct.external_id)) AS last_inbound_at,
+        NULL::timestamptz AS last_inbound_at,
         ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields, ct.username, ct.display_name
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
@@ -292,8 +290,16 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const evento = estado.exec ? undefined : lerEvento(estado.evento);
     // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
     const doEvento = estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
+    // Mesma função do simulador (contatoDados.ts): contato, mensagens do Instagram e conversa do WhatsApp (4.4).
+    c.last_inbound_at = await lerUltimaEntrada(tx, { clientId: r.client_id, contactId: r.channel_contact_id, accountId: r.channel_account_id });
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-    const contato = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
+    const contato: ContatoCanal = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
+    // 4.9: lead (etapa e origem) só é lido com a chave ligada e condição que use; sempre pelo cliente da execução.
+    if (condicoesV2On() && grafoUsaLead(grafo)) {
+      const [ref] = await tx.$queryRaw<Array<{ lead_ref: string | null }>>`
+        SELECT lead_ref FROM channel_contacts WHERE id = ${r.channel_contact_id} AND client_id = ${r.client_id}`;
+      contato.lead = await lerLeadCondicao(tx, { clientId: r.client_id, accountId: r.channel_account_id, leadRef: r.lead_ref, contatoLead: ref?.lead_ref ?? null, externalId: c.external_id });
+    }
     const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
     const commentId = !whatsapp && enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
     // IG.6/c: a resposta pública vai sempre ao comentário que abriu a execução (não gasta a resposta privada); no WhatsApp não há comentário.

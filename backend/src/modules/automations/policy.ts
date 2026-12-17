@@ -18,6 +18,8 @@ export interface ContatoCanal {
   saiu: boolean;
   etiquetas: string[];
   campos: Record<string, string>;
+  /** 4.9: lead do contato (etapa e origem), só carregado com AUTOMATION_CONDITIONS_V2_ENABLED; ausente = não achado. */
+  lead?: { etapa: string | null; origem: string | null } | null;
 }
 
 export interface JanelaCanal {
@@ -33,6 +35,12 @@ export interface PoliticaCanal {
 
 export const MOTIVO_JANELA = "janela de 24 h";
 const JANELA_MS = 24 * 60 * 60 * 1000;
+
+/** Fonte única da janela de 24 h: última mensagem da pessoa (lastInboundAt), no passado e há menos de 24 h. */
+export function janelaDeContatoAberta(ultimaMensagemEm: Date | null, agora: Date): boolean {
+  const t = ultimaMensagemEm?.getTime();
+  return t !== undefined && Number.isFinite(t) && t <= agora.getTime() && agora.getTime() - t < JANELA_MS;
+}
 
 /** A resposta privada inicial usa o comentário; mensagens seguintes exigem Direct recente. */
 export function canalInstagram(commentId: string | null, ultimaMensagemEm: Date | null, agora: Date): "comentario" | "direct" | "fechado" {
@@ -64,7 +72,7 @@ export const politicaWhatsApp: PoliticaCanal = {
     const t = contato.ultimaMensagemEm?.getTime();
     if (t === undefined || !Number.isFinite(t)) return { aberta: false, fechaEm: null, motivo: MOTIVO_JANELA };
     const fechaEm = new Date(t + JANELA_MS);
-    const aberta = t <= agora.getTime() && agora.getTime() - t < JANELA_MS;
+    const aberta = janelaDeContatoAberta(contato.ultimaMensagemEm, agora);
     return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };
   },
 };

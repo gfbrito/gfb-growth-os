@@ -34,13 +34,16 @@ export const MSG_TETO_FLUXO_PAPEL = "Só o dono ou um administrador da agência 
 export const chaveTetoFluxo = (flowId: string) => `${CHAVE_TETO_FLUXO}${flowId}`;
 export const chaveContadorFluxo = (flowId: string) => `${CHAVE_CONTADOR_FLUXO}${flowId}`;
 
+/** 4.9: com AUTOMATION_CONDITIONS_V2_ENABLED o texto traz a hora real de volta (08:05); desligada, "às 08h" como antes. */
+const horaVolta = () => (process.env.AUTOMATION_CONDITIONS_V2_ENABLED === "1" ? "às 08:05" : "às 08h");
+
 /** Motivo gravado na execução (automation_runs.reason) quando o teto do fluxo segura o envio. */
 export function motivoTetoFluxo(teto: number): string {
-  return `segurada: limite do dia da automação atingido (${teto} mensagens); volta amanhã às 08h`;
+  return `segurada: limite do dia da automação atingido (${teto} mensagens); volta amanhã ${horaVolta()}`;
 }
 /** Motivo gravado na execução quando o chip já bateu o teto de hoje. */
 export function motivoTetoChip(teto: number): string {
-  return `segurada: limite do dia do chip atingido (${teto} mensagens); volta amanhã às 08h`;
+  return `segurada: limite do dia do chip atingido (${teto} mensagens); volta amanhã ${horaVolta()}`;
 }
 
 const BRT_OFFSET_MS = 3 * 3600_000; // America/Sao_Paulo sem horário de verão desde 2019 (igual a sendGate.ts)

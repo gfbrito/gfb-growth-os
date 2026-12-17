@@ -70,6 +70,8 @@ interface FakeState {
     tags: string[];
     custom_fields: Record<string, unknown>;
     last_inbound_at: Date | null;
+    lead_ref?: string | null;
+    channel_account_id?: string;
   }>;
   governanceEvents: Array<{
     id: number;
@@ -83,12 +85,29 @@ interface FakeState {
     motivo: string;
   }>;
   sqlLog: string[];
+  /** 4.9 */
+  adsLeads?: Array<{ id: string; client_id: string; stage: string; is_organic: boolean }>;
+  crmLeads?: Array<{ id: string; client_id: string; origin: string | null }>;
 }
 
 function makeFakeDb(st: FakeState): SqlSimulacao {
   const exec = async (q: TemplateStringsArray, values: unknown[]) => {
     const sql = q.join(" ? ").replace(/\s+/g, " ").trim();
     st.sqlLog.push(sql);
+
+    // 4.9: leitura da última entrada e do lead do contato (contatoDados.ts)
+    if (sql.includes("GREATEST(ct.last_inbound_at")) {
+      return [{ t: st.contacts.find((c) => c.id === String(values[1]))?.last_inbound_at ?? null }];
+    }
+    if (sql.includes("FROM chat_conversations")) return [{ ids: null }];
+    if (sql.includes("FROM ads_leads l")) {
+      const ids = values[1] as string[];
+      return (st.adsLeads ?? []).filter((l) => l.client_id === values[0] && ids.includes(l.id)).map((l) => ({ id: l.id, stage: l.stage, organic: l.is_organic }));
+    }
+    if (sql.includes("FROM leads l")) {
+      const ids = values[1] as string[];
+      return (st.crmLeads ?? []).filter((l) => l.client_id === values[0] && ids.includes(l.id));
+    }
 
     if (sql.includes("FROM automation_flows f") && sql.startsWith("SELECT")) {
       const flowId = String(values[0]);
@@ -590,4 +609,98 @@ test("contato escolhido sem APP_ENCRYPTION_KEY marca 'descadastro não conferido
     if (prevKey === undefined) delete process.env.APP_ENCRYPTION_KEY;
     else process.env.APP_ENCRYPTION_KEY = prevKey;
   }
+});
+
+// ---- 4.9: condições novas no simulador ----
+const grafoCondicao = (se: unknown): Grafo => ({
+  schemaVersion: 1,
+  id: "fluxo-cond",
+  gatilho: { tipo: "comentario", palavras: ["QUERO"] },
+  inicio: "c",
+  nos: [
+    { id: "c", tipo: "condicao", sideEffect: "nenhum", se } as never,
+    { id: "ms", tipo: "mensagem", sideEffect: "envio", texto: "RAMO SIM" },
+    { id: "mn", tipo: "mensagem", sideEffect: "envio", texto: "RAMO NAO" },
+    { id: "f", tipo: "fim", sideEffect: "nenhum" },
+  ],
+  arestas: [
+    { de: "c", rotulo: "sim", para: "ms" },
+    { de: "c", rotulo: "nao", para: "mn" },
+    { de: "ms", rotulo: "proximo", para: "f" },
+    { de: "mn", rotulo: "proximo", para: "f" },
+  ],
+});
+
+async function comChaveV2<T>(valor: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const antes = process.env.AUTOMATION_CONDITIONS_V2_ENABLED;
+  if (valor === undefined) delete process.env.AUTOMATION_CONDITIONS_V2_ENABLED;
+  else process.env.AUTOMATION_CONDITIONS_V2_ENABLED = valor;
+  try {
+    return await fn();
+  } finally {
+    if (antes === undefined) delete process.env.AUTOMATION_CONDITIONS_V2_ENABLED;
+    else process.env.AUTOMATION_CONDITIONS_V2_ENABLED = antes;
+  }
+}
+const simCond = (db: SqlSimulacao, extra: Record<string, unknown> = {}) =>
+  simularFluxo(db, { flowId: "fl-1", actorUserId: "u-gestor", texto: "QUERO", agora: T0, scope: { organizationId: "org-1" }, ...extra } as never);
+
+test("4.9 chave desligada: versão já publicada com condição nova simula como no main (campo indefinido = não), sem INVALID_GRAPH", async () => {
+  await comChaveV2(undefined, async () => {
+    const db = makeFakeDb(baseState(grafoCondicao({ etapa: "QUALIFICADO" })));
+    const r = await simCond(db);
+    assert.equal(r.ok, true);
+    if (r.ok) assert.equal(r.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
+  });
+});
+
+test("4.9 chave desligada: a publicação ainda recusa condição nova", async () => {
+  await comChaveV2(undefined, async () => {
+    const db = makeFakeDb(baseState());
+    const r = await publicarVersaoFluxo(db, { flowId: "fl-1", grafo: grafoCondicao({ etapa: "QUALIFICADO" }), actorUserId: "u-admin", agora: T0, scope: { organizationId: "org-1" } });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.match(r.error, /AUTOMATION_CONDITIONS_V2_ENABLED/);
+  });
+});
+
+test("4.9 chave ligada: versão antiga com condição desconhecida simula por \"não\", igual ao executor", async () => {
+  await comChaveV2("1", async () => {
+    for (const se of [{ foo: 1 }, {}, { etapa: "XX" }]) {
+      const r = await simCond(makeFakeDb(baseState(grafoCondicao(se))));
+      assert.equal(r.ok, true, JSON.stringify(se));
+      if (r.ok) {
+        assert.equal(r.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
+        assert.ok(r.resultado.relato.some((l) => l.includes("Condição não reconhecida")));
+      }
+    }
+  });
+});
+
+test("4.9 chave ligada: leadRef da execução entra na simulação como no executor", async () => {
+  await comChaveV2("1", async () => {
+    const st = baseState(grafoCondicao({ etapa: "QUALIFICADO" }));
+    st.adsLeads = [{ id: "ld-1", client_id: "cli-1", stage: "QUALIFICADO", is_organic: false }];
+    const db = makeFakeDb(st);
+    const com = await simCond(db, { channelContactId: "ct-1", leadRef: "ld-1" });
+    assert.equal(com.ok, true);
+    if (com.ok) assert.equal(com.resultado.envios[0]?.texto.startsWith("RAMO SIM"), true);
+    const sem = await simCond(db, { channelContactId: "ct-1" });
+    if (sem.ok) assert.equal(sem.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
+    // lead de outro cliente não vale
+    st.adsLeads = [{ id: "ld-1", client_id: "cli-2", stage: "QUALIFICADO", is_organic: false }];
+    const alheio = await simCond(db, { channelContactId: "ct-1", leadRef: "ld-1" });
+    if (alheio.ok) assert.equal(alheio.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
+  });
+});
+
+test("4.9 chave ligada: ads_leads e leads com ids distintos (execução e contato) = ambíguo = não", async () => {
+  await comChaveV2("1", async () => {
+    const st = baseState(grafoCondicao({ etapa: "QUALIFICADO" }));
+    st.contacts[0]!.lead_ref = "crm-1";
+    st.adsLeads = [{ id: "ld-1", client_id: "cli-1", stage: "QUALIFICADO", is_organic: false }];
+    st.crmLeads = [{ id: "crm-1", client_id: "cli-1", origin: "ADS" }];
+    const r = await simCond(makeFakeDb(st), { channelContactId: "ct-1", leadRef: "ld-1" });
+    assert.equal(r.ok, true);
+    if (r.ok) assert.equal(r.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
+  });
 });

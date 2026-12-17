@@ -51,6 +51,18 @@ test("motivos legíveis", () => {
   assert.equal(motivoTetoChip(50), "segurada: limite do dia do chip atingido (50 mensagens); volta amanhã às 08h");
 });
 
+test("4.9: com AUTOMATION_CONDITIONS_V2_ENABLED o motivo diz 08:05; sem ela segue 08h", () => {
+  const antes = process.env.AUTOMATION_CONDITIONS_V2_ENABLED;
+  try {
+    process.env.AUTOMATION_CONDITIONS_V2_ENABLED = "1";
+    assert.equal(motivoTetoFluxo(30), "segurada: limite do dia da automação atingido (30 mensagens); volta amanhã às 08:05");
+    assert.equal(motivoTetoChip(50), "segurada: limite do dia do chip atingido (50 mensagens); volta amanhã às 08:05");
+  } finally {
+    if (antes === undefined) delete process.env.AUTOMATION_CONDITIONS_V2_ENABLED;
+    else process.env.AUTOMATION_CONDITIONS_V2_ENABLED = antes;
+  }
+});
+
 test("chave desligada: a devolução não toca o banco", async () => {
   assert.equal(tetosDiariosOn({}), false);
   assert.equal(tetosDiariosOn({ AUTOMATION_DAILY_CAPS_ENABLED: "1" }), true);

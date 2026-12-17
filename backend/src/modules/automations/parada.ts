@@ -116,6 +116,38 @@ export interface FatosLidos extends FatosParada {
 }
 
 /**
+ * Leads do cliente ligados à execução: `lead_ref` da execução e o do contato; sem nenhum, o lead com o mesmo
+ * telefone, só se houver exatamente um. Sempre filtrado por `client_id`. Usado pela 4.7 e pela 4.9 (etapa e origem).
+ */
+export async function acharLeadsDoContato(
+  tx: SqlParada,
+  q: { clientId: string; leadRef: string | null; contatoLead: string | null; externalId: string },
+): Promise<Array<{ id: string; stage: string; origin: string | null }>> {
+  const r = { client_id: q.clientId, lead_ref: q.leadRef, contato_lead: q.contatoLead, external_id: q.externalId };
+  const ids = [...new Set([r.lead_ref, r.contato_lead].filter((x): x is string => !!x))];
+  let leads: Array<{ id: string; stage: string; origin: string | null }>;
+  if (ids.length > 0) {
+    leads = await tx.$queryRaw<Array<{ id: string; stage: string; origin: string | null }>>`
+      SELECT l.id, l.stage, CASE WHEN l.is_organic THEN 'ORGANIC' ELSE 'ADS' END AS origin FROM ads_leads l
+      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])`;
+  } else {
+    const digitos = digitosDoContato(r.external_id);
+    const internacionais = digitosInternacionaisDoContato(r.external_id);
+    // Expressão igual à do índice proposto na 4.7-e (ads_leads_client_phone_digits_idx).
+    // Lead com DDI explícito ("+" ou "00") só casa com a forma internacional do contato.
+    const achados = digitos.length === 0 ? [] : await tx.$queryRaw<Array<{ id: string; stage: string; origin: string | null }>>`
+      SELECT l.id, l.stage, CASE WHEN l.is_organic THEN 'ORGANIC' ELSE 'ADS' END AS origin FROM ads_leads l
+      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.phone IS NOT NULL
+        AND ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${digitos}::text[])
+        AND (NOT (btrim(l.phone) LIKE '+%' OR btrim(l.phone) LIKE '00%')
+          OR ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${internacionais}::text[]))
+      LIMIT 2`;
+    leads = achados.length === 1 ? achados : [];
+  }
+  return leads;
+}
+
+/**
  * Lê os fatos da execução aberta `runId` do cliente `clientId`. null = não é do WhatsApp ou não está aberta.
  * O lead da execução: `lead_ref` da execução e o do contato; sem nenhum, o lead do cliente com o mesmo
  * telefone, só se houver exatamente um (telefone compartilhado ou incompleto não acha ninguém).
@@ -136,26 +168,7 @@ export async function lerFatosParada(tx: SqlParada, runId: string, clientId: str
     WHERE r.id = ${runId} AND r.client_id = ${clientId} AND r.status IN ('nova', 'esperando', 'aguardando')`;
   if (!r || r.canal !== "whatsapp") return null;
 
-  const ids = [...new Set([r.lead_ref, r.contato_lead].filter((x): x is string => !!x))];
-  let leads: Array<{ id: string; stage: string }>;
-  if (ids.length > 0) {
-    leads = await tx.$queryRaw<Array<{ id: string; stage: string }>>`
-      SELECT l.id, l.stage FROM ads_leads l
-      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])`;
-  } else {
-    const digitos = digitosDoContato(r.external_id);
-    const internacionais = digitosInternacionaisDoContato(r.external_id);
-    // Expressão igual à do índice proposto na 4.7-e (ads_leads_client_phone_digits_idx).
-    // Lead com DDI explícito ("+" ou "00") só casa com a forma internacional do contato.
-    const achados = digitos.length === 0 ? [] : await tx.$queryRaw<Array<{ id: string; stage: string }>>`
-      SELECT l.id, l.stage FROM ads_leads l
-      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.phone IS NOT NULL
-        AND ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${digitos}::text[])
-        AND (NOT (btrim(l.phone) LIKE '+%' OR btrim(l.phone) LIKE '00%')
-          OR ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${internacionais}::text[]))
-      LIMIT 2`;
-    leads = achados.length === 1 ? achados : [];
-  }
+  const leads = await acharLeadsDoContato(tx, { clientId: r.client_id, leadRef: r.lead_ref, contatoLead: r.contato_lead, externalId: r.external_id });
   const leadIds = leads.map((l) => l.id);
 
   let gatilhoVenda = false;
