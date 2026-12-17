@@ -36,10 +36,11 @@ import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
 import { chipCompartilhadoServe, chipPertenceAoCliente, SHARED_CHIP_REFUSED } from "./sharedChip.js";
 import { SOURCE_PRONTO, TEXTO_PRONTO } from "./descadastroConfirmacao.js";
-import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
+import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, releaseSlot, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
 import { reportarAutomacao, SOURCE_AUTOMACAO, type DbVolta } from "./automationOutbox.js";
+import { liberarEnvioAutomacao, paradasOn, type DbTransacao } from "../automations/parada.js";
 
 const TICK_MS = 5_000;
 const FIRST_TICK_MS = 20_000;
@@ -118,7 +119,7 @@ export interface OutboxDb {
 }
 export interface OutboxDeps {
   db: OutboxDb;
-  gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut };
+  gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut; releaseSlot?: typeof releaseSlot };
   sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
   ensureSystemTask: typeof ensureSystemTask;
   utilityTemplate?: UtilityTemplateOutboxDeps;
@@ -315,7 +316,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     return "HOLD";
   }
 
-  const lease = new Date(now.getTime() + LEASE_MS);
+  let lease = new Date(now.getTime() + LEASE_MS);
   const attempt = row.attempts + 1;
   const claim = () =>
     db.whatsAppOutbox.updateMany({
@@ -344,6 +345,29 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   }
 
   if (!afterClaim && !(await claim()).count) return "SKIP_CLAIM";
+
+  // 4.7 (só com AUTOMATION_STOPS_ENABLED=1): imediatamente antes do gateway, com a linha em SENDING, trava a
+  // execução, confere a parada e marca a linha renovando o aluguel (relógio do banco). Parada já gravada
+  // (ou vista agora) cancela a linha; aluguel vencido não marca. Nos dois casos nada sai e a vaga volta.
+  if (paradasOn() && row.sourceType === SOURCE_AUTOMACAO) {
+    const pdb = ("$transaction" in db ? db : prisma) as unknown as DbTransacao;
+    const devolver = () =>
+      (gate.releaseSlot ?? releaseSlot)(row.instanceKey!, now, slot.nextSendAt).catch((err) => {
+        logger.warn({ outboxId: row.id, clientId: row.clientId, erro: String((err as Error)?.message ?? err).slice(0, 200) }, "Automação: vaga do chip não devolvida");
+      });
+    let lib;
+    try {
+      lib = await liberarEnvioAutomacao(pdb, { id: row.id, clientId: row.clientId, sourceId: row.sourceId, attempts: attempt }, now);
+    } catch (err) {
+      await devolver();
+      throw err;
+    }
+    if (!lib.ok) {
+      await devolver();
+      return lib.motivo === "parada" ? "CANCELED" : "SKIP_ALUGUEL";
+    }
+    lease = lib.aluguel;
+  }
 
   let sent: { providerMessageId: string | null };
   try {

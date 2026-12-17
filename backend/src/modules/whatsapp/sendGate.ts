@@ -213,7 +213,8 @@ export async function optedOutSet(clientId: string, phones: string[]): Promise<S
   return out;
 }
 
-export type Reservation = { ok: true } | { ok: false; reason: string; until: Date };
+/** `nextSendAt`: o intervalo que esta reserva gravou no chip (4.7: a devolução só desfaz o próprio). */
+export type Reservation = { ok: true; nextSendAt?: Date } | { ok: false; reason: string; until: Date };
 
 /**
  * Reserva um envio no chip: um UPDATE atômico que só passa se o intervalo mínimo já venceu e o teto diário
@@ -228,15 +229,16 @@ export async function reserveSlot(instanceKey: string, clientId: string, now = n
     return { ok: false, reason: `limite diário do cliente atingido (${CLIENT_DAILY_CAP} envios)`, until: nextBrtMidnight(now) };
   }
   const gapMs = jitterSeconds() * 1000;
+  const nextSendAt = new Date(now.getTime() + gapMs);
   const n = await prisma.$executeRaw`
     UPDATE whatsapp_instances
        SET sent_today_count = CASE WHEN sent_count_day = ${day} THEN sent_today_count + 1 ELSE 1 END,
            sent_count_day   = ${day},
-           next_send_at     = ${new Date(now.getTime() + gapMs)}
+           next_send_at     = ${nextSendAt}
      WHERE instance_key = ${instanceKey}
        AND (next_send_at IS NULL OR next_send_at <= ${now})
        AND (sent_count_day IS DISTINCT FROM ${day} OR sent_today_count < daily_send_cap)`;
-  if (n > 0) return { ok: true };
+  if (n > 0) return { ok: true, nextSendAt };
 
   const inst = await prisma.whatsAppInstance.findUnique({
     where: { instanceKey },
@@ -247,6 +249,21 @@ export async function reserveSlot(instanceKey: string, clientId: string, now = n
   }
   const until = inst?.nextSendAt && inst.nextSendAt > now ? inst.nextSendAt : new Date(now.getTime() + MIN_INTERVAL_S * 1000);
   return { ok: false, reason: "aguardando o intervalo mínimo entre envios do chip", until };
+}
+
+/**
+ * 4.7: devolve a vaga reservada por `reserveSlot(instanceKey, _, now)` quando o envio não sai (conferência
+ * da parada). Tira 1 do contador do dia; o intervalo só volta para `now` se ainda for o desta reserva
+ * (`reservaAte` = `nextSendAt` da reserva): reserva posterior no mesmo chip mantém o seu.
+ */
+export async function releaseSlot(instanceKey: string, now = new Date(), reservaAte?: Date): Promise<void> {
+  const day = todayDate(now);
+  await prisma.$executeRaw`
+    UPDATE whatsapp_instances
+       SET sent_today_count = sent_today_count - 1,
+           next_send_at     = CASE WHEN ${reservaAte ?? null}::timestamptz IS NOT NULL AND next_send_at = ${reservaAte ?? null}::timestamptz
+                                   THEN ${now} ELSE next_send_at END
+     WHERE instance_key = ${instanceKey} AND sent_count_day = ${day} AND sent_today_count > 0`;
 }
 
 /** Resultado do gateway no chip: sucesso zera as falhas seguidas; falha soma e, no limite, põe em quarentena. */

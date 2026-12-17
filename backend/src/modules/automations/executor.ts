@@ -17,9 +17,12 @@ import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp } from "./p
 
 import { automacoesWhatsAppOn } from "./chave.js";
 import { reportStepOutcome } from "./resultado.js";
+import { conferirParada, paradasOn, varrerParadas } from "./parada.js";
 export { automacoesWhatsAppOn } from "./chave.js";
 
 export const LOTE = 50;
+/** 4.7: parada adiada por envio em voo volta a ser conferida depois disto. */
+export const PARADA_ADIADA_MS = 30_000;
 export const ALUGUEL_MS = 5 * 60_000;
 /** Rodada 2 (3): nós seguidos sem envio nem espera numa vez só. */
 export const MAX_PASSOS_SEGUIDOS = 20;
@@ -61,6 +64,8 @@ export interface EstadoGravado {
   /** IG.6/c: id do comentário que abriu a execução; alvo fixo da resposta pública. */
   comentarioOrigem?: string;
   exec?: Execucao;
+  /** 4.7: última mensagem da pessoa já isenta de parada (chegou num nó de botões ou pedir dado), ISO. */
+  paradaIsentaAte?: string;
 }
 
 export function gravarEvento(e: Evento): EventoGravado {
@@ -227,7 +232,16 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
-    const estado: EstadoGravado = r.state ?? {};
+    // 4.7: compra, mudança de etapa e resposta da pessoa (D29) param antes de qualquer efeito.
+    const p47 = paradasOn() ? await conferirParada(tx, r.id, r.client_id, agora) : null;
+    if (p47?.motivo) return { tipo: "parada", passos: 0 } as const;
+    if (p47?.adiada) {
+      // Envio desta execução em voo: a parada espera o resultado; nada roda antes dela.
+      await fechar("esperando", { proxima: new Date(agora.getTime() + PARADA_ADIADA_MS), motivo: "segurada: envio em andamento" });
+      return { tipo: "segurada", passos: 0 } as const;
+    }
+    // A isenção gravada agora entra no state que este passo regrava.
+    const estado: EstadoGravado = p47?.isentaAte ? { ...(r.state ?? {}), paradaIsentaAte: p47.isentaAte } : (r.state ?? {});
 
     // L664: validade conferida na entrada, antes do primeiro passo.
     let validadeS = VALIDADE_MAX_S;
@@ -413,6 +427,14 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
     await reconciliarFilaWhatsApp(db, agora);
   } catch (err) {
     logger.warn({ erro: erroCurto(err) }, "Motor: varredura da fila do WhatsApp falhou; tenta no próximo ciclo");
+  }
+  if (paradasOn()) {
+    try {
+      const n = await varrerParadas(db, agora);
+      if (Object.values(n).some((v) => v > 0)) logger.info({ ...n }, "Motor: varredura de paradas (4.7) parou execuções com envio na fila");
+    } catch (err) {
+      logger.warn({ erro: erroCurto(err) }, "Motor: varredura de paradas falhou; tenta no próximo ciclo");
+    }
   }
   const dono = o.dono ?? `motor:${randomUUID()}`;
   const runs = await alugar(db, agora, dono, o.lote ?? LOTE);
