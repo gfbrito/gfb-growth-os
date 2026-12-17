@@ -38,6 +38,8 @@ export const BATCH = 50;
 export const PER_ACCOUNT_PER_CYCLE = 1;
 // L904 item j: inferência de idempotência da Meta pendente de confirmação na IG.0.
 const RETRY_AMBIGUOUS_COMMENT_ID = false;
+/** Transações do envio esperam fila (lock da conta, pool de conexões): 5 s padrão do Prisma expira sob carga (P2028). */
+const TX_OPTS = { maxWait: 15_000, timeout: 30_000 } as const;
 export const LEASE_MS = 2 * 60_000;
 export const MAX_ATTEMPTS = 4;
 /** Tabela 5.7: espera crescente para limite de uso (1, 2, 5 e 10 min). */
@@ -655,7 +657,7 @@ async function concluirLinha(
     await runCompletionHandler(tx, completionRow, agora, onComplete);
     if (extraTx) await extraTx(tx);
     return true;
-  });
+  }, TX_OPTS);
 }
 
 async function reservarVagaConta(
@@ -776,7 +778,7 @@ async function reservarVagaConta(
       WHERE id = ${row.id} AND lock_owner = ${dono} AND status = 'SENDING'
       RETURNING attempts`;
     return { ok: true as const, attempt: reserved?.attempts ?? atual.attempts + 1 };
-  });
+  }, TX_OPTS);
 }
 
 export function extractIgErrorFields(err: unknown): {

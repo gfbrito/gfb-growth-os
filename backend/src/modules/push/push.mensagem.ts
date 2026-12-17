@@ -107,8 +107,17 @@ export async function pushMensagemRecebida(c: ConversaPush, d: MensagemPushDeps 
   }
 }
 
+const pendentes = new Set<Promise<unknown>>();
+
+/** Só para testes: espera os pushes disparados sem await (em vez de dormir um tempo fixo). */
+export async function aguardarPushesPendentes(): Promise<void> {
+  while (pendentes.size) await Promise.allSettled([...pendentes]);
+}
+
 /** Dispara sem esperar (depois do commit). Nunca lança nem rejeita. */
 export function dispararPushMensagem(c: ConversaPush, d?: MensagemPushDeps): void {
   if (!pushMensagemLigada()) return;
-  void pushMensagemRecebida(c, d).catch(() => undefined);
+  const p = pushMensagemRecebida(c, d).catch(() => undefined);
+  pendentes.add(p);
+  void p.finally(() => pendentes.delete(p));
 }

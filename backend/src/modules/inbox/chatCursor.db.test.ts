@@ -237,6 +237,8 @@ test("muitas escritas concorrentes com leituras seguidas: nenhuma mensagem perdi
       const r = await drenar(user, cli.id, cursor, 3);
       vistos.push(...r.msgs);
       cursor = r.cursor;
+      // Cede o pool de conexões e o laço de eventos às 20 escritas: sem isso o leitor satura ambos sob carga.
+      await esperar(5);
     }
   })();
   const enviados = (await Promise.all(Array.from({ length: 20 }, (_, i) => enviar(user, conv.id, `c${i}`)))).map((r) => r.json.message.id);

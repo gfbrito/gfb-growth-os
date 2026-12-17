@@ -68,8 +68,8 @@ async function transporte(opts: { quebrar?: boolean } = {}) {
   return enviados;
 }
 
-/** O push sai sem await: espera um pouco pelo envio (ou pela ausência dele). */
-const esperar = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+/** O push sai sem await: espera os disparos pendentes terminarem (sem relógio, vale sob carga). */
+const esperar = async () => (await import("./push.mensagem.js")).aguardarPushesPendentes();
 
 async function cenario() {
   const p = await db();
