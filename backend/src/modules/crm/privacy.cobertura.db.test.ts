@@ -85,6 +85,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
   ai_suggestions: "6.10: exclusão e exportação por lead, contato e cliente pendentes; FKs restringem exclusão do titular; pode conter texto pessoal; não gravar antes da cobertura LGPD",
   ai_usage: "6.10: definir e implementar exclusão e exportação do consumo por cliente antes de gravar",
+  inbound_media_jobs: "fila pode conter referência de mídia de titular; exclusão por cliente e titular ainda não implementada",
   automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",

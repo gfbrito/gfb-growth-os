@@ -85,6 +85,7 @@ model Organization {
 
   aiSuggestions AiSuggestion[]
   aiUsage AiUsage[]
+  inboundMediaJobs InboundMediaJob[]
   tasks Task[]
   taskRoutines TaskRoutine[]
   conversationNotes ChatConversationNote[]
@@ -148,6 +149,7 @@ model ClientMember {
 
 model Client {
   id             String @id @default(cuid())
+  inboundMediaJobs InboundMediaJob[]
   organizationId String @map("organization_id")
 
   // ---- Cadastro (ClientRecord) ----
@@ -757,6 +759,7 @@ model ChatConversationNote {
 
 /// Mensagens das conversas do WhatsApp (uma linha por mensagem; antes era o JSON chat_conversations.messages).
 model ChatMessage {
+  inboundMediaJobs InboundMediaJob[]
   id              String   @id @default(cuid())
   conversationId  String   @map("conversation_id")
   clientId        String?  @map("client_id")
@@ -1285,6 +1288,9 @@ model OrganicComment {
 /// Biblioteca de mídia do cliente. Arquivo em STORAGE_LOCAL_PATH/<storagePath> (media/<clientId>/<id>.<ext>);
 /// o nome no disco nunca vem do usuário. Download só pela rota autenticada /api/media/files/:id/raw.
 model MediaAsset {
+  inboundMediaJobs InboundMediaJob[]
+  source String @default("UPLOAD")
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(3)
   id              String   @id
   clientId        String   @map("client_id")
   uploadedById    String?  @map("uploaded_by_id")
@@ -2075,6 +2081,7 @@ model MigrationConflict {
 /// Gatilho recusa UPDATE de client_id; único parcial por conta ativa e CHECKs em docs/SQL_MANUAL.md.
 /// Nada grava até a IG.2r; o preenchimento a partir de clients é tarefa própria, com conferência de conflitos.
 model ChannelAccount {
+  inboundMediaJobs InboundMediaJob[]
   id             String    @id @default(cuid())
   /// instagram | whatsapp
   channel        String
@@ -2199,7 +2206,39 @@ model InboundEvent {
 
 /// Um item por (conta, evento) do POST: fila de entrada da IG.2q. Gatilho recusa UPDATE de client_id e
 /// channel_account_id; sem cliente só como MASTER ou ignorado. CHECKs e índice da fila em docs/SQL_MANUAL.md.
+/// Fila de mídia recebida; índices parciais e CHECKs definidos na migração.
+model InboundMediaJob {
+  id BigInt @id @default(autoincrement())
+  inboundItemId BigInt? @map("inbound_item_id")
+  clientId String @map("client_id")
+  organizationId String @map("organization_id")
+  channelAccountId String @map("channel_account_id")
+  messageId String? @map("message_id")
+  providerMessageId String @map("provider_message_id")
+  provider String
+  mediaRef String? @map("media_ref")
+  state String @default("recebido")
+  attempts Int @default(0)
+  nextAt DateTime @default(now()) @map("next_at") @db.Timestamptz(3)
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastError String? @map("last_error")
+  assetId String? @map("asset_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  inboundItem InboundItem? @relation(fields: [inboundItemId], references: [id], onDelete: SetNull, map: "inbound_media_jobs_item_fkey")
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict, map: "inbound_media_jobs_client_fkey")
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "inbound_media_jobs_org_fkey")
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Restrict, map: "inbound_media_jobs_account_fkey")
+  message ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull, map: "inbound_media_jobs_message_fkey")
+  asset MediaAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull, map: "inbound_media_jobs_asset_fkey")
+
+  @@unique([channelAccountId, providerMessageId], map: "inbound_media_jobs_message_uq")
+  @@map("inbound_media_jobs")
+}
+
 model InboundItem {
+  inboundMediaJobs InboundMediaJob[]
   id                BigInt    @id @default(autoincrement())
   /// nulo quando a limpeza apaga o evento
   eventId           BigInt?   @map("event_id")
