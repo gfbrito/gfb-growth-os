@@ -165,7 +165,11 @@ test("sem cliente sumido: um lote de consulta e nenhum DELETE", async () => {
 test("o módulo não importa banco, env nem logger", () => {
   const aqui = path.dirname(fileURLToPath(import.meta.url));
   const src = fs.readFileSync(path.join(aqui, "guardaAutomatica.ts"), "utf8");
-  assert.ok(!/^import /m.test(src), "guardaAutomatica.ts não deve ter import");
+  // 2.5-m: único import permitido é a função única da mídia recebida (sem banco, env nem logger).
+  const imports = src.match(/^import .*$/gm) ?? [];
+  assert.deepEqual(imports, ['import { apagarMidiaRecebidaVencida } from "../media/inboundMedia.expira.js";']);
+  const exp = fs.readFileSync(path.join(aqui, "../media/inboundMedia.expira.ts"), "utf8");
+  assert.ok(!/services\/(db|prisma)|config\/env|utils\/logger/.test(exp));
 });
 
 test("o ciclo diário chama a guarda e a chave está registrada", () => {

@@ -12,7 +12,7 @@ import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js"; import { GUARDA_NOME, modoGuarda, runGuardaOnce, type GuardaDb, type ModoGuarda } from "./guardaAutomatica.js";
-import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js"; import { brtDayKey, MASTER_COUNT_KEY_PREFIX, MASTER_COUNT_RETENTION_DAYS, masterGuardActive } from "../channels/masterCap.js";
+import { unlink } from "node:fs/promises"; import { mediaRoot } from "../media/media.storage.js"; import { resolveInsideRoot } from "../media/media.validation.js"; import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js"; import { brtDayKey, MASTER_COUNT_KEY_PREFIX, MASTER_COUNT_RETENTION_DAYS, masterGuardActive } from "../channels/masterCap.js";
 
 const DAY_MS = 86400_000;
 export const WEBHOOK_DELIVERY_DAYS = 30;
@@ -174,12 +174,12 @@ export async function cleanMasterCountsIfEnabled(
  * vira beatFail e log.
  * Log só com ids de cliente e contagens.
  */
-export async function guardaTick(deps: { modo?: ModoGuarda; db?: GuardaDb } = {}): Promise<void> {
+export async function guardaTick(deps: { modo?: ModoGuarda; db?: GuardaDb; apagarArquivo?: (rel: string) => Promise<void> } = {}): Promise<void> {
   const modo = deps.modo ?? modoGuarda(process.env.GUARDA_AUTOMATICA_ENABLED);
   if (modo === "desligada") return;
   beatStart(GUARDA_NOME);
   try {
-    const stats = await runGuardaOnce({ modo, db: deps.db ?? (prisma as unknown as GuardaDb) });
+    const stats = await runGuardaOnce({ modo, db: deps.db ?? (prisma as unknown as GuardaDb), apagarArquivo: deps.apagarArquivo ?? (async (rel) => { await unlink(resolveInsideRoot(mediaRoot(), rel)); }) });
     beatOk(GUARDA_NOME);
     logger.info(stats, modo === "simular" ? "Guarda automática: simulação (nada apagado)" : "Guarda automática");
     if (stats.listaCortada) logger.warn({ mostrados: stats.clientes.length, clientesOrfaos: stats.clientesOrfaos }, "Guarda automática: lista de clientes cortada no log");

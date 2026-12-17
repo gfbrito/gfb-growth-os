@@ -4,6 +4,8 @@
  * DECISAO PROVISÓRIA D17 (conservadora, apaga o mínimo; docs/POLITICA_GUARDA.md):
  * - Texto das conversas fica enquanto o cliente existir. A guarda apaga só as conversas cujo cliente
  *   não existe mais (client_id sem linha em clients), com as notas e as mensagens delas.
+ * - Mídia recebida (INBOUND, 90 dias, 2.5-m): ramo de mídia abaixo, pela função única de
+ *   media/inboundMedia.expira.ts (fonte da verdade da regra e do contador). UPLOAD nunca entra.
  * - Mídia das conversas (90 dias): nada a apagar. O sistema não grava mídia de conversa (ChatMessage
  *   não tem coluna de mídia e a entrada grava texto vazio). A mídia da biblioteca (media_assets) não é
  *   da D17 e já tem limpeza própria (media.cleanup.ts, inclusive de cliente que não existe mais).
@@ -20,6 +22,8 @@
  * deveria existir; o DELETE das notas fica como defesa (e para a FK da nota com a conversa).
  * Sem import de banco, env ou logger: o teste sem banco usa um falso; o ciclo fica em dataRetention.ts.
  */
+
+import { apagarMidiaRecebidaVencida } from "../media/inboundMedia.expira.js";
 
 export const GUARDA_NOME = "guarda-automatica";
 /** Linhas por DELETE (conversas escolhidas por lote e mensagens apagadas por lote). */
@@ -69,6 +73,8 @@ export interface GuardaOpts {
   maxLotes?: number;
   agora?: Date;
   /** Só para teste: roda dentro do lote, depois de escolher as conversas e antes dos DELETE. */
+  /** 2.5-m: apaga o arquivo da mídia recebida (caminho relativo). Sem ele o ramo de mídia não roda. */
+  apagarArquivo?: (storagePath: string) => Promise<void>;
   antesDoDelete?: (clientId: string) => Promise<void>;
 }
 
@@ -85,6 +91,10 @@ export interface GuardaStats {
   clientes: string[];
   /** true quando a lista de ids foi cortada em GUARDA_LOG_IDS. */
   listaCortada: boolean;
+  /** 2.5-m: mídia recebida velha: linhas (simular: só contadas), arquivos apagados e falhas de arquivo. */
+  midiaLinhas: number;
+  midiaArquivos: number;
+  midiaFalhas: number;
   /** true quando outra instância segurava a trava e o ciclo parou. */
   travado: boolean;
   /** true quando o teto de lotes parou o ciclo com trabalho sobrando. */
@@ -102,13 +112,19 @@ async function contarOrfaos(db: GuardaTx): Promise<number> {
 
 export async function runGuardaOnce(opts: GuardaOpts): Promise<GuardaStats> {
   const stats: GuardaStats = {
-    modo: opts.modo, lotes: 0, conversas: 0, mensagens: 0, notas: 0, clientesOrfaos: 0, clientes: [], listaCortada: false, travado: false, noTeto: false,
+    modo: opts.modo, lotes: 0, conversas: 0, mensagens: 0, notas: 0, clientesOrfaos: 0, midiaLinhas: 0, midiaArquivos: 0, midiaFalhas: 0, clientes: [], listaCortada: false, travado: false, noTeto: false,
   };
   if (opts.modo === "desligada") return stats;
   const lote = opts.lote ?? GUARDA_LOTE;
   const maxLotes = opts.maxLotes ?? GUARDA_MAX_LOTES;
   const corte = new Date((opts.agora ?? new Date()).getTime() - GUARDA_DIAS_SEM_MENSAGEM * DIA_MS);
   stats.clientesOrfaos = await contarOrfaos(opts.db);
+
+  const midia = async () => {
+    if (!opts.apagarArquivo) return;
+    const m = await apagarMidiaRecebidaVencida(opts.db as never, opts.agora ?? new Date(), opts.apagarArquivo, { modo: opts.modo === "simular" ? "simular" : "apagar", ignorarChaveFila: true });
+    stats.midiaLinhas = m.linhas; stats.midiaArquivos = m.arquivos; stats.midiaFalhas = m.falhas;
+  };
 
   if (opts.modo === "simular") {
     // Totais sem LIMIT; o LIMIT fica só na lista de ids. Conta o que o modo apagar tiraria (30 dias).
@@ -133,6 +149,7 @@ export async function runGuardaOnce(opts: GuardaOpts): Promise<GuardaStats> {
        LIMIT ${GUARDA_LOG_IDS + 1}`) as Array<{ client_id: string }>;
     stats.listaCortada = lista.length > GUARDA_LOG_IDS;
     stats.clientes = lista.slice(0, GUARDA_LOG_IDS).map((l) => l.client_id);
+    await midia();
     return stats;
   }
 
@@ -146,6 +163,7 @@ export async function runGuardaOnce(opts: GuardaOpts): Promise<GuardaStats> {
   const vistos = new Set<string>();
   /** Cliente cujo lote não tirou nada (conversa recente ou mensagem de outro cliente): não volta no ciclo. */
   const pulados: string[] = [];
+  let fim = false;
   while (stats.lotes < maxLotes) {
     const r = await opts.db.$transaction(async (tx) => {
       const trava = (await tx.$queryRaw`SELECT pg_try_advisory_xact_lock(hashtextextended(${TRAVA}, 0)) AS ok`) as Array<{ ok: boolean }>;
@@ -191,7 +209,7 @@ export async function runGuardaOnce(opts: GuardaOpts): Promise<GuardaStats> {
       stats.travado = true;
       break;
     }
-    if (r.clientId === null) return stats;
+    if (r.clientId === null) { fim = true; break; }
     stats.lotes++;
     stats.conversas += r.conversas;
     stats.mensagens += r.mensagens;
@@ -203,6 +221,7 @@ export async function runGuardaOnce(opts: GuardaOpts): Promise<GuardaStats> {
     }
     if (r.conversas + r.mensagens + r.notas === 0) pulados.push(r.clientId);
   }
-  if (!stats.travado && stats.lotes >= maxLotes) stats.noTeto = true;
+  if (!stats.travado && !fim && stats.lotes >= maxLotes) stats.noTeto = true;
+  if (!stats.travado) await midia();
   return stats;
 }

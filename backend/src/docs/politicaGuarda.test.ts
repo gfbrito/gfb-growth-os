@@ -41,6 +41,13 @@ test("cita D17, 90 dias e a tarefa 2.5", () => {
   for (const t of ["D17", "90 dias", "2.5"]) assert.ok(texto.includes(t), `falta citar ${t}`);
 });
 
+test("2.5-m: a fonte da verdade da mídia recebida velha está citada e a guarda e a limpeza a chamam", () => {
+  assert.ok(texto.includes("`backend/src/modules/media/inboundMedia.expira.ts`") && texto.includes("2.5-m") && texto.includes("FONTE DA VERDADE"));
+  const ler = (c: string) => fs.readFileSync(path.join(raiz, c), "utf8");
+  assert.ok(ler("backend/src/modules/ops/guardaAutomatica.ts").includes("apagarMidiaRecebidaVencida"));
+  assert.ok(ler("backend/src/modules/media/media.cleanup.ts").includes("apagarMidiaRecebidaVencida"));
+});
+
 test("marca FATO e PROPOSTA", () => {
   assert.ok(texto.includes("FATO") && texto.includes("PROPOSTA"));
 });
@@ -72,7 +79,7 @@ test("a linha citada existe e a constante citada está nela", () => {
     ["backend/src/modules/tracking/tracking.retention.ts", "19", "INTENT_PII_DAYS"],
     ["backend/src/modules/tracking/tracking.retention.ts", "130", "TRACKING_RETENTION_DISABLED"],
     ["backend/src/modules/media/media.cleanup.ts", "30", "CLOSED_UPLOAD_RETENTION_MS"],
-    ["backend/src/modules/media/media.cleanup.ts", "207", "MEDIA_CLEANUP_DISABLED"],
+    ["backend/src/modules/media/media.cleanup.ts", "210", "MEDIA_CLEANUP_DISABLED"],
     ["backend/src/modules/crm/privacy.service.ts", "33-39", "chatMessage.deleteMany"],
     ["backend/src/modules/crm/privacy.service.ts", "179", "launchParticipant"],
     ["backend/src/modules/crm/privacy.service.ts", "198", "adsLead"],

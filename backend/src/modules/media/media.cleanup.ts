@@ -21,7 +21,7 @@ import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat
 import { alertOps } from "../ops/alertOps.js";
 import { mediaRoot } from "./media.storage.js";
 import { parciaisEmUso } from "./inboundMedia.fila.js";
-import { apagarMidiaRecebidaVencida } from "./inboundMedia.expira.js";
+import { apagarMidiaRecebidaVencida } from "./inboundMedia.expira.js"; import { modoGuarda } from "../ops/guardaAutomatica.js";
 import { resolveInsideRoot } from "./media.validation.js";
 
 const TICK_MS = 24 * 3600_000;
@@ -119,7 +119,10 @@ export async function runMediaCleanupOnce(now = new Date()): Promise<Record<stri
   });
 
   // 1.12-3: mídia recebida vencida (90 dias) sai antes da varredura, em lotes; arquivo que sobrar é órfão e cai no plano.
-  const vencida = await apagarMidiaRecebidaVencida(prisma, now, async (rel) => { await unlink(resolveInsideRoot(root, rel)); });
+  // 2.5-m: com GUARDA_AUTOMATICA_ENABLED=1 a guarda faz esta passada (mesma função, mesma regra, um contador); aqui pula.
+  const vencida = modoGuarda(process.env.GUARDA_AUTOMATICA_ENABLED) === "apagar"
+    ? { linhas: 0, arquivos: 0, falhas: 0 }
+    : await apagarMidiaRecebidaVencida(prisma, now, async (rel) => { await unlink(resolveInsideRoot(root, rel)); });
 
   // Banco primeiro, disco depois: arquivo criado no meio da varredura é novo (folga de 1 h)
   const [assets, open, emUso] = await Promise.all([
