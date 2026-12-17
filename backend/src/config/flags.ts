@@ -17,6 +17,7 @@ export const FLAGS = {
   PUSH_METRIC_DIGEST_DISABLED: "Para o push diário de métrica ruim (a tarefa sobe, mas sai sem enviar).",
   PUSH_RULES_DISABLED: "Para as regras automáticas de push.",
   REPORTS_SEND_DISABLED: "Para o envio automático mensal dos relatórios; o \"Enviar agora\" continua.",
+  REPORT_IG_BLOCK_ENABLED: "\"1\" inclui no envio mensal do relatório os totais de automação do Instagram do cliente e mês; ausente ou diferente mantém a mensagem atual. Lido em reports/report.send.ts.",
   TRACKING_RETENTION_DISABLED: "Para a limpeza diária dos dados antigos de rastreamento.",
   TRAFFIC_DIGEST_DISABLED: "Para o resumo diário de tráfego enviado ao operador.",
   TRAFFIC_SYNC_DISABLED: "Para a sincronização periódica e ao vivo do Meta Ads.",

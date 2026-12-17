@@ -95,6 +95,7 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 | `PUSH_METRIC_DIGEST_DISABLED` | não | para o push diário de métrica ruim (a tarefa sobe, mas sai sem enviar) |
 | `PUSH_RULES_DISABLED` | não | para as regras automáticas de push |
 | `REPORTS_SEND_DISABLED` | não | para o envio automático mensal dos relatórios |
+| `REPORT_IG_BLOCK_ENABLED` | não | inclui no envio mensal os números de automação do Instagram do cliente e mês |
 | `TRACKING_RETENTION_DISABLED` | não | para a limpeza diária dos dados antigos de rastreamento |
 | `TRAFFIC_DIGEST_DISABLED` | não | para o resumo diário de tráfego enviado ao operador |
 | `TRAFFIC_SYNC_DISABLED` | não | para a sincronização periódica e ao vivo do Meta Ads |

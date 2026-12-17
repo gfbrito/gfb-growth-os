@@ -58,6 +58,16 @@ test("mensagem escapa HTML e funciona sem métricas", () => {
   assert.doesNotMatch(m.texto, /Relatório completo/);
 });
 
+test("IG.16: bloco tem apenas números e a taxa de resposta pode estar sem dado", () => {
+  const msg = S.buildReportMessage(fixtureData(), null);
+  const withBlock = S.withInstagramAutomationBlock(msg, { directsEnviados: 12, taxaResposta: 25, contatosColetados: 8, leadsLigados: 2 });
+  assert.match(withBlock.texto, /Automação de Instagram:\n• Directs enviados: 12\n• Taxa de resposta: 25%\n• Contatos coletados: 8 \(contatos únicos com mensagem recebida no período\)\n• Leads ligados: 2/);
+  assert.match(withBlock.html, /Leads ligados: 2/);
+  assert.doesNotMatch(withBlock.texto, /@|\+\d|Olá|nome/i);
+  const semEnvio = S.withInstagramAutomationBlock(msg, { directsEnviados: 0, taxaResposta: null, contatosColetados: 0, leadsLigados: 0 });
+  assert.match(semEnvio.texto, /Taxa de resposta: sem dado/);
+});
+
 test("agendamento: no dia/hora BRT (ou depois no mesmo mês), mês anterior, uma vez", () => {
   const envio = { ...DEFAULT_ENVIO, ativo: true, dia: 5, hora: 9, canais: ["email" as const], emails: ["a@x.com"] };
   const brt = (iso: string) => new Date(new Date(iso).getTime() + 3 * 3600_000); // hora local BRT → UTC
@@ -99,6 +109,55 @@ async function sendWith(sendWhatsapp: (orgId: string, n: string, t: string) => P
     patch.forEach(([m, f], i) => (db[m][f] = saved[i]));
   }
 }
+
+test("IG.16: flag desligada mantém o texto mensal atual mesmo sem automação", async () => {
+  const db = prisma as unknown as Record<string, Record<string, unknown>>;
+  const patch: Array<[string, string, unknown]> = [
+    ["client", "findUnique", async () => ({ id: "c1", organizationId: "org1", name: "Cliente", tradeName: null })],
+    ["clientReportConfig", "findUnique", async () => ({ secoesVisiveis: [], layout: null, envio: { ativo: true, canais: ["whatsapp"], whatsapp: ["5564999998888"], emails: [] }, ultimoEnvioMes: null })],
+    ["clientReportLink", "create", async () => ({ id: "l1", url: "https://app.x/r/TOKEN" })],
+    ["clientReportLink", "update", async () => ({ id: "l1" })],
+  ];
+  const saved = patch.map(([m, f]) => db[m][f]);
+  const prev = process.env.REPORT_IG_BLOCK_ENABLED;
+  delete process.env.REPORT_IG_BLOCK_ENABLED;
+  patch.forEach(([m, f, v]) => (db[m][f] = v));
+  let sent = "";
+  try {
+    await S.sendReport("c1", "2026-11", { origem: "manual" }, { build: async () => fixtureData(), sendWhatsapp: async (_o, _n, t) => { sent = t; }, sendEmail: async () => undefined });
+  } finally {
+    patch.forEach(([m, f], i) => (db[m][f] = saved[i]));
+    if (prev === undefined) delete process.env.REPORT_IG_BLOCK_ENABLED; else process.env.REPORT_IG_BLOCK_ENABLED = prev;
+  }
+  assert.doesNotMatch(sent, /Automação de Instagram|Directs enviados|Contatos coletados|Leads ligados/);
+});
+
+test("IG.16: com a flag ligada, cliente sem dados de automação mantém o relatório de hoje", async () => {
+  const db = prisma as unknown as Record<string, Record<string, unknown>>;
+  const patch: Array<[string, string, unknown]> = [
+    ["client", "findUnique", async () => ({ id: "c1", organizationId: "org1", name: "Cliente", tradeName: null })],
+    ["clientReportConfig", "findUnique", async () => ({ secoesVisiveis: [], layout: null, envio: { ativo: true, canais: ["whatsapp"], whatsapp: ["5564999998888"], emails: [] }, ultimoEnvioMes: null })],
+    ["clientReportLink", "create", async () => ({ id: "l1", url: "https://app.x/r/TOKEN" })],
+    ["clientReportLink", "update", async () => ({ id: "l1" })],
+  ];
+  const saved = patch.map(([m, f]) => db[m]?.[f]);
+  const prev = process.env.REPORT_IG_BLOCK_ENABLED;
+  process.env.REPORT_IG_BLOCK_ENABLED = "1";
+  patch.slice(0, 4).forEach(([m, f, v]) => (db[m][f] = v));
+  const originalRaw = (prisma as any).$queryRaw;
+  (prisma as any).$queryRaw = async () => [{ n: 0 }];
+  let sent = "";
+  try {
+    assert.equal(await S.instagramAutomationStats("c1", "2026-11"), null);
+    await S.sendReport("c1", "2026-11", { origem: "manual" }, { build: async () => fixtureData(), sendWhatsapp: async (_o, _n, t) => { sent = t; }, sendEmail: async () => undefined });
+  } finally {
+    patch.slice(0, 4).forEach(([m, f], i) => (db[m][f] = saved[i]));
+    (prisma as any).$queryRaw = originalRaw;
+    if (prev === undefined) delete process.env.REPORT_IG_BLOCK_ENABLED; else process.env.REPORT_IG_BLOCK_ENABLED = prev;
+  }
+  const semLink = (s: string) => s.replace(/\n\nRelatório completo:.*$/s, "");
+  assert.equal(semLink(sent), semLink(S.buildReportMessage(fixtureData(), null).texto));
+});
 
 test("envio do relatório: WhatsApp segurado pelo freio vira erro e não conta como enviado", async () => {
   const r = await sendWith(async () => { throw new HeldError("report", "envios desligados pela chave geral"); });
