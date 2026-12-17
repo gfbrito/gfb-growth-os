@@ -18,6 +18,12 @@ import { Button } from '../ui/Button';
 import { AGENT_BUBBLE_BG, AGENT_BUBBLE_TEXT } from '../whatsapp/chatBubble';
 import { findLinkedLead } from '../whatsapp/helpers';
 import type { ChatState } from '../whatsapp/useChats';
+import { usePresencaConversa } from '../whatsapp/usePresenca';
+import {
+  acaoDoEvento, avisoResponsavel, caixa32eLigada, intervaloPolling, JUNTAR_EVENTOS_MS, juntarMensagens, somarAcoes,
+  type AcaoEvento,
+} from './inboxEventos';
+import { useInboxEvents } from './useInboxEvents';
 import {
   alterarSituacaoApi,
   assumirConversaApi,
@@ -97,7 +103,6 @@ import {
   type InboxUser,
   type RecursosInbox,
   type SituacaoConversa,
-  avisoResponsavelRespondendo,
   mensagemConflitoEnvio,
 } from './inboxRegras';
 import { InboxNotesPanel } from './InboxNotesPanel';
@@ -227,6 +232,8 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   const activeConversation: InboxConversation | undefined =
     conversations.find((c) => c.id === chat.activeChatId);
   const activeConvId = activeConversation?.id;
+  // 3.2d/3.2e: quem está de fato na conversa (batida aceita pelo servidor); sem presença ativa, o aviso fica como antes.
+  const presencaConv = usePresencaConversa(clientId, caixa32eLigada() ? activeConvId : undefined);
 
   // Conversa aberta de fora (useChatTarget) que ainda não está na lista: recarrega a lista uma vez.
   const alvoRecarregadoRef = useRef<string | null>(null);
@@ -238,26 +245,76 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   }, [chat.activeChatId, conversations, listState.loading, reloadInboxList]);
 
   // Histórico de mensagens da conversa aberta via inboxApi (apiFetch).
+  // 3.2e: com a chave ligada, o canal de eventos dispara a releitura e o polling vira reserva (ver abaixo).
+  const canal32e = caixa32eLigada();
+  const lerMensagensRef = useRef<(juntar: boolean) => void>(() => {});
   useEffect(() => {
     if (!activeConvId) return;
     const ctl = new AbortController();
-    const fetchMsgs = () => {
+    const ler = (juntar: boolean) => {
       listarMensagensInbox(activeConvId, ctl.signal)
         .then((list) => {
-          if (!ctl.signal.aborted) setMessages(list);
+          if (!ctl.signal.aborted) setMessages((prev) => (juntar ? juntarMensagens(prev, list) : list));
         })
         .catch((err: unknown) => {
           if (ctl.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
-          setMessages([]);
+          if (!juntar) setMessages([]);
         });
     };
-    fetchMsgs();
-    const iv = setInterval(fetchMsgs, 15_000);
+    lerMensagensRef.current = ler;
+    ler(false);
     return () => {
       ctl.abort();
-      clearInterval(iv);
+      lerMensagensRef.current = () => {};
     };
   }, [activeConvId]);
+
+  // Eventos do canal: juntam rajadas numa releitura só da lista e da conversa aberta.
+  const abertaRef = useRef<string | null>(null);
+  abertaRef.current = activeConvId ?? null;
+  const pendenteRef = useRef<AcaoEvento | null>(null);
+  const timerEventosRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canalVivo = useInboxEvents((ev) => {
+    const acao = acaoDoEvento(ev, clientId, abertaRef.current);
+    if (!acao.lista && !acao.mensagens) return;
+    pendenteRef.current = pendenteRef.current ? somarAcoes(pendenteRef.current, acao) : acao;
+    if (timerEventosRef.current) return;
+    timerEventosRef.current = setTimeout(() => {
+      timerEventosRef.current = null;
+      const a = pendenteRef.current;
+      pendenteRef.current = null;
+      if (!a) return;
+      if (a.lista) fetchInboxList();
+      if (a.mensagens) lerMensagensRef.current(true);
+    }, JUNTAR_EVENTOS_MS);
+  });
+  useEffect(
+    () => () => {
+      if (timerEventosRef.current) clearTimeout(timerEventosRef.current);
+      timerEventosRef.current = null;
+      pendenteRef.current = null;
+    },
+    [],
+  );
+
+  // Polling: 15 s só nas mensagens como sempre (chave desligada); com a chave ligada, só se o canal cair, a 60 s e também na lista.
+  const [abaVisivelCaixa, setAbaVisivelCaixa] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
+  useEffect(() => {
+    if (!canal32e) return;
+    const onVis = () => setAbaVisivelCaixa(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [canal32e]);
+  const intervaloPoll = intervaloPolling(canal32e, canalVivo, abaVisivelCaixa);
+  useEffect(() => {
+    if (!activeConvId && !canal32e) return;
+    if (intervaloPoll === null) return;
+    const iv = setInterval(() => {
+      if (canal32e) fetchInboxList();
+      if (activeConvId) lerMensagensRef.current(canal32e);
+    }, intervaloPoll);
+    return () => clearInterval(iv);
+  }, [activeConvId, canal32e, intervaloPoll, fetchInboxList]);
 
   // 3.1c: lê a janela e os modelos ao abrir a conversa e de novo quando chega mensagem do contato.
   const ultimoContatoId = useMemo(() => {
@@ -333,6 +390,7 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
     if (user) map.set(user.id, user.name);
     return map;
   }, [users, user]);
+  const avisoResp = avisoResponsavel(activeConversation?.assignedUserId, currentUserId, userNames, presencaConv);
 
   const counts = useMemo(
     () => contarFiltros(conversations, currentUserId),
@@ -1090,9 +1148,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                 />
               )}
 
-              {avisoResponsavelRespondendo(activeConversation.assignedUserId, currentUserId, userNames) && (
+              {avisoResp && (
                 <div className="gfb-inbox__conflict" role="status" aria-live="polite">
-                  {avisoResponsavelRespondendo(activeConversation.assignedUserId, currentUserId, userNames)}
+                  {avisoResp}
                 </div>
               )}
               <form className="gfb-inbox__composer" onSubmit={handleSend}>

@@ -13,6 +13,8 @@ interface ImportMetaEnv {
   readonly VITE_INBOX_31B_ENABLED?: string;
   /** "1" mostra, na conversa de número oficial, se a janela de 24 h está aberta e a escolha de modelo aprovado quando fechou (3.1c). Exige a 3.1a ligada e INBOX_WINDOW_TEMPLATE_ENABLED no backend. */
   readonly VITE_INBOX_31C_ENABLED?: string;
+  /** "1" liga o canal de eventos da caixa (3.2e, useInboxEvents): EventSource, pausa com a aba oculta, sem polling de 15 s com o canal vivo. Exige INBOX_SSE_ENABLED=1 no backend; sem a chave, polling de hoje. */
+  readonly VITE_INBOX_32E_ENABLED?: string;
   /** "1" mostra o diagnóstico da conexão do Instagram na aba Integrações do cliente (IG.1b, só agência). */
   readonly VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED?: string;
   /** "1" mostra a aba Automações do Instagram (IG.9a): lista Ligado/Desligado, formulário mínimo e ativação só depois de simular. */

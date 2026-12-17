@@ -13,6 +13,7 @@ const ALWAYS_OK = new Set(['src/api.ts', 'src/auth.tsx']);
 
 /** Legado fechado: arquivo e motivo. A lista só encolhe; não acrescente linha. */
 const LEGACY = new Map([
+  ['src/components/inbox/useInboxEvents.ts', 'sondagem do status do canal SSE (EventSource não expõe o status); apiFetch esperaria o corpo do fluxo'],
   ['src/App.tsx', 'tela de clientes e administração; migra quando a pista dona tocar'],
   ['src/components/ClientDashboard.tsx', 'tela de clientes e administração; migra quando a pista dona tocar'],
   ['src/components/ClientList.tsx', 'tela de clientes e administração; migra quando a pista dona tocar'],

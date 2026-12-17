@@ -2,11 +2,13 @@
  * 3.2d: bate "estou vendo" a cada 10 s com a conversa aberta e a aba visível, e escuta o evento
  * `presence` do canal SSE. 403 ou 404 na batida param as batidas e fecham o canal (máquina em presenca.ts).
  * O canal só abre depois que o servidor aceitou uma batida, com conversa aberta e aba visível; fechado de vez, não reabre.
- * Limite: abre o próprio EventSource; quando a 3.2e (useInboxEvents) entrar, passa a ouvir o dela.
+ * Com VITE_INBOX_32E_ENABLED=1 ouve o canal único da aba (useInboxEvents); sem a chave, abre o próprio EventSource como antes.
  */
 import { useContext, useEffect, useRef, useState } from 'react';
 import { apiFetch, ApiError } from '../../api';
 import { AuthUserContext } from '../../auth';
+import { caixa32eLigada } from '../inbox/inboxEventos';
+import { useInboxEvents } from '../inbox/useInboxEvents';
 import {
   aplicarPresenca, deveAbrirCanal, deveBater, lerEventoPresenca, presentes, reduzirCiclo, textoPresenca,
   CICLO_INICIAL, PRESENCA_BATIDA_MS, type AcaoPresenca, type CicloPresenca, type EstadoPresenca,
@@ -18,6 +20,18 @@ const visivel = () => typeof document === 'undefined' || document.visibilityStat
 let canalDesarmadoNaPagina = false;
 
 export function usePresenca(clientId: string, conversationId: string | undefined): string {
+  return usePresencaConversa(clientId, conversationId).texto;
+}
+
+export interface PresencaConversa {
+  texto: string;
+  /** quem está vendo a conversa agora (sem o próprio usuário) */
+  ids: string[];
+  /** o servidor aceitou a batida e o canal está vivo: a presença é real e a ausência de alguém quer dizer que não está na conversa */
+  ativa: boolean;
+}
+
+export function usePresencaConversa(clientId: string, conversationId: string | undefined): PresencaConversa {
   const user = useContext(AuthUserContext);
   const meuId = user?.id;
   const [ciclo, setCiclo] = useState<CicloPresenca>(() => ({ ...CICLO_INICIAL, canalDesarmado: canalDesarmadoNaPagina }));
@@ -69,8 +83,14 @@ export function usePresenca(clientId: string, conversationId: string | undefined
   }, [bate, clientId, conversationId]);
 
   // Canal: só com batida aceita, conversa aberta e aba visível; fechou de vez, desarma
+  const canalUnico = caixa32eLigada();
+  const canalVivo = useInboxEvents((ev) => {
+    if (ev.tipo !== 'presence') return;
+    const p = lerEventoPresenca(JSON.stringify(ev.dados));
+    if (p) setEstado((s) => aplicarPresenca(s, p, aberta.current, meuId, Date.now()));
+  }, abreCanal && canalUnico);
   useEffect(() => {
-    if (!abreCanal || typeof EventSource === 'undefined') return;
+    if (!abreCanal || canalUnico || typeof EventSource === 'undefined') return;
     const es = new EventSource('/api/inbox/events', { withCredentials: true });
     es.addEventListener('presence', (e) => {
       const ev = lerEventoPresenca((e as MessageEvent).data);
@@ -82,7 +102,7 @@ export function usePresenca(clientId: string, conversationId: string | undefined
       despachar({ tipo: 'canal-erro', fechado });
     };
     return () => es.close();
-  }, [abreCanal, meuId]);
+  }, [abreCanal, canalUnico, meuId]);
 
   // Relógio: enquanto houver alguém, confere a expiração a cada segundo
   const temAlguem = estado.size > 0;
@@ -109,5 +129,8 @@ export function usePresenca(clientId: string, conversationId: string | undefined
       .catch(() => {});
   }, [temAlguem, podeLerEquipe]);
 
-  return textoPresenca(presentes(estado, agora), nomes);
+  const ids = presentes(estado, agora);
+  // Com o canal único caído nenhum evento chega: sem presença real, o aviso volta ao texto de antes
+  const ativa = ciclo.aceita && !ciclo.desligada && !ciclo.canalDesarmado && (!canalUnico || canalVivo);
+  return { texto: textoPresenca(ids, nomes), ids, ativa };
 }
