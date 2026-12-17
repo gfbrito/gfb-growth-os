@@ -155,6 +155,7 @@ Outras variáveis lidas direto do ambiente:
 | `WHATSAPP_SUPPRESSIONS_ENABLED` | não | "1" faz o portão do WhatsApp respeitar o descadastro (contato que manda só SAIR, PARAR ou CANCELAR) |
 | `WHATSAPP_MASTER_REPLIES_ENABLED` | não | "1" habilita o tratamento de respostas ao número mestre (1B.11): grava descadastro organizacional (D28 provisória) e abre tarefa interna à agência sem criar conversa |
 | `AUTOMATIONS_SIMULATOR_ENABLED` | não | "1" (IG.8/a) liga o simulador de fluxos, a publicação com hash normalizado e a ativação exigindo simulação bem-sucedida da versão (409 se não simulada); desligada, as três rotas respondem 404 |
+| `AUTOMATIONS_UI_ENABLED` | não | IG.9a | "1" (exige AUTOMATIONS_SIMULATOR_ENABLED=1) liga as rotas da tela de automações do Instagram (lista, criar, editar, desligar); ao ativar, as palavras da versão ativada vão para o gatilho; desligada, respondem 404 |
 | `WHATSAPP_SUPPRESSION_REVOKE_ENABLED` | não | "1" (só com `WHATSAPP_SUPPRESSIONS_ENABLED=1`) liga o descadastro com confirmação na entrada do WhatsApp (SAIR pergunta, SIM em 24 h descadastra, ENTRAR reativa só destinatário de aviso) e a rota de revogação `POST /api/whatsapp/suppressions/revoke` (1.10b-1, D27/D70) |
 | `WHATSAPP_OPTOUT_DIRECT_ENABLED` | não | "1" (1.10b-2, só com `WHATSAPP_SUPPRESSIONS_ENABLED=1`) liga o descadastro direto: botão "Parar promoções" da Meta e erro 131050 gravam sem perguntar, o descadastro cancela envio em massa e automação na fila, SAIR velho (6 h) e SAIR sem SIM em 24 h descadastram direto |
 
@@ -228,6 +229,7 @@ FATO (`frontend/Dockerfile:14-28`):
 | `VITE_ENABLED_TABS` | não | abas do painel; argumento de build, vale só na hora do build |
 | `VITE_TERMS_ACCEPT_MODAL` | não | "1" mostra a janela de aceite dos termos ao usuário do cliente; argumento de build |
 | `VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED` | não | "1" libera a tela de diagnóstico e pré-requisitos da conexão Instagram (IG.1b, só agência); argumento de build |
+| `VITE_IG_AUTOMATIONS_UI_ENABLED` | não | "1" (IG.9a) mostra a aba Automações com a lista, o formulário e a ativação só depois de simular; argumento de build; precisa de AUTOMATIONS_UI_ENABLED e AUTOMATIONS_SIMULATOR_ENABLED no backend |
 | `BACKEND_HOST` | não | nome do serviço do backend para o nginx (padrão `backend`; no Easypanel, o nome do serviço) |
 | `NGINX_ENVSUBST_FILTER` | não | já vem `BACKEND_HOST` no Dockerfile; não mexer |
 

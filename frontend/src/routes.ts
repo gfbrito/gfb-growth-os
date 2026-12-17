@@ -1,4 +1,5 @@
 import type { EnableableTab } from './config/tabs.ts';
+import { igAutomacoesUiLigada } from './components/automations/automacoes.ts';
 
 /** Uma linha por aba. `tela: null` = ainda sem tela: a aba não aparece nem abre por link. */
 export interface RotaAba {
@@ -16,8 +17,8 @@ export const ROTAS: Rotas = {
   tasks: { tela: 'TasksPanel' },
   reports: { tela: 'ReportsPanel' },
   crm: { tela: 'CrmPanel' },
-  // A tela é da IG.9a: ela troca o null pelo nome do painel.
-  automacoes: { tela: null, historico: true },
+  // IG.9a: a tela só existe com VITE_IG_AUTOMATIONS_UI_ENABLED=1; sem a chave, a aba continua escondida.
+  automacoes: { tela: igAutomacoesUiLigada() ? 'AutomationsPanel' : null, historico: true },
   whatsapp: { tela: 'WhatsAppPanel' },
   media: { tela: 'MediaPanel' },
 };

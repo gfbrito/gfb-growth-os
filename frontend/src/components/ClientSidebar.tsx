@@ -206,6 +206,13 @@ export function ClientSidebar({
       badge: totalLeadsCount !== undefined ? `${totalLeadsCount.toLocaleString('pt-BR')}` : undefined,
     },
     {
+      id: 'automacoes' as ClientNavTab,
+      label: 'AUTOMAÇÕES',
+      desc: 'Comentário vira Direct (Instagram)',
+      icon: Zap,
+      badge: null,
+    },
+    {
       id: 'whatsapp' as ClientNavTab,
       label: 'WHATSAPP',
       desc: 'Grupos, Chat & Chips',

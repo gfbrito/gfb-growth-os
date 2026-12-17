@@ -25,6 +25,7 @@ import {
 } from "../modules/automations/index.js";
 import type { Grafo } from "../modules/automations/graph.js";
 import { lerTetoFluxo, MSG_TETO_FLUXO_INVALIDO, MSG_TETO_FLUXO_PAPEL, tetosDiariosOn } from "../modules/automations/tetoDiario.js";
+import { sincronizarGatilho } from "../modules/automations/fluxosUi.js";
 import { prisma } from "../services/db.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 
@@ -168,6 +169,7 @@ export function activateFlowHandler(deps: AutomationsRouteDeps) {
     };
     const targetStatus = body.status === undefined ? undefined : (body.status as "no_ar" | "em_teste");
 
+    const agora = (deps.now ?? (() => new Date()))();
     const r = await ativarFluxo(deps.db, {
       flowId,
       versionId: textoOpcional(body.versionId),
@@ -175,8 +177,18 @@ export function activateFlowHandler(deps: AutomationsRouteDeps) {
       actorUserId: req.user!.id,
       motivo: textoOpcional(body.motivo),
       exigirSimulacao: automationsSimulatorEnabled(),
-      agora: (deps.now ?? (() => new Date()))(),
+      agora,
       scope: orgScope(req),
+      // IG.9a: as palavras da versão ativada valem no gatilho, na mesma transação da ativação.
+      aoAtivar:
+        process.env.AUTOMATIONS_UI_ENABLED === "1"
+          ? async (tx, c) => {
+              const palavras = c.graph.gatilho?.palavras;
+              if (Array.isArray(palavras) && palavras.length > 0) {
+                await sincronizarGatilho(tx, { flowId: c.flowId, clientId: c.clientId, organizationId: c.organizationId, palavras, agora });
+              }
+            }
+          : undefined,
     });
     if (!r.ok) {
       responderErro(res, r);

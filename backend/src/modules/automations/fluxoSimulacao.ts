@@ -739,6 +739,8 @@ export interface ParamsAtivarFluxo {
   exigirSimulacao: boolean;
   agora: Date;
   scope: EscopoFluxo;
+  /** IG.9a: roda na MESMA transação da ativação, depois do UPDATE (falhou, nada é ativado). */
+  aoAtivar?: (tx: SqlSimulacao, ctx: { flowId: string; clientId: string; organizationId: string; graph: Grafo }) => Promise<void>;
 }
 
 /**
@@ -823,6 +825,8 @@ export async function ativarFluxo(db: SqlSimulacao, p: ParamsAtivarFluxo): Promi
           updated_at = ${p.agora}
       WHERE id = ${flow.id}`;
 
+    await p.aoAtivar?.(tx, { flowId: flow.id, clientId: flow.client_id, organizationId: flow.organization_id, graph: version.graph });
+
     const motivo = typeof p.motivo === "string" && p.motivo.trim().length > 0 ? p.motivo.trim().slice(0, 200) : "Fluxo ativado";
     const before = { status: flow.status, currentVersionId: flow.current_version_id, draftVersionId: flow.draft_version_id };
     const after = {
@@ -854,4 +858,21 @@ export async function ativarFluxo(db: SqlSimulacao, p: ParamsAtivarFluxo): Promi
       exigiuSimulacao: p.exigirSimulacao,
     };
   });
+}
+
+/**
+ * IG.9a: a versão alvo do fluxo (rascunho, senão a publicada) já foi simulada com sucesso e com
+ * cobertura completa? Mesma regra do `ativarFluxo` (hash do grafo atual, e só depois da última
+ * pausa ou ativação quando o fluxo está pausado). Só leitura; a trava de verdade continua na ativação.
+ */
+export async function versaoFoiSimulada(
+  db: SqlSimulacao,
+  f: { clientId: string; flowId: string; status: string; grafo: unknown },
+): Promise<boolean> {
+  if (validarGrafoSeguro(f.grafo).length > 0) return false;
+  const grafo = f.grafo as Grafo;
+  const hash = hashGrafo(grafo);
+  const exigirAposPausa = f.status === "pausada" || f.status === "pausado_por_sinal";
+  const sims = await listarSimulacoesOk(db, f.clientId, f.flowId, hash, exigirAposPausa);
+  return sims.length > 0 && montarCobertura(grafo, sims).completa;
 }

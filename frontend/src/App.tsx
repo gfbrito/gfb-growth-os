@@ -65,6 +65,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 }
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+const AutomationsPanel = lazyWithReload(() => import('./components/automations/AutomationsPanel').then(m => ({ default: m.AutomationsPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
 const UsersAdmin = lazyWithReload(() => import('./components/UsersAdmin').then(m => ({ default: m.UsersAdmin })));
@@ -950,6 +951,9 @@ export function App({ user }: { user: AuthUser }) {
                   onChangeSubTab={setCrmSubTab}
                   onOpenChat={handleOpenChat}
                 />
+              )}
+              {shownTab === 'automacoes' && (
+                <AutomationsPanel key={activeClient.id} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
               )}
               {shownTab === 'whatsapp' && (
                 <ClientWhatsApp

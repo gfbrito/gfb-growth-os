@@ -15,4 +15,6 @@ interface ImportMetaEnv {
   readonly VITE_INBOX_31C_ENABLED?: string;
   /** "1" mostra o diagnóstico da conexão do Instagram na aba Integrações do cliente (IG.1b, só agência). */
   readonly VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED?: string;
+  /** "1" mostra a aba Automações do Instagram (IG.9a): lista Ligado/Desligado, formulário mínimo e ativação só depois de simular. */
+  readonly VITE_IG_AUTOMATIONS_UI_ENABLED?: string;
 }
