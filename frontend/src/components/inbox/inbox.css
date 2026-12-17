@@ -555,6 +555,75 @@
   outline-offset: 2px;
 }
 
+/* 3.1c: janela de 24 h e escolha de modelo (só existe com VITE_INBOX_31C_ENABLED=1 em conversa oficial). */
+.gfb-inbox__janela {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-md);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-main);
+}
+
+.gfb-inbox__janela--aviso {
+  background: var(--accent-rose-bg);
+  border-bottom-color: var(--accent-rose-border);
+}
+
+.gfb-inbox__modelo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-main);
+}
+
+.gfb-inbox__modelo-label,
+.gfb-inbox__modelo-campo label {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.gfb-inbox__modelo-campo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.gfb-inbox__modelo-previa {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  font-size: var(--fs-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gfb-inbox__modelo-erro,
+.gfb-inbox__modelo-vazio {
+  font-size: var(--fs-md);
+  margin: 0;
+}
+
+.gfb-inbox__composer-input:disabled {
+  cursor: not-allowed;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__modelo input,
+.gfb-inbox[data-celular="1"] .gfb-inbox__modelo select {
+  font-size: 16px;
+  min-height: 44px;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__modelo > button {
+  min-height: 44px;
+}
+
 /* 3.1b: celular. Só vale com data-celular="1" (VITE_INBOX_31B_ENABLED=1); sem a chave nada abaixo se aplica. */
 .gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="lista"],
 .gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="conversa"] {

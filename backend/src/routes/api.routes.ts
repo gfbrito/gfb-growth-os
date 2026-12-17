@@ -413,6 +413,10 @@ import { criarNota, listarNotas, mudarSituacao, tempoResposta } from "../modules
 router.post("/api/whatsapp/chats/:id/situation", mudarSituacao);
 router.get("/api/whatsapp/chats/:id/notes", listarNotas);
 router.post("/api/whatsapp/chats/:id/notes", criarNota);
+import { lerJanela, enviarModelo } from "../modules/inbox/janelaModelos.js";
+// 3.1c: janela de 24 h e envio de modelo na conversa oficial (INBOX_WINDOW_TEMPLATE_ENABLED; desligada = 404)
+router.get("/api/whatsapp/chats/:id/janela", lerJanela);
+router.post("/api/whatsapp/chats/:id/modelo", enviarModelo);
 // Fora de /chats/ para o clientResourceGuard não ler "tempo-resposta" como id de conversa
 router.get("/api/whatsapp/tempo-resposta", tempoResposta);
 import { inboxRecursos } from "../modules/inbox/recursos.js";

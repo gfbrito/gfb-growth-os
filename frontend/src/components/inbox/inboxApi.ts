@@ -8,6 +8,7 @@ import {
   type RecursosInbox,
   type SituacaoConversa,
 } from './inboxRegras.ts';
+import type { ModeloEscolha } from './inboxJanela.ts';
 
 export interface AssignResult {
   conversation: {
@@ -171,4 +172,49 @@ export async function criarNotaApi(conversationId: string, text: string): Promis
     body: { text },
   });
   return data.note;
+}
+
+export interface JanelaConversa {
+  official: boolean;
+  lastInboundAt: string | null;
+  /** hora do servidor na resposta, para o relógio da tela não depender do relógio local */
+  serverNow: number | null;
+  templates: ModeloEscolha[];
+}
+
+/**
+ * 3.1c: janela de 24 h e modelos da conversa. 404 (chave do backend desligada) vira "não oficial";
+ * qualquer outra falha (rede, servidor) é lançada, para a tela mostrar o erro e tentar de novo.
+ */
+export async function lerJanelaConversa(conversationId: string, signal?: AbortSignal): Promise<JanelaConversa> {
+  const nao: JanelaConversa = { official: false, lastInboundAt: null, serverNow: null, templates: [] };
+  try {
+    const data = await apiFetch<{ official?: unknown; lastInboundAt?: unknown; now?: unknown; templates?: unknown }>(
+      `/api/whatsapp/chats/${encodeURIComponent(conversationId)}/janela`,
+      { signal },
+    );
+    if (data?.official !== true) return nao;
+    const agora = typeof data.now === 'string' ? Date.parse(data.now) : NaN;
+    return {
+      official: true,
+      lastInboundAt: typeof data.lastInboundAt === 'string' ? data.lastInboundAt : null,
+      serverNow: Number.isFinite(agora) ? agora : null,
+      templates: Array.isArray(data.templates) ? (data.templates as ModeloEscolha[]) : [],
+    };
+  } catch (err) {
+    if (err && typeof err === 'object' && (err as { status?: unknown }).status === 404) return nao;
+    throw err;
+  }
+}
+
+export function enviarModeloInbox(
+  conversationId: string,
+  modelo: Pick<ModeloEscolha, 'name' | 'language'>,
+  valores: readonly string[],
+  clientRequestId: string,
+): Promise<SendMessageResponse> {
+  return apiFetch<SendMessageResponse>(`/api/whatsapp/chats/${encodeURIComponent(conversationId)}/modelo`, {
+    method: 'POST',
+    body: { templateName: modelo.name, languageCode: modelo.language, valores, clientRequestId },
+  });
 }

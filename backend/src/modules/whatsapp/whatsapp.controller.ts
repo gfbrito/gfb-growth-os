@@ -251,7 +251,7 @@ export async function connectInstance(req: Request, res: Response): Promise<void
 }
 
 /** Mensagem de chat no formato da tela. */
-function chatMessageView(m: { id: string; sender: string; text: string; status: string; statusReason: string | null; createdAt: Date }) {
+export function chatMessageView(m: { id: string; sender: string; text: string; status: string; statusReason: string | null; createdAt: Date }) {
   return {
     id: m.id,
     sender: m.sender,

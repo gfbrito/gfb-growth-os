@@ -23,6 +23,9 @@ import {
   assumirConversaApi,
   criarNotaApi,
   enviarMensagemInbox,
+  enviarModeloInbox,
+  lerJanelaConversa,
+  type JanelaConversa,
   listarConversasInbox,
   listarMensagensInbox,
   listarNotasApi,
@@ -33,6 +36,17 @@ import {
   vincularLeadInbox,
 } from './inboxApi';
 import { LARGURA_LADO_A_LADO } from './inboxModo';
+import {
+  caixa31cLigada,
+  calcularJanela,
+  chaveModelo,
+  erroPreenchimento,
+  TEXTO_ERRO_JANELA,
+  textoLivreBloqueado,
+  ultimaEntrada,
+  valoresIniciais,
+} from './inboxJanela';
+import { EscolhaModelo, FaixaErroJanela, FaixaJanela } from './JanelaModelo';
 import {
   acaoAoAbrir,
   acaoBotaoVoltar,
@@ -147,6 +161,18 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
 
   const vis = useMemo(() => recursosVisiveis(recursos), [recursos]);
 
+  // 3.1c: janela de 24 h e modelo na conversa oficial; desligada, nada é buscado nem mostrado.
+  const janela31c = caixa31cLigada();
+  const [janelaConv, setJanelaConv] = useState<{ convId: string; dados: JanelaConversa | null; erro: boolean } | null>(null);
+  const [tentativaJanela, setTentativaJanela] = useState<number>(0);
+  const offsetRelogioRef = useRef<number>(0);
+  const [agora, setAgora] = useState<number>(() => Date.now());
+  const [modeloEscolhido, setModeloEscolhido] = useState<string>('');
+  const [valoresModelo, setValoresModelo] = useState<string[]>([]);
+  const [enviandoModelo, setEnviandoModelo] = useState<boolean>(false);
+  const [erroModelo, setErroModelo] = useState<string | null>(null);
+  const pendingModeloRef = useRef<{ key: string; id: string } | null>(null);
+
   const fetchInboxList = useCallback(
     (signal?: AbortSignal) => {
       const seq = ++listReqSeq.current;
@@ -231,6 +257,46 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
     };
   }, [activeConvId]);
 
+  // 3.1c: lê a janela e os modelos ao abrir a conversa e de novo quando chega mensagem do contato.
+  const ultimoContatoId = useMemo(() => {
+    for (let k = messages.length - 1; k >= 0; k--) if (messages[k].sender === 'CONTACT') return messages[k].id;
+    return null;
+  }, [messages]);
+  useEffect(() => {
+    if (!janela31c || !activeConvId) return;
+    const ctl = new AbortController();
+    lerJanelaConversa(activeConvId, ctl.signal)
+      .then((dados) => {
+        if (ctl.signal.aborted) return;
+        offsetRelogioRef.current = dados.serverNow !== null ? dados.serverNow - Date.now() : 0;
+        setAgora(Date.now() + offsetRelogioRef.current);
+        setJanelaConv({ convId: activeConvId, dados, erro: false });
+      })
+      .catch((err: unknown) => {
+        if (ctl.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+        setJanelaConv((prev) => ({ convId: activeConvId, dados: prev && prev.convId === activeConvId ? prev.dados : null, erro: true }));
+      });
+    return () => ctl.abort();
+  }, [janela31c, activeConvId, ultimoContatoId, tentativaJanela]);
+
+  // Com erro, tenta de novo sozinho a cada 10 s.
+  const erroJanela = janela31c && janelaConv?.convId === activeConvId && janelaConv?.erro === true;
+  useEffect(() => {
+    if (!erroJanela) return;
+    const t = setTimeout(() => setTentativaJanela((n) => n + 1), 10_000);
+    return () => clearTimeout(t);
+  }, [erroJanela, tentativaJanela]);
+
+  // Relógio da tela (hora do servidor): 5 s de passo, para o texto livre fechar no minuto certo.
+  useEffect(() => {
+    if (!janela31c || !activeConvId) return;
+    setModeloEscolhido('');
+    setValoresModelo([]);
+    setErroModelo(null);
+    const iv = setInterval(() => setAgora(Date.now() + offsetRelogioRef.current), 5_000);
+    return () => clearInterval(iv);
+  }, [janela31c, activeConvId]);
+
   // Notas internas só são lidas quando o recurso situation veio ligado em /api/whatsapp/inbox-recursos.
   useEffect(() => {
     if (!activeConvId || !vis.mostrarNotas) return;
@@ -247,6 +313,14 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   }, [activeConvId, vis.mostrarNotas]);
 
   const displayedMessages = activeConvId ? messages : [];
+  const janelaAtual = janela31c && janelaConv && janelaConv.convId === activeConvId ? janelaConv : null;
+  const janelaDados = janelaAtual?.dados ?? null;
+  const oficial31c = janelaDados?.official === true;
+  const janelaCalc = useMemo(() => calcularJanela(ultimaEntrada(janelaDados?.lastInboundAt), agora), [janelaDados, agora]);
+  // Sem resposta da janela (carregando ou erro) o texto livre fica parado: não dá para saber se está aberta.
+  const janelaSemResposta = janela31c && Boolean(activeConvId) && janelaDados === null;
+  const textoBloqueado = janelaSemResposta || textoLivreBloqueado(oficial31c, janelaCalc);
+  const modeloAtual = janelaDados?.templates.find((m) => chaveModelo(m) === modeloEscolhido);
   const notes = notesState.convId === activeConvId ? notesState.items : [];
   const notesLoading = Boolean(activeConvId && vis.mostrarNotas && notesState.convId !== activeConvId);
   const activeNotice = notice && notice.convId === activeConvId ? notice : null;
@@ -372,8 +446,53 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
     return () => window.removeEventListener('popstate', onPop);
   }, [celular31b]);
 
+  const handleEscolherModelo = (chave: string) => {
+    const m = janelaDados?.templates.find((x) => chaveModelo(x) === chave);
+    setModeloEscolhido(chave);
+    setValoresModelo(valoresIniciais(m));
+    setErroModelo(null);
+  };
+
+  const handleEnviarModelo = async () => {
+    if (!activeConversation || enviandoModelo) return;
+    const erro = erroPreenchimento(modeloAtual, valoresModelo);
+    if (erro || !modeloAtual) {
+      setErroModelo(erro);
+      return;
+    }
+    const key = `${activeConversation.id}\n${chaveModelo(modeloAtual)}\n${valoresModelo.join('\u0001')}`;
+    if (pendingModeloRef.current?.key !== key) {
+      pendingModeloRef.current = { key, id: crypto.randomUUID() };
+    }
+    const clientRequestId = pendingModeloRef.current.id;
+    setErroModelo(null);
+    setEnviandoModelo(true);
+    try {
+      const data = await enviarModeloInbox(activeConversation.id, modeloAtual, valoresModelo, clientRequestId);
+      if (data?.message) {
+        const sentMsg = data.message;
+        setMessages((prev) => (prev.some((m) => m.id === sentMsg.id) ? prev : [...prev, sentMsg]));
+        patchConversationLocal(activeConversation.id, { lastMessage: sentMsg.text, lastMessageTime: sentMsg.time });
+      }
+      setModeloEscolhido('');
+      setValoresModelo([]);
+      if (pendingModeloRef.current?.id === clientRequestId) pendingModeloRef.current = null;
+    } catch (err: unknown) {
+      const outcome = aplicarErroAcao(recursos, err, 'Não deu para enviar o modelo.', 'enviar');
+      setErroModelo(outcome.mensagem);
+      if (outcome.recarregarLista) reloadInboxList();
+    } finally {
+      setEnviandoModelo(false);
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (textoBloqueado) return;
+    if (oficial31c && textoLivreBloqueado(true, calcularJanela(ultimaEntrada(janelaDados?.lastInboundAt), Date.now() + offsetRelogioRef.current))) {
+      setAgora(Date.now() + offsetRelogioRef.current);
+      return;
+    }
     if (!chat.messageInput.trim() || !activeConversation) return;
     const text = chat.messageInput;
     const key = `${activeConversation.id}\n${text}`;
@@ -912,6 +1031,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                 </div>
               )}
 
+              {erroJanela && <FaixaErroJanela texto={TEXTO_ERRO_JANELA} onTentar={() => setTentativaJanela((n) => n + 1)} />}
+              {oficial31c && !erroJanela && <FaixaJanela janela={janelaCalc} agora={agora} />}
+
               <div role="log" aria-label="Mensagens da conversa" className="gfb-inbox__messages">
                 {displayedMessages.length === 0 ? (
                   <div className="gfb-inbox__state">Nenhuma mensagem nesta conversa ainda.</div>
@@ -968,14 +1090,27 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                   id="inbox-message-input"
                   type="text"
                   className="gfb-inbox__composer-input"
-                  placeholder="Escreva a mensagem"
+                  placeholder={janelaSemResposta ? 'Conferindo a janela de 24 horas' : textoBloqueado ? 'Texto livre encerrado: escolha um modelo aprovado' : 'Escreva a mensagem'}
                   value={chat.messageInput}
+                  disabled={textoBloqueado}
                   onChange={(e) => chat.setMessageInput(e.target.value)}
                 />
-                <Button type="submit" variant="primary" aria-label="Enviar mensagem">
+                <Button type="submit" variant="primary" aria-label="Enviar mensagem" disabled={textoBloqueado}>
                   <Send size={16} aria-hidden="true" /> Enviar
                 </Button>
               </form>
+              {textoBloqueado && oficial31c && janelaDados && (
+                <EscolhaModelo
+                  modelos={janelaDados.templates}
+                  escolhida={modeloEscolhido}
+                  valores={valoresModelo}
+                  enviando={enviandoModelo}
+                  erro={erroModelo}
+                  onEscolher={handleEscolherModelo}
+                  onValor={(i, v) => setValoresModelo((prev) => prev.map((x, j) => (j === i ? v : x)))}
+                  onEnviar={handleEnviarModelo}
+                />
+              )}
             </>
           ) : (
             <div className="gfb-inbox__state">
