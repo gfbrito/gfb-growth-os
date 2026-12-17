@@ -1,4 +1,5 @@
 /**
+ * 4.6 (ao fim do arquivo): o simulador mostra o teto do fluxo e do chip, o usado hoje e se a próxima segura, só leitura.
  * 4.8 com banco: teto por dia do fluxo e do chip no motor do WhatsApp (AUTOMATION_DAILY_CAPS_ENABLED).
  * Concorrência (N reservas e N ciclos ao mesmo tempo não passam do teto), virada do dia de Brasília,
  * execução segurada sem passo nem linha e retomada no dia seguinte sem repetir, devolução da vaga.
@@ -385,4 +386,77 @@ test("publicação: tetoDiario gravado em app_settings com a chave; ignorado sem
   const r1 = await pub(7);
   assert.equal(r1.ok && r1.tetoDiario, 7);
   assert.deepEqual(await cap(), { dailyCap: 7 });
+});
+
+// ---- 4.6: simulador mostra o teto, só leitura ----
+
+async function simular46(c: Cen, agora: Date) {
+  const p = await db();
+  const { simularFluxo } = await import("../modules/automations/fluxoSimulacao.js");
+  const r = await simularFluxo(p as never, { flowId: c.flow, actorUserId: "u-teste", texto: "nunca", agora, scope: { organizationId: c.cli.organizationId } });
+  assert.equal(r.ok, true);
+  return (r as { ok: true; resultado: import("../modules/automations/fluxoSimulacao.js").RelatoSimulacao }).resultado;
+}
+
+const estadoGravado = async (c: Cen) => {
+  const p = await db();
+  const [a] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM app_settings WHERE organization_id = ${c.cli.organizationId}`;
+  const [i] = await p.$queryRaw<Array<{ sent: number | null }>>`SELECT sent_today_count AS sent FROM whatsapp_instances WHERE instance_key = ${c.chip}`;
+  return { settings: a.n, chip: i?.sent ?? null, fila: (await fila(c)).length, contador: await contador(c) };
+};
+
+test("4.6: simulador mostra teto do fluxo, usado hoje e vaga restante, sem reservar nada", { skip }, async () => {
+  process.env.AUTOMATION_DAILY_CAPS_ENABLED = "1";
+  const c = await cenario({ tetoChip: 50 });
+  await gravarTeto(c, 5);
+  const agora = new Date("2026-12-17T15:00:00Z");
+  await reservarEmParalelo(c, 2, agora);
+  const antes = await estadoGravado(c);
+  const r = await simular46(c, agora);
+  assert.deepEqual(r.tetoEstimado && { f: r.tetoEstimado.tetoFluxo, c: r.tetoEstimado.tetoChip, e: r.tetoEstimado.tetoEfetivo, u: r.tetoEstimado.usadoFluxoHoje, r: r.tetoEstimado.restanteHoje, s: r.tetoEstimado.seguraProxima, m: r.tetoEstimado.motivo, v: r.tetoEstimado.voltaEm },
+    { f: 5, c: 50, e: 5, u: 2, r: 3, s: false, m: null, v: null });
+  assert.match(r.relato[r.relato.length - 1], /usou 2 de 5/);
+  assert.deepEqual(await estadoGravado(c), antes, "o simulador não reserva vaga nem grava no contador, no chip ou na fila");
+});
+
+test("4.6: teto do fluxo cheio segura a próxima, com motivo e horário de volta; dia seguinte zera", { skip }, async () => {
+  process.env.AUTOMATION_DAILY_CAPS_ENABLED = "1";
+  const c = await cenario({ tetoChip: 50 });
+  await gravarTeto(c, 2);
+  const agora = new Date("2026-12-17T15:00:00Z");
+  await reservarEmParalelo(c, 3, agora);
+  const { motivoTetoFluxo, retomadaDiaSeguinte } = await teto();
+  const antes = await estadoGravado(c);
+  const r = await simular46(c, agora);
+  assert.equal(r.tetoEstimado?.seguraProxima, true);
+  assert.equal(r.tetoEstimado?.seguradoPor, "fluxo");
+  assert.equal(r.tetoEstimado?.motivo, motivoTetoFluxo(2));
+  assert.equal(r.tetoEstimado?.voltaEm, retomadaDiaSeguinte(agora).toISOString());
+  assert.equal(r.tetoEstimado?.restanteHoje, 0);
+  assert.deepEqual(await estadoGravado(c), antes);
+  const amanha = await simular46(c, new Date("2026-12-18T15:00:00Z"));
+  assert.equal(amanha.tetoEstimado?.usadoFluxoHoje, 0);
+  assert.equal(amanha.tetoEstimado?.seguraProxima, false);
+});
+
+test("4.6: chip no teto de hoje segura mesmo com o fluxo folgado", { skip }, async () => {
+  process.env.AUTOMATION_DAILY_CAPS_ENABLED = "1";
+  const c = await cenario({ tetoChip: 4 });
+  const agora = new Date("2026-12-17T15:00:00Z");
+  const p = await db();
+  await p.$executeRaw`UPDATE whatsapp_instances SET sent_today_count = 4, sent_count_day = '2026-12-17' WHERE instance_key = ${c.chip}`;
+  const { motivoTetoChip } = await teto();
+  const r = await simular46(c, agora);
+  assert.equal(r.tetoEstimado?.seguradoPor, "chip");
+  assert.equal(r.tetoEstimado?.usadoChipHoje, 4);
+  assert.equal(r.tetoEstimado?.motivo, motivoTetoChip(4));
+  assert.equal(r.tetoEstimado?.restanteHoje, 0);
+});
+
+test("4.6: chave desligada, a resposta do simulador não tem tetoEstimado", { skip }, async () => {
+  delete process.env.AUTOMATION_DAILY_CAPS_ENABLED;
+  const c = await cenario({ tetoChip: 4 });
+  const r = await simular46(c, new Date("2026-12-17T15:00:00Z"));
+  assert.equal("tetoEstimado" in r, false);
+  assert.ok(!r.relato.some((l) => /limite|cabem/.test(l)));
 });

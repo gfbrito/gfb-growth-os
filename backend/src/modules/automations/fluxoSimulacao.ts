@@ -13,7 +13,7 @@ import { validarGrafo, type Grafo } from "./graph.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal } from "./policy.js";
 import { simular, type EntradaSimulador } from "./simulador.js";
-import { gravarTetoFluxo, tetosDiariosOn } from "./tetoDiario.js";
+import { gravarTetoFluxo, lerTetoSimulado, tetosDiariosOn, type TetoSimulado } from "./tetoDiario.js";
 
 export interface SqlSimulacao {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
@@ -85,6 +85,8 @@ export interface RelatoSimulacao {
   relato: string[];
   cobertura: CoberturaSimulacao;
   liberadoParaAtivar: boolean;
+  /** 4.6: teto do dia do fluxo e do chip, quanto já foi usado e se a próxima mensagem seria segurada. Só com AUTOMATION_DAILY_CAPS_ENABLED=1; ausente com a chave desligada. */
+  tetoEstimado?: TetoSimulado;
 }
 
 export type ErroOperacao = {
@@ -696,7 +698,11 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
   const hashConfere = version.graph_hash === graphHash;
   const temSimulacaoOk = sucesso || previas.length > 0;
   const liberadoParaAtivar = hashConfere && temSimulacaoOk && cobertura.completa;
-  const relato = descadastroConferido ? sim.linhas : [AVISO_DESCADASTRO_NAO_CONFERIDO, ...sim.linhas];
+  const tetoEstimado = tetosDiariosOn()
+    ? await lerTetoSimulado(db, { organizationId: flow.organization_id, flowId: flow.id, channelAccountId: flow.channel_account_id, agora: p.agora })
+    : undefined;
+  const relatoBase = descadastroConferido ? sim.linhas : [AVISO_DESCADASTRO_NAO_CONFERIDO, ...sim.linhas];
+  const relato = tetoEstimado ? [...relatoBase, tetoEstimado.resumo] : relatoBase;
 
   return {
     ok: true,
@@ -719,6 +725,7 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
       relato,
       cobertura,
       liberadoParaAtivar,
+      ...(tetoEstimado ? { tetoEstimado } : {}),
     },
   };
 }

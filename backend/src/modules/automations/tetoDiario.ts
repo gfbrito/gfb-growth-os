@@ -174,3 +174,75 @@ export async function desfazerReservas(tx: SqlTeto, organizationId: string, flow
     WHERE organization_id = ${organizationId} AND key = ${chaveContadorFluxo(flowId)} AND value->>'dia' = ${diaBrt(agora)}::text
     RETURNING 1`;
 }
+
+export interface TetoSimulado {
+  /** Teto gravado para o fluxo (null = sem teto próprio). */
+  tetoFluxo: number | null;
+  /** Teto diário do chip da conta do fluxo (null = sem chip ou sem teto). */
+  tetoChip: number | null;
+  /** O que vale: o do fluxo, nunca acima do chip (null = sem teto). */
+  tetoEfetivo: number | null;
+  /** Quanto o fluxo já usou hoje (dia de Brasília). */
+  usadoFluxoHoje: number;
+  /** Quanto o chip já enviou hoje. */
+  usadoChipHoje: number;
+  /** Vagas que sobram hoje no menor dos dois limites (null = sem teto). */
+  restanteHoje: number | null;
+  dia: string;
+  /** A próxima mensagem seria segurada pelo teto agora? */
+  seguraProxima: boolean;
+  /** Qual teto segura: o da automação ou o do chip. */
+  seguradoPor: "fluxo" | "chip" | null;
+  motivo: string | null;
+  voltaEm: string | null;
+  /** Frase pronta para a tela. */
+  resumo: string;
+}
+
+export const RESUMO_SEM_TETO = "Sem limite por dia gravado para esta automação nem para o chip.";
+
+/**
+ * 4.6: o que o teto diário diria agora para o fluxo e o chip da conta, só leitura (um SELECT; não reserva
+ * vaga, não grava nada). Mesma regra de `reservarVagaFluxo`: o chip que bateu o teto segura primeiro; depois
+ * vale o menor entre o teto do fluxo e o do chip. Quem chama confere a chave AUTOMATION_DAILY_CAPS_ENABLED.
+ */
+export async function lerTetoSimulado(
+  db: SqlTeto,
+  p: { organizationId: string; flowId: string; channelAccountId: string | null; agora: Date },
+): Promise<TetoSimulado> {
+  const dia = diaBrt(p.agora);
+  const [cfg] = await db.$queryRaw<Array<{ chip_cap: number | null; chip_n: number | null; chip_dia: string | null; fluxo_cap: number | null; fluxo_n: number | null; fluxo_dia: string | null }>>`
+    SELECT i.daily_send_cap AS chip_cap, i.sent_today_count AS chip_n, i.sent_count_day AS chip_dia,
+      (SELECT CASE WHEN (s.value->>'dailyCap') ~ '^[0-9]+$' THEN (s.value->>'dailyCap')::int END
+         FROM app_settings s WHERE s.organization_id = ${p.organizationId} AND s.key = ${chaveTetoFluxo(p.flowId)}) AS fluxo_cap,
+      (SELECT CASE WHEN (c.value->>'n') ~ '^[0-9]+$' THEN (c.value->>'n')::int ELSE 0 END
+         FROM app_settings c WHERE c.organization_id = ${p.organizationId} AND c.key = ${chaveContadorFluxo(p.flowId)}) AS fluxo_n,
+      (SELECT c.value->>'dia' FROM app_settings c WHERE c.organization_id = ${p.organizationId} AND c.key = ${chaveContadorFluxo(p.flowId)}) AS fluxo_dia
+    FROM (SELECT 1) um
+    LEFT JOIN channel_accounts a ON a.id = ${p.channelAccountId}
+    LEFT JOIN whatsapp_instances i ON i.instance_key = a.external_id`;
+  const tetoChip = cfg?.chip_cap ?? null;
+  const tetoFluxo = cfg?.fluxo_cap ?? null;
+  const usadoChipHoje = cfg?.chip_dia === dia ? (cfg.chip_n ?? 0) : 0;
+  const usadoFluxoHoje = cfg?.fluxo_dia === dia ? (cfg.fluxo_n ?? 0) : 0;
+  const efetivo = tetoEfetivo(tetoFluxo, tetoChip);
+  const sobraChip = tetoChip === null ? null : Math.max(0, tetoChip - usadoChipHoje);
+  const sobraFluxo = efetivo === null ? null : Math.max(0, efetivo - usadoFluxoHoje);
+  const restanteHoje = sobraChip === null ? sobraFluxo : sobraFluxo === null ? sobraChip : Math.min(sobraChip, sobraFluxo);
+
+  let seguradoPor: "fluxo" | "chip" | null = null;
+  let motivo: string | null = null;
+  if (tetoChip !== null && usadoChipHoje >= tetoChip) {
+    seguradoPor = "chip";
+    motivo = motivoTetoChip(tetoChip);
+  } else if (efetivo !== null && usadoFluxoHoje >= efetivo) {
+    seguradoPor = "fluxo";
+    motivo = motivoTetoFluxo(efetivo);
+  }
+  const voltaEm = motivo ? retomadaDiaSeguinte(p.agora).toISOString() : null;
+  let resumo: string;
+  if (efetivo === null && tetoChip === null) resumo = RESUMO_SEM_TETO;
+  else if (motivo) resumo = `A próxima mensagem seria ${motivo}.`;
+  else resumo = `Hoje a automação usou ${usadoFluxoHoje} de ${efetivo ?? "sem limite"} e o chip ${usadoChipHoje} de ${tetoChip ?? "sem limite"}; cabem mais ${restanteHoje ?? 0} mensagens.`;
+  return { tetoFluxo, tetoChip, tetoEfetivo: efetivo, usadoFluxoHoje, usadoChipHoje, restanteHoje, dia, seguraProxima: motivo !== null, seguradoPor, motivo, voltaEm, resumo };
+}

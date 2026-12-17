@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   devolverVagasFluxo,
+  lerTetoSimulado,
   diaBrt,
   lerTetoFluxo,
   motivoTetoChip,
@@ -63,4 +64,39 @@ test("chave desligada: a devolução não toca o banco", async () => {
   } finally {
     if (antes !== undefined) process.env.AUTOMATION_DAILY_CAPS_ENABLED = antes;
   }
+});
+
+// ---- 4.6: leitura do teto para o simulador (só um SELECT) ----
+function bancoFalso(linha: Record<string, unknown> | undefined) {
+  const consultas: string[] = [];
+  return {
+    consultas,
+    db: {
+      $queryRaw: async (q: TemplateStringsArray) => {
+        consultas.push(q.join("?"));
+        return linha ? [linha] : [];
+      },
+    } as never,
+  };
+}
+const P46 = { organizationId: "o", flowId: "f", channelAccountId: "a", agora: new Date("2026-12-17T15:00:00Z") };
+
+test("4.6: lerTetoSimulado faz uma leitura e não grava", async () => {
+  const b = bancoFalso({ chip_cap: 50, chip_n: 10, chip_dia: "2026-12-17", fluxo_cap: 5, fluxo_n: 2, fluxo_dia: "2026-12-17" });
+  const t = await lerTetoSimulado(b.db, P46);
+  assert.equal(b.consultas.length, 1);
+  assert.match(b.consultas[0], /^\s*SELECT/);
+  assert.doesNotMatch(b.consultas[0], /INSERT|UPDATE|DELETE/i);
+  assert.deepEqual([t.tetoEfetivo, t.usadoFluxoHoje, t.usadoChipHoje, t.restanteHoje, t.seguraProxima], [5, 2, 10, 3, false]);
+});
+
+test("4.6: lerTetoSimulado segura pelo fluxo, pelo chip e zera o usado de outro dia", async () => {
+  const cheioFluxo = await lerTetoSimulado(bancoFalso({ chip_cap: 50, chip_n: 0, chip_dia: null, fluxo_cap: 2, fluxo_n: 3, fluxo_dia: "2026-12-17" }).db, P46);
+  assert.deepEqual([cheioFluxo.seguraProxima, cheioFluxo.seguradoPor, cheioFluxo.motivo, cheioFluxo.voltaEm], [true, "fluxo", motivoTetoFluxo(2), retomadaDiaSeguinte(P46.agora).toISOString()]);
+  const cheioChip = await lerTetoSimulado(bancoFalso({ chip_cap: 4, chip_n: 4, chip_dia: "2026-12-17", fluxo_cap: 9, fluxo_n: 1, fluxo_dia: "2026-12-17" }).db, P46);
+  assert.deepEqual([cheioChip.seguradoPor, cheioChip.motivo, cheioChip.tetoEfetivo], ["chip", motivoTetoChip(4), 4]);
+  const ontem = await lerTetoSimulado(bancoFalso({ chip_cap: 4, chip_n: 4, chip_dia: "2026-12-16", fluxo_cap: 2, fluxo_n: 9, fluxo_dia: "2026-12-16" }).db, P46);
+  assert.deepEqual([ontem.usadoChipHoje, ontem.usadoFluxoHoje, ontem.seguraProxima, ontem.restanteHoje], [0, 0, false, 2]);
+  const nada = await lerTetoSimulado(bancoFalso(undefined).db, P46);
+  assert.deepEqual([nada.tetoEfetivo, nada.restanteHoje, nada.seguraProxima, nada.voltaEm], [null, null, false, null]);
 });
