@@ -91,6 +91,7 @@ const MODELS = [
   "client", "lead", "launch", "order", "capiOutbox", "recoveryItem", "subscriptionItem", "chatConversation", "chatMessage",
   "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
   "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
+  "chatConversationNote",
 ] as const;
 type Model = (typeof MODELS)[number];
 // privacyRequest fica fora de MODELS: os retratos de antes e depois comparam só os dados do titular.
@@ -122,6 +123,9 @@ function seed(): FakeDb {
     for (let i = 1; i <= 3; i++) data.chatMessage.push({ id: `M${i}-CV1-${cid}`, conversationId: `CV1-${cid}`, sender: "CONTACT", text: `oi ${i}`, status: "RECEIVED" });
     data.chatMessage.push({ id: `M1-CV2-${cid}`, conversationId: `CV2-${cid}`, sender: "AGENT", text: "olá", status: "SENT" });
     data.chatMessage.push({ id: `M1-CV3-${cid}`, conversationId: `CV3-${cid}`, sender: "CONTACT", text: "de outro", status: "RECEIVED" });
+    // 2.1c: nota interna na conversa do titular e na de outro contato
+    data.chatConversationNote.push({ id: `NT1-${cid}`, clientId: cid, organizationId: `org-${cid}`, conversationId: `CV1-${cid}`, authorId: null, text: "nota do titular" });
+    data.chatConversationNote.push({ id: `NT3-${cid}`, clientId: cid, organizationId: `org-${cid}`, conversationId: `CV3-${cid}`, authorId: null, text: "nota de outro" });
     data.whatsAppOutbox.push({ id: `W-BC-${cid}`, clientId: cid, sourceType: "CRM_BROADCAST", recipient: PHONE_DIGITS, status: "SENT" });
     data.whatsAppOutbox.push({ id: `W-CHAT-${cid}`, clientId: cid, sourceType: "CHAT", recipient: PHONE_DIGITS, status: "PENDING" });
     data.whatsAppOutbox.push({ id: `W-LI-${cid}`, clientId: cid, sourceType: "LAUNCH_INBOX", recipient: PHONE_DIGITS, status: "RETRY" });
@@ -144,6 +148,8 @@ function seed(): FakeDb {
   const db = Object.fromEntries(MODELS.map((m) => [m, table(data[m])])) as unknown as FakeDb;
   db.privacyRequest = table([]);
   db.$transaction = async (fn) => fn(db);
+  // 2.1c: trava das conversas antes de apagar as notas (SELECT ... FOR UPDATE); o falso só aceita
+  (db as unknown as { $executeRaw: () => Promise<number> }).$executeRaw = async () => 0;
   return db;
 }
 
@@ -336,13 +342,13 @@ function freshDb(): FakeDb {
 test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => {
   const s = await eraseSubject("cA", "L-cA", asDb(freshDb()));
   assert.deepEqual(s, {
-    orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chatMessages: 4, chats: 2, broadcastItems: 1, outboxItems: 3,
+    orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chatMessages: 4, chatNotes: 1, chats: 2, broadcastItems: 1, outboxItems: 3,
     launchParticipants: 1, launchInbox: 1, checkoutIntents: 0, reviewQueue: 1, auditLogs: 1, dispatchedRules: 1, notifications: 1,
     adsLeads: 1, leads: 1,
   });
   const c = await eraseClientData("cA", asDb(freshDb()));
   assert.deepEqual(c, {
-    capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chats: 3, broadcastItems: 1, outboxItems: 4,
+    capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chatNotes: 2, chats: 3, broadcastItems: 1, outboxItems: 4,
     launchParticipants: 2, launchInbox: 2, adsLeads: 2, mediaAssets: 1, mediaUploads: 1, broadcasts: 1, reviewQueue: 1, auditLogs: 1,
     notifications: 1, dispatchedRules: 1, leads: 2,
   });
@@ -662,4 +668,21 @@ test("0.29-s: erro ao gravar o pedido desfaz a exclusão", async () => {
     await assert.rejects(run(db), /falha ao gravar/);
     assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
   }
+});
+
+test("2.1c: notas internas saem antes da conversa no apagamento do titular e do cliente; o outro cliente fica", async () => {
+  const db = seed();
+  const c = await eraseSubject("cA", "L-cA", asDb(db));
+  assert.ok(c);
+  assert.equal(c!.chatNotes, 1);
+  assert.deepEqual(of(db, "chatConversationNote", (r) => r.clientId === "cA").map((r) => r.id), ["NT3-cA"], "nota de outro contato foi apagada");
+  const db2 = seed();
+  const porTelefone = await eraseSubjectByKey("cA", { channel: "whatsapp", key: PHONE }, asDb(db2));
+  assert.equal(porTelefone.chatNotes, 1);
+  const db3 = seed();
+  const antesB = snapshotB(db3);
+  const cc = await eraseClientData("cA", asDb(db3));
+  assert.equal(cc.chatNotes, 2);
+  assert.equal(of(db3, "chatConversationNote", (r) => r.clientId === "cA").length, 0);
+  assert.equal(snapshotB(db3), antesB, "cliente B mudou");
 });

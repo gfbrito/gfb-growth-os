@@ -171,6 +171,8 @@ export function novaFabrica(dbPassado?: PrismaClient) {
     const conta: Record<string, number> = {};
     const passos: Array<[string, () => Promise<{ count: number }>]> = [
       ["chat_messages", () => d.chatMessage.deleteMany({ where: { OR: [{ id: p }, { conversationId: p }] } })],
+      // 2.1c: notas antes da conversa, do cliente e da organização (FK RESTRICT)
+      ["chat_conversation_notes", () => d.chatConversationNote.deleteMany({ where: { OR: [{ id: p }, { conversationId: p }, { clientId: p }, { organizationId: p }] } })],
       ["whatsapp_outbox", () => d.whatsAppOutbox.deleteMany({ where: { OR: [{ id: p }, { clientId: p }] } })],
       ["chat_conversations", () => d.chatConversation.deleteMany({ where: { OR: [{ id: p }, { clientId: p }] } })],
       ["leads", () => d.lead.deleteMany({ where: { OR: [{ id: p }, { clientId: p }] } })],

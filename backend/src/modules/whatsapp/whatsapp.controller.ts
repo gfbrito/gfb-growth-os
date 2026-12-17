@@ -16,7 +16,7 @@ import { comCursor, chatCursorEnabled, tocarConversas, tocarMensagens, travarEsc
 import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
 import { capRulesOn, decidirMudancaTeto, decidirTetoCadastro, tetoInicial } from "./chipCap.js";
-import { conferirEnvio, EnvioBloqueado, responderEnvioBloqueado } from "../inbox/responsavel.js";
+import { conferirEnvio, EnvioBloqueado, responderEnvioBloqueado } from "../inbox/responsavel.js"; import { marcarRespostaHumana } from "../inbox/marcosResposta.js"; // 2.1c na mesma linha: docs citam linhas deste arquivo
 
 
 async function clientAllowed(req: Request, clientId: string): Promise<boolean> {
@@ -618,6 +618,8 @@ export async function sendChatMessage(req: Request, res: Response): Promise<void
       });
       // 1.7-c: data real da última mensagem (só anda para frente)
       if (chatIdentityEnabled()) await marcarSaida(tx, target.id, m.createdAt);
+      // 2.1c: primeira resposta humana, só quando entrou na fila (sem gateway não saiu nada)
+      if (gateway) await marcarRespostaHumana(tx, target.id, "PANEL", m.createdAt);
       if (cursor) {
         await tocarMensagens(tx, { ids: [m.id] });
         await tocarConversas(tx, target.clientId, [target.id]);

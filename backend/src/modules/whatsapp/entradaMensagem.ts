@@ -51,6 +51,9 @@ import { publish } from "../inbox/bus.js";
 import { inboxSseEnabled } from "../inbox/sse.js";
 import { dispararPushMensagem } from "../push/push.mensagem.js";
 import { acharOuCriarConversa, marcarEntrada, marcarSaida } from "./chatIdentity.js";
+import { marcarEntradaResposta, marcarRespostaHumana } from "../inbox/marcosResposta.js";
+import { conversationSituationEnabled } from "../inbox/situacaoRegras.js";
+import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatCursor.js";
 import { processarStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
@@ -197,13 +200,16 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
 
   const conv = await conversa();
 
+  // 2.1c: a reabertura grava a conversa; com o cursor, a trava dele vem antes de qualquer trava de linha
+  const cursorReabre = conversationSituationEnabled() && chatCursorEnabled();
   const gravada = await db.$transaction(async (tx) => {
+    if (cursorReabre) await travarEscrita(tx, clientId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`chat_in:${numberId}:${providerMessageId}`}, 0))`;
     const [ja] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM chat_messages
       WHERE conversation_id = ${conv.id} AND number_id = ${numberId} AND provider_message_id = ${providerMessageId}
       LIMIT 1`;
-    if (ja) return { id: ja.id, nova: false };
+    if (ja) return { id: ja.id, nova: false, reabriu: null };
     const id = `msg_${randomUUID()}`;
     await tx.$executeRaw`
       INSERT INTO chat_messages
@@ -213,7 +219,10 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
          'CONTACT', '', 'RECEIVED')`;
     await tx.$executeRaw`UPDATE chat_conversations SET unread_count = unread_count + 1 WHERE id = ${conv.id}`;
     await marcarEntrada(tx, conv.id, quando);
-    return { id, nova: true };
+    // 2.1c: primeira entrada e reabertura (CONVERSATION_SITUATION_ENABLED; desligada não faz nada)
+    const reabriu = await marcarEntradaResposta(tx, conv.id, "INBOUND", quando);
+    if (reabriu && cursorReabre) await tocarConversas(tx, clientId, [conv.id]);
+    return { id, nova: true, reabriu };
   });
 
   if (gravada.nova && inboxSseEnabled()) {
@@ -227,6 +236,15 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
   }
   // 3.5: push ao responsável, fora da transação e sem esperar; falha no push não volta para cá
   if (gravada.nova) pushAposGravar({ conversationId: conv.id, clientId, organizationId });
+  if (gravada.reabriu && inboxSseEnabled()) {
+    publish({
+      id: `cev_${randomUUID()}`,
+      type: "conversation.updated",
+      organizationId,
+      clientId,
+      data: { conversationId: conv.id, situation: gravada.reabriu },
+    });
+  }
   return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova };
 }
 
@@ -322,6 +340,8 @@ async function processarEco(db: Db, e: DadosEco): Promise<ResultadoEntrada> {
     // Índice único da 1.9-1-e: a mesma (number_id, id) já gravada por outro cliente (chip trocou de dono) não duplica.
     if (!criou) return { eco: "mensagem" as const, id: "", nova: false };
     await marcarSaida(tx, conv.id, e.quando);
+    // 2.1c: resposta pelo celular conta como primeira resposta humana
+    await marcarRespostaHumana(tx, conv.id, "PHONE", e.quando);
     return { eco: "celular" as const, id, nova: true };
   });
 

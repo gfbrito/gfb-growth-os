@@ -406,6 +406,13 @@ router.post("/api/whatsapp/chats/:id/assign", assumirConversa);
 router.post("/api/whatsapp/chats/:id/release", soltarConversa);
 // 2.1b: transferir (mesma chave); o bloqueio do envio fica em sendChatMessage (CONVERSATION_SEND_LOCK_ENABLED)
 router.post("/api/whatsapp/chats/:id/transfer", transferirConversa);
+import { criarNota, listarNotas, mudarSituacao, tempoResposta } from "../modules/inbox/situacao.js";
+// 2.1c: situação, notas internas e tempo da primeira resposta (CONVERSATION_SITUATION_ENABLED; desligada = 404)
+router.post("/api/whatsapp/chats/:id/situation", mudarSituacao);
+router.get("/api/whatsapp/chats/:id/notes", listarNotas);
+router.post("/api/whatsapp/chats/:id/notes", criarNota);
+// Fora de /chats/ para o clientResourceGuard não ler "tempo-resposta" como id de conversa
+router.get("/api/whatsapp/tempo-resposta", tempoResposta);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);

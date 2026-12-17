@@ -56,7 +56,7 @@ function naoEncontrada(res: Response): void {
 }
 
 /** Conversa que o usuário pode ver (organização, cliente e módulo whatsapp); senão null. */
-async function conversaVisivel(req: Request): Promise<Conversa | null> {
+export async function conversaVisivel(req: Request): Promise<Conversa | null> {
   if (!req.user?.id) return null;
   const conv = await prisma.chatConversation.findUnique({ where: { id: String(req.params.id) }, select: { id: true, clientId: true } });
   if (!conv) return null;
@@ -82,7 +82,7 @@ function avisar(conv: Conversa, acao: "assumiu" | "soltou" | "transferiu", actor
 }
 
 /** Id e nome do responsável só se ele for membro da organização da conversa (sem vazar outra organização). */
-async function responsavelVisivel(userId: string, organizationId: string): Promise<{ id: string; name: string } | null> {
+export async function responsavelVisivel(userId: string, organizationId: string): Promise<{ id: string; name: string } | null> {
   const membro = await prisma.organizationMember.findFirst({
     where: { userId, organizationId },
     select: { user: { select: { name: true } } },

@@ -21,6 +21,7 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   recovery_items: "recoveryItems",
   subscriptions: "subscriptions",
   chat_conversations: "chats",
+  chat_conversation_notes: "chatNotes",
   whatsapp_outbox: "outboxItems",
   ads_leads: "adsLeads",
   media_assets: "mediaAssets",
@@ -82,7 +83,6 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
-  chat_conversation_notes: "2.1c-e: apagar notas por titular e cliente antes de permitir gravação; FK restringe exclusão da conversa",
   automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
@@ -173,6 +173,9 @@ async function semearCliente(p: Prisma, cid: string) {
       data: { clientId: cid, customerName: "Ana", customerPhone: "5564999990001", customerEmail: lead.email, planName: "P", amountCents: 100n, status: "ACTIVE", currentPeriodEnd: "2027-01-01" },
     }),
     chat_conversations: async () => undefined,
+    chat_conversation_notes: () => p.chatConversationNote.create({
+      data: { id: `${cid}-note`, clientId: cid, organizationId: ORG, conversationId: conv.id, text: "nota interna da Ana" },
+    }),
     whatsapp_outbox: () => p.whatsAppOutbox.create({
       data: { clientId: cid, sourceType: "CHAT", sourceId: `${cid}-w`, recipient: "5564999990001", recipientKind: "CONTACT", text: "oi", expiresAt: agora },
     }),
@@ -240,6 +243,7 @@ async function limpar(p: Prisma): Promise<void> {
   const convs = (await p.chatConversation.findMany({ where: { clientId: { in: CLIENTES } }, select: { id: true } })).map((c) => c.id);
   for (let i = 0; i < convs.length; i += 1000) await p.chatMessage.deleteMany({ where: { conversationId: { in: convs.slice(i, i + 1000) } } });
   await p.chatMessage.deleteMany({ where: { id: { startsWith: RUN } } });
+  await p.chatConversationNote.deleteMany({ where: { OR: [{ clientId: { in: CLIENTES } }, { conversationId: { in: convs } }] } });
   const launches = (await p.launch.findMany({ where: { clientId: { in: CLIENTES } }, select: { id: true } })).map((l) => l.id);
   await p.launchParticipant.deleteMany({ where: { launchId: { in: launches } } });
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
@@ -335,6 +339,7 @@ test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo 
     for (const cv of convs) {
       await p.chatConversation.create({ data: { ...cv, clientId: cid, contactName: "x", contactPhone: cv.phone, chipKey: "chip", stage: "NOVO" } });
       await p.chatMessage.createMany({ data: [1, 2].map((i) => ({ id: `${cv.id}-m${i}`, conversationId: cv.id, sender: "CONTACT", text: `oi ${i}`, status: "RECEIVED" })) });
+      await p.chatConversationNote.create({ data: { id: `${cv.id}-n`, clientId: cid, organizationId: ORG, conversationId: cv.id, text: "nota" } });
     }
     const fila = [
       { sourceType: "CHAT", recipient: DIG },
@@ -349,16 +354,18 @@ test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo 
   const contarTitular = async (cid: string) => ({
     msgs: await p.chatMessage.count({ where: { conversationId: { in: [`${cid}-cv1`, `${cid}-cv2`] } } }),
     convs: await p.chatConversation.count({ where: { id: { in: [`${cid}-cv1`, `${cid}-cv2`] } } }),
+    notas: await p.chatConversationNote.count({ where: { conversationId: { in: [`${cid}-cv1`, `${cid}-cv2`] } } }),
     fila: await p.whatsAppOutbox.count({ where: { clientId: cid, recipient: { in: [DIG, SEM55] } } }),
   });
-  assert.deepEqual(await contarTitular(SA), { msgs: 4, convs: 2, fila: 3 });
+  assert.deepEqual(await contarTitular(SA), { msgs: 4, convs: 2, notas: 2, fila: 3 });
 
   const c = await eraseSubject(SA, `${SA}-lead`);
   assert.ok(c);
 
-  assert.deepEqual(await contarTitular(SA), { msgs: 0, convs: 0, fila: 0 });
+  assert.deepEqual(await contarTitular(SA), { msgs: 0, convs: 0, notas: 0, fila: 0 });
   assert.equal(await p.lead.count({ where: { id: `${SA}-lead` } }), 0);
-  assert.deepEqual(await contarTitular(SB), { msgs: 4, convs: 2, fila: 3 }, "o mesmo telefone no outro cliente foi apagado");
+  assert.deepEqual(await contarTitular(SB), { msgs: 4, convs: 2, notas: 2, fila: 3 }, "o mesmo telefone no outro cliente foi apagado");
+  assert.equal(await p.chatConversationNote.count({ where: { conversationId: `${SA}-cv3` } }), 1, "nota de outro contato foi apagada");
   assert.equal(await p.lead.count({ where: { id: `${SB}-lead` } }), 1);
   assert.equal(await p.chatMessage.count({ where: { conversationId: `${SA}-cv3` } }), 2, "conversa de outro contato foi apagada");
   assert.equal(await p.whatsAppOutbox.count({ where: { clientId: SA, recipient: "5511988887777" } }), 1, "fila de outro contato foi apagada");

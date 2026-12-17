@@ -126,7 +126,7 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
   const chatIds = (
     await tx.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) }, select: { id: true } })
   ).map((x) => x.id);
-  c.chatMessages = await deleteChatMessages(tx, chatIds);
+  c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = await deleteChatNotes(tx, chatIds); // 2.1c: notas antes da conversa
   // As colunas antigas messages e notes saem junto com a linha
   c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
   // Outbox guarda o telefone só com dígitos. Apagar a linha pendente cancela o envio.
@@ -217,7 +217,7 @@ async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Rec
   c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
   c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
   const chatIds = (await tx.chatConversation.findMany({ where: { clientId, OR: byPhone("phone") }, select: { id: true } })).map((x) => x.id);
-  c.chatMessages = await deleteChatMessages(tx, chatIds);
+  c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = await deleteChatNotes(tx, chatIds); // 2.1c: notas antes da conversa
   c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
   const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
   c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST", recipient: { in: recipients } } })).count;
@@ -332,7 +332,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId } })).count;
     const chatIds = (await tx.chatConversation.findMany({ where: { clientId }, select: { id: true } })).map((x) => x.id);
-    c.chatMessages = await deleteChatMessages(tx, chatIds);
+    c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = (await deleteChatNotes(tx, chatIds)) + (await tx.chatConversationNote.deleteMany({ where: { clientId } })).count;
     c.chats = (await tx.chatConversation.deleteMany({ where: { clientId } })).count;
     c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST" } })).count;
     c.outboxItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId } })).count;
@@ -387,4 +387,21 @@ async function exportado(db: Db, clientId: string, leadId: string, pedido: Pedid
   itens.mensagens = (out.conversasWhatsApp as Array<{ mensagens: unknown[] }>).reduce((n, x) => n + x.mensagens.length, 0);
   await db.$transaction((tx) => gravarPedido(tx, clientId, "exportar_titular", leadId, itens, pedido));
   return out;
+}
+
+/**
+ * 2.1c: notas internas das conversas saem antes da conversa (FK RESTRICT), em lotes como as mensagens.
+ * Antes, trava as conversas (FOR UPDATE, em ordem de id): nota nova em voo segura a linha com a trava da FK
+ * (FOR KEY SHARE), então o apagamento espera o commit dela e o deleteMany seguinte a vê; nota que chega
+ * depois da trava espera o apagamento e falha na FK (criarNota responde 404). Sem isso a nota nova
+ * derrubaria o DELETE da conversa pela FK RESTRICT.
+ */
+async function deleteChatNotes(tx: Tx, conversationIds: string[]): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
+    const lote = conversationIds.slice(i, i + MSG_BATCH);
+    await tx.$executeRaw`SELECT id FROM chat_conversations WHERE id = ANY(${lote}::text[]) ORDER BY id FOR UPDATE`;
+    n += (await tx.chatConversationNote.deleteMany({ where: { conversationId: { in: lote } } })).count;
+  }
+  return n;
 }
