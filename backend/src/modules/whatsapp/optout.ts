@@ -10,6 +10,7 @@
 import { normalizar, pediuSaida } from "../automations/match.js";
 import { contactKey } from "../../utils/phone.js";
 import { recordSuppression, suppressedKeys } from "../channels/suppressions.js";
+import { cancelarFilaDoContato } from "./descadastroFila.js";
 
 export const PALAVRAS_SAIDA_WHATSAPP = ["sair", "parar", "cancelar"];
 
@@ -25,6 +26,15 @@ export function suppressionsEnabled(): boolean {
 /** 1.10b-1: só tem efeito junto com WHATSAPP_SUPPRESSIONS_ENABLED=1 (confirmação na entrada 1.9 e rota de revogação). */
 export function suppressionRevokeEnabled(): boolean {
   return suppressionsEnabled() && process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED === "1";
+}
+
+/**
+ * 1.10b-2: descadastro direto (botão "Parar promoções" da Meta e erro 131050, cancelar a fila no descadastro,
+ * SAIR velho e SAIR sem SIM em 24 h). Só tem efeito junto com WHATSAPP_SUPPRESSIONS_ENABLED=1; as partes do
+ * SAIR exigem também suppressionRevokeEnabled() (sem ela o SAIR nem passa pela confirmação).
+ */
+export function optoutDiretoEnabled(): boolean {
+  return suppressionsEnabled() && process.env.WHATSAPP_OPTOUT_DIRECT_ENABLED === "1";
 }
 
 /** Palavra de confirmação (SIM) e de volta (ENTRAR) da D27/D70. A mensagem inteira tem que ser só a palavra. */
@@ -95,6 +105,8 @@ export async function registrarSaidaWhatsapp(
     origin: "mensagem",
     sourceItemId: null,
   });
+  // 1.10b-2: o descadastro cancela o envio em massa e a automação que ainda não saíram (idempotente).
+  if (optoutDiretoEnabled()) await cancelarFilaDoContato(db, { escopo: "client", clientId: m.clientId, organizationId, telefone: m.phone, chave: key }, new Date());
   return { gravada: criada };
 }
 

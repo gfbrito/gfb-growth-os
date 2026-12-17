@@ -24,14 +24,37 @@ import { lerChaveStatus } from "../whatsapp/statusEstado.js";
 import { gravarParDePreco } from "../whatsapp/statusMensagem.js";
 import { pricingMeterEnabled, precoDoStatus } from "./messagePricing.js";
 import { templatesEnabled } from "./templateParams.js";
+import { optoutDiretoEnabled } from "../whatsapp/optout.js";
 import { cloudAccountKeys, defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const WHATSAPP_CLOUD_PATH = "/api/webhooks/meta/whatsapp";
 const APP = "whatsapp_cloud";
-type Item = { waba: string; account: string; sender: string | null; kind: string; key: string; at: Date | null };
+type Item = { waba: string; account: string; sender: string | null; kind: string; key: string; at: Date | null; optout?: boolean };
 const obj = (x: any): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
 const id = (x: unknown): string | null => typeof x === "string" && /^[\x21-\x7e]{1,512}$/.test(x) ? x : null;
-export function splitWhatsAppBody(body: unknown): { items: Item[]; invalidos: number } {
+/**
+ * 1.10b-2 (WHATSAPP_OPTOUT_DIRECT_ENABLED): "Parar promoções" da Meta vira item extra kind 'optout_meta'
+ * (optout_candidate = true, mesma conta e remetente), além do item normal. Três sinais, todos sem texto livre:
+ *  - mensagem type "button" cujo payload ou texto é o botão de saída de marketing ("Stop promotions" /
+ *    "Parar promoções"); chave optout_meta:botao:<id da mensagem>;
+ *  - status "failed" com o erro 131050 (a pessoa parou o marketing desta empresa); chave optout_meta:131050:<id>;
+ *  - user_preferences com category marketing_messages e value stop; chave optout_meta:pref:<hash de wa_id e hora>.
+ * Com a chave desligada nada disso é lido.
+ */
+const BOTOES_PARAR = new Set(["stop promotions", "parar promocoes"]);
+const normalizarBotao = (v: unknown): string | null => typeof v === "string"
+  ? v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
+  : null;
+export function botaoPararPromocoes(event: unknown): boolean {
+  if (!obj(event) || event.type !== "button" || !obj(event.button)) return false;
+  return [event.button.payload, event.button.text].some(v => { const n = normalizarBotao(v); return !!n && BOTOES_PARAR.has(n); });
+}
+export const ERRO_META_PAROU_MARKETING = 131050;
+export function erroParouMarketing(event: unknown): boolean {
+  return obj(event) && event.status === "failed" && Array.isArray(event.errors)
+    && event.errors.some((e: unknown) => obj(e) && Number(e.code) === ERRO_META_PAROU_MARKETING);
+}
+export function splitWhatsAppBody(body: unknown, opts: { optoutMeta?: boolean } = {}): { items: Item[]; invalidos: number } {
   const items: Item[] = [];
   let invalidos = 0;
   if (!obj(body) || !Array.isArray(body.entry)) return { items, invalidos: 1 };
@@ -57,7 +80,25 @@ export function splitWhatsAppBody(body: unknown): { items: Item[]; invalidos: nu
           const seconds = Number(event.timestamp), date = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : null;
           const at = date && !Number.isNaN(date.getTime()) ? date : null;
           const key = dedupeKey({ kind, providerId, status, account: phone!, providerAt: at })!;
-          items.push({ waba, account: phone!, sender: id(kind === "message" ? event.from : event.recipient_id), kind, key, at });
+          const sender = id(kind === "message" ? event.from : event.recipient_id);
+          items.push({ waba, account: phone!, sender, kind, key, at });
+          if (opts.optoutMeta && sender) {
+            if (kind === "message" && botaoPararPromocoes(event)) {
+              items.push({ waba, account: phone!, sender, kind: "optout_meta", key: `optout_meta:botao:${providerId}`, at, optout: true });
+            } else if (kind === "status" && erroParouMarketing(event)) {
+              items.push({ waba, account: phone!, sender, kind: "optout_meta", key: `optout_meta:131050:${providerId}`, at, optout: true });
+            }
+          }
+        }
+      }
+      if (opts.optoutMeta && Array.isArray(value.user_preferences)) {
+        for (const pref of value.user_preferences) {
+          const sender = obj(pref) ? id(pref.wa_id) : null;
+          if (!sender || pref.category !== "marketing_messages" || pref.value !== "stop") continue;
+          const seconds = Number(pref.timestamp), date = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : null;
+          const at = date && !Number.isNaN(date.getTime()) ? date : null;
+          const h = createHash("sha256").update(`${sender}:${String(pref.timestamp ?? "")}`).digest("hex").slice(0, 32);
+          items.push({ waba, account: phone!, sender, kind: "optout_meta", key: `optout_meta:pref:${h}`, at, optout: true });
         }
       }
     }
@@ -98,7 +139,7 @@ export function createWhatsAppCloudRouter(deps: WhatsAppCloudDeps): Router {
     }
     let release: (() => void) | undefined;
     try {
-      const { items, invalidos } = splitWhatsAppBody(req.body);
+      const { items, invalidos } = splitWhatsAppBody(req.body, { optoutMeta: optoutDiretoEnabled() });
       if (limitsEnabled()) {
         const lease = semaphore.tryAcquire(cloudAccountKeys(req.body, items));
         if (!lease.ok) {
@@ -149,9 +190,9 @@ function createSave(opts: WhatsAppCloudSaveOptions = {}) {
         const valid = !!a;
         if (!valid) sem_dono++;
         const scope = a?.scope === "MASTER" ? "MASTER" : a?.scope === "CLIENT" ? "CLIENT" : "UNKNOWN";
-        return Prisma.sql`(${event.id}, 'whatsapp', ${a?.id ?? null}, ${i.account}, ${i.sender}, ${scope === "CLIENT" ? a?.client_id ?? null : null}, ${a?.organization_id ?? null}, ${scope}, ${i.kind}, ${i.key}, ${valid ? "recebido" : "ignorado"}, ${APP}, ${i.at})`;
+        return Prisma.sql`(${event.id}, 'whatsapp', ${a?.id ?? null}, ${i.account}, ${i.sender}, ${scope === "CLIENT" ? a?.client_id ?? null : null}, ${a?.organization_id ?? null}, ${scope}, ${i.kind}, ${i.key}, ${valid ? "recebido" : "ignorado"}, ${APP}, ${i.at}, ${valid && i.optout === true})`;
       });
-      const insertedRows = await tx.$queryRaw<Array<{ dedupe_key: string }>>`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING RETURNING dedupe_key`;
+      const insertedRows = await tx.$queryRaw<Array<{ dedupe_key: string }>>`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at, optout_candidate) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING RETURNING dedupe_key`;
       inserted += insertedRows.length;
       for (const r of insertedRows) insertedDedupeKeys.add(r.dedupe_key);
     }

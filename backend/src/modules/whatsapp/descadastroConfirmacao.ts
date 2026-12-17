@@ -14,6 +14,9 @@
  *    (ator nulo = sistema). Sem resposta automática (não há texto aprovado para isso). Quem não é
  *    destinatário de aviso: mensagem comum.
  *  - SAIR repetido não manda a pergunta de novo antes de INTERVALO_PERGUNTA_MS.
+ *  - 1.10b-2 (WHATSAPP_OPTOUT_DIRECT_ENABLED): SAIR com mais de IDADE_MAX_PERGUNTA_MS descadastra direto (e
+ *    confirma, se a janela ainda está aberta); SIM que descadastra cancela a fila (descadastroFila.ts); o SAIR
+ *    sem SIM em 24 h é descadastrado pelo varredor (descadastroDireto.ts). Sem a chave, o pedido sem SIM expira.
  *
  * As respostas vão pela fila (whatsapp_outbox), com o executor, o portão e as chaves de sempre. Vencem no
  * que vier primeiro: VALIDADE_FILA_MS na fila ou a janela de 24 h desde a mensagem do contato. A resposta
@@ -30,6 +33,8 @@ import { randomUUID } from "node:crypto";
 import { contactHash, isSuppressed, recordSuppression } from "../channels/suppressions.js";
 import { contactKey, phoneVariants } from "../../utils/phone.js";
 import { outboxPriorityEnabled, priorityForSource } from "./outboxPriority.js";
+import { optoutDiretoEnabled } from "./optout.js";
+import { cancelarFilaDoContato } from "./descadastroFila.js";
 
 /** Textos aprovados pelo dono (D27/D70). */
 export const TEXTO_PERGUNTA = "Quer mesmo parar de receber? Responda SIM";
@@ -45,8 +50,17 @@ export const INTERVALO_PERGUNTA_MS = 10 * 60_000;
 /** Como a automação (4.4): a resposta vence 6 h depois de entrar na fila, ou antes, quando a janela fecha. */
 export const VALIDADE_FILA_MS = 6 * 3600_000;
 export const JANELA_WHATSAPP_MS = 24 * 3600_000;
-/** 1.10b-1b: SAIR com mais de 6 h (item devolvido de adiado:optout ou preso na fila) não pergunta mais: fecha sem mandar nada. */
+/**
+ * 1.10b-1b: SAIR com mais de 6 h (item devolvido de adiado:optout ou preso na fila) não pergunta mais.
+ * Chave da 1.10b-2 desligada: fecha sem mandar nada (pedido_antigo, marcado no item para o contador).
+ * Ligada (DECISÃO DO DONO 17/12, o pedido de SAIR nunca se perde): descadastra direto, sem perguntar, e põe a
+ * confirmação na fila se a janela de 24 h ainda está aberta (descadastrou_atrasado).
+ */
 export const IDADE_MAX_PERGUNTA_MS = 6 * 3600_000;
+
+/** Marcas gravadas em inbound_items.last_error do item fechado 'feito' (contador da entrada, 1.10b-2). */
+export const MARCA_PEDIDO_ANTIGO = "optout:pedido_antigo";
+export const MARCA_ATRASADO = "optout:atrasado";
 
 export const MOTIVO_ENTRAR = "contato mandou ENTRAR";
 export const REVOGADO_PELO_CONTATO = "self";
@@ -82,6 +96,8 @@ export type AcaoDescadastro =
   | "perguntou"
   | "pergunta_recente"
   | "pedido_antigo"
+  | "descadastrou_atrasado"
+  | "pedido_resolvido"
   | "ja_descadastrado"
   | "descadastrou"
   | "sem_pedido"
@@ -97,6 +113,8 @@ export interface ResultadoDescadastro {
   enfileirou?: boolean;
   /** supressão nova gravada (SIM) */
   gravou?: boolean;
+  /** marca para inbound_items.last_error (item 'feito'); só nos casos contados pelo contador da entrada */
+  marca?: string;
 }
 
 /** Vence no que vier primeiro: VALIDADE_FILA_MS na fila ou a janela de 24 h desde a mensagem do contato. */
@@ -105,7 +123,7 @@ export function validadeResposta(agora: Date, entradaEm: Date): Date {
 }
 
 /** Trava consultiva por (cliente, contato): SAIR, SIM e ENTRAR do mesmo contato não correm em paralelo. */
-async function travar(tx: Sql, clientId: string, hash: string): Promise<void> {
+export async function travar(tx: Sql, clientId: string, hash: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`optout_wa:${clientId}:${hash}`}, 0))`;
 }
 
@@ -145,6 +163,17 @@ async function enfileirarResposta(tx: Sql, it: ItemDescadastro, tipo: string, te
   return !!ja;
 }
 
+/** Há supressão do contato no cliente gravada ou revogada desde `desde`? (pedido de SAIR já resolvido) */
+export async function resolvidoDesde(tx: Sql, clientId: string, organizationId: string, hash: string, desde: Date): Promise<boolean> {
+  const [r] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM contact_suppressions
+    WHERE channel = 'whatsapp' AND scope = 'client' AND client_id = ${clientId}
+      AND organization_id = ${organizationId} AND contact_hash = ${hash}
+      AND (created_at >= ${desde} OR revoked_at >= ${desde})
+    LIMIT 1`;
+  return !!r;
+}
+
 async function tratarSair(db: DbDescadastro, it: ItemDescadastro, agora: Date): Promise<ResultadoDescadastro> {
   const hash = contactHash("whatsapp", it.chave);
   return db.$transaction(async (tx: Sql) => {
@@ -153,8 +182,26 @@ async function tratarSair(db: DbDescadastro, it: ItemDescadastro, agora: Date): 
       channel: "whatsapp", clientId: it.clientId, organizationId: it.organizationId, contactKey: it.chave,
     });
     if (jaSuprimido) return { consumiu: true, acao: "ja_descadastrado" as const };
-    // Fora de hora: o SAIR ficou velho demais para a pergunta fazer sentido (o SIM ainda vale pelo prazo dele).
-    if (agora.getTime() - it.recebidoEm.getTime() > IDADE_MAX_PERGUNTA_MS) return { consumiu: true, acao: "pedido_antigo" as const, enfileirou: false };
+    // Fora de hora: o SAIR ficou velho demais para a pergunta fazer sentido.
+    if (agora.getTime() - it.recebidoEm.getTime() > IDADE_MAX_PERGUNTA_MS) {
+      // Sem a 1.10b-2 o SIM ainda vale pelo prazo dele; com ela, descadastra já (decisão do dono, 17/12).
+      if (!optoutDiretoEnabled()) return { consumiu: true, acao: "pedido_antigo" as const, enfileirou: false, marca: MARCA_PEDIDO_ANTIGO };
+      // Descadastro gravado ou revogado depois deste SAIR (SIM ou ENTRAR mais novos): o pedido já foi resolvido.
+      if (await resolvidoDesde(tx, it.clientId, it.organizationId, hash, it.recebidoEm)) return { consumiu: true, acao: "pedido_resolvido" as const, enfileirou: false };
+      const { criada } = await recordSuppression(tx, {
+        channel: "whatsapp",
+        scope: "client",
+        clientId: it.clientId,
+        organizationId: it.organizationId,
+        contactKey: it.chave,
+        origin: "mensagem",
+        sourceItemId: BigInt(it.itemId),
+      });
+      await cancelarFilaDoContato(tx, { escopo: "client", clientId: it.clientId, organizationId: it.organizationId, telefone: it.sender, chave: it.chave }, agora);
+      // enfileirarResposta não põe nada se a janela de 24 h desde a mensagem do contato já fechou.
+      const enfileirou = await enfileirarResposta(tx, it, SOURCE_PRONTO, TEXTO_PRONTO, agora);
+      return { consumiu: true, acao: "descadastrou_atrasado" as const, enfileirou, gravou: criada, marca: MARCA_ATRASADO };
+    }
     const desde = new Date(agora.getTime() - INTERVALO_PERGUNTA_MS);
     // O contato pode estar escrito de outro jeito na fila (com ou sem 55, com ou sem o 9): compara pelas variantes.
     const fones = phoneVariants(it.sender);
@@ -212,6 +259,10 @@ async function tratarSim(db: DbDescadastro, it: ItemDescadastro, agora: Date): P
       origin: "mensagem",
       sourceItemId: BigInt(it.itemId),
     });
+    // 1.10b-2: o descadastro cancela o envio em massa e a automação que ainda não saíram.
+    if (optoutDiretoEnabled()) {
+      await cancelarFilaDoContato(tx, { escopo: "client", clientId: it.clientId, organizationId: it.organizationId, telefone: it.sender, chave: it.chave }, agora);
+    }
     const enfileirou = await enfileirarResposta(tx, it, SOURCE_PRONTO, TEXTO_PRONTO, agora);
     return { consumiu: true, acao: "descadastrou" as const, enfileirou, gravou: criada };
   });

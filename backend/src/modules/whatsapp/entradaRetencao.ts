@@ -13,6 +13,11 @@
  *   (optout_candidate fora de 'feito', ou last_error 'adiado:optout'), que espera a 1.10b.
  * - Contador: por organização, o que entrou na janela, por estado, ignorados por motivo, adiados por
  *   tratamento, sem dono e falhas. Só números; nunca telefone, texto ou nome.
+ *   1.10b-2: `descadastros` conta, pela hora em que aconteceu (updated_at na janela, inclusive itens do caminho
+ *   antigo), o SAIR que fechou sem nada (pedido_antigo, chave da 1.10b-2 desligada), o SAIR velho descadastrado
+ *   direto (atrasado), o SAIR sem SIM em 24 h descadastrado pelo varredor (sem_resposta) e o botão "Parar
+ *   promoções" da Meta (botao_meta), o SAIR desfeito por ENTRAR antes do varredor (desistiu) e o SAIR que o
+ *   varredor largou depois de 5 falhas (falha_final, item 'falhou'). A marca fica em last_error do item.
  *
  * Status de entrega (Entregue/Lida, Receipt): o plano põe na 1.8a ("Receipt da EvoGo e status da Meta
  * mudam a mensagem"), não na 1.9c. Não é feito aqui; 'adiado:status' segue fora de devolverAdiados.
@@ -104,6 +109,9 @@ export async function purgarEntradaWhatsapp(o: RetencaoOpcoes = {}): Promise<Ret
 
 export const ESTADOS = ["recebido", "processando", "feito", "ignorado", "falhou"] as const;
 export const ADIADOS = ["echo", "status", "optout"] as const;
+/** 1.10b-2: marcas optout:<x> contadas em `descadastros`. */
+export const DESCADASTROS = ["pedido_antigo", "atrasado", "sem_resposta", "botao_meta", "desistiu", "falha_final"] as const;
+export type Descadastros = Record<(typeof DESCADASTROS)[number], number>;
 /** Janela do contador em horas: padrão 24, até os 14 dias da retenção. */
 export const JANELA_PADRAO_H = 24;
 export const JANELA_MAX_H = RETENCAO_DIAS * 24;
@@ -122,6 +130,20 @@ export interface ContadorEntrada {
   abertos: number;
   /** Só na visão global (SUPER_ADMIN): itens sem organização (conta não achada). */
   semOrganizacao?: number;
+  /** 1.10b-2: desfechos de descadastro na janela (pela hora do desfecho). */
+  descadastros: Descadastros;
+}
+
+type LinhaDescadastro = { last_error: string | null; n: bigint };
+
+/** Soma as marcas optout:<x> conhecidas. Pura. */
+export function montarDescadastros(linhas: LinhaDescadastro[]): Descadastros {
+  const d: Descadastros = { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0 };
+  for (const l of linhas) {
+    const x = /^optout:(\w+)$/.exec(l.last_error ?? "")?.[1];
+    if (x && (DESCADASTROS as readonly string[]).includes(x)) d[x as (typeof DESCADASTROS)[number]] += Number(l.n);
+  }
+  return d;
 }
 
 type LinhaContador = { state: string; scope: string; last_error: string | null; sem_org: boolean; n: bigint };
@@ -135,7 +157,7 @@ export function motivoIgnorado(scope: string, lastError: string | null): string 
 }
 
 /** Monta o contador a partir das linhas agrupadas. Pura. */
-export function montarContador(linhas: LinhaContador[], desde: Date, ate: Date, global: boolean): ContadorEntrada {
+export function montarContador(linhas: LinhaContador[], desde: Date, ate: Date, global: boolean, descadastros: LinhaDescadastro[] = []): ContadorEntrada {
   const c: ContadorEntrada = {
     desde: desde.toISOString(),
     ate: ate.toISOString(),
@@ -148,6 +170,7 @@ export function montarContador(linhas: LinhaContador[], desde: Date, ate: Date, 
     falharam: 0,
     abertos: 0,
     ...(global ? { semOrganizacao: 0 } : {}),
+    descadastros: montarDescadastros(descadastros),
   };
   for (const l of linhas) {
     const n = Number(l.n);
@@ -194,7 +217,22 @@ export async function contarEntrada(
           AND (i.client_id IS NULL OR EXISTS (
             SELECT 1 FROM clients c WHERE c.id = i.client_id AND c.organization_id = ${o.organizationId}))
         GROUP BY 1, 2, 3, 4`;
-  return montarContador(linhas, o.desde, o.ate, o.organizationId === null);
+  const marcas = DESCADASTROS.map((x) => `optout:${x}`);
+  const descadastros = o.organizationId === null
+    ? await db.$queryRaw<LinhaDescadastro[]>`
+        SELECT last_error, count(*) AS n FROM inbound_items
+        WHERE channel = 'whatsapp' AND state IN ('feito', 'falhou') AND last_error = ANY(${marcas})
+          AND updated_at >= ${o.desde} AND updated_at < ${o.ate}
+        GROUP BY 1`
+    : await db.$queryRaw<LinhaDescadastro[]>`
+        SELECT i.last_error, count(*) AS n FROM inbound_items i
+        WHERE i.channel = 'whatsapp' AND i.state IN ('feito', 'falhou') AND i.last_error = ANY(${marcas})
+          AND i.updated_at >= ${o.desde} AND i.updated_at < ${o.ate}
+          AND i.organization_id = ${o.organizationId}
+          AND (i.client_id IS NULL OR EXISTS (
+            SELECT 1 FROM clients c WHERE c.id = i.client_id AND c.organization_id = ${o.organizationId}))
+        GROUP BY 1`;
+  return montarContador(linhas, o.desde, o.ate, o.organizationId === null, descadastros);
 }
 
 /** `horas` da query: inteiro de 1 a 336; ausente = 24; inválido = null. */

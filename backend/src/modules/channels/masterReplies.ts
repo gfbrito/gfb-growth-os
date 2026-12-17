@@ -6,11 +6,16 @@
  *   no escopo da organização (scope = "organization", client_id = NULL) em contact_suppressions.
  * - Abre tarefa interna de sistema para a agência com texto fixo, sem telefone nem texto do remetente.
  * - Nada de telefone ou texto de mensagem em log.
+ * - 1.10b-2 (WHATSAPP_OPTOUT_DIRECT_ENABLED=1): o SAIR no mestre também cancela, em todos os clientes da
+ *   organização, o envio em massa e a automação ainda na fila para o contato (whatsapp/descadastroFila.ts).
+ *   Sem pergunta, como antes: o mestre não atende conversa (coerente com a 1.10b-1, que só pergunta nos chips
+ *   do cliente). O botão "Parar promoções" da Meta no mestre segue o mesmo escopo (whatsapp/descadastroDireto.ts).
  */
 import { logger } from "../../utils/logger.js";
 import { contactKey } from "../../utils/phone.js";
 import type { EnsureSystemTaskParams } from "../tasks/systemTasks.service.js";
-import { pediuSaidaWhatsapp } from "../whatsapp/optout.js";
+import { optoutDiretoEnabled, pediuSaidaWhatsapp } from "../whatsapp/optout.js";
+import { cancelarFilaDoContato } from "../whatsapp/descadastroFila.js";
 import { recordSuppression } from "./suppressions.js";
 
 /** Rodapé aprovado em docs/MODELOS_MESTRE.md (15/12). Não alterar sem aprovação do dono. */
@@ -175,6 +180,11 @@ export async function handleMasterInboundReply(
         sourceItemId: BigInt(item.id),
       });
       supressaoGravada = criada;
+      if (optoutDiretoEnabled()) {
+        await cancelarFilaDoContato(db, {
+          escopo: "organization", clientId: null, organizationId: item.organizationId, telefone: item.senderExternalId, chave: key,
+        }, new Date());
+      }
     }
   }
 

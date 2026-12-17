@@ -432,6 +432,21 @@ test("despachante: parada (compra varrida) com a linha já em SENDING: nada vai 
   assert.deepEqual(await statusDaLinha(c), { status: "CANCELED", r: "comprou" });
 });
 
+test("despachante: execução cancelada pelo descadastro (1.10b-2) com a linha já em SENDING: nada vai ao gateway, linha cancelada", { skip }, async () => {
+  await preparar();
+  const c = await cenario();
+  const id = await naFila(c);
+  const ex = await import("../modules/whatsapp/outbox.executor.js");
+  const { gw, ctx } = filaFalsa();
+  const deps = await depsFila(async () => {
+    assert.equal((await statusDaLinha(c)).status, "SENDING");
+    await (await db()).$executeRaw`UPDATE automation_runs SET status = 'cancelada', reason = 'descadastro' WHERE id = ${id}`;
+  });
+  assert.equal(await ex.processOutboxRow((await linhaDaFila(c)) as never, ctx, NO_HORARIO, deps), "CANCELED");
+  assert.equal(gw.chamadas, 0, "nada enviado depois do cancelamento");
+  assert.deepEqual(await statusDaLinha(c), { status: "CANCELED", r: "descadastro" });
+});
+
 test("despachante: compra gravada com a linha em SENDING e ainda não varrida: a conferência no envio para e nada sai", { skip }, async () => {
   await preparar();
   const c = await cenario();

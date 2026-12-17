@@ -304,9 +304,10 @@ export async function liberarEnvioAutomacao(db: DbTransacao, linha: LinhaAutomac
       JOIN automation_runs r ON r.id = s.run_id AND r.client_id = s.client_id
       WHERE s.idempotency_key = ${linha.sourceId} AND s.client_id = ${linha.clientId}
       LIMIT 1 FOR UPDATE OF r`;
-    if (r?.status === "parada") {
+    // 1.10b-2: execução 'cancelada' (descadastro, descadastroFila.ts) também não envia.
+    if (r?.status === "parada" || r?.status === "cancelada") {
       const canceladas = await tx.$queryRaw<Array<{ id: string }>>`
-        UPDATE whatsapp_outbox SET status = 'CANCELED', status_reason = ${r.reason ?? "execução parada"}
+        UPDATE whatsapp_outbox SET status = 'CANCELED', status_reason = ${r.reason ?? (r.status === "cancelada" ? "execução cancelada" : "execução parada")}
         WHERE id = ${linha.id} AND client_id = ${linha.clientId} AND status = 'SENDING' AND attempts = ${linha.attempts} RETURNING id`;
       // 4.8 (chave ligada): a linha só é cancelada aqui quando a parada a deixou de fora; a vaga volta agora.
       if (canceladas.length) await devolverVagasFluxo(tx, [linha.sourceId], agora);

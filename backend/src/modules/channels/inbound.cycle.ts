@@ -10,6 +10,8 @@ import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { handleMasterInboundReply, masterRepliesEnabled } from "./masterReplies.js";
+import { optoutDiretoEnabled, suppressionRevokeEnabled } from "../whatsapp/optout.js";
+import { horaDeVarrer, varrerPedidosSemResposta } from "../whatsapp/descadastroDireto.js";
 
 export type InboundChannel = "instagram" | "whatsapp";
 
@@ -30,16 +32,20 @@ export type InboundResult = "feito" | "ignorado";
  * nunca dado pessoal. Serve para uma tarefa futura devolver esses itens a 'recebido' (1.9/1).
  */
 export type InboundIgnoredWithReason = { ignorado: string };
-export type InboundHandler = (item: InboundItem) => Promise<InboundResult | InboundIgnoredWithReason>;
+/** 1.10b-2: feito com marca em last_error (mesmo formato do motivo), para o contador. Ex.: "optout:atrasado". */
+export type InboundDoneWithMark = { feito: string };
+export type InboundHandler = (item: InboundItem) => Promise<InboundResult | InboundIgnoredWithReason | InboundDoneWithMark>;
 
 export const MOTIVO_IGNORADO_RE = /^[a-z_]{1,24}(:[a-z_]{1,24})?$/;
 
-type Outcome = InboundResult | InboundIgnoredWithReason | { error: string };
+type Outcome = InboundResult | InboundIgnoredWithReason | InboundDoneWithMark | { error: string };
 
 function validarResposta(r: unknown): Outcome {
   if (r === "feito" || r === "ignorado") return r;
   const m = (r as { ignorado?: unknown } | null)?.ignorado;
   if (typeof m === "string" && MOTIVO_IGNORADO_RE.test(m)) return { ignorado: m };
+  const f = (r as { feito?: unknown } | null)?.feito;
+  if (typeof f === "string" && MOTIVO_IGNORADO_RE.test(f)) return { feito: f };
   return { error: "resposta inválida do processador" };
 }
 
@@ -239,6 +245,13 @@ async function finish(db: Db, it: ItemRow, outcome: Outcome, now: Date, out: Inb
     out.ignorados++;
     return;
   }
+  if (typeof outcome === "object" && "feito" in outcome) {
+    await db.$executeRaw`
+      UPDATE inbound_items SET state = 'feito', locked_until = NULL, last_error = ${outcome.feito}, updated_at = ${now}
+      WHERE id = ${it.id} AND state = 'processando' AND attempts = ${it.attempts}`;
+    out.feitos++;
+    return;
+  }
   if (typeof outcome === "string") {
     await db.$executeRaw`
       UPDATE inbound_items SET state = ${outcome}, locked_until = NULL, last_error = NULL, updated_at = ${now}
@@ -362,6 +375,16 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
         }
         await finish(db, it, outcome, now, out);
       }
+    }
+  }
+
+  // 1.10b-2: SAIR sem SIM em 24 h vira descadastro (varredor no próprio ciclo, sem agendador novo).
+  if (activeHandlers.has("whatsapp") && optoutDiretoEnabled() && suppressionRevokeEnabled() && !stopClaiming() && horaDeVarrer(now)) {
+    try {
+      const v = await varrerPedidosSemResposta(db, now);
+      if (v.vistos > 0) logger.info({ ...v }, "Entrada WhatsApp: varredor do SAIR sem resposta");
+    } catch (err) {
+      logger.error({ err: String((err as Error)?.name ?? "Error").slice(0, 40) }, "Entrada WhatsApp: varredor do SAIR falhou");
     }
   }
 

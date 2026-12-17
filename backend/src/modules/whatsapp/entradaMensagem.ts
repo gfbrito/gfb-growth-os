@@ -63,7 +63,9 @@ import { marcarEntradaResposta, marcarRespostaHumana } from "../inbox/marcosResp
 import { conversationSituationEnabled } from "../inbox/situacaoRegras.js";
 import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatCursor.js";
 import { processarStatus, lerChaveStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
-import { KIND_ENTRAR, KIND_SIM, suppressionRevokeEnabled } from "./optout.js";
+import { KIND_ENTRAR, KIND_SIM, optoutDiretoEnabled, suppressionRevokeEnabled } from "./optout.js";
+import { KIND_OPTOUT_META, MARCA_BOTAO_META, tratarOptoutMeta } from "./descadastroDireto.js";
+import { masterRepliesEnabled } from "../channels/masterReplies.js";
 import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
 import { pricingMeterEnabled, precoDoStatus, type PrecoStatus } from "../channels/messagePricing.js";
 import { criarJobMidia, refDoItem } from "../media/inboundMedia.fila.js";
@@ -151,6 +153,10 @@ export interface ResultadoEntrada {
   status?: { estado: EstadoEntrega | null; mudou: boolean };
   /** Só no descadastro (1.10b-1): o que foi feito com SAIR, SIM ou ENTRAR. */
   descadastro?: { acao: AcaoDescadastro; enfileirou?: boolean; gravou?: boolean };
+  /** Só no botão "Parar promoções" da Meta (1.10b-2). */
+  optoutMeta?: { acao: "descadastrou" | "ja_descadastrado"; gravou: boolean; fila: number };
+  /** 1.10b-2: marca do item 'feito' em last_error (contador da entrada); ex.: optout:atrasado */
+  marca?: string;
 }
 
 /** SAIR, SIM ou ENTRAR com a chave da 1.10b-1 ligada; senão null. */
@@ -173,6 +179,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
       sender_external_id, dedupe_key, provider_at, created_at, optout_candidate, event_id, meta_app_key
     FROM inbound_items WHERE id = ${BigInt(item.id)} AND channel = 'whatsapp'`;
   if (!it) return ig("item_sumiu");
+  if (it.kind === KIND_OPTOUT_META) return processarOptoutMeta(db, item.id, it, agora, ig);
   if (it.scope === "MASTER") return ig("mestre");
   if (it.kind === "status") {
     if (it.scope !== "CLIENT" || !it.client_id || !it.organization_id || !it.channel_account_id) return ig("sem_dono");
@@ -219,7 +226,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     }, agora);
     logger.info({ itemId: item.id, clientId: it.client_id, palavra, acao: r.acao, enfileirou: r.enfileirou }, "Entrada WhatsApp: descadastro");
     descadastro = { acao: r.acao, enfileirou: r.enfileirou, gravou: r.gravou };
-    if (r.consumiu) return { resultado: "feito", descadastro };
+    if (r.consumiu) return { resultado: "feito", descadastro, ...(r.marca ? { marca: r.marca } : {}) };
     if (!providerMessageId) return { ...ig("sem_id_provedor"), descadastro };
   }
   if (!providerMessageId) return ig("sem_id_provedor");
@@ -304,6 +311,35 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     });
   }
   return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova, ...(descadastro ? { descadastro } : {}) };
+}
+
+/**
+ * 1.10b-2: botão "Parar promoções" da Meta (descadastroDireto.ts). Chave desligada depois de gravado o item:
+ * fica 'adiado:optout' (não se perde; a retenção guarda). Mestre sem WHATSAPP_MASTER_REPLIES_ENABLED: "mestre",
+ * como qualquer item do mestre hoje.
+ */
+async function processarOptoutMeta(db: Db, itemId: string, it: Linha, agora: Date, ig: (m: MotivoIgnorado) => ResultadoEntrada): Promise<ResultadoEntrada> {
+  if (!optoutDiretoEnabled()) return ig("adiado:optout");
+  if (it.scope === "MASTER" && !masterRepliesEnabled()) return ig("mestre");
+  if (!it.organization_id || !it.channel_account_id || (it.scope !== "CLIENT" && it.scope !== "MASTER")) return ig("sem_dono");
+  if (it.scope === "CLIENT" && !it.client_id) return ig("sem_dono");
+  if (!it.sender_external_id) return ig("sem_contato");
+  const chave = contactKey(`+${it.sender_external_id}`);
+  if (!chave) return ig("sem_contato");
+  if (it.scope === "CLIENT") {
+    if (!(await contaDoItem(db, it))) return ig("conta_divergente");
+  } else {
+    const [mestre] = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM channel_accounts
+      WHERE id = ${it.channel_account_id} AND channel = 'whatsapp' AND scope = 'MASTER' AND organization_id = ${it.organization_id}`;
+    if (!mestre) return ig("conta_divergente");
+  }
+  const r = await tratarOptoutMeta(db, {
+    itemId, scope: it.scope, clientId: it.scope === "CLIENT" ? it.client_id : null, organizationId: it.organization_id,
+    sender: it.sender_external_id, chave,
+  }, agora);
+  logger.info({ itemId, clientId: it.client_id, escopo: it.scope, acao: r.acao, fila: r.fila.fila, execucoes: r.fila.execucoes }, "Entrada WhatsApp: botão Parar promoções da Meta");
+  return { resultado: "feito", optoutMeta: { acao: r.acao, gravou: r.gravou, fila: r.fila.fila }, marca: MARCA_BOTAO_META };
 }
 
 /** Só depois do commit; nunca lança (nem com erro síncrono do push). */
@@ -433,6 +469,7 @@ async function processarEco(db: Db, e: DadosEco): Promise<ResultadoEntrada> {
 /** Processador no formato do ciclo (1.6). */
 export const processarItemWhatsapp: InboundHandler = async (item) => {
   const r = await processarEntrada(item);
+  if (r.resultado === "feito" && r.marca) return { feito: r.marca };
   return r.resultado === "ignorado" && r.motivo ? { ignorado: r.motivo } : r.resultado;
 };
 
