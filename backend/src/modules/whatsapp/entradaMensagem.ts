@@ -40,6 +40,10 @@
  *  Busca por (number_id, provider_message_id): índice único chat_messages_number_provider_message_uq (1.9-1-e).
  * O motivo de todo item ignorado vai para last_error. Log só com ids e motivo; texto, telefone e nome nunca.
  *
+ * 1.12 (INBOUND_MEDIA_QUEUE_ENABLED=1): mensagem nova com mídia ganha um inbound_media_job na MESMA transação
+ * que grava a chat_message (ON CONFLICT DO NOTHING); nada é baixado aqui. Do corpo do evento sai só a
+ * referência da mídia (media/inboundMedia.fila.ts: refDoItem), nunca o conteúdo. Desligada, nada muda.
+ *
  * Relógio do provedor: provider_at no futuro é limitado a agora + 5 min antes de message_at e de marcarEntrada.
  *
  * Nada é registrado no boot: registrarEntradaWhatsapp() só registra com WHATSAPP_INBOUND_CYCLE_ENABLED=1
@@ -62,6 +66,7 @@ import { processarStatus, lerChaveStatus, type EstadoEntrega, type MotivoStatus 
 import { KIND_ENTRAR, KIND_SIM, suppressionRevokeEnabled } from "./optout.js";
 import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
 import { pricingMeterEnabled, precoDoStatus, type PrecoStatus } from "../channels/messagePricing.js";
+import { criarJobMidia, refDoItem } from "../media/inboundMedia.fila.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
 
@@ -102,6 +107,7 @@ type Linha = {
   provider_at: Date | null;
   created_at: Date;
   optout_candidate: boolean;
+  meta_app_key: string | null;
 };
 
 const ID_PROVEDOR_RE = /^message:([A-Za-z0-9_.:-]{1,128})$/;
@@ -163,8 +169,8 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
 
   // A linha é relida do banco: o item entregue ao processador não traz escopo, organização nem hora.
   const [it] = await db.$queryRaw<Linha[]>`
-    SELECT event_id, scope, kind, client_id, organization_id, channel_account_id, external_account_id,
-      sender_external_id, dedupe_key, provider_at, created_at, optout_candidate
+    SELECT scope, kind, client_id, organization_id, channel_account_id, external_account_id,
+      sender_external_id, dedupe_key, provider_at, created_at, optout_candidate, event_id, meta_app_key
     FROM inbound_items WHERE id = ${BigInt(item.id)} AND channel = 'whatsapp'`;
   if (!it) return ig("item_sumiu");
   if (it.scope === "MASTER") return ig("mestre");
@@ -243,6 +249,8 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
   }
 
   const conv = await conversa();
+  // 1.12: referência da mídia lida antes da transação (null com a chave desligada, sem consulta)
+  const midia = await refDoItem(db, { eventId: it.event_id, metaAppKey: it.meta_app_key, channelAccountId: numberId }, providerMessageId);
 
   // 2.1c: a reabertura grava a conversa; com o cursor, a trava dele vem antes de qualquer trava de linha
   const cursorReabre = conversationSituationEnabled() && chatCursorEnabled();
@@ -266,6 +274,12 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     // 2.1c: primeira entrada e reabertura (CONVERSATION_SITUATION_ENABLED; desligada não faz nada)
     const reabriu = await marcarEntradaResposta(tx, conv.id, "INBOUND", quando);
     if (reabriu && cursorReabre) await tocarConversas(tx, clientId, [conv.id]);
+    if (midia) {
+      await criarJobMidia(tx, {
+        inboundItemId: BigInt(item.id), clientId, organizationId, channelAccountId: numberId, messageId: id,
+        providerMessageId, provedor: midia.provedor, mediaRef: midia.mediaRef,
+      });
+    }
     return { id, nova: true, reabriu };
   });
 

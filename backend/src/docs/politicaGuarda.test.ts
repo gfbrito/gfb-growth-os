@@ -71,7 +71,7 @@ test("a linha citada existe e a constante citada está nela", () => {
     ["backend/src/modules/tracking/tracking.retention.ts", "18", "RETENTION_DAYS"],
     ["backend/src/modules/tracking/tracking.retention.ts", "19", "INTENT_PII_DAYS"],
     ["backend/src/modules/tracking/tracking.retention.ts", "130", "TRACKING_RETENTION_DISABLED"],
-    ["backend/src/modules/media/media.cleanup.ts", "25", "CLOSED_UPLOAD_RETENTION_MS"],
+    ["backend/src/modules/media/media.cleanup.ts", "27", "CLOSED_UPLOAD_RETENTION_MS"],
     ["backend/src/modules/media/media.cleanup.ts", "195", "MEDIA_CLEANUP_DISABLED"],
     ["backend/src/modules/crm/privacy.service.ts", "33-39", "chatMessage.deleteMany"],
     ["backend/src/modules/crm/privacy.service.ts", "140", "launchParticipant"],

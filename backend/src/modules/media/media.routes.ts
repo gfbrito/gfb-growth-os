@@ -148,7 +148,8 @@ router.get("/api/media/files", async (req: Request, res: Response) => {
   const clientId = await targetClientId(req);
   if (!clientId) return fail(res, 404, "CLIENT_NOT_FOUND", "Cliente não encontrado.");
   const kind = typeof req.query.kind === "string" ? req.query.kind.toUpperCase() : "";
-  const where = { clientId, ...(KINDS.includes(kind as MediaKind) ? { kind } : {}) };
+  // 1.12: a biblioteca mostra só o que foi enviado por upload; mídia recebida no WhatsApp (INBOUND) fica fora.
+  const where = { clientId, source: "UPLOAD", ...(KINDS.includes(kind as MediaKind) ? { kind } : {}) };
   const limits = mediaLimitsFromEnv();
   const [rows, used] = await Promise.all([
     prisma.mediaAsset.findMany({ where, orderBy: { createdAt: "desc" }, take: 500 }),

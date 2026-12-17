@@ -1,7 +1,8 @@
 /**
  * Limpeza diária da biblioteca de mídia (SEC-11, SRE-10). Job dentro do processo:
  * - sessões de upload vencidas (24 h) viram EXPIRED; sessões encerradas há mais de 30 dias saem do banco;
- * - parcial em media/.tmp sem sessão aberta → apagado;
+ * - parcial em media/.tmp sem sessão aberta → apagado; parcial da mídia recebida (inj_<job>_<tentativa>) de
+ *   job em 'processando' nunca é apagado (1.12);
  * - arquivo em media/<cliente>/ sem registro → apagado;
  * - registro de cliente que não existe mais → registro e arquivo apagados;
  * - registro sem arquivo → registro apagado, MAS só se forem poucos: muitos de uma vez (volume não
@@ -17,6 +18,7 @@ import { trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
 import { alertOps } from "../ops/alertOps.js";
 import { mediaRoot } from "./media.storage.js";
+import { parciaisEmUso } from "./inboundMedia.fila.js";
 import { resolveInsideRoot } from "./media.validation.js";
 
 const TICK_MS = 24 * 3600_000;
@@ -114,9 +116,10 @@ export async function runMediaCleanupOnce(now = new Date()): Promise<Record<stri
   });
 
   // Banco primeiro, disco depois: arquivo criado no meio da varredura é novo (folga de 1 h)
-  const [assets, open] = await Promise.all([
+  const [assets, open, emUso] = await Promise.all([
     prisma.mediaAsset.findMany({ where: { createdAt: { lt: now } }, select: { id: true, clientId: true, storagePath: true, createdAt: true } }),
     prisma.mediaUpload.findMany({ where: { status: "UPLOADING" }, select: { id: true } }),
+    parciaisEmUso(prisma),
   ]);
   const clientIds = [...new Set(assets.map((a) => a.clientId))];
   const existing = clientIds.length
@@ -130,7 +133,7 @@ export async function runMediaCleanupOnce(now = new Date()): Promise<Record<stri
     existingClientIds: new Set(existing.map((c) => c.id)),
     diskFiles,
     tmpFiles,
-    openUploadIds: new Set(open.map((u) => u.id)),
+    openUploadIds: new Set([...open.map((u) => u.id), ...emUso]),
   });
 
   let filesDeleted = 0;
