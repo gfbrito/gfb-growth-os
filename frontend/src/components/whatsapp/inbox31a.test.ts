@@ -6,6 +6,7 @@ import { contrastRatio, AGENT_BUBBLE_BG_HEX, AGENT_BUBBLE_TEXT_HEX } from './cha
 import { caixa31aLigada, LARGURA_LADO_A_LADO, modoColunas, telaAntigaBusca } from '../inbox/inboxModo.ts';
 import {
   aplicarErroAcao,
+  avisoResponsavelRespondendo,
   aplicarErroLista,
   aplicarListaCarregando,
   aplicarListaSucesso,
@@ -16,6 +17,7 @@ import {
   filtrarConversasCaixa,
   formatarNumero,
   iconeStatusMensagem,
+  mensagemConflitoEnvio,
   nomeResponsavel,
   NOTA_MAX,
   podeAlterarSituacao,
@@ -87,6 +89,25 @@ test('decisão de mostrar ações a partir de inbox-recursos', () => {
     mostrarSituacao: true,
     mostrarNotas: true,
   });
+});
+
+test('aviso de conflito usa nome do responsável e não aparece para conversa livre ou própria', () => {
+  const nomes = new Map([['u2', 'Marina']]);
+  assert.equal(avisoResponsavelRespondendo('u2', 'u1', nomes), 'Marina está respondendo');
+  assert.equal(avisoResponsavelRespondendo('u1', 'u1', nomes), null);
+  assert.equal(avisoResponsavelRespondendo(null, 'u1', nomes), null);
+  assert.equal(avisoResponsavelRespondendo('u3', 'u1', nomes), null);
+});
+
+test('recusa de envio por SEND_LOCK mostra mensagem legível sem interferir no texto do compositor', () => {
+  const bloqueio = Object.assign(new Error('Marina está responsável por esta conversa.'), {
+    status: 403,
+    code: 'ENVIO_BLOQUEADO_RESPONSAVEL',
+  });
+  assert.equal(mensagemConflitoEnvio(bloqueio), 'Marina está responsável por esta conversa.');
+  assert.equal(mensagemConflitoEnvio({ status: 423, code: 'CONVERSATION_SEND_LOCK' }), 'Outra pessoa está respondendo nesta conversa. Sua mensagem continua no campo.');
+  assert.equal(mensagemConflitoEnvio({ status: 409, code: 'CONVERSA_MUDOU' }), null);
+  assert.equal(mensagemConflitoEnvio({ status: 500, code: 'HTTP_500' }), null);
 });
 
 test('404 numa ação não desliga o recurso, mostra o erro e pede recarga da lista', () => {
@@ -311,7 +332,9 @@ test('inboxApi chama os caminhos, métodos e corpos certos (fetch falso)', async
 });
 
 test('contraste WCAG, acessibilidade e regras 9.3/DESIGN.md nos arquivos da caixa 3.1a', () => {
-  assert.ok(contrastRatio(AGENT_BUBBLE_TEXT_HEX, AGENT_BUBBLE_BG_HEX) >= 4.5);
+  assert.equal(AGENT_BUBBLE_BG_HEX, '#10B981');
+  assert.equal(AGENT_BUBBLE_TEXT_HEX, '#02120A');
+  assert.equal(Number(contrastRatio(AGENT_BUBBLE_TEXT_HEX, AGENT_BUBBLE_BG_HEX).toFixed(2)), 7.57);
   assert.ok(contrastRatio('#F8FAFC', '#141B2C') >= 4.5);
   assert.ok(contrastRatio('#F8FAFC', '#0F1524') >= 4.5);
   assert.ok(contrastRatio('#94A3B8', '#0F1524') >= 4.5);

@@ -97,6 +97,8 @@ import {
   type InboxUser,
   type RecursosInbox,
   type SituacaoConversa,
+  avisoResponsavelRespondendo,
+  mensagemConflitoEnvio,
 } from './inboxRegras';
 import { InboxNotesPanel } from './InboxNotesPanel';
 import { LeadDrawer } from './LeadDrawer';
@@ -514,6 +516,12 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
       chat.setMessageInput('');
       if (pendingSendRef.current?.id === clientRequestId) pendingSendRef.current = null;
     } catch (err: unknown) {
+      const conflito = mensagemConflitoEnvio(err);
+      if (conflito) {
+        setNotice({ convId: activeConversation.id, text: conflito, isError: true });
+        // A trava rejeita antes de gravar; conserva mensagem e idempotency key para permitir nova tentativa.
+        return;
+      }
       const outcome = aplicarErroAcao(recursos, err, 'Não deu para enviar a mensagem.', 'enviar');
       setNotice({ convId: activeConversation.id, text: outcome.mensagem, isError: true });
       if (outcome.recarregarLista) reloadInboxList();
@@ -1082,6 +1090,11 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                 />
               )}
 
+              {avisoResponsavelRespondendo(activeConversation.assignedUserId, currentUserId, userNames) && (
+                <div className="gfb-inbox__conflict" role="status" aria-live="polite">
+                  {avisoResponsavelRespondendo(activeConversation.assignedUserId, currentUserId, userNames)}
+                </div>
+              )}
               <form className="gfb-inbox__composer" onSubmit={handleSend}>
                 <label htmlFor="inbox-message-input" className="sr-only">
                   Escreva a mensagem

@@ -55,6 +55,30 @@ export interface InboxConversation {
   isOfficial?: boolean | null;
 }
 
+/** Aviso do responsável atual; conversas livres ou atribuídas a quem usa a tela não avisam. */
+export function avisoResponsavelRespondendo(
+  assignedUserId: string | null | undefined,
+  currentUserId: string | null | undefined,
+  nomes: ReadonlyMap<string, string>,
+): string | null {
+  if (!assignedUserId || assignedUserId === currentUserId) return null;
+  const nome = nomes.get(assignedUserId);
+  return nome ? `${nome} está respondendo` : null;
+}
+
+/** A API atual sinaliza a trava de envio com 403 e este código, sem descartar o texto digitado. */
+export function mensagemConflitoEnvio(error: unknown): string | null {
+  const e = error as { code?: unknown; status?: unknown } | null;
+  if (e?.code === 'ENVIO_BLOQUEADO_RESPONSAVEL') {
+    return error instanceof Error && error.message ? error.message : 'Outra pessoa está responsável por esta conversa. Sua mensagem continua no campo.';
+  }
+  // Mantém compatibilidade com respostas de trava que usem 409/423 e identifiquem a SEND_LOCK.
+  if ((e?.status === 409 || e?.status === 423) && typeof e.code === 'string' && /SEND_LOCK|ENVIO_BLOQUEADO/.test(e.code)) {
+    return error instanceof Error && error.message ? error.message : 'Outra pessoa está respondendo nesta conversa. Sua mensagem continua no campo.';
+  }
+  return null;
+}
+
 export interface InboxMessage {
   id: string;
   sender: string;
