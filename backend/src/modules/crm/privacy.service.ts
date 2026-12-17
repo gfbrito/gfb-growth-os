@@ -38,6 +38,44 @@ async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<nu
   return n;
 }
 
+
+/**
+ * 1.12-3: mídia recebida (fila inbound_media_jobs e media_assets INBOUND) das conversas do titular. Sai antes das
+ * mensagens (o job aponta para a mensagem). Só a linha: o arquivo sem registro é apagado pela limpeza diária
+ * (media.cleanup.ts, folga de 1 h). Job que um worker está baixando perde o lock e o worker apaga o que baixou.
+ * Em lotes de MSG_BATCH conversas. A fila nunca cria job sem a chave INBOUND_MEDIA_QUEUE_ENABLED, mas a exclusão não depende dela.
+ */
+/**
+ * Trava as conversas (FOR UPDATE, em ordem de id, em lotes). A entrada grava a mensagem (FK da conversa) e atualiza a
+ * conversa na mesma transação do job: quem chega depois da trava espera o apagamento e falha na FK (sem job); quem já
+ * estava gravando segura a linha e o apagamento espera o commit e então vê a mensagem e o job novos.
+ */
+async function lockChats(tx: Tx, conversationIds: string[]): Promise<void> {
+  for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
+    await tx.$executeRaw`SELECT id FROM chat_conversations WHERE id = ANY(${conversationIds.slice(i, i + MSG_BATCH)}::text[]) ORDER BY id FOR UPDATE`;
+  }
+}
+
+async function deleteInboundMediaByChats(tx: Tx, clientId: string, conversationIds: string[]): Promise<{ jobs: number; assets: number }> {
+  let jobs = 0;
+  let assets = 0;
+  await lockChats(tx, conversationIds); // antes de ler os jobs: nenhum job novo da conversa nasce depois daqui
+  for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
+    const lote = conversationIds.slice(i, i + MSG_BATCH);
+    const rows = await tx.$queryRaw<Array<{ id: bigint; asset_id: string | null }>>`
+      SELECT j.id, j.asset_id FROM inbound_media_jobs j
+      WHERE j.client_id = ${clientId}
+        AND j.message_id IN (SELECT m.id FROM chat_messages m WHERE m.conversation_id = ANY(${lote}::text[]))
+      FOR UPDATE OF j`;
+    if (!rows.length) continue;
+    const ids = rows.map((r) => r.id);
+    const assetIds = rows.map((r) => r.asset_id).filter((x): x is string => !!x);
+    jobs += await tx.$executeRaw`DELETE FROM inbound_media_jobs WHERE id = ANY(${ids}::bigint[])`;
+    if (assetIds.length) assets += await tx.$executeRaw`DELETE FROM media_assets WHERE id = ANY(${assetIds}::text[]) AND client_id = ${clientId} AND source = 'INBOUND'`;
+  }
+  return { jobs, assets };
+}
+
 /**
  * Handlers `privacy` dos módulos registrados, na ordem de registro, dentro da transação.
  * eraseContact recebe { leadId } ou { channel, key }.
@@ -126,6 +164,7 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
   const chatIds = (
     await tx.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) }, select: { id: true } })
   ).map((x) => x.id);
+  { const m = await deleteInboundMediaByChats(tx, clientId, chatIds); c.inboundMediaJobs = m.jobs; c.inboundMedia = m.assets; }
   c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = await deleteChatNotes(tx, chatIds); // 2.1c: notas antes da conversa
   // As colunas antigas messages e notes saem junto com a linha
   c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
@@ -217,6 +256,7 @@ async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Rec
   c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
   c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId, OR: byPhone("customerPhone") } })).count;
   const chatIds = (await tx.chatConversation.findMany({ where: { clientId, OR: byPhone("phone") }, select: { id: true } })).map((x) => x.id);
+  { const m = await deleteInboundMediaByChats(tx, clientId, chatIds); c.inboundMediaJobs = m.jobs; c.inboundMedia = m.assets; }
   c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = await deleteChatNotes(tx, chatIds); // 2.1c: notas antes da conversa
   c.chats = (await tx.chatConversation.deleteMany({ where: { clientId, id: { in: chatIds } } })).count;
   const recipients = k.phones.map((p) => p.replace(/\D/g, ""));
@@ -332,6 +372,10 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId } })).count;
     c.subscriptions = (await tx.subscriptionItem.deleteMany({ where: { clientId } })).count;
     const chatIds = (await tx.chatConversation.findMany({ where: { clientId }, select: { id: true } })).map((x) => x.id);
+    // Offboarding: toda a fila do cliente (inclusive job sem mensagem) e toda mídia INBOUND; media_assets sai abaixo.
+    await lockChats(tx, chatIds); // a entrada em andamento termina antes; a que chega depois falha na FK da conversa
+    c.inboundMediaJobs = await tx.$executeRaw`DELETE FROM inbound_media_jobs WHERE client_id = ${clientId}`;
+    c.inboundMedia = await tx.$executeRaw`DELETE FROM media_assets WHERE client_id = ${clientId} AND source = 'INBOUND'`;
     c.chatMessages = await deleteChatMessages(tx, chatIds); c.chatNotes = (await deleteChatNotes(tx, chatIds)) + (await tx.chatConversationNote.deleteMany({ where: { clientId } })).count;
     c.chats = (await tx.chatConversation.deleteMany({ where: { clientId } })).count;
     c.broadcastItems = (await tx.whatsAppOutbox.deleteMany({ where: { clientId, sourceType: "CRM_BROADCAST" } })).count;
@@ -340,7 +384,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     c.launchParticipants = launchIds.length ? (await tx.launchParticipant.deleteMany({ where: { launchId: { in: launchIds } } })).count : 0;
     c.launchInbox = launchIds.length ? (await tx.launchInboxMessage.deleteMany({ where: { launchId: { in: launchIds } } })).count : 0;
     c.adsLeads = (await tx.adsLead.deleteMany({ where: { clientId } })).count;
-    c.mediaAssets = (await tx.mediaAsset.deleteMany({ where: { clientId } })).count;
+    c.mediaAssets = (await tx.mediaAsset.deleteMany({ where: { clientId } })).count; // só UPLOAD: a INBOUND saiu acima
     c.mediaUploads = (await tx.mediaUpload.deleteMany({ where: { clientId } })).count;
     c.broadcasts = (await tx.crmBroadcast.deleteMany({ where: { clientId } })).count;
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;

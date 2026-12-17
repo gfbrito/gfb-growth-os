@@ -77,6 +77,7 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 | `CAPI_OUTBOX_DISABLED` | não | para o envio de conversões à Meta (CAPI) |
 | `CHIP_STATUS_JOB_DISABLED` | não | para a checagem periódica do status dos chips de WhatsApp |
 | `DATA_RETENTION_DISABLED` | não | para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp) |
+| `INBOUND_MEDIA_QUEUE_DISABLED` | não | para o agendador da fila de mídia recebida (1.12); sem `INBOUND_MEDIA_QUEUE_ENABLED=1` ele já não faz nada |
 | `LEADS_META_SENDER_DISABLED` | não | para o envio dos leads de volta à Meta (Conversions API de leads) |
 | `LEAD_NOTIFY_DISABLED` | não | para os avisos de lead novo no WhatsApp |
 | `MEDIA_CLEANUP_DISABLED` | não | para a limpeza diária dos arquivos de mídia |

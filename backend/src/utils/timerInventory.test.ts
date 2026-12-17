@@ -21,6 +21,7 @@ const ALLOWED: Record<string, number> = {
   "modules/inbox/sse.ts": 1, // batimento do SSE, um por conexão (3.2a2)
   "modules/launches/launch.executor.ts": 1,
   "modules/launches/launch.publicPage.ts": 1,
+  "modules/media/inboundMedia.agenda.ts": 2, // agendador da fila de mídia recebida (1.12-3), sem efeito sem a chave
   "modules/media/media.cleanup.ts": 2,
   "modules/notifications/leadNotify.resend.ts": 1,
   "modules/notifications/leadNotify.ts": 3,

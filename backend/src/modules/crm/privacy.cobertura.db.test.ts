@@ -36,6 +36,7 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   automation_runs: "automations.runs",
   automation_run_steps: "automations.steps",
   inbound_items: "channels.items",
+  inbound_media_jobs: "inboundMediaJobs",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -85,7 +86,6 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
   ai_suggestions: "6.10: exclusão e exportação por lead, contato e cliente pendentes; FKs restringem exclusão do titular; pode conter texto pessoal; não gravar antes da cobertura LGPD",
   ai_usage: "6.10: definir e implementar exclusão e exportação do consumo por cliente antes de gravar",
-  inbound_media_jobs: "fila pode conter referência de mídia de titular; exclusão por cliente e titular ainda não implementada",
   automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
@@ -225,6 +225,8 @@ async function semearCliente(p: Prisma, cid: string) {
       await p.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key)
         VALUES (${ev.id}, 'instagram', ${`${cid}-ca`}, ${`${cid}-ext`}, '17841400000009', ${cid}, ${ORG}, 'CLIENT', 'dm', ${`${cid}-d`})`;
     },
+    inbound_media_jobs: () => p.$executeRaw`INSERT INTO inbound_media_jobs (client_id, organization_id, channel_account_id, message_id, provider_message_id, provider, media_ref)
+      VALUES (${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-msg`}, ${`${cid}-wamid`}, 'meta', '{"id":"1"}')`,
   };
   assert.deepEqual(Object.keys(semeadores).sort(), Object.keys(ERASE_COVERED).sort(), "tabela em ERASE_COVERED sem semeador no teste");
   for (const fn of Object.values(semeadores)) await fn();
@@ -252,7 +254,7 @@ async function limpar(p: Prisma): Promise<void> {
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
   await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
   // Filhas antes das mães (FK RESTRICT): execução, fila IG, fluxo, contato, item, conta.
-  for (const t of ["automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
+  for (const t of ["inbound_media_jobs", "automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
   await p.$executeRaw`DELETE FROM inbound_events WHERE id = ANY(${eventos}::bigint[])`;

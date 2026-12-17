@@ -6,6 +6,7 @@ export const FLAGS = {
   CAPI_OUTBOX_DISABLED: "Para o envio de conversões à Meta (CAPI); os eventos ficam PENDING.",
   CHIP_STATUS_JOB_DISABLED: "Para a checagem periódica do status dos chips de WhatsApp.",
   DATA_RETENTION_DISABLED: "Para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp).",
+  INBOUND_MEDIA_QUEUE_DISABLED: "Para o agendador da fila de mídia recebida (1.12). Sem INBOUND_MEDIA_QUEUE_ENABLED=1 o agendador já não faz nada.",
   LEADS_META_SENDER_DISABLED: "Para o envio dos leads de volta à Meta (Conversions API de leads).",
   LEAD_NOTIFY_DISABLED: "Para os avisos de lead novo no WhatsApp.",
   MEDIA_CLEANUP_DISABLED: "Para a limpeza diária dos arquivos de mídia.",

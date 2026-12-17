@@ -110,6 +110,19 @@ test("configuração: teto padrão 16 MB, máximo 100 MB, hosts limpos e lista v
   assert.deepEqual(inboundMediaConfig({ INBOUND_MEDIA_HOSTS: " S3.Evo.com.br, *.minio.x.com ,http://mal, 10.0.0.1:80,," }).hosts, ["s3.evo.com.br", "*.minio.x.com"]);
 });
 
+test("lista de hosts: curinga exige 2 rótulos além do sufixo público; senão é recusado", () => {
+  for (const ruim of ["*.com.br", "*.co.uk", "*.net.br", "*.gov.br", "*.org.uk", "*.com.au", "*.blogspot.com", "*.foo.blogspot.com", "*.br", "*.uk", "*.com", "*.co",
+    "*.empresa.com.br", "*.empresa.co.uk", "*.agencia.com", "*.agencia.io",
+    // fora da lista fixa: cai na heurística de ccTLD com segundo nível curto
+    "*.med.br", "*.adv.br", "*.co.kr", "*.com.tw", "*.empresa.med.br", "*.empresa.co.kr", "*.empresa.com.tw"]) {
+    assert.equal(hostDaListaValido(ruim), false, ruim);
+  }
+  for (const ok of ["*.api.empresa.com.br", "*.cdn.empresa.co.uk", "*.cdn.agencia.com", "*.minio.agencia.com.br", "*.x.empresa.med.br", "*.x.empresa.co.kr"]) assert.ok(hostDaListaValido(ok), ok);
+  // host exato dentro de sufixo público não é curinga: segue valendo
+  for (const ok of ["midia.com.br", "midia.co.uk", "evo.blogspot.com", "empresa.med.br"]) assert.ok(hostDaListaValido(ok), ok);
+  assert.deepEqual(inboundMediaConfig({ INBOUND_MEDIA_HOSTS: "*.com.br,*.co.uk,*.blogspot.com,*.empresa.com.br,*.med.br,*.api.empresa.com.br,midia.com.br" }).hosts, ["*.api.empresa.com.br", "midia.com.br"]);
+});
+
 test("lista de hosts: sem IP literal e sem curinga amplo (nuvem, CDN, hospedagem)", () => {
   for (const ok of ["s3.evo.com.br", "*.minio.agencia.com.br", "bucket-evogo.s3.amazonaws.com", "*.midia.evogo.com.br"]) assert.ok(hostDaListaValido(ok), ok);
   for (const ruim of ["10.0.0.1", "127.0.0.1", "169.254.169.254", "*.10.0.0.1", "*.amazonaws.com", "*.s3.amazonaws.com",

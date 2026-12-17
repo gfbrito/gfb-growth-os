@@ -85,7 +85,7 @@ Todos saem de `alertOps(chave, mensagem)` em `backend/src/modules/ops/alertOps.t
 
 ### Arquivos de mídia sumidos (`media-missing-files`)
 
-**Sintoma:** mensagem "Biblioteca de mídia: N registro(s) sem arquivo". Sai de `backend/src/modules/media/media.cleanup.ts:163`. A limpeza não apagou esses registros. Hoje o nível é aviso.
+**Sintoma:** mensagem "Biblioteca de mídia: N registro(s) sem arquivo". Sai de `backend/src/modules/media/media.cleanup.ts:169`. A limpeza não apagou esses registros. Hoje o nível é aviso.
 **Causa provável:** o volume de uploads não está montado ou foi trocado, e os arquivos sumiram.
 **Primeira ação:** Rode a limpeza de mídia ou restaure os arquivos que faltam. Hoje o nível é aviso. Antes, confira se o volume de uploads do `growthos-backend` está montado; limpar com o volume desmontado apagaria registros bons.
 **Quem decide:** o dono (MASTER_AGENCY). Substituto pendente (0.45, D43).

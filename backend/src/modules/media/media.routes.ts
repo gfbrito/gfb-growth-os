@@ -75,10 +75,13 @@ async function targetClientId(req: Request): Promise<string | null> {
   return (await clientInOrg(req, raw)) ? raw : null;
 }
 
+/** A biblioteca só alcança upload; a mídia recebida (INBOUND) tem guarda e acesso próprios (1.12). */
+export const assetDaBiblioteca = (id: string) => prisma.mediaAsset.findFirst({ where: { id, source: "UPLOAD" } });
+
 async function loadAsset(req: Request) {
   const id = String(req.params.id);
   if (!isSafeId(id)) return null;
-  const asset = await prisma.mediaAsset.findUnique({ where: { id } });
+  const asset = await assetDaBiblioteca(id);
   if (!asset || !canUseClientMedia(req.user, asset.clientId)) return null;
   if (!(await clientInOrg(req, asset.clientId))) return null;
   return asset;
@@ -127,9 +130,10 @@ function serializeUpload(u: UploadRow) {
 }
 
 /** Espaço usado pelo cliente: arquivos + envios abertos (reservados). */
-async function usedBytes(clientId: string): Promise<number> {
+export async function usedBytes(clientId: string): Promise<number> {
   const [assets, open] = await Promise.all([
-    prisma.mediaAsset.aggregate({ where: { clientId }, _sum: { sizeBytes: true } }),
+    // Mídia recebida (INBOUND) não conta na cota da biblioteca: tem guarda própria de 90 dias.
+    prisma.mediaAsset.aggregate({ where: { clientId, source: "UPLOAD" }, _sum: { sizeBytes: true } }),
     prisma.mediaUpload.aggregate({ where: { clientId, status: "UPLOADING", expiresAt: { gt: new Date() } }, _sum: { totalBytes: true } }),
   ]);
   return Number(assets._sum.sizeBytes ?? 0n) + Number(open._sum.totalBytes ?? 0n);

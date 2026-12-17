@@ -13,6 +13,7 @@ import { startOpsMonitor } from "../modules/ops/monitor.js";
 import { startWhatsAppExecutor } from "../modules/whatsapp/outbox.executor.js";
 import { startChipStatusJob } from "../modules/whatsapp/chipStatus.job.js";
 import { startTrackingRetention } from "../modules/tracking/tracking.retention.js";
+import { startFilaMidiaRecebida } from "../modules/media/inboundMedia.agenda.js";
 import { startMediaCleanup } from "../modules/media/media.cleanup.js";
 import { startPushCampaignsScheduler } from "../modules/push/push.campaigns.js";
 import { startPushRulesScheduler } from "../modules/push/push.rules.js";
@@ -34,6 +35,8 @@ export const SCHEDULERS: readonly Scheduler[] = [
   { name: "chip-status", flag: "CHIP_STATUS_JOB_DISABLED", start: startChipStatusJob },
   { name: "tracking-retention", flag: "TRACKING_RETENTION_DISABLED", start: startTrackingRetention },
   { name: "media-cleanup", flag: "MEDIA_CLEANUP_DISABLED", start: startMediaCleanup },
+  // 1.12-3: não faz nada sem INBOUND_MEDIA_QUEUE_ENABLED=1.
+  { name: "inbound-media", flag: "INBOUND_MEDIA_QUEUE_DISABLED", start: startFilaMidiaRecebida },
   { name: "push-campaigns", flag: "PUSH_CAMPAIGNS_DISABLED", start: startPushCampaignsScheduler },
   { name: "push-rules", flag: "PUSH_RULES_DISABLED", start: startPushRulesScheduler },
   // N46: coberto; a execução sai cedo com a flag (push.metricJob.ts:56).

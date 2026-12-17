@@ -4,6 +4,8 @@
  * - parcial em media/.tmp sem sessão aberta → apagado; parcial da mídia recebida (inj_<job>_<tentativa>) de
  *   job em 'processando' nunca é apagado (1.12);
  * - arquivo em media/<cliente>/ sem registro → apagado;
+ * - mídia recebida (source INBOUND) vencida (expires_at, 90 dias): linha e arquivo, em lotes, só com
+ *   INBOUND_MEDIA_QUEUE_ENABLED=1 e nunca a de job em 'processando' (inboundMedia.expira.ts, 1.12-3);
  * - registro de cliente que não existe mais → registro e arquivo apagados;
  * - registro sem arquivo → registro apagado, MAS só se forem poucos: muitos de uma vez (volume não
  *   montado, disco trocado) seguram a limpeza e viram alertOps.
@@ -19,6 +21,7 @@ import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat
 import { alertOps } from "../ops/alertOps.js";
 import { mediaRoot } from "./media.storage.js";
 import { parciaisEmUso } from "./inboundMedia.fila.js";
+import { apagarMidiaRecebidaVencida } from "./inboundMedia.expira.js";
 import { resolveInsideRoot } from "./media.validation.js";
 
 const TICK_MS = 24 * 3600_000;
@@ -115,6 +118,9 @@ export async function runMediaCleanupOnce(now = new Date()): Promise<Record<stri
     where: { status: { not: "UPLOADING" }, createdAt: { lt: new Date(now.getTime() - CLOSED_UPLOAD_RETENTION_MS) } },
   });
 
+  // 1.12-3: mídia recebida vencida (90 dias) sai antes da varredura, em lotes; arquivo que sobrar é órfão e cai no plano.
+  const vencida = await apagarMidiaRecebidaVencida(prisma, now, async (rel) => { await unlink(resolveInsideRoot(root, rel)); });
+
   // Banco primeiro, disco depois: arquivo criado no meio da varredura é novo (folga de 1 h)
   const [assets, open, emUso] = await Promise.all([
     prisma.mediaAsset.findMany({ where: { createdAt: { lt: now } }, select: { id: true, clientId: true, storagePath: true, createdAt: true } }),
@@ -169,6 +175,9 @@ export async function runMediaCleanupOnce(now = new Date()): Promise<Record<stri
     filesDeleted,
     tmpDeleted,
     recordsDeleted,
+    inboundExpired: vencida.linhas,
+    inboundFilesDeleted: vencida.arquivos,
+    inboundFileFailures: vencida.falhas,
     missingHeld: plan.holdMissing ? plan.missingAssetIds.length : 0,
   };
 }

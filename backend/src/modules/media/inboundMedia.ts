@@ -59,8 +59,36 @@ export const SUFIXOS_COMPARTILHADOS = Object.freeze([
   "workers.dev", "pages.dev", "backblazeb2.com", "wasabisys.com", "linodeobjects.com", "herokuapp.com",
   "vercel.app", "netlify.app", "github.io", "githubusercontent.com", "gitlab.io", "ngrok.io", "ngrok-free.app",
   "ngrok.app", "trycloudflare.com", "easypanel.host", "fly.dev", "render.com", "onrender.com", "supabase.co",
-  "fbsbx.com", "fbcdn.net", "whatsapp.net",
+  "fbsbx.com", "fbcdn.net", "whatsapp.net", "blogspot.com", "blogspot.com.br", "wordpress.com", "wixsite.com",
 ]);
+
+/**
+ * Sufixos públicos (lista mínima fixa, não a PSL inteira): quem registra um nome logo abaixo deles não é dono
+ * do sufixo. "*.com.br" ou "*.co.uk" liberaria qualquer site do país. "*.empresa.com.br" continua valendo.
+ */
+export const SUFIXOS_PUBLICOS = Object.freeze([
+  "com", "net", "org", "edu", "gov", "io", "co", "app", "dev", "br", "uk", "us", "eu", "pt", "ar", "mx", "au", "nz", "jp", "cn", "in", "za", "de", "fr", "es", "it",
+  "com.br", "net.br", "org.br", "gov.br", "edu.br", "mil.br", "art.br", "blog.br", "eti.br", "ind.br", "inf.br", "tv.br", "log.br", "app.br",
+  "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk",
+  "com.pt", "com.ar", "com.mx", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.nz", "net.nz", "org.nz",
+  "co.jp", "or.jp", "ne.jp", "ac.jp", "co.za", "org.za", "com.cn", "net.cn", "org.cn", "co.in", "net.in", "org.in",
+  "com.co", "com.uy", "com.py", "com.bo", "com.pe", "com.ve", "com.ec", "com.es", "com.tr", "com.hk", "com.sg", "com.ua",
+]);
+
+/**
+ * Quantos rótulos finais formam o sufixo público: o mais longo da lista fixa; fora da lista, a heurística de
+ * código de país com segundo nível curto (med.br, adv.br, co.kr, com.tw: último rótulo de 2 letras e o anterior
+ * de até 3); senão, só o último rótulo. A lista não é a PSL inteira: o que ela não cobre cai na heurística, e
+ * na dúvida o curinga é recusado pelo mínimo de 2 rótulos além do sufixo.
+ */
+export function tamanhoDoSufixoPublico(rotulos: readonly string[]): number {
+  const base = rotulos.join(".");
+  let n = 1;
+  for (const p of SUFIXOS_PUBLICOS) if (base === p || base.endsWith(`.${p}`)) n = Math.max(n, p.split(".").length);
+  const [ultimo, anterior] = [rotulos[rotulos.length - 1], rotulos[rotulos.length - 2]];
+  if (n < 2 && ultimo?.length === 2 && anterior !== undefined && anterior.length <= 3) n = 2;
+  return n;
+}
 
 /**
  * Entrada válida de INBOUND_MEDIA_HOSTS: nome de host (nunca IP literal: o último rótulo não pode ser só
@@ -73,6 +101,9 @@ export function hostDaListaValido(h: string): boolean {
   if (/^\d+$/.test(rotulos[rotulos.length - 1])) return false;
   if (!h.startsWith("*.")) return true;
   if (rotulos.length < 2) return false;
+  // Regra estrita: o curinga exige pelo menos 2 rótulos além do sufixo público; senão é recusado.
+  // "*.empresa.com.br" (1 rótulo além de com.br) é recusado; "*.api.empresa.com.br" vale.
+  if (rotulos.length - tamanhoDoSufixoPublico(rotulos) < 2) return false;
   return !SUFIXOS_COMPARTILHADOS.some((s) => base === s || base.endsWith(`.${s}`) || s.endsWith(`.${base}`));
 }
 
@@ -439,7 +470,7 @@ export async function baixarMidia(ref: MidiaRef, deps: DepsDownload, destino: De
 /** Folga mínima de disco antes de gravar mídia recebida (o volume é dividido com outros sistemas). */
 export const RESERVA_DISCO_BYTES = 2 * 1024 * MB;
 
-/** Antes do download: cota do cliente (mesma da biblioteca) e disco livre. */
+/** Antes do download: teto próprio da mídia recebida (INBOUND, mesmo valor da cota da biblioteca, mas contado à parte) e disco livre. */
 export function checarEspaco(p: { usadoCliente: number; cotaCliente: number; maxBytes: number; livreDisco: number | null }): void {
   if (p.usadoCliente + p.maxBytes > p.cotaCliente) throw new MidiaErro("cota_cliente");
   if (p.livreDisco !== null && p.livreDisco - p.maxBytes < RESERVA_DISCO_BYTES) throw new MidiaErro("disco_cheio");

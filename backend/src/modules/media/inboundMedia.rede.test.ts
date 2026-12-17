@@ -12,6 +12,15 @@ const PUBLICO_V4 = "93.184.216.34";
 const PUBLICO_V6 = "2606:2800:220:1:248:1893:25c8:1946";
 const init = () => ({ method: "GET" as const, headers: { Authorization: "Bearer x" }, redirect: "manual" as const, signal: AbortSignal.timeout(5_000) });
 
+test("IP proibido: IPv4-compatível (::/96) e IPv4-traduzido (::ffff:0:0:0/96), em qualquer grafia", () => {
+  for (const ip of [
+    "::7f00:1", "::a00:1", "::a9fe:a9fe", "::808:808", "::127.0.0.1", "::10.0.0.1", "::8.8.8.8", "0:0:0:0:0:0:7f00:1",
+    "::ffff:0:7f00:1", "::ffff:0:a9fe:a9fe", "::ffff:0:808:808", "0:0:0:0:ffff:0:808:808",
+  ]) assert.equal(ipProibido(ip), true, ip);
+  // fronteira: um bit acima das faixas continua público
+  for (const ip of ["1::1", "::1:0:0", "2a03:2880::1"]) assert.equal(ipProibido(ip), false, ip);
+});
+
 test("IP proibido: privado, loopback, link-local, CGNAT, metadados da nuvem e IPv6 equivalentes", () => {
   for (const ip of [
     "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",

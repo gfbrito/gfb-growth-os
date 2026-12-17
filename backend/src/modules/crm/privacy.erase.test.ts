@@ -150,6 +150,7 @@ function seed(): FakeDb {
   db.$transaction = async (fn) => fn(db);
   // 2.1c: trava das conversas antes de apagar as notas (SELECT ... FOR UPDATE); o falso só aceita
   (db as unknown as { $executeRaw: () => Promise<number> }).$executeRaw = async () => 0;
+  (db as unknown as { $queryRaw: () => Promise<unknown[]> }).$queryRaw = async () => [];
   return db;
 }
 
@@ -344,13 +345,13 @@ test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => 
   assert.deepEqual(s, {
     orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chatMessages: 4, chatNotes: 1, chats: 2, broadcastItems: 1, outboxItems: 3,
     launchParticipants: 1, launchInbox: 1, checkoutIntents: 0, reviewQueue: 1, auditLogs: 1, dispatchedRules: 1, notifications: 1,
-    adsLeads: 1, leads: 1,
+    adsLeads: 1, leads: 1, inboundMediaJobs: 0, inboundMedia: 0,
   });
   const c = await eraseClientData("cA", asDb(freshDb()));
   assert.deepEqual(c, {
     capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chatNotes: 2, chats: 3, broadcastItems: 1, outboxItems: 4,
     launchParticipants: 2, launchInbox: 2, adsLeads: 2, mediaAssets: 1, mediaUploads: 1, broadcasts: 1, reviewQueue: 1, auditLogs: 1,
-    notifications: 1, dispatchedRules: 1, leads: 2,
+    notifications: 1, dispatchedRules: 1, leads: 2, inboundMediaJobs: 0, inboundMedia: 0,
   });
 });
 

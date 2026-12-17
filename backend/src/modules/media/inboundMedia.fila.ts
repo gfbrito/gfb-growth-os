@@ -51,7 +51,9 @@ type Consulta = {
 };
 export type DbFila = Consulta & { $transaction<R>(fn: (tx: Consulta) => Promise<R>): Promise<R> };
 
-export const LOCK_MS = 5 * 60_000;
+export const LOCK_MS = 10 * 60_000;
+/** Prazo do ciclo no heartbeat. O ciclo para de pegar job quando faltar menos que LOCK_MS para ele. */
+export const MAX_RUN_MS = 30 * 60_000;
 export const CLIENTES_EM_PARALELO = 3;
 export const POR_CLIENTE_POR_CICLO = 5;
 export const MAX_JOBS_POR_CICLO = 60;
@@ -208,7 +210,7 @@ export async function processarJob(job: JobMidia, deps: DepsFila): Promise<FimJo
   let destino: ReturnType<typeof destinoEmDisco> | null = null;
   try {
     const [uso] = await deps.db.$queryRaw<Array<{ total: bigint | null }>>`
-      SELECT COALESCE(SUM(size_bytes), 0)::bigint AS total FROM media_assets WHERE client_id = ${job.client_id}`;
+      SELECT COALESCE(SUM(size_bytes), 0)::bigint AS total FROM media_assets WHERE client_id = ${job.client_id} AND source = 'INBOUND'`;
     checarEspaco({ usadoCliente: Number(uso?.total ?? 0n), cotaCliente: deps.cotaCliente, maxBytes: deps.config.maxBytes, livreDisco: await deps.livreDisco() });
     destino = destinoEmDisco(deps.raiz, job.client_id, assetId, parcialDoJob(job.id, job.attempts));
     const baixada = await baixarMidia(
@@ -281,16 +283,19 @@ export interface ContagemCiclo {
 }
 
 /** Um ciclo da fila. Sem a chave, sai sem tocar no banco. */
-export async function rodarCicloMidia(deps: DepsFila, opts: { paralelo?: number; porCliente?: number; maxJobs?: number } = {}): Promise<ContagemCiclo> {
+export async function rodarCicloMidia(deps: DepsFila, opts: { paralelo?: number; porCliente?: number; maxJobs?: number; maxRunMs?: number } = {}): Promise<ContagemCiclo> {
   const c: ContagemCiclo = { pegos: 0, feitos: 0, falhou: 0, repetir: 0, ignorados: 0, soltos: 0 };
   if (!inboundMediaLigada()) return c;
   const agora = deps.agora ?? (() => new Date());
   const porCliente = opts.porCliente ?? POR_CLIENTE_POR_CICLO;
   const maxJobs = opts.maxJobs ?? MAX_JOBS_POR_CICLO;
+  const inicio = agora().getTime();
+  // Job pego depois deste ponto poderia ter o lock vencido (e ser pego de novo) antes de o ciclo estourar o prazo.
+  const limite = inicio + (opts.maxRunMs ?? MAX_RUN_MS) - LOCK_MS;
   c.soltos = await soltarVencidos(deps.db, agora());
   const servidos = new Map<string, number>();
   const vaga = async (): Promise<void> => {
-    while (c.pegos < maxJobs) {
+    while (c.pegos < maxJobs && agora().getTime() < limite) {
       const pular = [...servidos].filter(([, n]) => n >= porCliente).map(([id]) => id);
       const job = await pegarJob(deps.db, agora(), pular);
       if (!job) return;
@@ -345,7 +350,7 @@ export async function rodarFilaMidia(): Promise<void> {
   const { runTick } = await import("../ops/heartbeat.js");
   await runTick("inbound-media", async () => {
     await rodarCicloMidia(await depsPadrao());
-  }, { maxRunMs: 30 * 60_000 });
+  }, { maxRunMs: MAX_RUN_MS });
 }
 
 /** Parciais em uso (jobs 'processando'): a limpeza diária não os apaga. */
