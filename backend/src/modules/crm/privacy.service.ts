@@ -201,7 +201,7 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
     })
   ).count;
   await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, { leadId: lead.id }));
-  // LeadIdentity sai em cascata
+  // LeadIdentity sai em cascata; whatsappOptInAt/Source/TextVersion/Category saem com a linha (1.21).
   await tx.lead.delete({ where: { id: lead.id } });
   c.leads = 1;
   return c;
@@ -393,7 +393,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     await runModuleErase(c, (h) => h.eraseClient?.(tx, clientId));
     const leadIds = (await tx.lead.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
     c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: { in: leadIds } } })).count;
-    c.leads = (await tx.lead.deleteMany({ where: { clientId } })).count;
+    c.leads = (await tx.lead.deleteMany({ where: { clientId } })).count; // Inclui whatsappOptInAt/Source/TextVersion/Category (1.21).
     await tx.client.update({
       where: { id: clientId },
       data: { salesWebhookSecret: null, kiwifyWebhookToken: null, hotmartHottok: null, eduzzWebhookKey: null, metaToken: null, metaTokenValid: false },

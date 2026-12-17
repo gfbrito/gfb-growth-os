@@ -443,6 +443,13 @@ model Lead {
   utmTerm           String?  @map("utm_term")
   whatsappOptOut    Boolean? @map("whatsapp_opt_out")
   whatsappOptOutAt  DateTime?  @map("whatsapp_opt_out_at") @db.Timestamptz(3)
+  /// Prova de permissão WhatsApp (1.21); nulo = sem prova, inclusive dados antigos.
+  whatsappOptInAt          DateTime? @map("whatsapp_opt_in_at") @db.Timestamptz(3)
+  /// Origem da prova; CHECK com lista fechada aprovada em 17/12/2026 (1.21-e).
+  whatsappOptInSource      String?   @map("whatsapp_opt_in_source")
+  whatsappOptInTextVersion String?   @map("whatsapp_opt_in_text_version")
+  /// marketing | utility; CHECK no banco.
+  whatsappOptInCategory    String?   @map("whatsapp_opt_in_category")
   customFields      Json?    @map("custom_fields")
   originType        String?  @map("origin_type") // CLICK_TO_WHATSAPP | WEBSITE_CLICK | UNTRACKED
   ctwaClid          String?  @map("ctwa_clid")
@@ -467,6 +474,7 @@ model Lead {
   @@unique([id, clientId], map: "leads_id_client_id_key")
   @@index([clientId, email])
   @@index([clientId, phone])
+  @@index([clientId, whatsappOptInCategory, whatsappOptInAt], map: "leads_client_opt_in_idx")
   @@index([clientId, temperature])
   @@index([clientId, createdAt(sort: Desc)])
   @@map("leads")
@@ -2307,6 +2315,13 @@ model ChannelContact {
   /// id do post, valor do ref ou id do anúncio
   originRef          String?   @map("origin_ref")
   originAt           DateTime? @map("origin_at") @db.Timestamptz(3)
+  /// Prova de permissão WhatsApp (1.21); nulo = sem prova, inclusive dados antigos.
+  whatsappOptInAt          DateTime? @map("whatsapp_opt_in_at") @db.Timestamptz(3)
+  /// Origem da prova; CHECK com lista fechada aprovada em 17/12/2026 (1.21-e).
+  whatsappOptInSource      String?   @map("whatsapp_opt_in_source")
+  whatsappOptInTextVersion String?   @map("whatsapp_opt_in_text_version")
+  /// marketing | utility; CHECK no banco.
+  whatsappOptInCategory    String?   @map("whatsapp_opt_in_category")
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2322,6 +2337,7 @@ model ChannelContact {
   @@unique([id, clientId])
   /// alvo da FK da execução: a conta da execução é a do contato
   @@unique([id, channelAccountId])
+  @@index([clientId, whatsappOptInCategory, whatsappOptInAt], map: "channel_contacts_client_opt_in_idx")
   @@index([clientId])
   @@index([organizationId])
   @@map("channel_contacts")

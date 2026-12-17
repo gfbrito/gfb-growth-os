@@ -110,6 +110,10 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 
 | chat_conversations | chat_conversations_situation_chk | CHECK | situação nula, OPEN, PENDING ou RESOLVED; NOT VALID até a escrita estar em produção por 7 dias | 20261221160700_2_1c_e_situacao_notas |
 | chat_conversations | chat_conversations_client_number_contact_key | índice único parcial | identidade por `(client_id, number_id, contact_key)` quando número e contato não são nulos | 20261220110100_1_7_e2_conversa_chave_idx |
+| leads | leads_whatsapp_opt_in_category_chk | CHECK | categoria da prova WhatsApp: nulo, marketing ou utility (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
+| channel_contacts | channel_contacts_whatsapp_opt_in_category_chk | CHECK | categoria da prova WhatsApp: nulo, marketing ou utility (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
+| leads | leads_whatsapp_opt_in_source_chk | CHECK | origem da prova WhatsApp: nulo ou lista fechada aprovada pelo coordenador em 17/12/2026 (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
+| channel_contacts | channel_contacts_whatsapp_opt_in_source_chk | CHECK | origem da prova WhatsApp: nulo ou lista fechada aprovada pelo coordenador em 17/12/2026 (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
 
 ## contact_suppressions: chave do hash
 

@@ -366,6 +366,7 @@ test("pg_indexes, pg_constraint e pg_trigger têm os objetos", { skip }, async (
   // CHECKs acrescentados depois em tabela já existente entram NOT VALID (docs/MIGRACOES.md, N-1).
   const depois = new Set([
     "automation_runs_mode_chk", "automation_triggers_kind_v2_chk", "channel_contacts_custom_fields_obj_chk", "channel_contacts_origin_kind_chk",
+    "channel_contacts_whatsapp_opt_in_category_chk", "channel_contacts_whatsapp_opt_in_source_chk",
   ]);
   const daIg3a = chk.filter((k) => !depois.has(k.conname));
   // o kind_chk da IG.3a virou automation_triggers_kind_v2_chk (4.3-e)

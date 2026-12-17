@@ -1,6 +1,8 @@
 /**
  * LGPD do canal (IG.4a-l, L902): apaga channel_contacts e inbound_items do contato ou do cliente e
  * limpa o corpo dos inbound_events desses itens (D90). contact_suppressions nunca sai (L1020).
+ * A exclusão integral de channel_contacts remove também whatsapp_opt_in_at/source/text_version/category
+ * (1.21), tanto por titular quanto por cliente; não se retém prova de permissão.
  * Roda depois de automations (execução tem FK RESTRICT para o contato). Tabela ausente (migração
  * ainda não aplicada) devolve zero sem erro. Só SQL cru: o cliente Prisma pode não ter as tabelas.
  */

@@ -112,6 +112,22 @@ const SB = `${RUN}-sb`;
 const CZ = `${RUN}-cz`;
 const CLIENTES = [CX, CY, SA, SB, CZ];
 
+// 1.21: provas gravadas devem desaparecer com a linha; nunca ficam em privacy_requests.
+const PROVA_WHATSAPP = {
+  whatsappOptInAt: new Date("2026-12-01T12:00:00.000Z"),
+  whatsappOptInSource: "formulario_site",
+  whatsappOptInTextVersion: "permissao-v1",
+  whatsappOptInCategory: "marketing",
+};
+const PROVA_NULA = {
+  whatsappOptInAt: null, whatsappOptInSource: null,
+  whatsappOptInTextVersion: null, whatsappOptInCategory: null,
+};
+const selectProva = {
+  whatsappOptInAt: true, whatsappOptInSource: true,
+  whatsappOptInTextVersion: true, whatsappOptInCategory: true,
+} as const;
+
 const eventos: bigint[] = [];
 
 type Prisma = (typeof import("../../services/db.js"))["prisma"];
@@ -150,7 +166,7 @@ async function criarClientes(p: Prisma, ids: string[]): Promise<void> {
 /** Uma linha por tabela coberta (e as que saem pelo lançamento ou pelo lead). Devolve ids das linhas sem client_id. */
 async function semearCliente(p: Prisma, cid: string) {
   const agora = new Date();
-  const lead = await p.lead.create({ data: { id: `${cid}-lead`, clientId: cid, name: "Ana Teste", email: `${cid}@ex.com`, phone: "+5564999990001", lastSeen: agora } });
+  const lead = await p.lead.create({ data: { ...PROVA_WHATSAPP, id: `${cid}-lead`, clientId: cid, name: "Ana Teste", email: `${cid}@ex.com`, phone: "+5564999990001", lastSeen: agora } });
   const conv = await p.chatConversation.create({
     data: { id: `${cid}-conv`, clientId: cid, leadId: lead.id, phone: "5564999990001", contactName: "Ana", contactPhone: "5564999990001", chipKey: "chip", stage: "NOVO" },
   });
@@ -203,8 +219,10 @@ async function semearCliente(p: Prisma, cid: string) {
     channel_contacts: async () => {
       await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
         VALUES (${`${cid}-ca`}, 'instagram', ${`${cid}-ext`}, ${cid}, ${ORG}, 'CLIENT', 'instagram', 'instagram')`;
-      await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, updated_at)
-        VALUES (${`${cid}-cc`}, ${`${cid}-ca`}, ${cid}, ${ORG}, 'instagram', '17841400000009', now())`;
+      await p.channelContact.create({ data: {
+        ...PROVA_WHATSAPP, id: `${cid}-cc`, channelAccountId: `${cid}-ca`, clientId: cid,
+        organizationId: ORG, channel: "instagram", externalId: "17841400000009",
+      } });
     },
     instagram_outbox: () => p.$executeRaw`INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, expires_at)
       VALUES (${`${cid}-igo`}, ${cid}, ${`${cid}-ca`}, ${`${cid}-cc`}, 'AUTOMATION', ${`${cid}:r:n:1`}, '1789000001', 'oi', ${agora})`,
@@ -296,6 +314,22 @@ test("item 1: tabela nova com client_id fora das listas reprova", { skip }, asyn
   }
 });
 
+test("1.21: prova WhatsApp anulável e sem valor automático em leads e contatos", { skip }, async () => {
+  const p = await getDb();
+  const colunas = await p.$queryRaw<Array<{
+    table_name: string; column_name: string; data_type: string; is_nullable: string; column_default: string | null;
+  }>>`SELECT table_name, column_name, data_type, is_nullable, column_default
+    FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name IN ('leads', 'channel_contacts')
+      AND column_name IN ('whatsapp_opt_in_at', 'whatsapp_opt_in_source', 'whatsapp_opt_in_text_version', 'whatsapp_opt_in_category')`;
+  assert.equal(colunas.length, 8);
+  for (const c of colunas) {
+    assert.equal(c.is_nullable, "YES", `${c.table_name}.${c.column_name}`);
+    assert.equal(c.column_default, null, `${c.table_name}.${c.column_name}: não pode inferir permissão`);
+    assert.equal(c.data_type, c.column_name === "whatsapp_opt_in_at" ? "timestamp with time zone" : "text");
+  }
+});
+
 test("item 2: eraseClientData zera o cliente X em cada tabela coberta e não toca no Y", { skip }, async () => {
   const p = await getDb();
   const { eraseClientData } = await import("./privacy.service.js");
@@ -306,6 +340,18 @@ test("item 2: eraseClientData zera o cliente X em cada tabela coberta e não toc
   const antesY = await retrato(p, CY, iy);
   for (const [t, n] of Object.entries(antesX)) assert.ok(n >= 1, `semeadura sem linha de X em ${t}`);
 
+  assert.deepEqual(await p.lead.findUniqueOrThrow({ where: { id: ix.leadId }, select: selectProva }), PROVA_WHATSAPP);
+  assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${CX}-cc` }, select: selectProva }), PROVA_WHATSAPP);
+  await assert.rejects(p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInCategory: "promotional" } }), /leads_whatsapp_opt_in_category_chk/);
+  await assert.rejects(p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInCategory: "MARKETING" } }), /channel_contacts_whatsapp_opt_in_category_chk/);
+  for (const source of [null, "formulario_site", "meta_lead_ads", "whatsapp_contato", "instagram_dm", "checkout", "importacao", "cadastro_manual"]) {
+    await p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInSource: source } });
+    await p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInSource: source } });
+  }
+  for (const source of ["", "FORMULARIO_SITE", "origem_desconhecida"]) {
+    await assert.rejects(p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInSource: source } }), /leads_whatsapp_opt_in_source_chk/);
+    await assert.rejects(p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInSource: source } }), /channel_contacts_whatsapp_opt_in_source_chk/);
+  }
   const c = await eraseClientData(CX);
 
   const depoisX = await retrato(p, CX, ix);
@@ -314,6 +360,8 @@ test("item 2: eraseClientData zera o cliente X em cada tabela coberta e não toc
   for (const [t, chave] of Object.entries(ERASE_COVERED)) assert.ok((c[chave] ?? 0) >= 1, `contagem ${chave} (${t}) não veio no retorno`);
   assert.ok(c.chatMessages >= 1 && c.launchParticipants >= 1 && c.launchInbox >= 1 && c.dispatchedRules >= 1, "contagens das tabelas sem client_id");
   assert.deepEqual(await retrato(p, CY, iy), antesY, "cliente Y mudou");
+  assert.deepEqual(await p.lead.findUniqueOrThrow({ where: { id: iy.leadId }, select: selectProva }), PROVA_WHATSAPP);
+  assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${CY}-cc` }, select: selectProva }), PROVA_WHATSAPP);
 
   const x = await p.client.findUniqueOrThrow({ where: { id: CX } });
   assert.equal(x.salesWebhookSecret, null);
@@ -334,7 +382,7 @@ test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo 
   await criarClientes(p, [SA, SB]);
   const agora = new Date();
   for (const cid of [SA, SB]) {
-    await p.lead.create({ data: { id: `${cid}-lead`, clientId: cid, name: "Ana", email: `${cid}@ex.com`, phone: PHONE, lastSeen: agora } });
+    await p.lead.create({ data: { ...PROVA_WHATSAPP, id: `${cid}-lead`, clientId: cid, name: "Ana", email: `${cid}@ex.com`, phone: PHONE, lastSeen: agora } });
     await p.lead.create({ data: { id: `${cid}-outro`, clientId: cid, name: "Beto", email: `${cid}-b@ex.com`, phone: "+5511988887777", lastSeen: agora } });
     const convs = [
       { id: `${cid}-cv1`, leadId: `${cid}-lead`, phone: DIG },
@@ -364,11 +412,24 @@ test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo 
   });
   assert.deepEqual(await contarTitular(SA), { msgs: 4, convs: 2, notas: 2, fila: 3 });
 
+  // Contato do canal ligado ao Lead: a exclusão por titular também deve apagar sua prova.
+  for (const cid of [SA, SB]) {
+    await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+      VALUES (${`${cid}-ca`}, 'whatsapp', ${`${cid}-ext`}, ${cid}, ${ORG}, 'CLIENT', 'evolution', 'evolution')`;
+    await p.channelContact.create({ data: {
+      ...PROVA_WHATSAPP, id: `${cid}-cc`, channelAccountId: `${cid}-ca`, clientId: cid,
+      organizationId: ORG, channel: "whatsapp", externalId: DIG, leadRef: `${cid}-lead`,
+    } });
+    assert.deepEqual(await p.lead.findUniqueOrThrow({ where: { id: `${cid}-outro` }, select: selectProva }), PROVA_NULA);
+  }
   const c = await eraseSubject(SA, `${SA}-lead`);
   assert.ok(c);
 
   assert.deepEqual(await contarTitular(SA), { msgs: 0, convs: 0, notas: 0, fila: 0 });
   assert.equal(await p.lead.count({ where: { id: `${SA}-lead` } }), 0);
+  assert.equal(await p.channelContact.count({ where: { id: `${SA}-cc` } }), 0);
+  assert.deepEqual(await p.lead.findUniqueOrThrow({ where: { id: `${SB}-lead` }, select: selectProva }), PROVA_WHATSAPP);
+  assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${SB}-cc` }, select: selectProva }), PROVA_WHATSAPP);
   assert.deepEqual(await contarTitular(SB), { msgs: 4, convs: 2, notas: 2, fila: 3 }, "o mesmo telefone no outro cliente foi apagado");
   assert.equal(await p.chatConversationNote.count({ where: { conversationId: `${SA}-cv3` } }), 1, "nota de outro contato foi apagada");
   assert.equal(await p.lead.count({ where: { id: `${SB}-lead` } }), 1);
