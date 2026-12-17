@@ -159,6 +159,7 @@ Outras variáveis lidas direto do ambiente:
 | `AUTOMATIONS_UI_ENABLED` | não | IG.9a | "1" (exige AUTOMATIONS_SIMULATOR_ENABLED=1) liga as rotas da tela de automações do Instagram (lista, criar, editar, desligar); ao ativar, as palavras da versão ativada vão para o gatilho; desligada, respondem 404 |
 | `WHATSAPP_SUPPRESSION_REVOKE_ENABLED` | não | "1" (só com `WHATSAPP_SUPPRESSIONS_ENABLED=1`) liga o descadastro com confirmação na entrada do WhatsApp (SAIR pergunta, SIM em 24 h descadastra, ENTRAR reativa só destinatário de aviso) e a rota de revogação `POST /api/whatsapp/suppressions/revoke` (1.10b-1, D27/D70) |
 | `WHATSAPP_OPTOUT_DIRECT_ENABLED` | não | "1" (1.10b-2, só com `WHATSAPP_SUPPRESSIONS_ENABLED=1`) liga o descadastro direto: botão "Parar promoções" da Meta e erro 131050 gravam sem perguntar, o descadastro cancela envio em massa e automação na fila, SAIR velho (6 h) e SAIR sem SIM em 24 h descadastram direto |
+| `WHATSAPP_MARKETING_PROOF_ENABLED` | não | "1" (1.21) segura de vez (SKIPPED) o envio de marketing (envio em massa do CRM e mensagem de lançamento para contato) sem prova de permissão de marketing no lead ou no contato do WhatsApp; desligada por padrão, nada muda no envio |
 
 Também lida no start (`backend/scripts/start.sh`), não pelo código TypeScript:
 

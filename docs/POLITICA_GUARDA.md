@@ -30,7 +30,7 @@ Tudo abaixo é FATO, conferido lendo o `main`.
 - `backend/src/modules/ops/dataRetention.ts`: limpeza diária. Entregas de webhook com mais de 30 dias (linha 18) só são apagadas com `DATA_RETENTION_DELETE=1` (linha 77). A fila de WhatsApp finalizada com mais de 90 dias (linha 19) só é contada. Com `WHATSAPP_MASTER_CAP_ENABLED=1` e `WHATSAPP_TEMPLATES_ENABLED=1`, também apaga em lotes os contadores diários do número mestre (`app_settings`, `whatsapp.master.count:`) com mais de 7 dias. `DATA_RETENTION_DISABLED=1` desliga o job inteiro (linha 131). Com `WHATSAPP_INBOUND_RETENTION_ENABLED=1` (1.9/3), o mesmo job apaga os itens de entrada do WhatsApp fechados com mais de 14 dias (`backend/src/modules/whatsapp/entradaRetencao.ts`).
 - `backend/src/modules/media/media.cleanup.ts`: limpeza diária da biblioteca de mídia. Cuida de sessões de upload vencidas, parciais, arquivos órfãos e registros sem arquivo. Só apaga mídia por idade a recebida (INBOUND) vencida, com `INBOUND_MEDIA_QUEUE_ENABLED=1`. `MEDIA_CLEANUP_DISABLED=1` desliga (linha 210).
 - `backend/src/modules/tracking/tracking.retention.ts`: apaga rastreamento com mais de 90 dias e tira o dado pessoal em claro dos checkouts com mais de 7 dias. `TRACKING_RETENTION_DISABLED=1` desliga (linha 130).
-- `backend/src/modules/crm/privacy.service.ts`: exclusão por lead (`eraseSubject`, linha 211) e por cliente (`eraseClientData`, linha 367). `eraseSubject` apaga as mensagens e as conversas do titular, a fila de WhatsApp dele e os checkouts (`checkout_intents`) ligados a ele. Não apaga `events_raw`. Os pedidos ficam, com nome e e-mail trocados (art. 16, I da LGPD). `eraseClientData` exige o cliente CANCELADO; os arquivos de mídia que ficam no disco sem linha são apagados pela limpeza diária. Os dois apagam também a fila de mídia recebida e a mídia INBOUND.
+- `backend/src/modules/crm/privacy.service.ts`: exclusão por lead (`eraseSubject`, linha 219) e por cliente (`eraseClientData`, linha 375). `eraseSubject` apaga as mensagens e as conversas do titular, a fila de WhatsApp dele e os checkouts (`checkout_intents`) ligados a ele. Não apaga `events_raw`. Os pedidos ficam, com nome e e-mail trocados (art. 16, I da LGPD). `eraseClientData` exige o cliente CANCELADO; os arquivos de mídia que ficam no disco sem linha são apagados pela limpeza diária. Os dois apagam também a fila de mídia recebida e a mídia INBOUND.
 - `backend/src/modules/crm/crm.controller.ts`: as funções das rotas de exclusão, exportação e desligamento do cliente (`deleteLead`, `exportLeadData`, `offboardClientData`). Só a agência (dono ou administrador) usa a exportação e o desligamento.
 - `frontend/src/components/crm/useLeads.ts:79` (`handleDeleteLead`): o botão "Excluir lead" do CRM. A confirmação (linha 82) chama `DELETE /api/crm/leads/:id` (linha 84). O botão é usado em `frontend/src/components/crm/CrmLeadsTab.tsx:358`.
 - `frontend/src/components/crm/leadExport.ts:4` (`handleExportSubject`): baixa tudo do titular em JSON, chamando `/api/crm/leads/:id/export` (linha 6) e salvando `titular_<id>.json` (linha 15). O botão fica em `frontend/src/components/crm/LeadProfileDrawer.tsx:87`, com o título "Exportar todos os dados deste titular (LGPD)" (linha 90).
@@ -45,9 +45,9 @@ Existe hoje (FATO):
 - Exportar tudo do titular em JSON: `GET /api/crm/leads/:id/export`. Só dono ou administrador. Na tela: botão no perfil do lead (`frontend/src/components/crm/LeadProfileDrawer.tsx:87`).
 - Apagar o titular que é um lead: `DELETE /api/crm/leads/:id`, que chama `eraseSubject`. Atendente não pode. Na tela: botão "Excluir lead" (`frontend/src/components/crm/useLeads.ts:79`).
 - Apagar os dados de um cliente que saiu: `POST /api/crm/offboard`, com o cliente já CANCELADO e o nome dele digitado para confirmar.
-- Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:300`, mas nenhuma rota a chama hoje.
+- Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:308`, mas nenhuma rota a chama hoje.
 
-O que é apagado: mensagens e conversas, fila de WhatsApp, recuperações, assinaturas, mensagens de lançamento, checkouts e fila de conversão do titular. O lead é apagado (`backend/src/modules/crm/privacy.service.ts:205`).
+O que é apagado: mensagens e conversas, fila de WhatsApp, recuperações, assinaturas, mensagens de lançamento, checkouts e fila de conversão do titular. O lead é apagado (`backend/src/modules/crm/privacy.service.ts:213`).
 
 O que vira anônimo em vez de sumir: pedidos (nome e e-mail trocados e vínculo com o lead desfeito); participantes de lançamento (nome e telefone trocados e sem vínculo com o lead, `backend/src/modules/crm/privacy.service.ts:179`); leads do formulário Meta (perdem nome, e-mail, telefone e respostas do formulário, `backend/src/modules/crm/privacy.service.ts:198`); e o registro de conversões enviadas à Meta (nome trocado).
 
@@ -57,7 +57,7 @@ Falta (PROPOSTA):
 - Uma rota e uma tela para o pedido por telefone ou @usuario quando não há lead: nenhuma rota chama `eraseSubjectByKey`.
 - Um prazo interno para responder ao titular. Sem número aqui; o dono define.
 - `events_raw` (identificador externo, dados do usuário, `fbp`/`fbc` e user agent) não é apagado por pedido LGPD: nenhum módulo registra a exclusão dele. Fica até 90 dias, quando `backend/src/modules/tracking/tracking.retention.ts` apaga. Resíduo aceito por enquanto (PROPOSTA); o dono confirma.
-- `eraseClientData` (`backend/src/modules/crm/privacy.service.ts:367`) também não apaga `events_raw` nem `checkout_intents`. Os dois ficam até 90 dias pelo job de rastreamento (PROPOSTA: mesmo resíduo aceito).
+- `eraseClientData` (`backend/src/modules/crm/privacy.service.ts:375`) também não apaga `events_raw` nem `checkout_intents`. Os dois ficam até 90 dias pelo job de rastreamento (PROPOSTA: mesmo resíduo aceito).
 
 ## O que falta
 

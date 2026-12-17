@@ -114,6 +114,32 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | channel_contacts | channel_contacts_whatsapp_opt_in_category_chk | CHECK | categoria da prova WhatsApp: nulo, marketing ou utility (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
 | leads | leads_whatsapp_opt_in_source_chk | CHECK | origem da prova WhatsApp: nulo ou lista fechada aprovada pelo coordenador em 17/12/2026 (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
 | channel_contacts | channel_contacts_whatsapp_opt_in_source_chk | CHECK | origem da prova WhatsApp: nulo ou lista fechada aprovada pelo coordenador em 17/12/2026 (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
+| leads | leads_whatsapp_opt_in_todos_chk | CHECK | prova WhatsApp todos ou nenhum: os 4 campos `whatsapp_opt_in_*` nulos juntos ou preenchidos juntos (NOT VALID até 7 dias com o escritor em produção) | 20261221161100_1_21_whatsapp_opt_in_todos_ou_nenhum |
+| channel_contacts | channel_contacts_whatsapp_opt_in_todos_chk | CHECK | prova WhatsApp todos ou nenhum: os 4 campos `whatsapp_opt_in_*` nulos juntos ou preenchidos juntos (NOT VALID até 7 dias com o escritor em produção) | 20261221161100_1_21_whatsapp_opt_in_todos_ou_nenhum |
+
+## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
+
+Os 6 CHECKs da prova de permissão WhatsApp (`leads` e `channel_contacts`: `_category_chk`, `_source_chk` e `_todos_chk`) entraram `NOT VALID`. Validar em migração própria, **7 dias depois do escritor da 1.21 em produção** (o deploy do backend com `backend/src/modules/crm/permissaoWhatsapp.ts`; a data conta do deploy, não do merge). Antes, conferir no banco real que nenhuma linha viola (as consultas devem voltar 0):
+
+```sql
+SELECT count(*) FROM leads WHERE num_nonnulls(whatsapp_opt_in_at, whatsapp_opt_in_source, whatsapp_opt_in_text_version, whatsapp_opt_in_category) NOT IN (0, 4);
+SELECT count(*) FROM channel_contacts WHERE num_nonnulls(whatsapp_opt_in_at, whatsapp_opt_in_source, whatsapp_opt_in_text_version, whatsapp_opt_in_category) NOT IN (0, 4);
+```
+
+A migração (lock SHARE UPDATE EXCLUSIVE, não bloqueia leitura nem escrita):
+
+```sql
+SET lock_timeout = '3s';
+ALTER TABLE "leads" VALIDATE CONSTRAINT "leads_whatsapp_opt_in_category_chk";
+ALTER TABLE "leads" VALIDATE CONSTRAINT "leads_whatsapp_opt_in_source_chk";
+ALTER TABLE "leads" VALIDATE CONSTRAINT "leads_whatsapp_opt_in_todos_chk";
+ALTER TABLE "channel_contacts" VALIDATE CONSTRAINT "channel_contacts_whatsapp_opt_in_category_chk";
+ALTER TABLE "channel_contacts" VALIDATE CONSTRAINT "channel_contacts_whatsapp_opt_in_source_chk";
+ALTER TABLE "channel_contacts" VALIDATE CONSTRAINT "channel_contacts_whatsapp_opt_in_todos_chk";
+-- Volta: nada a desfazer (VALIDATE não muda dado; para voltar a NOT VALID, DROP e ADD ... NOT VALID de novo).
+```
+
+Depois dela, os inventários de CHECK em `backend/src/test/automationTables.db.test.ts` (conjunto `depois`) passam a esperar `convalidated = true` para os três de `channel_contacts`.
 
 ## contact_suppressions: chave do hash
 

@@ -110,7 +110,9 @@ const CY = `${RUN}-cy`;
 const SA = `${RUN}-sa`;
 const SB = `${RUN}-sb`;
 const CZ = `${RUN}-cz`;
-const CLIENTES = [CX, CY, SA, SB, CZ];
+const RA = `${RUN}-ra`;
+const RB = `${RUN}-rb`;
+const CLIENTES = [CX, CY, SA, SB, CZ, RA, RB];
 
 // 1.21: provas gravadas devem desaparecer com a linha; nunca ficam em privacy_requests.
 const PROVA_WHATSAPP = {
@@ -344,10 +346,14 @@ test("item 2: eraseClientData zera o cliente X em cada tabela coberta e não toc
   assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${CX}-cc` }, select: selectProva }), PROVA_WHATSAPP);
   await assert.rejects(p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInCategory: "promotional" } }), /leads_whatsapp_opt_in_category_chk/);
   await assert.rejects(p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInCategory: "MARKETING" } }), /channel_contacts_whatsapp_opt_in_category_chk/);
+  // 1.21: com o CHECK todos-ou-nenhum, nulo só com os 4 campos nulos
   for (const source of [null, "formulario_site", "meta_lead_ads", "whatsapp_contato", "instagram_dm", "checkout", "importacao", "cadastro_manual"]) {
-    await p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInSource: source } });
-    await p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInSource: source } });
+    const data = source === null ? PROVA_NULA : { ...PROVA_WHATSAPP, whatsappOptInSource: source };
+    await p.lead.update({ where: { id: ix.leadId }, data });
+    await p.channelContact.update({ where: { id: `${CX}-cc` }, data });
   }
+  await assert.rejects(p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInSource: null } }), /leads_whatsapp_opt_in_todos_chk/);
+  await assert.rejects(p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInAt: null } }), /channel_contacts_whatsapp_opt_in_todos_chk/);
   for (const source of ["", "FORMULARIO_SITE", "origem_desconhecida"]) {
     await assert.rejects(p.lead.update({ where: { id: ix.leadId }, data: { whatsappOptInSource: source } }), /leads_whatsapp_opt_in_source_chk/);
     await assert.rejects(p.channelContact.update({ where: { id: `${CX}-cc` }, data: { whatsappOptInSource: source } }), /channel_contacts_whatsapp_opt_in_source_chk/);
@@ -435,6 +441,41 @@ test("item 3: eraseSubject apaga conversa, mensagens e fila do titular; o mesmo 
   assert.equal(await p.lead.count({ where: { id: `${SB}-lead` } }), 1);
   assert.equal(await p.chatMessage.count({ where: { conversationId: `${SA}-cv3` } }), 2, "conversa de outro contato foi apagada");
   assert.equal(await p.whatsAppOutbox.count({ where: { clientId: SA, recipient: "5511988887777" } }), 1, "fila de outro contato foi apagada");
+});
+
+test("1.21 (R3): eraseSubject apaga o contato do WhatsApp sem lead_ref, com a prova; o do outro cliente fica", { skip }, async () => {
+  const p = await getDb();
+  const { eraseSubject } = await import("./privacy.service.js");
+  const { contactKey } = await import("../../utils/phone.js");
+  const PHONE = "+5562988887001";
+  const CHAVE = contactKey(PHONE)!;
+  await criarClientes(p, [RA, RB]);
+  const agora = new Date();
+  for (const cid of [RA, RB]) {
+    await p.lead.create({ data: { ...PROVA_WHATSAPP, id: `${cid}-lead`, clientId: cid, name: "Ana", email: `${cid}@ex.com`, phone: PHONE, lastSeen: agora } });
+    await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+      VALUES (${`${cid}-ca`}, 'whatsapp', ${`${cid}-ext`}, ${cid}, ${ORG}, 'CLIENT', 'evolution', 'evolution')`;
+    // Sem lead_ref: antes da 1.21 só saía na exclusão do cliente
+    await p.channelContact.create({ data: {
+      ...PROVA_WHATSAPP, id: `${cid}-semref`, channelAccountId: `${cid}-ca`, clientId: cid,
+      organizationId: ORG, channel: "whatsapp", externalId: CHAVE, leadRef: null,
+    } });
+    // Contato de outra pessoa no mesmo cliente não sai
+    await p.channelContact.create({ data: {
+      ...PROVA_WHATSAPP, id: `${cid}-outro`, channelAccountId: `${cid}-ca`, clientId: cid,
+      organizationId: ORG, channel: "whatsapp", externalId: "5511988880000", leadRef: null,
+    } });
+  }
+  const c = await eraseSubject(RA, `${RA}-lead`);
+  assert.ok(c);
+  assert.equal(c["channels.contacts"], 1, "a contagem do contato sem lead_ref entra no registro");
+  assert.equal(await p.channelContact.count({ where: { id: `${RA}-semref` } }), 0, "contato sem lead_ref do titular ficou (com a prova)");
+  assert.equal(await p.lead.count({ where: { id: `${RA}-lead` } }), 0);
+  assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${RA}-outro` }, select: selectProva }), PROVA_WHATSAPP, "outro contato do mesmo cliente");
+  assert.deepEqual(await p.channelContact.findUniqueOrThrow({ where: { id: `${RB}-semref` }, select: selectProva }), PROVA_WHATSAPP, "mesmo telefone no outro cliente");
+  assert.deepEqual(await p.lead.findUniqueOrThrow({ where: { id: `${RB}-lead` }, select: selectProva }), PROVA_WHATSAPP);
+  const [pedido] = await p.$queryRaw<Array<{ t: string }>>`SELECT row_to_json(r)::text AS t FROM privacy_requests r WHERE client_id = ${RA}`;
+  assert.ok(pedido && !pedido.t.includes(PROVA_WHATSAPP.whatsappOptInTextVersion) && !pedido.t.includes(CHAVE), "prova e chave não vão para o registro do pedido");
 });
 
 const CARGA_MSGS = 50_000;

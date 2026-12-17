@@ -14,7 +14,7 @@ process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
 const { eraseSubject, eraseSubjectByKey, exportSubject, eraseClientData } = await import("./privacy.service.js");
-const { phoneVariants } = await import("../../utils/phone.js");
+const { contactKey, phoneVariants } = await import("../../utils/phone.js");
 const { registerModules } = await import("../registry/index.js");
 type Db = Parameters<typeof eraseClientData>[1];
 
@@ -386,11 +386,14 @@ test("IG.4-d caso 2: eraseSubject passa clientId e { leadId } para eraseContact 
   const db = freshDb();
   const c = await eraseSubject("cA", "L-cA", asDb(db));
   const ours = mod.calls.filter((x) => x.module === MOD_A || x.module === MOD_B);
-  assert.deepEqual(ours.map((x) => `${x.module}:${x.fn}`), [`${MOD_A}:eraseContact`, `${MOD_B}:eraseContact`]);
-  for (const x of ours) assert.deepEqual(x.args, [db, "cA", { leadId: "L-cA" }]);
+  // 1.21 (R3): depois do { leadId }, uma segunda passada pela chave do WhatsApp do titular (contato sem lead_ref)
+  assert.deepEqual(ours.map((x) => `${x.module}:${x.fn}`), [`${MOD_A}:eraseContact`, `${MOD_B}:eraseContact`, `${MOD_A}:eraseContact`, `${MOD_B}:eraseContact`]);
+  for (const x of ours.slice(0, 2)) assert.deepEqual(x.args, [db, "cA", { leadId: "L-cA" }]);
+  for (const x of ours.slice(2)) assert.deepEqual(x.args, [db, "cA", { channel: "whatsapp", key: contactKey(PHONE) }]);
   assert.equal(ours[0].leadsA, 2, "lead ainda lá");
-  assert.equal(c![MOD_A], 2);
-  assert.equal(c![`${MOD_B}.contatos`], 1);
+  assert.equal(ours[2].leadsA, 2, "lead ainda lá na passada pela chave");
+  assert.equal(c![MOD_A], 4, "as duas passadas somam");
+  assert.equal(c![`${MOD_B}.contatos`], 2);
 });
 
 test("IG.4-d caso 3: módulo que lança desfaz tudo e o erro cita o módulo", async () => {

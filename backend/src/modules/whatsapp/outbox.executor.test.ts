@@ -279,6 +279,53 @@ test("opt-out: SKIPPED sem reserva nem envio", async () => {
   assert.equal(s.sends.length, 0);
 });
 
+test("1.21: com WHATSAPP_MARKETING_PROOF_ENABLED=1, marketing sem prova de permissão vira SKIPPED sem reserva nem envio", async () => {
+  process.env.WHATSAPP_MARKETING_PROOF_ENABLED = "1";
+  try {
+    for (const sourceType of ["CRM_BROADCAST", "LAUNCH_MESSAGE"]) {
+      const w = world(outboxRow({ sourceType, sourceId: "b1" }));
+      const s = setup(w);
+      const pedidos: string[] = [];
+      s.deps.gate.temProvaDeMarketing = async (c, p) => (pedidos.push(`${c}:${p}`), false);
+      assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SKIP", sourceType);
+      assert.equal(w.outbox[0].status, "SKIPPED");
+      assert.equal(w.outbox[0].statusReason, "não enviado: contato sem permissão registrada para receber promoções");
+      assert.deepEqual(pedidos, ["c1:+5564999998888"]);
+      assert.equal(s.reserves.length, 0);
+      assert.equal(s.sends.length, 0);
+
+      // com prova de marketing sai normalmente
+      const w2 = world(outboxRow({ sourceType, sourceId: "b2" }));
+      const s2 = setup(w2);
+      s2.deps.gate.temProvaDeMarketing = async () => true;
+      assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "SENT", sourceType);
+    }
+    // resposta e grupo não pedem prova de marketing (AUTOMATION: teste puro em permissaoWhatsapp.test.ts)
+    for (const extra of [{ sourceType: "CHAT" }, { sourceType: "LAUNCH_INBOX" }, { sourceType: "LAUNCH_MESSAGE", recipientKind: "GROUP", recipient: "1203630@g.us" }]) {
+      const w = world(outboxRow(extra));
+      const s = setup(w);
+      s.deps.gate.temProvaDeMarketing = async () => assert.fail(`não deveria consultar prova: ${JSON.stringify(extra)}`);
+      assert.notEqual(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SKIP", JSON.stringify(extra));
+    }
+    // opt-out vem antes: motivo do descadastro, sem consultar prova
+    const w3 = world(outboxRow({ sourceType: "CRM_BROADCAST" }));
+    const s3 = setup(w3, { optedOut: true });
+    s3.deps.gate.temProvaDeMarketing = async () => assert.fail("não deveria consultar prova");
+    assert.equal(await processOutboxRow(input(w3), s3.ctx, NOW, s3.deps), "SKIP");
+    assert.equal(w3.outbox[0].statusReason, "não enviado: contato pediu para não receber (opt-out)");
+  } finally {
+    delete process.env.WHATSAPP_MARKETING_PROOF_ENABLED;
+  }
+});
+
+test("1.21: chave desligada (padrão), marketing sem prova sai como antes e nada é consultado", async () => {
+  delete process.env.WHATSAPP_MARKETING_PROOF_ENABLED;
+  const w = world(outboxRow({ sourceType: "CRM_BROADCAST", sourceId: "b1" }));
+  const s = setup(w);
+  s.deps.gate.temProvaDeMarketing = async () => assert.fail("chave desligada não consulta prova");
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+});
+
 test("1.10b-1: confirmação do descadastro (OPTOUT_DONE) sai para quem acabou de se descadastrar; a pergunta (OPTOUT_ASK) não", async () => {
   const w = world(outboxRow({ sourceType: "OPTOUT_DONE", sourceId: "item:1", text: TEXTO_PRONTO, recipientName: null }));
   const s = setup(w, { optedOut: true });

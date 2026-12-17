@@ -15,6 +15,7 @@ import { identityService } from "../../services/identityService.js";
 import { applyLeadSaleDelta } from "../webhooks/salesIngest.js";
 import { planOrderTransition } from "./orderStatus.js";
 import { recordSaleTx } from "./sales.service.js";
+import { gravarProvaLeadTx, provaDoFormularioMeta } from "./permissaoWhatsapp.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -98,21 +99,25 @@ export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise
 
   const ads = await tx.adsLead.findUnique({
     where: { clientId_id: { clientId: ch.clientId, id: ch.adsLeadId } },
-    select: { name: true, email: true, phone: true, crmLeadId: true, campaignName: true },
+    select: { name: true, email: true, phone: true, crmLeadId: true, campaignName: true, formId: true, createdTime: true, fieldData: true },
   });
   if (!ads) return;
   let crmLeadId = ads.crmLeadId;
   if (crmLeadId && !(await tx.lead.findFirst({ where: { id: crmLeadId, clientId: ch.clientId }, select: { id: true } }))) crmLeadId = null;
   if (!crmLeadId) {
+    // 1.21: o formulário da Meta sozinho não é consentimento. Só a pergunta de permissão respondida
+    // (permissaoWhatsapp.ts) vira CONSENTIMENTO e prova; sem ela, a base é a venda (CONTRATO), sem prova.
+    const prova = provaDoFormularioMeta(ads.fieldData, { formId: ads.formId, respondidoEm: ads.createdTime });
     const { lead } = await identityService.resolveOrCreateLeadTx(tx, {
       clientId: ch.clientId,
       name: ads.name || undefined,
       email: ads.email || undefined,
       phone: ads.phone || undefined,
       sourceTag: "META_LEAD_FORM",
-      legalBasis: "CONSENTIMENTO",
+      legalBasis: prova ? "CONSENTIMENTO" : "CONTRATO",
     });
     crmLeadId = lead.id;
+    if (prova) await gravarProvaLeadTx(tx, { clientId: ch.clientId, leadId: lead.id }, prova);
     await tx.adsLead.update({ where: { clientId_id: { clientId: ch.clientId, id: ch.adsLeadId } }, data: { crmLeadId } });
   }
   await recordSaleTx(tx, {

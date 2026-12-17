@@ -7,6 +7,8 @@
  *   3. chip ausente → NOT_SENT; chip desconectado ou em quarentena → segura;
  *   4. contato com opt-out (leads.whatsapp_opt_out do mesmo cliente; com WHATSAPP_SUPPRESSIONS_ENABLED=1,
  *      também contact_suppressions do cliente ou da organização) → SKIPPED;
+ *   4b. com WHATSAPP_MARKETING_PROOF_ENABLED=1, marketing (crm/permissaoWhatsapp.ts FONTES_MARKETING) para
+ *      contato sem prova de permissão de marketing (1.21) → SKIPPED;
  *   5. mensagem de lançamento fora da janela 08h–21h (BRT) → segura até 08:05;
  *   6. reserva atômica no chip: teto diário (daily_send_cap, zera na virada do dia BRT) e intervalo mínimo
  *      (next_send_at, ≥ 15 s com jitter); teto diário por cliente (WHATSAPP_CLIENT_DAILY_CAP).
@@ -42,6 +44,8 @@ export const NOT_SENT_WHY = {
   CHIP_NOT_FOUND: "chip não cadastrado",
   OPT_OUT: "contato pediu para não receber (opt-out)",
   WINDOW_CLOSED: "janela de atendimento de 24 horas fechada",
+  // 1.21 (texto de tela; D70 aprova os textos de permissão)
+  NO_MARKETING_PERMISSION: "contato sem permissão registrada para receber promoções",
 } as const;
 
 /** Texto de exibição de um motivo de não envio. */
@@ -129,6 +133,8 @@ export interface GateContext {
   instance: { status: string } | null;
   instanceKey: string | null;
   optedOut: boolean;
+  /** 1.21: marketing para contato sem prova de permissão (só calculado com WHATSAPP_MARKETING_PROOF_ENABLED=1). */
+  semPermissaoMarketing?: boolean;
   /** Respeita a janela 08h–21h (ver SENDING_HOURS_BY_SOURCE). */
   automatic: boolean;
   officialWindow?: { lastInboundAt: Date | null };
@@ -169,6 +175,7 @@ export function gateDecision(c: GateContext): GateVerdict {
   if (c.instance.status === "QUARANTINED") return hold("chip em quarentena", new Date(c.now.getTime() + RECHECK_MS));
   if (c.instance.status !== "CONNECTED") return hold("chip desconectado", new Date(c.now.getTime() + RECHECK_MS));
   if (c.optedOut) return { action: "SKIP", reason: notSentText(NOT_SENT_WHY.OPT_OUT) };
+  if (c.semPermissaoMarketing) return { action: "SKIP", reason: notSentText(NOT_SENT_WHY.NO_MARKETING_PERMISSION) };
   if (c.officialWindow && (!c.officialWindow.lastInboundAt || c.now.getTime() >= c.officialWindow.lastInboundAt.getTime() + 24 * 3600_000 - 10 * 60_000)) return { action: "NOT_SENT", reason: notSentText(NOT_SENT_WHY.WINDOW_CLOSED) };
   if (c.automatic && !isWithinSendingHours(c.now)) return hold("fora da janela de envio (08h–21h)", nextSendingWindow(c.now));
   return { action: "SEND" };

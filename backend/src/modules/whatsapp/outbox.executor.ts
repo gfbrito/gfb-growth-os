@@ -36,6 +36,7 @@ import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
 import { chipCompartilhadoServe, chipPertenceAoCliente, SHARED_CHIP_REFUSED } from "./sharedChip.js";
 import { SOURCE_PRONTO, TEXTO_PRONTO } from "./descadastroConfirmacao.js";
+import { exigeProvaDeMarketing, provaMarketingExigida, temProvaDeMarketing } from "../crm/permissaoWhatsapp.js";
 import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, releaseSlot, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
@@ -119,7 +120,14 @@ export interface OutboxDb {
 }
 export interface OutboxDeps {
   db: OutboxDb;
-  gate: { reserveSlot: typeof reserveSlot; recordInstanceResult: typeof recordInstanceResult; isOptedOut: typeof isOptedOut; releaseSlot?: typeof releaseSlot };
+  gate: {
+    reserveSlot: typeof reserveSlot;
+    recordInstanceResult: typeof recordInstanceResult;
+    isOptedOut: typeof isOptedOut;
+    releaseSlot?: typeof releaseSlot;
+    /** 1.21: sem ele, a consulta real (permissaoWhatsapp.ts). Só chamado com WHATSAPP_MARKETING_PROOF_ENABLED=1. */
+    temProvaDeMarketing?: (clientId: string, phone: string) => Promise<boolean>;
+  };
   sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
   ensureSystemTask: typeof ensureSystemTask;
   utilityTemplate?: UtilityTemplateOutboxDeps;
@@ -267,6 +275,11 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   // Exceção estrita: tipo, texto fixo aprovado e origem item: (só descadastroConfirmacao grava assim)
   const confirmacaoDoDescadastro = row.sourceType === SOURCE_PRONTO && row.text === TEXTO_PRONTO && String(row.sourceId ?? "").startsWith("item:");
   const optedOut = row.recipientKind === "CONTACT" && !confirmacaoDoDescadastro ? await gate.isOptedOut(row.clientId, row.recipient) : false;
+  // 1.21: marketing só sai para contato com prova de permissão de marketing (atrás da chave)
+  const semPermissaoMarketing =
+    !optedOut && provaMarketingExigida() && exigeProvaDeMarketing(row)
+      ? !(await (gate.temProvaDeMarketing ?? ((c: string, p: string) => temProvaDeMarketing(prisma, c, p)))(row.clientId, row.recipient))
+      : false;
 
   let officialWindow: { lastInboundAt: Date | null } | undefined;
   if (process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED === "1" && row.channelAccountId) {
@@ -287,6 +300,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     instance: usableInstance,
     instanceKey: row.instanceKey,
     optedOut,
+    semPermissaoMarketing,
     // Janela 08h–21h por SENDING_HOURS_BY_SOURCE; tipo fora da tabela respeita
     automatic: respectsSendingHours(row.sourceType),
     ...(officialWindow ? { officialWindow } : {}),

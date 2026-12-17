@@ -18,6 +18,7 @@ import { identityService } from "../../services/identityService.js";
 import { recordSaleTx } from "./sales.service.js";
 import { brtMonthDay, salesPeriodStart } from "./salesPeriod.js";
 import { audit } from "../../utils/audit.js";
+import { COLUNAS_SEM_PROVA, colunasDaProva, gravarProvaLeadTx, provaDeclarada, type ProvaPermissao } from "./permissaoWhatsapp.js";
 
 const CSV_MAX_ROWS_PER_REQUEST = 1000;
 
@@ -171,6 +172,16 @@ export async function createLead(req: Request, res: Response): Promise<void> {
       res.status(400).json({ error: "Telefone inválido" });
       return;
     }
+    // 1.21: permissão para WhatsApp só com declaração do operador (origem, categoria e versão do texto)
+    let prova: ProvaPermissao | null = null;
+    if (req.body.permissaoWhatsapp !== undefined && req.body.permissaoWhatsapp !== null) {
+      const d = provaDeclarada(req.body.permissaoWhatsapp, now);
+      if (!d.ok) {
+        res.status(400).json({ error: d.erro });
+        return;
+      }
+      prova = d.prova;
+    }
 
     // Contato só nasce pelo identityService (lock, telefone normalizado, SA-3). Já existe → 409 com o id,
     // sem mesclar em silêncio.
@@ -206,6 +217,9 @@ export async function createLead(req: Request, res: Response): Promise<void> {
           updatedAt: now,
         },
       });
+      if (prova && (await gravarProvaLeadTx(tx, { clientId, leadId: lead.id }, prova))) {
+        return { lead: { ...lead, ...colunasDaProva(prova) } } as const;
+      }
       return { lead } as const;
     });
     if ("conflict" in outcome) {
@@ -275,7 +289,20 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
       return;
     }
     data.legalBasis = req.body.legalBasis;
-    data.consentAt = req.body.legalBasis ? new Date() : null;
+    // 1.21: consentAt só vale para a base CONSENTIMENTO
+    data.consentAt = req.body.legalBasis === "CONSENTIMENTO" ? new Date() : null;
+  }
+  // 1.21: o operador declara (substitui) ou anula (null) a permissão para WhatsApp; os 4 campos juntos
+  if (req.body.permissaoWhatsapp !== undefined) {
+    if (req.body.permissaoWhatsapp === null) Object.assign(data, COLUNAS_SEM_PROVA);
+    else {
+      const d = provaDeclarada(req.body.permissaoWhatsapp, new Date());
+      if (!d.ok) {
+        res.status(400).json({ error: d.erro });
+        return;
+      }
+      Object.assign(data, colunasDaProva(d.prova));
+    }
   }
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
   data.updatedAt = new Date();

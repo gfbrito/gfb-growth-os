@@ -21,6 +21,7 @@ import { conversionRouterService } from "./conversionRouter.service.js";
 import { ConversionRule, LOCAL_BUSINESS_DEFAULT_STAGES } from "./conversion.types.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import { identityService } from "../../services/identityService.js";
+import { gravarProvaLeadTx, provaDaConversaDoContato } from "../crm/permissaoWhatsapp.js";
 import { normalizePhoneE164 } from "../../utils/phone.js";
 import { registrarSaidaWhatsapp, suppressionRevokeEnabled } from "../whatsapp/optout.js";
 import { tratarMensagemLegado } from "../whatsapp/optoutLegado.js";
@@ -503,12 +504,15 @@ export async function handleInboundWhatsAppMessage(req: Request, res: Response):
     // 1. Localiza ou cria o lead pelo ponto único (telefone normalizado, lock por contato; SA-3).
     // Sem e-mail inventado: contato do WhatsApp fica com e-mail vazio.
     const lead = await prisma.$transaction(async (tx) => {
-      const { lead: l } = await identityService.resolveOrCreateLeadTx(tx, {
+      const { lead: l, created } = await identityService.resolveOrCreateLeadTx(tx, {
         clientId,
         name: typeof contactName === "string" && contactName.trim() ? contactName.trim().slice(0, 120) : undefined,
         phone,
         sourceTag: "WhatsApp",
       });
+      // 1.21: contato que nasce desta mensagem iniciou a conversa: prova de utility (nunca de marketing).
+      // Lead que já existia não ganha prova aqui: não dá para saber quem começou.
+      if (created && sender === "LEAD") await gravarProvaLeadTx(tx, { clientId, leadId: l.id }, provaDaConversaDoContato(new Date()));
       return l.currentCycle ? l : tx.lead.update({ where: { id: l.id }, data: { currentCycle: 1 } });
     });
 

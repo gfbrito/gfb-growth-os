@@ -201,6 +201,14 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
     })
   ).count;
   await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, { leadId: lead.id }));
+  // 1.21 (R3 da 1.21-e): contato do WhatsApp sem lead_ref, pela chave do telefone do titular (com a prova
+  // de permissão dele). Mesmo caminho da exclusão pela chave; as contagens somam às de cima.
+  const chaveWa = contactKey(lead.phone);
+  if (chaveWa) {
+    const t: Record<string, number> = {};
+    await runModuleErase(t, (h) => h.eraseContact?.(tx, clientId, { channel: "whatsapp", key: chaveWa }));
+    for (const [k, n] of Object.entries(t)) c[k] = (c[k] ?? 0) + n;
+  }
   // LeadIdentity sai em cascata; whatsappOptInAt/Source/TextVersion/Category saem com a linha (1.21).
   await tx.lead.delete({ where: { id: lead.id } });
   c.leads = 1;

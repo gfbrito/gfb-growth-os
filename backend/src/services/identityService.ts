@@ -66,7 +66,10 @@ export interface ResolveLeadParams {
   userAgent?: string;
   utms?: Record<string, string>;
   sourceTag?: string;
-  /** Base legal (LGPD-10): gravada na criação e preenchida se o contato ainda não tinha */
+  /**
+   * Base legal (LGPD-10): gravada na criação e preenchida se o contato ainda não tinha. consentAt só
+   * com CONSENTIMENTO (1.21). Não é prova de permissão para WhatsApp (permissaoWhatsapp.ts).
+   */
   legalBasis?: "CONTRATO" | "CONSENTIMENTO" | "LEGITIMO_INTERESSE";
 }
 
@@ -181,7 +184,8 @@ class IdentityService {
       if (cpf && !existing.cpf) data.cpf = cpf;
       if (params.legalBasis && !existing.legalBasis) {
         data.legalBasis = params.legalBasis;
-        data.consentAt = now;
+        // 1.21: consentAt só vale para a base CONSENTIMENTO
+        if (params.legalBasis === "CONSENTIMENTO") data.consentAt = now;
       }
       if (params.fbp) data.fbp = params.fbp;
       if (params.fbc) data.fbc = params.fbc;
@@ -204,7 +208,7 @@ class IdentityService {
           phone: normPhone || "",
           cpf: cpf || null,
           legalBasis: params.legalBasis ?? null,
-          consentAt: params.legalBasis ? now : null,
+          consentAt: params.legalBasis === "CONSENTIMENTO" ? now : null,
           temperature: "WARM",
           stage: "LEAD",
           rfmPoints: 20,
