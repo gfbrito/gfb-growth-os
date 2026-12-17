@@ -58,9 +58,10 @@ import { acharOuCriarConversa, marcarEntrada, marcarSaida } from "./chatIdentity
 import { marcarEntradaResposta, marcarRespostaHumana } from "../inbox/marcosResposta.js";
 import { conversationSituationEnabled } from "../inbox/situacaoRegras.js";
 import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatCursor.js";
-import { processarStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
+import { processarStatus, lerChaveStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
 import { KIND_ENTRAR, KIND_SIM, suppressionRevokeEnabled } from "./optout.js";
 import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
+import { pricingMeterEnabled, precoDoStatus, type PrecoStatus } from "../channels/messagePricing.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
 
@@ -89,6 +90,7 @@ export function limitarRelogio(at: Date, agora: Date = new Date()): Date {
 type Db = typeof prisma;
 
 type Linha = {
+  event_id: bigint | null;
   scope: string;
   kind: string;
   client_id: string | null;
@@ -161,7 +163,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
 
   // A linha é relida do banco: o item entregue ao processador não traz escopo, organização nem hora.
   const [it] = await db.$queryRaw<Linha[]>`
-    SELECT scope, kind, client_id, organization_id, channel_account_id, external_account_id,
+    SELECT event_id, scope, kind, client_id, organization_id, channel_account_id, external_account_id,
       sender_external_id, dedupe_key, provider_at, created_at, optout_candidate
     FROM inbound_items WHERE id = ${BigInt(item.id)} AND channel = 'whatsapp'`;
   if (!it) return ig("item_sumiu");
@@ -170,7 +172,9 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     if (it.scope !== "CLIENT" || !it.client_id || !it.organization_id || !it.channel_account_id) return ig("sem_dono");
     const contaStatus = await contaDoItem(db, it);
     if (!contaStatus) return ig("conta_divergente");
+    const preco = pricingMeterEnabled() ? await precoDoItem(db, it) : null;
     const r = await processarStatus(db, {
+      preco,
       clientId: it.client_id, organizationId: it.organization_id, numberId: it.channel_account_id,
       dedupeKey: it.dedupe_key, sender: it.sender_external_id, chipKey: contaStatus.instance_key ?? it.external_account_id,
       quando: limitarRelogio(it.provider_at ?? it.created_at, agora), idade: agora.getTime() - it.created_at.getTime(),
@@ -298,6 +302,14 @@ export function pushAposGravar(c: { conversationId: string; clientId: string; or
 }
 
 type Consulta = Pick<Db, "$queryRaw">;
+
+/** V3.13b: preço deste status no corpo do webhook que o trouxe (event_id do próprio item); sem corpo (limpo) = nada. */
+async function precoDoItem(q: Consulta, it: Pick<Linha, "event_id" | "dedupe_key" | "external_account_id">): Promise<PrecoStatus | null> {
+  const chave = lerChaveStatus(it.dedupe_key);
+  if (!chave || it.event_id === null) return null;
+  const [ev] = await q.$queryRaw<Array<{ body: unknown }>>`SELECT body FROM inbound_events WHERE id = ${it.event_id} AND channel = 'whatsapp'`;
+  return ev ? precoDoStatus(ev.body, { phoneNumberId: it.external_account_id, providerMessageId: chave.providerMessageId, estado: chave.estado }) : null;
+}
 
 /** Isolamento: a conta do número ainda é do mesmo cliente, da mesma organização, e o cliente é da organização. */
 async function contaDoItem(q: Consulta, it: Pick<Linha, "channel_account_id" | "client_id" | "organization_id">): Promise<{ instance_key: string | null } | null> {

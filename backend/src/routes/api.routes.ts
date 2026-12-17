@@ -399,6 +399,8 @@ router.put("/api/admin/whatsapp/master/:id/cap", putMasterDailyCap);
 // 1B.14: qualidade e nível de envio do número mestre e controle de master.send (WHATSAPP_MASTER_QUALITY_ENABLED=1; desligada responde 404).
 import { getMasterQuality, putMasterSendSwitch } from "../modules/channels/masterQuality.controller.js";
 router.get("/api/admin/whatsapp/master/:id/quality", getMasterQuality);
+import { getMessageCosts } from "../modules/costs/messageCost.controller.js";
+router.get("/api/admin/whatsapp/message-costs", getMessageCosts);
 router.put("/api/admin/whatsapp/master/:id/send", putMasterSendSwitch);
 import { assumirConversa, soltarConversa, transferirConversa } from "../modules/inbox/responsavel.js";
 // 2.1a: responsável da conversa (CONVERSATION_ASSIGN_ENABLED; desligada = 404)

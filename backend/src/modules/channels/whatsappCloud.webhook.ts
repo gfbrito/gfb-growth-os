@@ -20,6 +20,9 @@ import {
   type MasterQualityPostAction,
   type MasterQualityPostHooks,
 } from "./masterQuality.js";
+import { lerChaveStatus } from "../whatsapp/statusEstado.js";
+import { gravarParDePreco } from "../whatsapp/statusMensagem.js";
+import { pricingMeterEnabled, precoDoStatus } from "./messagePricing.js";
 import { templatesEnabled } from "./templateParams.js";
 import { cloudAccountKeys, defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
@@ -151,6 +154,22 @@ function createSave(opts: WhatsAppCloudSaveOptions = {}) {
       const insertedRows = await tx.$queryRaw<Array<{ dedupe_key: string }>>`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING RETURNING dedupe_key`;
       inserted += insertedRows.length;
       for (const r of insertedRows) insertedDedupeKeys.add(r.dedupe_key);
+    }
+    if (pricingMeterEnabled() && !flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED")) {
+      // V3.13b: status repetido (outro webhook) não vira item novo; se ele traz o preço e a mensagem ainda não tem, grava aqui.
+      for (const i of items) {
+        if (i.kind !== "status" || insertedDedupeKeys.has(i.key)) continue;
+        const chave = lerChaveStatus(i.key);
+        const owners = accounts.filter(a => a.waba_id === i.waba && a.external_id === i.account && a.meta_app_key === APP && a.scope === "CLIENT" && a.client_id);
+        if (!chave || owners.length !== 1) continue;
+        const preco = precoDoStatus(body, { phoneNumberId: i.account, providerMessageId: chave.providerMessageId, estado: chave.estado });
+        if (!preco) continue;
+        const gravou = await gravarParDePreco(tx, { clientId: owners[0].client_id!, numberId: owners[0].id, providerMessageId: chave.providerMessageId }, preco);
+        if (!gravou) {
+          // mensagem ainda não existe: o item original, se não terminou, passa a ler este corpo (que traz o preço)
+          await tx.$executeRaw`UPDATE inbound_items SET event_id = ${event.id} WHERE channel = 'whatsapp' AND external_account_id = ${i.account} AND dedupe_key = ${i.key} AND client_id = ${owners[0].client_id} AND state <> 'feito'`;
+        }
+      }
     }
     if (templatesEnabled() && !flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED")) {
       const tplUpdates = extractTemplateWebhookUpdates(body);

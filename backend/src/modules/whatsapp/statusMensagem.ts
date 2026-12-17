@@ -48,12 +48,16 @@ export interface DadosStatus {
   quando: Date;
   /** Idade do item (agora - created_at). */
   idade: number;
+  /** V3.13b: categoria e cobrança do status (só com WHATSAPP_PRICING_METER_ENABLED); nulo = nada a gravar. */
+  preco?: { category: string | null; billable: boolean | null } | null;
 }
 
 export interface ResultadoStatus {
   motivo?: MotivoStatus | "sem_id_provedor";
   messageId?: string;
   status?: { estado: EstadoEntrega | null; mudou: boolean };
+  /** V3.13b: o preço do status foi gravado agora na mensagem. */
+  precoGravado?: boolean;
 }
 
 export async function processarStatus(db: Db, d: DadosStatus): Promise<ResultadoStatus> {
@@ -76,6 +80,8 @@ export async function processarStatus(db: Db, d: DadosStatus): Promise<Resultado
     return { motivo: "sem_mensagem", status: { estado, mudou: false } };
   }
   if (!m.saida) return { motivo: "mensagem_de_entrada", messageId: m.id, status: { estado, mudou: false } };
+
+  const precoGravado = d.preco ? await gravarPreco(db, d, m.id, d.preco) : false;
 
   const rank = estado === "FAILED" ? 0 : ORDEM[estado];
   const mudou = await comCursor(db, d.clientId, async (q) => {
@@ -101,7 +107,33 @@ export async function processarStatus(db: Db, d: DadosStatus): Promise<Resultado
       data: { conversationId: m.conversation_id, messageId: m.id, numberId: d.numberId },
     });
   }
-  return { messageId: m.id, status: { estado, mudou: mudou.length > 0 } };
+  return { messageId: m.id, status: { estado, mudou: mudou.length > 0 }, ...(precoGravado ? { precoGravado } : {}) };
+}
+
+/**
+ * V3.13b: grava categoria e cobrança juntas, do mesmo status, só onde as duas ainda são desconhecidas (o par do primeiro status com preço fica; repetição não troca),
+ * independente de o estado de entrega avançar. Mesmo cliente da mensagem; não mexe em updated_at nem no cursor.
+ */
+async function gravarPreco(db: Db, d: DadosStatus, id: string, p: NonNullable<DadosStatus["preco"]>): Promise<boolean> {
+  return gravarParDePreco(db, { clientId: d.clientId, numberId: d.numberId, messageId: id }, p);
+}
+
+/** O par (categoria, cobrável) vem sempre de um mesmo status: só grava se os dois ainda são desconhecidos. */
+export async function gravarParDePreco(
+  db: Pick<Db, "$queryRaw">,
+  alvo: { clientId: string; numberId: string; messageId?: string; providerMessageId?: string },
+  p: NonNullable<DadosStatus["preco"]>,
+): Promise<boolean> {
+  const linhas = await db.$queryRaw<Array<{ id: string }>>`
+    UPDATE chat_messages SET pricing_category = ${p.category}, pricing_billable = ${p.billable}
+    WHERE client_id = ${alvo.clientId} AND number_id = ${alvo.numberId}
+      AND (${alvo.messageId ?? null}::text IS NULL OR id = ${alvo.messageId ?? null})
+      AND (${alvo.providerMessageId ?? null}::text IS NULL OR provider_message_id = ${alvo.providerMessageId ?? null})
+      AND (${alvo.messageId ?? null}::text IS NOT NULL OR ${alvo.providerMessageId ?? null}::text IS NOT NULL)
+      AND (direction = 'OUT' OR (direction IS NULL AND sender <> 'CONTACT'))
+      AND pricing_category IS NULL AND pricing_billable IS NULL
+    RETURNING id`;
+  return linhas.length > 0;
 }
 
 /**
