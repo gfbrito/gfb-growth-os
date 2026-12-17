@@ -67,7 +67,12 @@ export interface EstadoGravado {
   exec?: Execucao;
   /** 4.7: última mensagem da pessoa já isenta de parada (chegou num nó de botões ou pedir dado), ISO. */
   paradaIsentaAte?: string;
+  /** IG.5/b: tipo do gatilho do canal que já casou (mensagem, resposta_story, mencao_story, link_ref). */
+  gatilhoCasado?: string;
 }
+
+/** IG.5/b: o mesmo nome lido pela webhook do Instagram; ausente = desligado. */
+const gatilhosMensagemOn = () => process.env.IG_MESSAGING_TRIGGERS_ENABLED === "1";
 
 export function gravarEvento(e: Evento): EventoGravado {
   return e.tipo === "tempo"
@@ -249,7 +254,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     if (estado.evento) {
       const [t] = await tx.$queryRaw<Array<{ s: number }>>`
         SELECT min(valid_for_seconds)::int AS s FROM automation_triggers
-        WHERE flow_id = ${r.flow_id} AND kind = ${estado.evento.tipo} AND valid_for_seconds IS NOT NULL`;
+        WHERE flow_id = ${r.flow_id} AND kind = ${(gatilhosMensagemOn() && estado.gatilhoCasado) || estado.evento.tipo} AND valid_for_seconds IS NOT NULL`;
       validadeS = Math.min(t?.s ?? VALIDADE_MAX_S, VALIDADE_MAX_S);
       if (!estado.exec && agora.getTime() - Date.parse(estado.evento.em) > validadeS * 1000) {
         await fechar("parada", { proxima: null, motivo: "expirado", fim: true });
@@ -303,7 +308,9 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const d = decideNext(
       { grafo, execucao, evento, contato, politica, agora, variaveis: variaveisDoContato(c) },
       // WhatsApp: a execução nasce do gatilho do CRM (4.3), que já casou em automation_triggers.
-      { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS, gatilhoExterno: whatsapp },
+      // IG.5/b: Direct, Story e ig.me casaram no canal; só com a chave ligada.
+      { pararNoEnvio: r.mode === "real", maxNos: MAX_PASSOS_SEGUIDOS, gatilhoExterno: whatsapp,
+        gatilhoCasado: !whatsapp && !!estado.gatilhoCasado && gatilhosMensagemOn() },
     );
 
     const baseExpMs = estado.evento ? Date.parse(estado.evento.em) : agora.getTime();

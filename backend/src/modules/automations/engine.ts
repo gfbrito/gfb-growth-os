@@ -136,6 +136,11 @@ export interface OpcoesDecisao {
    * nova começa no início com o evento "tempo", sem conferir palavra.
    */
   gatilhoExterno?: boolean;
+  /**
+   * IG.5/b: o gatilho do Direct, Story ou ig.me já casou no módulo do canal (automation_triggers).
+   * A execução nova com evento "mensagem" começa no início, sem conferir a palavra do grafo.
+   */
+  gatilhoCasado?: boolean;
 }
 
 export function novaExecucao(p: { clientId: string; runId: string; grafo: Grafo; conta: ContaCanal }): Execucao {
@@ -195,7 +200,7 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     proximo = est.continuarEm;
     est.continuarEm = null;
   } else if (est.status === "nova") {
-    const externo = opcoes.gatilhoExterno === true && evento?.tipo === "tempo";
+    const externo = (opcoes.gatilhoExterno === true && evento?.tipo === "tempo") || (opcoes.gatilhoCasado === true && evento?.tipo === "mensagem");
     if (!externo && (evento?.tipo !== "comentario" || !casaPalavra(evento.texto, grafo.gatilho.palavras))) {
       est.motivo = MOTIVO.semGatilho;
       return saida();

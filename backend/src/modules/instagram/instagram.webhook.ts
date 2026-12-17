@@ -96,6 +96,13 @@ function toDate(v: unknown): Date | null {
 
 const MESSAGING_KINDS = ["message", "postback", "reaction", "read", "referral"] as const;
 
+/** IG.5/b: gatilhos do Direct, Story e ig.me. Ausente = desligado. */
+export const igMessagingTriggersOn = () => process.env.IG_MESSAGING_TRIGGERS_ENABLED === "1";
+
+/**
+ * O referral não tem mid; a chave (hash opaco, sem IGSID) leva conta, remetente, tipo e hora, para duas pessoas
+ * no mesmo ms não colidirem (IG.5/b). Estável: não depende de chave nenhuma.
+ */
 function fromMessaging(account: string, entryTime: unknown, ev: unknown): Parsed | null {
   if (!isObj(ev)) return null;
   const type = MESSAGING_KINDS.find((k) => isObj(ev[k]));
@@ -109,11 +116,26 @@ function fromMessaging(account: string, entryTime: unknown, ev: unknown): Parsed
   const providerAt = toDate(ev.timestamp) ?? toDate(entryTime);
   const status = type === "reaction" ? (FIELD_RE.test(str(v.action)) ? str(v.action) : null) : null;
   if (type === "reaction" && !status) return null;
-  const key = dedupeKey({ kind, providerId: type === "referral" ? null : providerId(v.mid), status, account, providerAt });
+  const conta = type === "referral" ? `${account}|${sender}` : account;
+  const key = dedupeKey({ kind, providerId: type === "referral" ? null : providerId(v.mid), status, account: conta, providerAt });
   if (!key) return null;
   // SAIR só vale no Direct, na resposta a Story e no botão (L383 (e)).
   const texto = type === "message" && !echo ? str(v.text) : type === "postback" ? str(v.title) : "";
   return { externalAccountId: account, senderExternalId: sender, kind, dedupeKey: key, optoutCandidate: texto ? pediuSaida(texto) : false, providerAt };
+}
+
+/**
+ * IG.5/b: o evento de messaging do item, achado pela mesma chave da gravação. Só olha o entry da conta.
+ */
+export function acharMessaging(body: unknown, externalAccountId: string, key: string): Record<string, any> | null {
+  if (!isObj(body) || !Array.isArray(body.entry)) return null;
+  for (const e of body.entry) {
+    if (!isObj(e) || numId(e.id) !== externalAccountId || !Array.isArray(e.messaging)) continue;
+    for (const ev of e.messaging) {
+      if (fromMessaging(externalAccountId, e.time, ev)?.dedupeKey === key) return ev;
+    }
+  }
+  return null;
 }
 
 function fromChange(account: string, entryTime: unknown, ch: unknown): Parsed | null {

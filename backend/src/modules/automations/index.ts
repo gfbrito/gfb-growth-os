@@ -45,6 +45,8 @@ export interface EntradaGatilho {
   modo?: ModoExecucao;
   /** 4.4: lead do CRM que abriu a execução (gatilho lead criado ou etapa); vai para lead_ref. */
   leadRef?: string | null;
+  /** IG.5/b: tipo do gatilho do canal que já casou; vai para o estado e dispensa a palavra do grafo. */
+  gatilhoCasado?: "mensagem" | "resposta_story" | "mencao_story" | "link_ref";
 }
 
 /**
@@ -60,6 +62,7 @@ export async function emitTrigger(tx: Sql, g: EntradaGatilho): Promise<{ criada:
     evento: gravarEvento(g.evento),
     // IG.6/c: o comentário de origem fica fixo no estado, mesmo que outro evento chegue depois.
     ...(g.evento.tipo === "comentario" ? { comentarioOrigem: g.evento.id } : {}),
+    ...(g.gatilhoCasado ? { gatilhoCasado: g.gatilhoCasado } : {}),
   };
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id,

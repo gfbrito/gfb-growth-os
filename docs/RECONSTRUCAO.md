@@ -174,6 +174,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 |---|---|---|---|
 | `OPS_ALERT_LEVELS_ENABLED` | não | 0.20a | níveis do alerta de operação |
 | `IG_PUBLIC_REPLY_ENABLED` | não | IG.6/c | "1" aceita o nó `resposta_publica` e envia a resposta pública ao comentário pela fila do Instagram (uma por comentário, teto próprio de 30/h por conta, ambíguo = falha sem reenvio, D106 provisória); desligada, o nó é tipo desconhecido e a linha pública que estiver na fila fica segurada |
+| `IG_MESSAGING_TRIGGERS_ENABLED` | não | IG.5/b | "1" liga os gatilhos do Direct no processador do Instagram: palavra no Direct, resposta a Story, menção em Story e ig.me com ref; a execução nasce com o gatilho já casado; precisa também de `automations.run`; desligada, o processador ignora e a webhook grava como hoje |
 | `IG_ICE_BREAKERS_ENABLED` | não | IG.6/c | "1" liga `PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers` (perguntas iniciais do Direct, só OWNER/ADMIN); desligada, 404 |
 | `IG_CONNECTION_PAUSE_ENABLED` | não | IG.6b-a | token do Instagram inválido pausa as automações no ar do cliente e avisa os OWNER 1x a cada 24 h |
 | `IG_SEND_LIMITS_ENABLED` | não | IG.8/c | teto do app do Instagram (600/h, 4.800/dia, D93 provisória; `instagram.appCap` em app_settings só baixa), parada do fluxo com mais de 20% de falha na última hora (mínimo 20 envios, vira `pausado_por_sinal`, sem volta automática) e `cancelOpenFor` por fluxo e conta |
