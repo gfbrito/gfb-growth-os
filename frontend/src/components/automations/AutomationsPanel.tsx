@@ -5,6 +5,8 @@ import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { PassosEditor } from './PassosEditor';
 import { toast } from '../ui/Toast';
+import { SendsControl } from './SendsControl';
+import { igEnviosUiLigada } from './envios';
 import {
   corpoDaSimulacao, corpoDoFormulario, formularioDoFluxo, formularioVazio, mensagemDoErro, passoDaAtivacao,
   podeLigarDesligar, podeMontar, resumoDaSimulacao, rotuloEstado, textoGatilho, textoUltimaExecucao, validarFormulario,
@@ -140,6 +142,8 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
           <Button type="button" variant="primary" onClick={() => { setEditando({ id: null, form: formularioVazio() }); setTentou(false); }}>Nova automação</Button>
         )}
       </header>
+
+      {igEnviosUiLigada() && <SendsControl clientId={clientId} clientName={clientName} role={role} />}
 
       {passosDe && (
         <PassosEditor

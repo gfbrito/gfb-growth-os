@@ -20,4 +20,5 @@ interface ImportMetaEnv {
   /** "1" mostra a aba Automações do Instagram (IG.9a): lista Ligado/Desligado, formulário mínimo e ativação só depois de simular. */
   readonly VITE_IG_AUTOMATIONS_UI_ENABLED?: string;
   readonly VITE_IG_FLOW_EDITOR_ENABLED?: string;
+  readonly VITE_IG_SENDS_CONTROL_UI_ENABLED?: string;
 }
