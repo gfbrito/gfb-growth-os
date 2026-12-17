@@ -174,3 +174,12 @@ test("contatoDescadastrado: devolve o que o banco responde e consulta pelo hash,
   delete process.env.APP_ENCRYPTION_KEY;
   await assert.rejects(() => mod.contatoDescadastrado({ $queryRaw: async () => [{ ok: false }] } as unknown as Raw, q), /APP_ENCRYPTION_KEY/);
 });
+
+test("ai.run usa somente a pausa em SYSTEM_ORG, sem cache", async () => {
+  const f = fakeDb([{ organizationId: "orgA", key: "ai.run", value: off() }]);
+  assert.equal(await mod.aiRunAllowed(f.db), true);
+  f.settings.push({ organizationId: "_system", key: "ai.run", value: off() });
+  assert.equal(await mod.aiRunAllowed(f.db), false);
+  f.settings.pop();
+  assert.equal(await mod.aiRunAllowed(f.db), true);
+});

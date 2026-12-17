@@ -16,6 +16,7 @@ const FREE = new Set(["modules/ops/heartbeat.ts", "utils/shutdown.ts"]);
 
 /** Estado de 14/12/2026: arquivo e quantos timers tinha. Subir a conta só com ok do coordenador. */
 const ALLOWED: Record<string, number> = {
+  "modules/ai/client.ts": 2, // 6.2: espera limitada entre tentativas e timeout por chamada, limpo no finally; sem agendador
   "modules/auth/auth.controller.ts": 2,
   "modules/capi/capi.outbox.ts": 2,
   "modules/channels/whatsappInbound.agenda.ts": 2, // agendador do ciclo de entrada do WhatsApp (1.9-boot), sem efeito sem a chave

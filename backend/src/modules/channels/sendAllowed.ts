@@ -47,6 +47,15 @@ export function sendSwitchesEnabled(): boolean {
 
 const isOff = (v: unknown) => !!v && typeof v === "object" && (v as { desligado?: unknown }).desligado === true;
 
+/** Pausa da IA, sempre lida em SYSTEM_ORG e sem cache, inclusive entre tentativas. */
+export async function aiRunAllowed(db: Pick<SwitchDb, "appSetting"> = prisma): Promise<boolean> {
+  const rows: Array<{ key: string; value: unknown }> = await db.appSetting.findMany({
+    where: { organizationId: SYSTEM_ORG, key: { in: ["ai.run"] } },
+    select: { key: true, value: true },
+  });
+  return !rows.some((r) => r.key === "ai.run" && isOff(r.value));
+}
+
 /** channelAccountId (pausa da conta) é aceito e ainda ignorado: não há coluna para ela. */
 export async function sendAllowed(
   a: { channel: SendChannel; clientId: string | null; channelAccountId?: string | null },

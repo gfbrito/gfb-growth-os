@@ -30,6 +30,13 @@ export type FlagName = keyof typeof FLAGS;
 
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
+  AI_CLIENT_ENABLED: '"1" libera o cliente único de IA (6.2); desligado por padrão. Exige decisões da 6.0 e cobertura LGPD antes do uso real.',
+  ANTHROPIC_API_KEY: 'Credencial do cliente de IA; só exigida quando habilitado, nunca registrada em log.',
+  AI_MODEL: 'Modelo usado pelo cliente único; precisa ter tarifa em AI_MODEL_PRICES_JSON.',
+  AI_MODEL_PRICES_JSON: 'Objeto por modelo com input, output, cacheRead e cacheWrite em USD por milhão de tokens; sem tarifas padrão.',
+  AI_TIMEOUT_MS: 'Tempo limite por tentativa incluindo corpo da resposta, padrão 30000 ms, máximo 120000.',
+  AI_MAX_RETRIES: 'Quantidade máxima de novas tentativas transitórias, padrão 2, entre 0 e 5.',
+  AI_RETRY_BASE_MS: 'Espera inicial exponencial, padrão 500 ms, limitada a 60000 ms por espera.',
   AI_SUGGESTIONS_ENABLED: "Reservada para sugestões de IA; desligada por padrão. Não habilitar antes da implementação e da cobertura LGPD da 6.10.",
   AUTOMATION_DAILY_CAPS_ENABLED: "\"1\" liga os tetos por dia da 4.8 no motor de automações, só em envio real do WhatsApp: antes de gravar o passo de envio, reserva 1 vaga do dia do fluxo num contador atômico em app_settings (automations.flow.count:<fluxo>, dia de Brasília); teto do fluxo em automations.flow.cap:<fluxo> (gravado na publicação, campo tetoDiario, só OWNER/ADMIN), nunca acima do teto do chip; sem teto gravado vale o do chip; chip que já bateu o teto de hoje também segura. Teto atingido: nada é gravado e a execução espera até 08:05 do dia seguinte, no mesmo nó. Linha cancelada antes de sair ou passo que falhou devolve a vaga. Lido em automations/tetoDiario.ts. Ausente: nada muda.",
   AUTOMATION_CONDITIONS_V2_ENABLED: "\"1\" (4.9) liga as condições novas do nó condição no motor: etapa do lead, origem do lead, horário (faixa de horas e dias da semana, fuso de Brasília), janela de 24 h aberta (mesma fonte do envio, lastInboundAt) e contato descadastrado (contact_suppressions); a etiqueta e o campo da IG.4b seguem iguais. Cada tipo é conferido na publicação, avaliado no executor (lead lido só do cliente da execução), aparece como linha no simulador e, com dado ausente ou tipo desconhecido, responde \"não\" (falha fechada). Com a condição descadastrado no grafo, o contato descadastrado segue o ramo, mas o primeiro nó de envio ainda para a execução. Também troca o texto do teto diário para \"volta amanhã às 08:05\". Lido em automations/condicao.ts e tetoDiario.ts. Ausente: nada muda.",

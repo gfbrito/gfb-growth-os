@@ -66,6 +66,13 @@ Esquema de `backend/src/config/env.ts`:
 | `SHUTDOWN_WAIT_TICKS` | não | espera os ciclos em andamento ao desligar |
 | `DB_CONNECTION_LIMIT` | não | teto de conexões do pool do Prisma |
 | `DB_POOL_TIMEOUT` | não | espera por conexão livre, em segundos |
+| `AI_CLIENT_ENABLED` | não | "1" libera o cliente único da 6.2; padrão desligado. Não ligar antes das decisões da 6.0 (D34 incluída) e cobertura LGPD |
+| `ANTHROPIC_API_KEY` | sim, com cliente de IA ligado | credencial Anthropic; nunca registrar em logs |
+| `AI_MODEL` | sim, com cliente de IA ligado | modelo com tarifa cadastrada; sem padrão |
+| `AI_MODEL_PRICES_JSON` | sim, com cliente de IA ligado | objeto por modelo com input, output, cacheRead e cacheWrite, todos números não negativos em USD por milhão de tokens; sem valores padrão |
+| `AI_TIMEOUT_MS` | não | limite por tentativa, inclusive leitura do corpo; padrão 30000 ms, entre 1 e 120000 |
+| `AI_MAX_RETRIES` | não | padrão 2 novas tentativas, entre 0 e 5; só rede, tempo limite, 429 e 5xx |
+| `AI_RETRY_BASE_MS` | não | padrão 500 ms; espera dobra por tentativa, limitada a 60000 ms |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -323,3 +330,13 @@ Para atualizar quando essa condição estiver comprovada:
 2. Atualizar o padrão central e a configuração `META_GRAPH_API_VERSION` dos ambientes que a sobrescrevem; revisar o mapa de erros e sua fonte para a nova versão.
 3. Recapturar e identificar as fixtures da Meta com data, origem e versão; revisar os mapeamentos afetados.
 4. Executar os testes e o typecheck do backend e rodar as jornadas de Tráfego e Orgânico em ensaio antes do deploy.
+
+Cliente de IA (6.2): todas as funcionalidades futuras de IA usam `backend/src/modules/ai/client.ts` (`runAi`).
+Configuração lida a cada operação; mudar modelo ou tarifa no ambiente exige reiniciar o processo, sem build nem deploy de código.
+A pausa `ai.run` em app_settings de `_system` é consultada sem cache antes de cada tentativa; erro de leitura bloqueia a chamada.
+A ausência da chave permite a operação somente quando AI_CLIENT_ENABLED estiver ligada, seguindo a semântica de pausa de sendAllowed.
+O acumulado mensal usa mês UTC e incremento atômico por organização e cliente. O custo USD vem dos tokens informados pelo provedor:
+entrada comum, saída, leitura e escrita de cache têm tarifas próprias. Como o schema da 6.1 não tem colunas de cache,
+inputTokens acumula entrada comum mais leitura e escrita de cache; o resultado do cliente também devolve os quatro contadores separados.
+Erros sem usage válido não inventam tokens nem custo. Se a persistência falhar após resposta válida, o erro sobe sem repetir a chamada paga.
+Tetos e reservas concorrentes da 6.3, contexto da 6.4 e qualificação da 6.5 ainda dependem das respectivas tarefas.
