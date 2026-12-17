@@ -1,7 +1,7 @@
 /**
  * Ciclo único de entrada (IG.2q): aluga itens de inbound_items, chama o processador do canal
  * fora da transação, grava o resultado e limpa o corpo dos eventos (D90 provisória).
- * Nada chama este ciclo em produção e nenhum processador é registrado aqui.
+ * Nenhum processador é registrado aqui; no boot, só o do WhatsApp (channels/whatsappInbound.agenda.ts, 1.9-boot).
  * SQL cru: o cliente Prisma gerado pode não ter as tabelas inbound_*.
  */
 import { Prisma } from "@prisma/client";
@@ -10,7 +10,7 @@ import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { handleMasterInboundReply, masterRepliesEnabled } from "./masterReplies.js";
-import { optoutDiretoEnabled, suppressionRevokeEnabled } from "../whatsapp/optout.js";
+import { optoutDiretoEnabled, saidaSemPerguntaAtiva, suppressionRevokeEnabled } from "../whatsapp/optout.js";
 import { horaDeVarrer, varrerPedidosSemResposta } from "../whatsapp/descadastroDireto.js";
 
 export type InboundChannel = "instagram" | "whatsapp";
@@ -150,17 +150,26 @@ function logFinalFailure(it: { id: bigint | string; channel: string; kind: strin
   else logger.warn(ctx, "Entrada: item falhou de vez");
 }
 
-/** Item preso há mais de 24 h, ou aluguel vencido na última tentativa, vira falhou. */
+/**
+ * Item preso há mais de 24 h, ou aluguel vencido na última tentativa, vira falhou.
+ * 1.9-boot (R1): SAIR do WhatsApp com tratamento que não depende da idade não passa pelo teto de 24 h
+ * (o SAIR nunca se perde): do cliente no descadastro direto (saidaSemPerguntaAtiva) e do mestre com a V3.17
+ * (masterRepliesEnabled). Só sai daqui como 'falhou' depois de MAX_ATTEMPTS tentativas com erro.
+ */
 async function expireStuck(db: Db, channels: string[], now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - MAX_AGE_MS);
   const cloudDisabled = flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED");
+  const direto = saidaSemPerguntaAtiva();
+  const mestre = masterRepliesEnabled();
   const rows = await db.$queryRaw<Array<{ id: bigint; channel: string; kind: string; optout_candidate: boolean }>>`
     UPDATE inbound_items SET state = 'falhou', locked_until = NULL, updated_at = ${now},
-      last_error = CASE WHEN created_at < ${cutoff} THEN 'passou de 24 h' ELSE 'aluguel venceu na última tentativa' END
+      last_error = CASE WHEN state = 'processando' AND attempts >= ${MAX_ATTEMPTS} THEN 'aluguel venceu na última tentativa' ELSE 'passou de 24 h' END
     WHERE channel = ANY(${channels})
       AND NOT (${cloudDisabled} AND channel = 'whatsapp' AND coalesce(meta_app_key, '') = 'whatsapp_cloud')
       AND (state = 'recebido' OR (state = 'processando' AND locked_until <= ${now}))
-      AND (created_at < ${cutoff} OR (state = 'processando' AND attempts >= ${MAX_ATTEMPTS}))
+      AND ((created_at < ${cutoff} AND NOT (channel = 'whatsapp' AND optout_candidate
+              AND ((scope = 'CLIENT' AND ${direto}) OR (scope = 'MASTER' AND ${mestre}))))
+        OR (state = 'processando' AND attempts >= ${MAX_ATTEMPTS}))
     RETURNING id, channel, kind, optout_candidate`;
   rows.forEach(logFinalFailure);
   return rows.length;
@@ -330,6 +339,8 @@ export interface InboundCycleOptions {
   batch?: number;
   db?: Db;
   handlers?: ReadonlyMap<InboundChannel, InboundHandler>;
+  /** Padrão true. O agendador do boot limpa os corpos no máximo 1x por minuto (1.9-boot, R4). */
+  limparCorpos?: boolean;
 }
 
 /** Uma rodada: teto de 24 h, aluguel, processadores um a um, limpeza do corpo. */
@@ -363,7 +374,9 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
               });
               outcome = r.outcome;
             } else {
-              outcome = "ignorado";
+              // 1.9-boot: SAIR no mestre sem a V3.17 não é tratado nem some; a retenção guarda o item com
+              // optout_candidate fora de 'feito' (entradaRetencao.ts) até a chave do mestre ligar.
+              outcome = it.optout_candidate ? { ignorado: "adiado:optout_mestre" } : "ignorado";
             }
           } else {
             if (!fn) throw new Error("sem processador");
@@ -388,9 +401,11 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
     }
   }
 
-  const cl = await cleanupInboundBodies(now, db);
-  out.corposLimpos = cl.corposLimpos;
-  out.eventosApagados = cl.eventosApagados;
+  if (opts.limparCorpos !== false) {
+    const cl = await cleanupInboundBodies(now, db);
+    out.corposLimpos = cl.corposLimpos;
+    out.eventosApagados = cl.eventosApagados;
+  }
   if (out.alugados + out.falhouDeVez + out.corposLimpos + out.eventosApagados > 0) {
     logger.info({ ...out }, "Entrada: ciclo concluído");
   }

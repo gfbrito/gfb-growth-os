@@ -1,4 +1,4 @@
-/** Uma rodada explícita, independente do executor de envio. Nada é agendado no boot. */
+/** Regra de ligar a entrada do WhatsApp. O agendador do boot está em whatsappInbound.agenda.ts (1.9-boot). */
 import { logger } from "../../utils/logger.js";
 import { runInboundCycleOnce, type InboundHandler, type InboundCycleOptions, type InboundCycleCounts } from "./inbound.cycle.js";
 
@@ -16,11 +16,14 @@ export type TratamentoEntrada = (typeof TRATAMENTOS_EXIGIDOS)[number];
 export const TRATAMENTOS_PRONTOS: readonly TratamentoEntrada[] = ["echo", "status"];
 
 /**
- * Prontos agora. "optout" (1.10b-1, pedido com confirmação) só com WHATSAPP_SUPPRESSIONS_ENABLED=1 e
- * WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1; sem as duas, o ciclo segue travado como antes.
+ * Prontos agora. "optout" exige WHATSAPP_SUPPRESSIONS_ENABLED=1 (1.9-boot):
+ *  - com WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1, pedido com confirmação (1.10b-1, D27/D70);
+ *  - sem ela, descadastro direto, sem perguntar, como a entrada antiga (optout.ts: registrarSaidaDiretaWhatsapp).
+ * Sem WHATSAPP_SUPPRESSIONS_ENABLED=1 não há onde gravar o descadastro: o ciclo segue travado e o SAIR espera
+ * em 'recebido' (nunca é fechado como ignorado).
  */
 export function tratamentosProntos(): TratamentoEntrada[] {
-  const optout = process.env.WHATSAPP_SUPPRESSIONS_ENABLED === "1" && process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED === "1";
+  const optout = process.env.WHATSAPP_SUPPRESSIONS_ENABLED === "1";
   return optout ? [...TRATAMENTOS_PRONTOS, "optout"] : [...TRATAMENTOS_PRONTOS];
 }
 
@@ -41,7 +44,7 @@ export function entradaWhatsappPodeRodar(prontos: readonly TratamentoEntrada[] =
   return false;
 }
 
-/** O processador deve ser fornecido pelo futuro consumidor; não registra handlers globais. */
+/** Uma rodada explícita com o processador dado; não registra handlers globais (o boot usa a agenda). */
 export async function runWhatsAppInboundOnce<T = InboundCycleCounts>(
   handler: InboundHandler,
   run: Runner<T> = runInboundCycleOnce as Runner<T>,

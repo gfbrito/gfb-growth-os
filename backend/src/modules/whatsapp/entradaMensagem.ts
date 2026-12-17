@@ -17,8 +17,10 @@
  * respondida e a 1.22 publicada. Com isso `kind` fica nulo (o tipo só se sabe lendo o corpo).
  *
  * Mestre (V3.11d) e item sem contato (grupo, lista de transmissão) são ignorados com motivo.
- * Pedido de descadastro (1.10b-1): sem WHATSAPP_SUPPRESSIONS_ENABLED=1 e WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1
- * fica ignorado com last_error 'adiado:optout' (adiadosEntrada.ts devolve o item depois). Com as duas,
+ * Pedido de descadastro (1.10b-1): sem WHATSAPP_SUPPRESSIONS_ENABLED=1 fica ignorado com last_error
+ * 'adiado:optout' (adiadosEntrada.ts devolve o item depois; o ciclo nem roda assim, tratamentosProntos()).
+ * Só com WHATSAPP_SUPPRESSIONS_ENABLED=1 (1.9-boot): descadastra direto, sem perguntar, como a entrada antiga
+ * (optout.ts: registrarSaidaDiretaWhatsapp); item 'feito' sem virar mensagem. Com as duas,
  * SAIR/PARAR/CANCELAR, SIM (kind message_sim) e ENTRAR (kind message_entrar) vão para
  * descadastroConfirmacao.ts (pergunta, confirmação em 24 h, volta de destinatário de aviso). Item consumido
  * fecha 'feito' sem virar mensagem na conversa; SIM sem pedido e ENTRAR de quem não é destinatário de
@@ -46,8 +48,8 @@
  *
  * Relógio do provedor: provider_at no futuro é limitado a agora + 5 min antes de message_at e de marcarEntrada.
  *
- * Nada é registrado no boot: registrarEntradaWhatsapp() só registra com WHATSAPP_INBOUND_CYCLE_ENABLED=1
- * e sem trava (channels/whatsappInbound.cycle.ts: tratamentosProntos()); ninguém a chama por padrão.
+ * Boot (1.9-boot): channels/whatsappInbound.agenda.ts chama registrarEntradaWhatsapp(), que só registra com
+ * WHATSAPP_INBOUND_CYCLE_ENABLED=1 e sem trava (channels/whatsappInbound.cycle.ts: tratamentosProntos()).
  */
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../services/db.js";
@@ -63,7 +65,7 @@ import { marcarEntradaResposta, marcarRespostaHumana } from "../inbox/marcosResp
 import { conversationSituationEnabled } from "../inbox/situacaoRegras.js";
 import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatCursor.js";
 import { processarStatus, lerChaveStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
-import { KIND_ENTRAR, KIND_SIM, optoutDiretoEnabled, suppressionRevokeEnabled } from "./optout.js";
+import { KIND_ENTRAR, KIND_SIM, MARCA_SAIDA_DIRETA, optoutDiretoEnabled, registrarSaidaDiretaWhatsapp, suppressionRevokeEnabled, suppressionsEnabled } from "./optout.js";
 import { KIND_OPTOUT_META, MARCA_BOTAO_META, tratarOptoutMeta } from "./descadastroDireto.js";
 import { masterRepliesEnabled } from "../channels/masterReplies.js";
 import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
@@ -152,7 +154,7 @@ export interface ResultadoEntrada {
   /** Só no status (1.8a-status): o estado de entrega que o item trouxe e se a mensagem mudou. */
   status?: { estado: EstadoEntrega | null; mudou: boolean };
   /** Só no descadastro (1.10b-1): o que foi feito com SAIR, SIM ou ENTRAR. */
-  descadastro?: { acao: AcaoDescadastro; enfileirou?: boolean; gravou?: boolean };
+  descadastro?: { acao: AcaoDescadastro | "descadastrou_direto"; enfileirou?: boolean; gravou?: boolean };
   /** Só no botão "Parar promoções" da Meta (1.10b-2). */
   optoutMeta?: { acao: "descadastrou" | "ja_descadastrado"; gravou: boolean; fila: number };
   /** 1.10b-2: marca do item 'feito' em last_error (contador da entrada); ex.: optout:atrasado */
@@ -194,7 +196,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     });
     return r.motivo ? { ...ig(r.motivo), messageId: r.messageId, status: r.status } : { resultado: "feito", messageId: r.messageId, status: r.status };
   }
-  if (it.optout_candidate && !suppressionRevokeEnabled()) return ig("adiado:optout");
+  if (it.optout_candidate && !suppressionsEnabled()) return ig("adiado:optout");
   const palavra = palavraDoItem(it);
   const eco = it.kind === "echo";
   // SIM e ENTRAR gravados com a chave ligada continuam mensagem comum se a chave for desligada depois.
@@ -206,12 +208,21 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
   const chave = contactKey(telefone);
   if (!chave) return ig("sem_contato");
   const providerMessageId = eco ? idDoEco(it.dedupe_key) : idDoProvedor(it.dedupe_key);
-  if (!providerMessageId && palavra !== "sair") return ig("sem_id_provedor");
+  // SAIR não precisa do id do provedor: descadastro direto ou pergunta (1.10b-1) seguem sem ele.
+  if (!providerMessageId && !it.optout_candidate) return ig("sem_id_provedor");
 
   const conta = await contaDoItem(db, it);
   if (!conta) return ig("conta_divergente");
 
   let descadastro: ResultadoEntrada["descadastro"];
+  // 1.9-boot: chave da 1.10b-1 desligada = descadastro direto, sem pergunta (como a entrada antiga).
+  if (it.optout_candidate && !suppressionRevokeEnabled()) {
+    const r = await registrarSaidaDiretaWhatsapp(db, {
+      clientId: it.client_id, organizationId: it.organization_id, chave, itemId: item.id, telefone: it.sender_external_id,
+    }, agora);
+    logger.info({ itemId: item.id, clientId: it.client_id, acao: "descadastrou_direto", gravou: r.gravada, fila: r.fila, execucoes: r.execucoes }, "Entrada WhatsApp: descadastro");
+    return { resultado: "feito", descadastro: { acao: "descadastrou_direto", gravou: r.gravada }, marca: MARCA_SAIDA_DIRETA };
+  }
   if (palavra) {
     const r = await tratarPalavraDescadastro(db, palavra, {
       itemId: item.id,
@@ -473,7 +484,7 @@ export const processarItemWhatsapp: InboundHandler = async (item) => {
   return r.resultado === "ignorado" && r.motivo ? { ignorado: r.motivo } : r.resultado;
 };
 
-/** Registra o processador só com a chave do ciclo ligada e sem trava. Ninguém chama isto no boot. */
+/** Registra o processador só com a chave do ciclo ligada e sem trava. Chamado pelo agendador do boot (1.9-boot). */
 export function registrarEntradaWhatsapp(
   register: typeof registerInboundHandler = registerInboundHandler,
   prontos: readonly TratamentoEntrada[] = tratamentosProntos(),

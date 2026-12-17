@@ -92,6 +92,7 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 | `TRAFFIC_DIGEST_DISABLED` | não | para o resumo diário de tráfego enviado ao operador |
 | `TRAFFIC_SYNC_DISABLED` | não | para a sincronização periódica e ao vivo do Meta Ads |
 | `WHATSAPP_EXECUTOR_DISABLED` | não | para o executor que tira mensagens da fila de WhatsApp |
+| `WHATSAPP_INBOUND_CYCLE_DISABLED` | não | para o agendador do ciclo de entrada do WhatsApp (1.9-boot); os itens ficam em `inbound_items`. Sem `WHATSAPP_INBOUND_CYCLE_ENABLED=1` ele já não faz nada |
 | `WHATSAPP_CLOUD_WEBHOOK_DISABLED` | não | interrompe o processamento do webhook oficial, mantendo a entrada |
 | `WHATSAPP_SENDS_DISABLED` | não | segura todo envio de WhatsApp no portão (freio geral) |
 
@@ -298,7 +299,7 @@ A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, ju
 |---|---|---|
 | `WEBHOOK_PATH_KEY` | não | Chave HMAC do caminho EvoGo. |
 | `WEBHOOK_PATH_KEY_PREV` | não | Chave anterior durante a rotação. |
-| `WHATSAPP_INBOUND_CYCLE_ENABLED` | não | Permite a execução explícita do ciclo de entrada WhatsApp; sem agendamento no boot. |
+| `WHATSAPP_INBOUND_CYCLE_ENABLED` | não | "1" liga no boot o ciclo de entrada do WhatsApp (1.9-boot): mensagens recebidas pela EvoGo, Evolution e Cloud viram conversa e mensagem na caixa de entrada. Só roda junto com `WHATSAPP_SUPPRESSIONS_ENABLED=1`. |
 | `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED` | não | Habilita a porta Evolution com valor 1. |
 | `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` | não | Segredo dedicado do cabeçalho, com pelo menos 32 caracteres. |
 | `WHATSAPP_EVOGO_WEBHOOK_ENABLED` | não | Liga a porta EvoGo quando vale 1. |
@@ -306,7 +307,9 @@ A porta EvoGo começa fechada: `WHATSAPP_EVOGO_WEBHOOK_ENABLED=1` a habilita, ju
 
 A porta provisória Evolution fica desligada até `WHATSAPP_EVOLUTION_WEBHOOK_ENABLED=1` e depende também de `PUBLIC_INGEST_ENABLED` com `meta_webhooks`. Configure `WHATSAPP_EVOLUTION_WEBHOOK_SECRET` com pelo menos 32 caracteres e envie-o em `x-webhook-secret`; o caminho `/api/webhooks/whatsapp/evolution/:numberId/:sig` usa HMAC de `evolution:<numberId>` com `WEBHOOK_PATH_KEY`. N12 e a compatibilidade do cabeçalho com o gateway ainda precisam de decisão e verificação antes da ativação.
 
-`WHATSAPP_INBOUND_CYCLE_ENABLED=1` permite executar explicitamente o ciclo de entrada do WhatsApp; ausente ou diferente de `1`, fica desligado. Nenhum temporizador ou processador é registrado no boot. Só ligar depois de integrar e validar o processador de entrada.
+`WHATSAPP_INBOUND_CYCLE_ENABLED=1` liga no boot (1.9-boot, `channels/whatsappInbound.agenda.ts`) o processador da 1.9/1 e o agendador `whatsapp-inbound`: primeira rodada 20 s depois de subir, depois a cada 5 s; rodada que alugou item chama a seguinte na hora. Cada rodada aluga itens de `inbound_items` do WhatsApp e grava conversa e `chat_messages` (texto vazio, D17), eco, status de entrega e descadastro. Ausente ou diferente de `1`: nada é registrado e nenhum timer sobe. Freio: `WHATSAPP_INBOUND_CYCLE_DISABLED=1`.
+
+Trava do SAIR: o ciclo só liga com `WHATSAPP_SUPPRESSIONS_ENABLED=1` (sem ela, avisa no log e fica parado; os itens esperam em `recebido`, nada é fechado como ignorado). Com `WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1` o SAIR pergunta e o SIM descadastra (1.10b-1); sem ela, o SAIR descadastra direto, sem perguntar, como a entrada antiga (`registrarSaidaDiretaWhatsapp`): o item fecha `feito` com a marca `optout:direto` (conta em `descadastros` do contador da entrada) e, com `WHATSAPP_OPTOUT_DIRECT_ENABLED=1` (1.10b-2), a mesma transação cancela a fila de massa e automação e as execuções abertas do contato (`cancelarFilaDoContato`). SAIR no número mestre sem `WHATSAPP_MASTER_REPLIES_ENABLED=1` fica `ignorado` com `adiado:optout_mestre` e é guardado pela retenção; com a chave do mestre ligada, `backend/scripts/devolver-adiados.mjs` o devolve (até 14 dias). No descadastro direto o SAIR nunca vira `falhou` por ter passado de 24 h (o teto de 24 h do ciclo não vale para ele, nem para o SAIR do mestre com `WHATSAPP_MASTER_REPLIES_ENABLED=1`), e `adiado:optout` volta pelo script sem o corte de 23 h. A limpeza dos corpos de `inbound_events` (D90) roda no máximo uma vez por minuto no agendador. O Instagram não é registrado no ciclo (o processador de comentário ignoraria Direct e SAIR); os itens dele ficam em `recebido`. A fila de mídia recebida já sobe no boot desde a 1.12-3 (`INBOUND_MEDIA_QUEUE_ENABLED`).
 
 ### Versão da Graph API (0.46)
 

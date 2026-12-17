@@ -13,6 +13,7 @@ import { startOpsMonitor } from "../modules/ops/monitor.js";
 import { startWhatsAppExecutor } from "../modules/whatsapp/outbox.executor.js";
 import { startChipStatusJob } from "../modules/whatsapp/chipStatus.job.js";
 import { startTrackingRetention } from "../modules/tracking/tracking.retention.js";
+import { startEntradaWhatsapp } from "../modules/channels/whatsappInbound.agenda.js";
 import { startFilaMidiaRecebida } from "../modules/media/inboundMedia.agenda.js";
 import { startMediaCleanup } from "../modules/media/media.cleanup.js";
 import { startPushCampaignsScheduler } from "../modules/push/push.campaigns.js";
@@ -35,6 +36,8 @@ export const SCHEDULERS: readonly Scheduler[] = [
   { name: "chip-status", flag: "CHIP_STATUS_JOB_DISABLED", start: startChipStatusJob },
   { name: "tracking-retention", flag: "TRACKING_RETENTION_DISABLED", start: startTrackingRetention },
   { name: "media-cleanup", flag: "MEDIA_CLEANUP_DISABLED", start: startMediaCleanup },
+  // 1.9-boot: não faz nada sem WHATSAPP_INBOUND_CYCLE_ENABLED=1 e WHATSAPP_SUPPRESSIONS_ENABLED=1 (tratamentosProntos).
+  { name: "whatsapp-inbound", flag: "WHATSAPP_INBOUND_CYCLE_DISABLED", start: startEntradaWhatsapp },
   // 1.12-3: não faz nada sem INBOUND_MEDIA_QUEUE_ENABLED=1.
   { name: "inbound-media", flag: "INBOUND_MEDIA_QUEUE_DISABLED", start: startFilaMidiaRecebida },
   { name: "push-campaigns", flag: "PUSH_CAMPAIGNS_DISABLED", start: startPushCampaignsScheduler },

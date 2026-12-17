@@ -21,8 +21,7 @@
  * - Log só com ids e código. media_ref, URL e token nunca.
  *
  * Tudo atrás de INBOUND_MEDIA_QUEUE_ENABLED=1. Sem a chave, criarJobMidia não cria nada e o ciclo sai cedo.
- * Ainda não há agendador no boot (como o ciclo de entrada, registrarEntradaWhatsapp): rodarFilaMidia é
- * chamado por runTick quando o agendador entrar (precisa de flag em FLAGS, SCHEDULERS e timerInventory).
+ * Agendador no boot: media/inboundMedia.agenda.ts (1.12-3), que chama rodarFilaMidia por runTick.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";

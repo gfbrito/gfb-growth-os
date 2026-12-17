@@ -4,7 +4,10 @@
  * e WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1 no ambiente do script, 'adiado:optout' (1.10b-1b), criados há menos de 23 h.
  * O optout devolvido só pergunta se tem menos de 6 h e ainda não há pergunta ao contato; senão fecha sem mandar nada.
  * Os mais velhos (até 14 dias) só aparecem na contagem e ficam intocados: o ciclo fecha como 'falhou'
- * qualquer item 'recebido' com mais de 24 h.
+ * qualquer item 'recebido' com mais de 24 h. Exceção (1.9-boot): o SAIR volta inteiro, até 14 dias, quando o ciclo
+ * não o fecha por idade: 'adiado:optout' no descadastro direto (WHATSAPP_SUPPRESSIONS_ENABLED=1 sem
+ * WHATSAPP_SUPPRESSION_REVOKE_ENABLED) e 'adiado:optout_mestre' (SAIR no número mestre; só com
+ * WHATSAPP_MASTER_REPLIES_ENABLED=1 no ambiente).
  * Nada roda sozinho: só quando alguém chama este script. Só precisa de DATABASE_URL.
  * Nunca imprime texto, nome ou telefone: só contagens e datas.
  *
@@ -20,7 +23,10 @@ import { pathToFileURL } from "node:url";
 export const USO = `Uso: node scripts/devolver-adiados.mjs [--aplicar --esperado N]
   (sem opção)      conta os itens 'adiado:echo' e 'adiado:status' (voltam os de até 23 h); não muda nada.
                    Com as chaves da 1.10b-1 ligadas no ambiente, conta e devolve também 'adiado:optout'
-                   (só pergunta se o item tem menos de 6 h e ainda não há pergunta; senão fecha sem mandar)
+                   (só pergunta se o item tem menos de 6 h e ainda não há pergunta; senão fecha sem mandar).
+                   Só com WHATSAPP_SUPPRESSIONS_ENABLED=1 (sem REVOKE), 'adiado:optout' descadastra direto e volta
+                   até 14 dias. Com WHATSAPP_MASTER_REPLIES_ENABLED=1, 'adiado:optout_mestre' (SAIR no mestre) também
+                   volta, até 14 dias
   --aplicar        devolve a 'recebido' (exige --esperado)
   --esperado N     a contagem que o dono viu; se a de agora for outra, nada muda
   --help           esta ajuda`;

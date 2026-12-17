@@ -18,6 +18,7 @@ const FREE = new Set(["modules/ops/heartbeat.ts", "utils/shutdown.ts"]);
 const ALLOWED: Record<string, number> = {
   "modules/auth/auth.controller.ts": 2,
   "modules/capi/capi.outbox.ts": 2,
+  "modules/channels/whatsappInbound.agenda.ts": 2, // agendador do ciclo de entrada do WhatsApp (1.9-boot), sem efeito sem a chave
   "modules/inbox/sse.ts": 1, // batimento do SSE, um por conexão (3.2a2)
   "modules/launches/launch.executor.ts": 1,
   "modules/launches/launch.publicPage.ts": 1,

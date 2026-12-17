@@ -577,7 +577,7 @@ describe("1.10b-2 com banco: descadastro direto", { skip: enabled ? false : "sem
       await prisma.$executeRaw`UPDATE inbound_items SET updated_at = ${new Date(agora.getTime() - H)} WHERE id = ${BigInt(id)}`;
     }
     const c = await contarEntrada(prisma, { organizationId: org.id, desde: new Date(agora.getTime() - 24 * H), ate: agora });
-    assert.deepEqual(c.descadastros, { pedido_antigo: 1, atrasado: 1, sem_resposta: 2, botao_meta: 1, desistiu: 0, falha_final: 0 });
+    assert.deepEqual(c.descadastros, { pedido_antigo: 1, atrasado: 1, sem_resposta: 2, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0 });
     assert.equal(c.entraram, 0, "os itens entraram antes da janela");
   });
 });

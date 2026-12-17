@@ -6,6 +6,8 @@
  * Com WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1 a entrada nova (1.9) pede confirmação antes (1.10b-1,
  * D27/D70: SAIR pergunta, SIM em 24 h descadastra, ENTRAR reativa destinatário de aviso); ver
  * descadastroConfirmacao.ts.
+ * 1.9-boot: sem a chave da 1.10b-1, a entrada nova (1.9) também descadastra direto, sem perguntar, como a
+ * entrada antiga: registrarSaidaDiretaWhatsapp (o item já vem marcado optout_candidate pelo webhook).
  */
 import { normalizar, pediuSaida } from "../automations/match.js";
 import { contactKey } from "../../utils/phone.js";
@@ -35,6 +37,11 @@ export function suppressionRevokeEnabled(): boolean {
  */
 export function optoutDiretoEnabled(): boolean {
   return suppressionsEnabled() && process.env.WHATSAPP_OPTOUT_DIRECT_ENABLED === "1";
+}
+
+/** 1.9-boot: SAIR da entrada nova descadastra sem pergunta (SUPPRESSIONS ligada e REVOKE desligada). Não confundir com optoutDiretoEnabled (1.10b-2, WHATSAPP_OPTOUT_DIRECT_ENABLED). */
+export function saidaSemPerguntaAtiva(): boolean {
+  return suppressionsEnabled() && !suppressionRevokeEnabled();
 }
 
 /** Palavra de confirmação (SIM) e de volta (ENTRAR) da D27/D70. A mensagem inteira tem que ser só a palavra. */
@@ -108,6 +115,41 @@ export async function registrarSaidaWhatsapp(
   // 1.10b-2: o descadastro cancela o envio em massa e a automação que ainda não saíram (idempotente).
   if (optoutDiretoEnabled()) await cancelarFilaDoContato(db, { escopo: "client", clientId: m.clientId, organizationId, telefone: m.phone, chave: key }, new Date());
   return { gravada: criada };
+}
+
+/** 1.9-boot: marca do item 'feito' pelo descadastro sem pergunta (contador da entrada, entradaRetencao DESCADASTROS). */
+export const MARCA_SAIDA_DIRETA = "optout:direto";
+
+/**
+ * 1.9-boot: descadastro direto (sem pergunta) pelo item de entrada marcado optout_candidate, só com
+ * WHATSAPP_SUPPRESSIONS_ENABLED=1 e a chave da 1.10b-1 desligada (o mesmo que registrarSaidaWhatsapp faz na
+ * entrada antiga). O texto não é relido (D17): quem marcou o item foi o webhook (pediuSaidaWhatsapp).
+ * Numa transação: grava a supressão e, com WHATSAPP_OPTOUT_DIRECT_ENABLED=1 (padrão da 1.10b-2), cancela a fila
+ * de massa e automação e as execuções abertas do contato (cancelarFilaDoContato). Idempotente: repetir não cria
+ * outra linha nem acha mais nada para cancelar. Erro sobe: o ciclo tenta de novo e, no fim, deixa o item
+ * 'falhou' (nunca some). Quem chama grava MARCA_SAIDA_DIRETA no item.
+ */
+export async function registrarSaidaDiretaWhatsapp(
+  db: Db & { $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T> }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  m: { clientId: string; organizationId: string; chave: string; itemId: string; telefone: string },
+  agora: Date = new Date(),
+): Promise<{ gravada: boolean; fila: number; execucoes: number }> {
+  if (!saidaSemPerguntaAtiva()) throw new Error("descadastro direto fora da chave");
+  return db.$transaction(async (tx: Db) => {
+    const { criada } = await recordSuppression(tx, {
+      channel: "whatsapp",
+      scope: "client",
+      clientId: m.clientId,
+      organizationId: m.organizationId,
+      contactKey: m.chave,
+      origin: "mensagem",
+      sourceItemId: BigInt(m.itemId),
+    });
+    const c = optoutDiretoEnabled()
+      ? await cancelarFilaDoContato(tx, { escopo: "client", clientId: m.clientId, organizationId: m.organizationId, telefone: m.telefone, chave: m.chave }, agora)
+      : { fila: 0, execucoes: 0 };
+    return { gravada: criada, fila: c.fila, execucoes: c.execucoes };
+  });
 }
 
 /** contactKeys suprimidas no WhatsApp para o cliente ou a organização dele. Chave desligada: vazio, sem consulta. */

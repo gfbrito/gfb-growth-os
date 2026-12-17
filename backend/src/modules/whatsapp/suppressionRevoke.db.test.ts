@@ -19,6 +19,7 @@ const KEYS = [
   "WHATSAPP_SUPPRESSIONS_ENABLED",
   "WHATSAPP_INBOUND_CYCLE_ENABLED",
   "APP_ENCRYPTION_KEY",
+  "WHATSAPP_OPTOUT_DIRECT_ENABLED",
 ] as const;
 const orig = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
@@ -169,9 +170,10 @@ describe("1.10b-1 com banco: optout na entrada 1.9 e revogação com governance_
     SELECT id, source_item_id, revoked_at, revoked_by_user_id FROM contact_suppressions
     WHERE client_id = ${clientId} AND contact_hash = ${hash("whatsapp", fone)} ORDER BY created_at`;
 
-  test("chaves desligadas: SAIR fica adiado e nada é gravado (como antes)", async () => {
+  test("sem WHATSAPP_SUPPRESSIONS_ENABLED: SAIR fica adiado e nada é gravado", async () => {
     ligarTudo();
     delete process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED;
+    delete process.env.WHATSAPP_SUPPRESSIONS_ENABLED;
     const conta = await criarConta(cliA1);
     const { processarEntrada } = await import("./entradaMensagem.js");
     const id = await criarItem(conta, { sender: "5511977770000", optout: true });
@@ -179,6 +181,36 @@ describe("1.10b-1 com banco: optout na entrada 1.9 e revogação com governance_
     assert.equal(r.motivo, "adiado:optout");
     const fila = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM whatsapp_outbox WHERE client_id = ${cliA1.id} AND recipient = '5511977770000'`;
     assert.equal(fila.length, 0);
+  });
+
+  test("1.9-boot: só WHATSAPP_SUPPRESSIONS_ENABLED (sem REVOKE): SAIR descadastra direto, sem pergunta e sem mensagem", async () => {
+    ligarTudo();
+    delete process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED;
+    const conta = await criarConta(cliA1);
+    const fone = "5511977779999";
+    const { processarEntrada } = await import("./entradaMensagem.js");
+    const { contactHash } = await import("../channels/suppressions.js");
+    const { isOptedOut } = await import("./sendGate.js");
+    // SAIR sem id do provedor (chave por hash) também descadastra
+    const id = await criarItem(conta, { sender: fone, optout: true });
+    await prisma.$executeRaw`UPDATE inbound_items SET dedupe_key = ${`hash:${id}`} WHERE id = ${BigInt(id)}`;
+    const r = await processarEntrada({ id }, prisma);
+    assert.equal(r.resultado, "feito");
+    assert.deepEqual(r.descadastro, { acao: "descadastrou_direto", gravou: true });
+    const sup = await supressoes(cliA1.id, fone, contactHash);
+    assert.equal(sup.length, 1);
+    assert.equal(sup[0].source_item_id, BigInt(id));
+    assert.equal(await isOptedOut(cliA1.id, `+${fone}`), true);
+    assert.equal((await filaDo(cliA1.id, fone)).length, 0, "não pergunta nem confirma");
+    const conv = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM chat_conversations WHERE client_id = ${cliA1.id} AND contact_key = ${fone}`;
+    assert.equal(conv.length, 0, "SAIR não vira mensagem");
+    // SAIR repetido e reprocesso: uma linha só
+    const id2 = await criarItem(conta, { sender: fone, optout: true });
+    assert.deepEqual((await processarEntrada({ id: id2 }, prisma)).descadastro, { acao: "descadastrou_direto", gravou: false });
+    assert.equal((await processarEntrada({ id }, prisma)).resultado, "feito");
+    assert.equal((await supressoes(cliA1.id, fone, contactHash)).length, 1);
+    // Outro cliente da mesma organização não é afetado
+    assert.equal(await isOptedOut(cliA2.id, `+${fone}`), false);
   });
 
   test("SAIR pergunta e não descadastra; SAIR repetido não pergunta de novo; SIM em 24 h descadastra e confirma", async () => {

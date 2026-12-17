@@ -95,7 +95,7 @@ test("contador: descadastros só com as marcas conhecidas", () => {
     { last_error: "optout:botao_meta", n: 1n },
     { last_error: null, n: 4n },
   ]);
-  assert.deepEqual(d, { pedido_antigo: 2, atrasado: 0, sem_resposta: 3, botao_meta: 1, desistiu: 0, falha_final: 0 });
+  assert.deepEqual(d, { pedido_antigo: 2, atrasado: 0, sem_resposta: 3, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0 });
   const vazio = montarContador([], new Date(0), new Date(1), false);
-  assert.deepEqual(vazio.descadastros, { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0 });
+  assert.deepEqual(vazio.descadastros, { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0, direto: 0 });
 });
