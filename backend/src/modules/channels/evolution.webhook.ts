@@ -97,6 +97,10 @@ async function lookup(id: string): Promise<Chip | null> {
   return c ? { instanceKey: c.instance_key, conta: c } : null;
 }
 async function save(body: unknown, bytes: number, chip: Chip): Promise<void> {
+  // Um lote pode misturar conversas individuais e grupos; não persistir o corpo dos grupos.
+  if (process.env.WHATSAPP_FILTER_GROUPS_ENABLED === "1" && obj(body) && Array.isArray(body.data)) {
+    body = { ...body, data: body.data.filter((d: unknown) => itensEvolution({ ...body as object, data: d }, chip.conta).length > 0) };
+  }
   const items = itensEvolution(body, chip.conta);
   if (!items.length) return;
   await prisma.$transaction(async tx => {

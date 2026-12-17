@@ -39,7 +39,7 @@ export interface EvogoItem {
 
 export interface Ignorado {
   evento: string;
-  motivo: "nao_usado" | "malformado";
+  motivo: "nao_usado" | "malformado" | "grupo";
 }
 
 type Parsed = Pick<EvogoItem, "senderExternalId" | "kind" | "dedupeKey" | "optoutCandidate" | "providerAt" | "fromMe" | "grupo">;
@@ -196,6 +196,12 @@ export function itensDoEvento(
   if (!isObj(body)) return malformado();
   const account = conta?.external_id || texto(body.instanceId) || texto(body.instanceName);
   const data = body.data;
+
+  if (process.env.WHATSAPP_FILTER_GROUPS_ENABLED === "1" && isObj(data) &&
+      (evento === "Message" || evento === "Receipt") &&
+      jid(evento === "Message" && isObj(data.Info) ? data.Info.Chat : data.Chat)?.servidor.toLowerCase() === "g.us") {
+    return { items: [], ignorados: [{ evento, motivo: "grupo" }] };
+  }
 
   let parsed: Parsed[];
   if (evento === "Message") {

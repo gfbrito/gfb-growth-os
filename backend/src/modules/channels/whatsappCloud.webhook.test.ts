@@ -109,3 +109,17 @@ test("corpo entregue à gravação não contém credenciais em nenhum nível", a
     assert.match(JSON.stringify(saved), /"ok":1/);
   } finally { await new Promise<void>(r => server.close(() => r())); }
 });
+
+test("filtro de grupos não altera mensagens nem status da Cloud", () => {
+  const anterior = process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+  try {
+    delete process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+    const original = splitWhatsAppBody(JSON.parse(body));
+    process.env.WHATSAPP_FILTER_GROUPS_ENABLED = "1";
+    assert.deepEqual(splitWhatsAppBody(JSON.parse(body)), original);
+    assert.deepEqual(original.items.map(i => i.key), ["message:wamid.1", "status:wamid.1:sent", "status:wamid.1:read"]);
+  } finally {
+    if (anterior === undefined) delete process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+    else process.env.WHATSAPP_FILTER_GROUPS_ENABLED = anterior;
+  }
+});

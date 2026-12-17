@@ -234,3 +234,29 @@ test("limparSegredos tira access_token, accessToken e Authorization em qualquer 
   assert.equal(limpo.data.headers.Authorization, undefined);
   assert.equal(limpo.data.ok, 1);
 });
+
+test("1.9a: chave filtra mensagens e recibos de grupo, sem alterar particulares ou quarentena", () => {
+  const anterior = process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+  try {
+    delete process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+    assert.equal(itensDoEvento(mensagem({ Chat: "120363000000000001@g.us" }), CONTA_CLIENTE).items.length, 1);
+    process.env.WHATSAPP_FILTER_GROUPS_ENABLED = "1";
+    for (const body of [mensagem({ Chat: "120363000000000001@g.us" }), corpo("Receipt", { Chat: "120363000000000001@g.us", MessageIDs: ["id1", "id2"] }, { state: "Read" })]) {
+      const resultado = itensDoEvento(body, CONTA_CLIENTE);
+      assert.equal(resultado.items.length, 0);
+      assert.equal(resultado.ignorados[0]?.motivo, "grupo");
+    }
+    assert.equal(itensDoEvento(mensagem(), CONTA_CLIENTE).items.length, 1);
+    assert.equal(itensDoEvento(corpo("TemporaryBan", {}), CONTA_CLIENTE).items[0]?.kind, "chip_banido");
+    assert.equal(itensDoEvento(corpo("LoggedOut", {}), CONTA_CLIENTE).items[0]?.kind, "chip_deslogado");
+    const lid = { Chat: "123456789@lid", Sender: "123456789@lid" };
+    assert.equal(itensDoEvento(mensagem({ ...lid, SenderAlt: "5511977776666@s.whatsapp.net" }), CONTA_CLIENTE).items[0]?.senderExternalId, "5511977776666");
+    const eco = itensDoEvento(mensagem({ ...lid, IsFromMe: true, RecipientAlt: "5511977776666@s.whatsapp.net" }), CONTA_CLIENTE).items[0];
+    assert.equal(eco?.kind, "echo"); assert.equal(eco?.senderExternalId, "5511977776666");
+    const status = itensDoEvento(mensagem({ Chat: "status@broadcast", IsGroup: true }), CONTA_CLIENTE).items[0];
+    assert.equal(status?.grupo, true); assert.equal(status?.senderExternalId, null);
+  } finally {
+    if (anterior === undefined) delete process.env.WHATSAPP_FILTER_GROUPS_ENABLED;
+    else process.env.WHATSAPP_FILTER_GROUPS_ENABLED = anterior;
+  }
+});
