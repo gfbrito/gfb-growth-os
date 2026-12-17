@@ -1,6 +1,7 @@
 /** Volta do resultado de um passo aguardando (IG.6 e 4.4). Fora de index.ts para o executor usar sem ciclo de import. */
 import type { Sql } from "./executor.js";
 import { paradasOn } from "./parada.js";
+import { devolverVagasFluxo } from "./tetoDiario.js";
 
 /**
  * Resultado de um passo que ficou aguardando (ex.: envio da fila da IG.6). Só grava, sem rede
@@ -33,6 +34,8 @@ export async function reportStepOutcome(
       UPDATE automation_runs SET status = 'esperando', next_run_at = ${agora}, reason = NULL, updated_at = ${agora}
       WHERE id = ${p.run_id} AND status = 'aguardando'`;
   } else {
+    // 4.8 (chave ligada): envio que não saiu devolve a vaga do dia do fluxo (só passo que reservou).
+    await devolverVagasFluxo(tx, [idempotencyKey], agora);
     const razao = motivo && motivo.trim() ? motivo.trim().slice(0, 200) : "envio falhou";
     await tx.$executeRaw`
       UPDATE automation_runs SET status = 'parada', reason = ${razao}, next_run_at = NULL, finished_at = ${agora}, updated_at = ${agora}

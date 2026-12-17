@@ -18,6 +18,7 @@ import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp } from "./p
 import { automacoesWhatsAppOn } from "./chave.js";
 import { reportStepOutcome } from "./resultado.js";
 import { conferirParada, paradasOn, varrerParadas } from "./parada.js";
+import { desfazerReservas, marcarPassoReservado, reservarVagaFluxo, tetosDiariosOn } from "./tetoDiario.js";
 export { automacoesWhatsAppOn } from "./chave.js";
 
 export const LOTE = 50;
@@ -314,10 +315,28 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       channelAccountId: r.channel_account_id, channelContactId: r.channel_contact_id, mode: r.mode,
       canal, leadRef: r.lead_ref,
     } as const;
+    // 4.8 (chave ligada, envio real no WhatsApp): vaga do dia do fluxo reservada antes de gravar o passo, na
+    // mesma transação. Teto atingido: nada é gravado e a execução volta no dia seguinte, no mesmo nó.
+    const reservados: Array<{ chave: string; dia: string }> = [];
+    if (whatsapp && r.mode === "real" && tetosDiariosOn()) {
+      for (const e of d.efeitos) {
+        if (e.tipo !== "enviar") continue;
+        const [ja] = await tx.$queryRaw<Array<{ n: number }>>`SELECT 1 AS n FROM automation_run_steps WHERE idempotency_key = ${e.chave}`;
+        if (ja) continue;
+        const v = await reservarVagaFluxo(tx, { organizationId: r.organization_id, flowId: r.flow_id, channelAccountId: r.channel_account_id, agora });
+        if (!v.ok) {
+          if (reservados.length) await desfazerReservas(tx, r.organization_id, r.flow_id, reservados.length, agora);
+          await fechar("esperando", { proxima: v.ate, motivo: v.motivo });
+          return { tipo: "segurada", passos: 0 } as const;
+        }
+        if ("dia" in v) reservados.push({ chave: e.chave, dia: v.dia });
+      }
+    }
     let passos = 0;
     for (const e of d.efeitos) {
       passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima, comentarioOrigemId });
     }
+    for (const v of reservados) await marcarPassoReservado(tx, v.chave, v.dia);
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND state IN ('pendente', 'aguardando')`;

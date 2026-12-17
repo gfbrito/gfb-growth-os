@@ -13,6 +13,7 @@ import { validarGrafo, type Grafo } from "./graph.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal } from "./policy.js";
 import { simular, type EntradaSimulador } from "./simulador.js";
+import { gravarTetoFluxo, tetosDiariosOn } from "./tetoDiario.js";
 
 export interface SqlSimulacao {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
@@ -96,7 +97,7 @@ export type ErroOperacao = {
 };
 
 export type ResultadoPublicacao =
-  | { ok: true; flowId: string; versionId: string; version: number; graphHash: string; publishedAt: string }
+  | { ok: true; flowId: string; versionId: string; version: number; graphHash: string; publishedAt: string; tetoDiario?: number }
   | ErroOperacao;
 
 export type ResultadoSimulacaoFluxo = { ok: true; resultado: RelatoSimulacao } | ErroOperacao;
@@ -451,6 +452,8 @@ export interface ParamsPublicarVersao {
   actorUserId: string;
   agora: Date;
   scope: EscopoFluxo;
+  /** 4.8: teto por dia do fluxo (1 a 1000, já validado pela rota). Só grava com AUTOMATION_DAILY_CAPS_ENABLED=1. */
+  tetoDiario?: number;
 }
 
 /**
@@ -489,7 +492,13 @@ export async function publicarVersaoFluxo(db: SqlSimulacao, p: ParamsPublicarVer
     await tx.$executeRaw`
       UPDATE automation_flows SET draft_version_id = ${versionId}, updated_at = ${p.agora} WHERE id = ${flow.id}`;
 
-    const after = { acao: "versao_publicada", flowId: flow.id, versionId, version, graphHash };
+    // 4.8: o teto do dia é de quem publica; fica fora do hash do grafo e vale na hora do envio.
+    const tetoDiario = tetosDiariosOn() && p.tetoDiario !== undefined ? p.tetoDiario : undefined;
+    if (tetoDiario !== undefined) {
+      await gravarTetoFluxo(tx, { organizationId: flow.organization_id, flowId: flow.id, teto: tetoDiario, agora: p.agora, por: p.actorUserId });
+    }
+
+    const after = { acao: "versao_publicada", flowId: flow.id, versionId, version, graphHash, ...(tetoDiario !== undefined ? { tetoDiario } : {}) };
     await gravarEventoGovernanca(tx, {
       organizationId: flow.organization_id,
       clientId: flow.client_id,
@@ -501,7 +510,7 @@ export async function publicarVersaoFluxo(db: SqlSimulacao, p: ParamsPublicarVer
       motivo: "Versão do fluxo publicada com hash normalizado",
     });
 
-    return { ok: true, flowId: flow.id, versionId, version, graphHash, publishedAt: p.agora.toISOString() };
+    return { ok: true, flowId: flow.id, versionId, version, graphHash, publishedAt: p.agora.toISOString(), ...(tetoDiario !== undefined ? { tetoDiario } : {}) };
   });
 }
 

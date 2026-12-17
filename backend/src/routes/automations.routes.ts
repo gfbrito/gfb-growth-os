@@ -24,6 +24,7 @@ import {
   type SqlSimulacao,
 } from "../modules/automations/index.js";
 import type { Grafo } from "../modules/automations/graph.js";
+import { lerTetoFluxo, MSG_TETO_FLUXO_INVALIDO, MSG_TETO_FLUXO_PAPEL, tetosDiariosOn } from "../modules/automations/tetoDiario.js";
 import { prisma } from "../services/db.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
 
@@ -59,10 +60,26 @@ export function publishFlowHandler(deps: AutomationsRouteDeps) {
     if (!requireOrganization(req, res)) return;
 
     const flowId = String(req.params.id ?? "").trim();
-    const body = (req.body ?? {}) as { grafo?: unknown };
+    const body = (req.body ?? {}) as { grafo?: unknown; tetoDiario?: unknown };
     if (!body.grafo || typeof body.grafo !== "object" || Array.isArray(body.grafo)) {
       res.status(400).json({ error: "Informe o grafo do fluxo para publicar.", code: "MISSING_GRAPH" });
       return;
+    }
+    // 4.8: teto por dia do fluxo, opcional; com a chave desligada o campo é ignorado (igual a antes).
+    let tetoDiario: number | undefined;
+    if (tetosDiariosOn() && body.tetoDiario !== undefined && body.tetoDiario !== null) {
+      // Matriz de papéis (plano, IG.8/V3.1): GESTOR monta e simula, nunca mexe em teto.
+      const papel = req.user?.role;
+      if (papel !== UserRole.SUPER_ADMIN && papel !== UserRole.OWNER && papel !== UserRole.ADMIN) {
+        res.status(403).json({ error: MSG_TETO_FLUXO_PAPEL, code: "FLOW_CAP_FORBIDDEN" });
+        return;
+      }
+      const t = lerTetoFluxo(body.tetoDiario);
+      if (t === null) {
+        res.status(400).json({ error: MSG_TETO_FLUXO_INVALIDO, code: "FLOW_CAP_INVALID" });
+        return;
+      }
+      tetoDiario = t;
     }
 
     const r = await publicarVersaoFluxo(deps.db, {
@@ -71,6 +88,7 @@ export function publishFlowHandler(deps: AutomationsRouteDeps) {
       actorUserId: req.user!.id,
       agora: (deps.now ?? (() => new Date()))(),
       scope: orgScope(req),
+      ...(tetoDiario !== undefined ? { tetoDiario } : {}),
     });
     if (!r.ok) {
       responderErro(res, r);

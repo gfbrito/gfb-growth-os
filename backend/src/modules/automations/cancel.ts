@@ -7,6 +7,7 @@
  * (PENDING ou RETRY sem `ambiguous`). Nunca tocam linha SENDING, ambígua ou já final, nem a execução
  * que tem uma dessas aberta (ela termina pela conclusão da fila). Repetir não muda nada (idempotente).
  */
+import { devolverVagasFluxo } from "./tetoDiario.js";
 
 export interface CancelTx {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
@@ -31,7 +32,7 @@ export async function cancelOpenFor(tx: CancelTx, alcance: CancelScope, motivo: 
   if ((alcance?.tipo === "fluxo" || alcance?.tipo === "conta") && limitesIgLigados()) return cancelarAmplo(tx, alcance, motivo, agora);
   if (alcance?.tipo !== "contato") throw new Error("cancelOpenFor: só o alcance contato existe por enquanto");
   if (!alcance.channelAccountId || !alcance.externalId) throw new Error("cancelOpenFor: conta e contato são obrigatórios");
-  const [r] = await tx.$queryRaw<Array<{ execucoes: number; passos: number }>>`
+  const [r] = await tx.$queryRaw<Array<{ execucoes: number; passos: number; canceladas: string[] }>>`
     WITH runs AS (
       UPDATE automation_runs r
       SET status = 'cancelada', reason = ${motivo}, finished_at = ${agora}, updated_at = ${agora}
@@ -50,10 +51,12 @@ export async function cancelOpenFor(tx: CancelTx, alcance: CancelScope, motivo: 
       -- 4.4: envio do WhatsApp que ainda não saiu não sai mais (linha em envio já foi para o provedor).
       UPDATE whatsapp_outbox o SET status = 'CANCELED', status_reason = ${motivo}
       FROM passos WHERE o.source_type = 'AUTOMATION' AND o.source_id = passos.idempotency_key AND o.status IN ('PENDING', 'RETRY')
-      RETURNING o.id
+      RETURNING o.id, o.source_id
     )
     SELECT (SELECT count(*) FROM runs)::int AS execucoes, (SELECT count(*) FROM passos)::int AS passos,
-      (SELECT count(*) FROM fila_wa)::int AS fila`;
+      (SELECT count(*) FROM fila_wa)::int AS fila, (SELECT coalesce(array_agg(source_id), '{}') FROM fila_wa) AS canceladas`;
+  // 4.8 (chave ligada): envio do WhatsApp cancelado antes de sair devolve a vaga do dia do fluxo.
+  await devolverVagasFluxo(tx, r?.canceladas ?? [], agora);
   return { execucoes: r?.execucoes ?? 0, passos: r?.passos ?? 0 };
 }
 

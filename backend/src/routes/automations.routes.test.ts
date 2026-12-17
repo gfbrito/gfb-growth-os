@@ -232,3 +232,37 @@ test("chave ligada: só OWNER/ADMIN ativam, outro tenant dá 404, sem simular d�
     server.close();
   }
 });
+
+test("4.8: tetoDiario na publicação (chave ligada): GESTOR recebe 403 e valor fora de 1 a 1000 recebe 400, antes do banco", async () => {
+  process.env[CHAVE] = "1";
+  const capsAntes = process.env.AUTOMATION_DAILY_CAPS_ENABLED;
+  process.env.AUTOMATION_DAILY_CAPS_ENABLED = "1";
+  const { db, state } = makeDb();
+  const server = makeServer(db).listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const pub = (role: string, tetoDiario: unknown) =>
+    fetch(`${base}/api/automations/flows/fl-1/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-role": role },
+      body: JSON.stringify({ grafo: grafoGuia, tetoDiario }),
+    });
+  try {
+    const g = await pub("GESTOR", 10);
+    assert.equal(g.status, 403);
+    assert.equal(((await g.json()) as { code: string }).code, "FLOW_CAP_FORBIDDEN");
+    for (const v of [0, 1001, "dez", 2.5]) {
+      const r = await pub("OWNER", v);
+      assert.equal(r.status, 400, String(v));
+      const j = (await r.json()) as { code: string; error: string };
+      assert.equal(j.code, "FLOW_CAP_INVALID");
+      assert.equal(j.error, "O limite por dia da automação vai de 1 a 1000 mensagens.");
+    }
+    assert.equal(state.gov.length, 0);
+  } finally {
+    if (capsAntes === undefined) delete process.env.AUTOMATION_DAILY_CAPS_ENABLED;
+    else process.env.AUTOMATION_DAILY_CAPS_ENABLED = capsAntes;
+    server.closeAllConnections();
+    server.close();
+  }
+});

@@ -25,6 +25,7 @@
  */
 import { normalizePhoneDigits, phoneVariants } from "../../utils/phone.js";
 import { AUTOR_SISTEMA } from "./chave.js";
+import { devolverVagasFluxo } from "./tetoDiario.js";
 import type { Db } from "./executor.js";
 
 export const paradasOn = () => process.env.AUTOMATION_STOPS_ENABLED === "1";
@@ -213,7 +214,7 @@ export async function envioEmVoo(tx: SqlParada, runId: string, clientId: string)
  * (`conferirParada`) que não há envio em voo; a linha em voo, por garantia, não é mexida aqui.
  */
 export async function pararExecucao(tx: SqlParada, runId: string, clientId: string, motivo: string, agora: Date): Promise<ContagemParada> {
-  const [c] = await tx.$queryRaw<ContagemParada[]>`
+  const [c] = await tx.$queryRaw<Array<ContagemParada & { canceladas: string[] }>>`
     WITH run AS (
       UPDATE automation_runs SET status = 'parada', reason = ${motivo}, next_run_at = NULL,
         finished_at = COALESCE(finished_at, ${agora}), locked_until = NULL, lock_owner = NULL, updated_at = ${agora}
@@ -229,10 +230,12 @@ export async function pararExecucao(tx: SqlParada, runId: string, clientId: stri
         AND o.client_id = ${clientId}
         AND o.status IN ('PENDING', 'RETRY', 'SENDING')
         AND NOT (o.status = 'SENDING' AND o.status_reason IS NOT DISTINCT FROM ${MARCA_ENVIO_47} AND o.next_attempt_at > clock_timestamp())
-      RETURNING o.id
+      RETURNING o.id, o.source_id
     )
     SELECT (SELECT count(*) FROM run)::int AS execucoes, (SELECT count(*) FROM passos)::int AS passos,
-      (SELECT count(*) FROM fila)::int AS fila`;
+      (SELECT count(*) FROM fila)::int AS fila, (SELECT coalesce(array_agg(source_id), '{}') FROM fila) AS canceladas`;
+  // 4.8 (chave ligada): linha cancelada antes de sair devolve a vaga do dia do fluxo.
+  await devolverVagasFluxo(tx, c?.canceladas ?? [], agora);
   return { execucoes: c?.execucoes ?? 0, passos: c?.passos ?? 0, fila: c?.fila ?? 0 };
 }
 
@@ -302,9 +305,11 @@ export async function liberarEnvioAutomacao(db: DbTransacao, linha: LinhaAutomac
       WHERE s.idempotency_key = ${linha.sourceId} AND s.client_id = ${linha.clientId}
       LIMIT 1 FOR UPDATE OF r`;
     if (r?.status === "parada") {
-      await tx.$queryRaw`
+      const canceladas = await tx.$queryRaw<Array<{ id: string }>>`
         UPDATE whatsapp_outbox SET status = 'CANCELED', status_reason = ${r.reason ?? "execução parada"}
         WHERE id = ${linha.id} AND client_id = ${linha.clientId} AND status = 'SENDING' AND attempts = ${linha.attempts} RETURNING id`;
+      // 4.8 (chave ligada): a linha só é cancelada aqui quando a parada a deixou de fora; a vaga volta agora.
+      if (canceladas.length) await devolverVagasFluxo(tx, [linha.sourceId], agora);
       return { ok: false, motivo: "parada" } as const;
     }
     if (r && (await conferirParada(tx, r.id, r.client_id, agora)).motivo) return { ok: false, motivo: "parada" } as const;
