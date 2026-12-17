@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import {
   ArrowLeft,
@@ -32,7 +32,19 @@ import {
   transferirConversaApi,
   vincularLeadInbox,
 } from './inboxApi';
-import { LARGURA_LADO_A_LADO, modoColunas } from './inboxModo';
+import { LARGURA_LADO_A_LADO } from './inboxModo';
+import {
+  acaoAoAbrir,
+  acaoBotaoVoltar,
+  acaoPopstate,
+  usaHistoricoCelular,
+  alturaTeclado,
+  alvoFocoTroca,
+  anuncioTroca,
+  caixa31bLigada,
+  telaCaixa,
+  tecladoAberto,
+} from './inboxCelular';
 import {
   aplicarErroAcao,
   precisaRecarregarPorAlvo,
@@ -124,6 +136,14 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   const notesBtnRef = useRef<HTMLButtonElement>(null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const listReqSeq = useRef(0);
+  // 3.1b: celular com telas separadas; desligada, nada abaixo muda o comportamento.
+  const celular31b = caixa31bLigada();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const chatTitleRef = useRef<HTMLDivElement>(null);
+  const prevModeRef = useRef<string | null>(null);
+  const histEntradaRef = useRef<boolean>(false);
+  const [anuncio, setAnuncio] = useState<string>('');
+  const [tecladoPx, setTecladoPx] = useState<number>(0);
 
   const vis = useMemo(() => recursosVisiveis(recursos), [recursos]);
 
@@ -261,7 +281,44 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
 
   const linkedLead = findLinkedLead(activeConversation, allLeads as InboxLead[]) as InboxLead | null | undefined;
   const mobileChatOpen = Boolean(chat.activeChatId && activeConversation && chat.activeChatId !== mobileClosedId);
-  const mode = modoColunas(viewportWidth, mobileChatOpen);
+  const mode = telaCaixa(viewportWidth, mobileChatOpen, celular31b);
+
+  // 3.1b: ao trocar de tela, foco no lugar certo e anúncio para leitor de tela.
+  useLayoutEffect(() => {
+    if (!celular31b) return;
+    const anterior = prevModeRef.current;
+    prevModeRef.current = mode;
+    if (anterior === null || anterior === mode) return;
+    const alvo = alvoFocoTroca(anterior as typeof mode, mode);
+    if (alvo === 'titulo_conversa') chatTitleRef.current?.focus();
+    else if (alvo === 'linha_lista') {
+      const id = activeConversation?.id;
+      (id ? rowRefs.current.get(id) : null)?.focus();
+    }
+    setAnuncio(anuncioTroca(mode, activeConversation?.contactName, conversations.length));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, celular31b]);
+
+  // 3.1b: o teclado do celular não cobre a caixa de texto (visualViewport).
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!celular31b || !vv) return;
+    const onVv = () => {
+      const cobre = alturaTeclado(window.innerHeight, vv.height, vv.offsetTop);
+      setTecladoPx(cobre);
+      rootRef.current?.style.setProperty('--gfb-inbox-vv', `${Math.round(vv.height)}px`);
+      if (tecladoAberto(cobre) && document.activeElement?.closest('.gfb-inbox__composer')) {
+        document.activeElement.scrollIntoView({ block: 'end' });
+      }
+    };
+    onVv();
+    vv.addEventListener('resize', onVv);
+    vv.addEventListener('scroll', onVv);
+    return () => {
+      vv.removeEventListener('resize', onVv);
+      vv.removeEventListener('scroll', onVv);
+    };
+  }, [celular31b]);
 
   const patchConversationLocal = (convId: string, patch: Partial<InboxConversation>) => {
     setListState((prev) => ({
@@ -273,13 +330,17 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   const handleSelectConversation = (convId: string) => {
     chat.setActiveChatId(convId);
     setMobileClosedId(null);
+    if (acaoAoAbrir(usaHistoricoCelular(celular31b, viewportWidth), histEntradaRef.current) === 'push') {
+      window.history.pushState({ gfbInbox: 1 }, '');
+      histEntradaRef.current = true;
+    }
     setTransferOpen(false);
     setTransferTargetId('');
     setNotice(null);
     setMessages([]);
   };
 
-  const handleBackToList = () => {
+  const closeToList = () => {
     const selectedId = activeConversation?.id ?? null;
     setMobileClosedId(selectedId);
     if (selectedId) {
@@ -288,6 +349,28 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
       });
     }
   };
+
+  const handleBackToList = () => {
+    if (acaoBotaoVoltar(histEntradaRef.current) === 'history_back') {
+      window.history.back(); // o popstate abaixo fecha a conversa e não sobra entrada
+      return;
+    }
+    closeToList();
+  };
+
+  const closeToListRef = useRef(closeToList);
+  closeToListRef.current = closeToList;
+  useEffect(() => {
+    if (!celular31b) return;
+    const onPop = () => {
+      if (acaoPopstate(histEntradaRef.current) === 'fechar') {
+        histEntradaRef.current = false;
+        closeToListRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [celular31b]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -474,7 +557,18 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   }
 
   return (
-    <div className="gfb-inbox" data-layout-breakpoint={LARGURA_LADO_A_LADO}>
+    <div
+      ref={rootRef}
+      className="gfb-inbox"
+      data-layout-breakpoint={LARGURA_LADO_A_LADO}
+      data-celular={celular31b ? '1' : undefined}
+      data-teclado={celular31b && tecladoAberto(tecladoPx) ? '1' : undefined}
+    >
+      {celular31b && (
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {anuncio}
+        </div>
+      )}
       {chat.returnToInfo && (
         <div className="gfb-inbox__crm-bar">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
@@ -646,12 +740,21 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                 <div className="gfb-inbox__chat-head-top">
                   <div className="gfb-inbox__chat-title-group">
                     {mode === 'conversa' && (
-                      <Button type="button" variant="secondary" onClick={handleBackToList}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={handleBackToList}
+                        aria-label={celular31b ? 'Voltar para a lista de conversas' : undefined}
+                      >
                         <ArrowLeft size={16} aria-hidden="true" /> Voltar
                       </Button>
                     )}
                     <div style={{ minWidth: 0 }}>
-                      <div className="gfb-inbox__chat-contact">
+                      <div
+                        className="gfb-inbox__chat-contact"
+                        ref={chatTitleRef}
+                        tabIndex={celular31b ? -1 : undefined}
+                      >
                         {activeConversation.contactName || 'Contato'}
                       </div>
                       <div className="gfb-inbox__chat-sub">

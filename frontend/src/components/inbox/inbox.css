@@ -554,3 +554,73 @@
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
+
+/* 3.1b: celular. Só vale com data-celular="1" (VITE_INBOX_31B_ENABLED=1); sem a chave nada abaixo se aplica. */
+.gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="lista"],
+.gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="conversa"] {
+  height: clamp(320px, calc(var(--gfb-inbox-vv, 100dvh) - 120px), 900px);
+}
+
+.gfb-inbox[data-celular="1"][data-teclado="1"] .gfb-inbox__shell[data-mode="conversa"] {
+  height: calc(var(--gfb-inbox-vv, 100dvh) - 16px);
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__chat-title-group {
+  flex: 1 1 100%;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__chat-contact:focus {
+  outline: none;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__chat-contact:focus-visible {
+  outline: 2px solid var(--accent-blue, currentColor);
+  outline-offset: 2px;
+}
+
+/* Ações em 360 px: duas por linha, cada uma com 44 px de altura e largura útil. */
+.gfb-inbox[data-celular="1"] .gfb-inbox__actions,
+.gfb-inbox[data-celular="1"] .gfb-inbox__transfer-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__actions > *,
+.gfb-inbox[data-celular="1"] .gfb-inbox__transfer-bar > * {
+  min-height: 44px;
+  min-width: 44px;
+  width: 100%;
+  justify-content: center;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__transfer-bar > label,
+.gfb-inbox[data-celular="1"] .gfb-inbox__transfer-bar > select {
+  grid-column: 1 / -1;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__chat-head {
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__composer {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+}
+
+/* 16 px evita o zoom automático do iOS ao focar a caixa de texto. */
+.gfb-inbox[data-celular="1"] .gfb-inbox__composer-input,
+.gfb-inbox[data-celular="1"] .gfb-inbox__select,
+.gfb-inbox[data-celular="1"] .gfb-inbox__notes-input,
+.gfb-inbox[data-celular="1"] .gfb-inbox__search {
+  font-size: 16px;
+  min-height: 44px;
+}
+
+.gfb-inbox[data-celular="1"] .gfb-inbox__composer > button,
+.gfb-inbox[data-celular="1"] .gfb-inbox__notes-form > button {
+  min-height: 44px;
+  min-width: 44px;
+}

@@ -9,4 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_TERMS_ACCEPT_MODAL?: string;
   /** "1" liga a caixa de entrada da 3.1a (lista e conversa lado a lado em 1280 px, gaveta de lead e ações da 2.1). */
   readonly VITE_INBOX_31A_ENABLED?: string;
+  /** "1" liga a caixa de entrada no celular da 3.1b (telas separadas até 768 px, Voltar, alvo de 44 px). Exige a 3.1a ligada. */
+  readonly VITE_INBOX_31B_ENABLED?: string;
 }
