@@ -13,6 +13,7 @@ import { parseMainResultType, parseGoalProducts } from "./clientGoals.js";
 import { requireRole } from "../../middlewares/scope.js";
 import { validarPedido, encerrarCliente } from "./encerrarCliente.js";
 import { contatosCsv, fluxosCsv } from "./exportCsv.js";
+import { diagnosticoConexaoIg, igDiagnosticLigado } from "../instagram/igDiagnostic.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -742,6 +743,25 @@ router.post(
       contas: r.contas,
       fluxos: r.fluxos,
     });
+  })
+);
+
+// GET /api/clients/:id/instagram-diagnostic (IG.1b, D96): só agência; chave desligada responde 404 como se não existisse.
+router.get(
+  "/api/clients/:id/instagram-diagnostic",
+  asyncHandler(async (_req: Request, res: Response, next: NextFunction) => {
+    if (!igDiagnosticLigado()) return res.status(404).json({ error: "Não encontrado" });
+    next();
+  }),
+  requireAgency,
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!requireOrganization(req, res)) return;
+    const client = await scopedClient(req, String(req.params.id));
+    if (!client) return res.status(404).json({ error: "Cliente não encontrado" });
+    const dto = await diagnosticoConexaoIg(prisma, client.id);
+    if (!dto) return res.status(404).json({ error: "Cliente não encontrado" });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(dto);
   })
 );
 

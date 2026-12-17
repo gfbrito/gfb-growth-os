@@ -72,6 +72,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "GET /api/clients/:id": ACC("enforceAccess confere o :id do cliente (CLIENT_IN_PATH)"),
   "PUT /api/clients/:id": ACC(SEM_MODULO),
   "POST /api/clients/:id/validate-meta-token": ACC(SEM_MODULO),
+  "GET /api/clients/:id/instagram-diagnostic": ACC(SEM_MODULO),
   "POST /api/clients/:id/encerrar": ACC(SEM_MODULO),
   "GET /api/clients/:id/export/contatos.csv": ACC(SEM_MODULO),
   "GET /api/clients/:id/export/fluxos.csv": ACC(SEM_MODULO),

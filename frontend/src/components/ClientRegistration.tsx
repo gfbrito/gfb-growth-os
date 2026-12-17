@@ -28,6 +28,8 @@ import { activateOnKey } from './ui/clickable';
 import { Button } from './ui/Button';
 import { Field as SharedField } from './ui/Field';
 import { EncerrarCliente } from './clients/EncerrarCliente';
+import { IgDiagnostico } from './clients/IgDiagnostico';
+import { diagnosticoVisivel, igDiagnosticoLigado } from './clients/igDiagnostico';
 import { botaoVisivel, encerrarLigado } from './clients/encerrarCliente';
 
 /** id e aria-describedby que o Field compartilhado passa ao controle (label associado). */
@@ -2460,6 +2462,9 @@ export function ClientRegistration({ clientId, onClientCreated, onCancel, podeEn
           }
         />}
         {activeTab === 'integracoes' && <TabIntegracoes form={form} setForm={setForm} clientId={clientId} meta={meta} />}
+        {activeTab === 'integracoes' && clientId && diagnosticoVisivel(igDiagnosticoLigado(), isEditing && !loadingClient) && (
+          <IgDiagnostico clientId={clientId} />
+        )}
         {activeTab === 'metas' && <TabMetas form={form} setForm={setForm} />}
       </div>
 

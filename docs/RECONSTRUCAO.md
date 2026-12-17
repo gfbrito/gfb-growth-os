@@ -176,6 +176,9 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `IG_ICE_BREAKERS_ENABLED` | não | IG.6/c | "1" liga `PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers` (perguntas iniciais do Direct, só OWNER/ADMIN); desligada, 404 |
 | `IG_CONNECTION_PAUSE_ENABLED` | não | IG.6b-a | token do Instagram inválido pausa as automações no ar do cliente e avisa os OWNER 1x a cada 24 h |
 | `IG_SEND_LIMITS_ENABLED` | não | IG.8/c | teto do app do Instagram (600/h, 4.800/dia, D93 provisória; `instagram.appCap` em app_settings só baixa), parada do fluxo com mais de 20% de falha na última hora (mínimo 20 envios, vira `pausado_por_sinal`, sem volta automática) e `cancelOpenFor` por fluxo e conta |
+| `IG_CONNECTION_DIAGNOSTIC_ENABLED` | não | IG.1b | "1" habilita GET /api/clients/:id/instagram-diagnostic (só agência) com pré-requisitos, etapa em que parou, erro traduzido, último evento e dias até a primeira automação; desligada, responde 404 |
+| `SUPPORT_EMAIL` | não | IG.1b | e-mail do suporte da agência exibido no diagnóstico da conexão Instagram (D74) |
+| `SUPPORT_SLA` | não | IG.1b | prazo de resposta do suporte da agência exibido no diagnóstico da conexão Instagram (D74) |
 | `LEAD_NOTIFY_EXPIRED_ALERT_ENABLED` | não | 0.11 | alerta (aviso) à agência do lead descartado depois de 6 h na fila; D25 provisória |
 | `WHATSAPP_QR_RISK_GATE_ENABLED` | não | 1.24 | QR só depois do aceite de risco do OWNER |
 | `PUSH_DEDUPE_RELEASE_ON_FAIL` | não | 0.11 | push devolve a janela de dedupe na falha total; D25 provisória |
@@ -219,6 +222,7 @@ FATO (`frontend/Dockerfile:14-28`):
 |---|---|---|
 | `VITE_ENABLED_TABS` | não | abas do painel; argumento de build, vale só na hora do build |
 | `VITE_TERMS_ACCEPT_MODAL` | não | "1" mostra a janela de aceite dos termos ao usuário do cliente; argumento de build |
+| `VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED` | não | "1" libera a tela de diagnóstico e pré-requisitos da conexão Instagram (IG.1b, só agência); argumento de build |
 | `BACKEND_HOST` | não | nome do serviço do backend para o nginx (padrão `backend`; no Easypanel, o nome do serviço) |
 | `NGINX_ENVSUBST_FILTER` | não | já vem `BACKEND_HOST` no Dockerfile; não mexer |
 

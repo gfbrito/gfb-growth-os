@@ -11,4 +11,6 @@ interface ImportMetaEnv {
   readonly VITE_INBOX_31A_ENABLED?: string;
   /** "1" liga a caixa de entrada no celular da 3.1b (telas separadas até 768 px, Voltar, alvo de 44 px). Exige a 3.1a ligada. */
   readonly VITE_INBOX_31B_ENABLED?: string;
+  /** "1" mostra o diagnóstico da conexão do Instagram na aba Integrações do cliente (IG.1b, só agência). */
+  readonly VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED?: string;
 }
