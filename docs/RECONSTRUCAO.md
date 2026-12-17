@@ -73,6 +73,8 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_TIMEOUT_MS` | não | limite por tentativa, inclusive leitura do corpo; padrão 30000 ms, entre 1 e 120000 |
 | `AI_MAX_RETRIES` | não | padrão 2 novas tentativas, entre 0 e 5; só rede, tempo limite, 429 e 5xx |
 | `AI_RETRY_BASE_MS` | não | padrão 500 ms; espera dobra por tentativa, limitada a 60000 ms |
+| `AI_BUDGET_ENABLED` | não | "1" liga o teto mensal de IA (6.3) por cliente e global; padrão desligado. Ligar junto com AI_CLIENT_ENABLED e só depois de gravar os tetos |
+| `AI_MAX_TOKENS_CAP` | não | teto de maxTokens por chamada com AI_BUDGET_ENABLED=1; padrão 4096, entre 1 e 64000 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -344,4 +346,37 @@ O acumulado mensal usa mês UTC e incremento atômico por organização e client
 entrada comum, saída, leitura e escrita de cache têm tarifas próprias. Como o schema da 6.1 não tem colunas de cache,
 inputTokens acumula entrada comum mais leitura e escrita de cache; o resultado do cliente também devolve os quatro contadores separados.
 Erros sem usage válido não inventam tokens nem custo. Se a persistência falhar após resposta válida, o erro sobe sem repetir a chamada paga.
-Tetos e reservas concorrentes da 6.3, contexto da 6.4 e qualificação da 6.5 ainda dependem das respectivas tarefas.
+Contexto da 6.4 e qualificação da 6.5 ainda dependem das respectivas tarefas.
+
+Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 segue igual): `backend/src/modules/ai/budget.ts` e `budget.store.ts`.
+- Teto em US$ (a Anthropic cobra em dólar, D81). Configuração em app_settings de `_system`, sem migração:
+  `ai.budget` = { globalUsd, fxBrlPerUsd, marginPct } e `ai.budget.client:<clientId>` = { capUsd }. Teto ausente = 0 = recusa.
+  Câmbio e margem só geram a estimativa em reais nos textos e alertas.
+- Reserva: antes de cada tentativa, numa transação com `pg_advisory_xact_lock(hashtext('ai.budget'))`, grava a reserva aberta
+  em app_settings (`ai.reserva:<id>` = { clientId, month, usd, expiraEm }) com o custo máximo da tentativa (bytes do pedido + 256
+  na tarifa de entrada mais cara, mais maxTokens na de saída). `ai_usage.cost_usd` guarda só o custo real lido do `usage`,
+  gravado na mesma transação que fecha a reserva; serve para relatório e repasse.
+- O teto soma: custo real (ai_usage) + possível cobrança (`ai.possivel:<clientId>:<AAAA-MM>`) + reservas abertas do mês.
+- Recusa HTTP do provedor fecha a reserva sem custo. Tempo limite, rede ou resposta ilegível passam a reserva para a possível
+  cobrança, inclusive em dobro com a nova tentativa. Reserva órfã (processo caiu ou acerto não gravou) vence em 10 min, fica
+  marcada `vencida` e vai para a possível cobrança; se o acerto chegar depois, sai de lá e entra como custo real.
+  Acerto que falha 3 vezes gera o log `ai=settle_pending` com o custo real para lançar à mão.
+- Pausa só com o uso REGISTRADO (real + possível cobrança) em 100%: global grava `ai.run` desligada; cliente grava
+  `ai.paused.client:<clientId>` = { desligado: true }; ambos avisam pelo alerta ao operador. Antes disso, a chamada que não cabe no
+  saldo (com reservas e estimativa) é recusada sozinha (motivo NAO_CABE), sem pausar nada. 80%: alerta ao operador.
+  Toda recusa sai no log `ai=budget_denied`; a linha GOV da pausa sai depois do commit.
+- As pausas não se desfazem na virada do mês (UTC).
+- A chave da reserva leva o mês (`ai.reserva:<AAAA-MM>:<uuid>`); sob a trava só as do mês são lidas. O acerto é idempotente:
+  reserva já fechada não grava ai_usage de novo (log `ai=settle_repetido`).
+- Primeira recusa NAO_CABE do mês, por cliente e no global, avisa o operador; a marca `ai.alerta.naocabe:<global|clientId>:<AAAA-MM>`
+  fica em app_settings e vale depois de reinício. A pausa continua só em 100% do registrado.
+- Limpeza: cada reserva apaga até 50 linhas `ai.reserva`, `ai.possivel` e `ai.alerta.naocabe` de meses anteriores ao mês passado
+  (o mês passado fica para acerto atrasado na virada); log `ai=limpeza`.
+- Runbook, atenção (R4 da revisão): a possível cobrança conta como uso REGISTRADO. Vários tempos esgotados ou quedas de rede
+  seguidos somam a estimativa máxima de cada tentativa e podem pausar a IA (cliente ou global) sem gasto real equivalente.
+  Antes de retomar, conferir no painel da Anthropic o gasto real do mês e, se for o caso, zerar ou baixar
+  `ai.possivel:<clientId>:<AAAA-MM>` (campo usd) com motivo, além de subir o teto ou liberar.
+- Retomar é ação humana, pelo runbook: subir o teto (`setAiBudget` ou `setAiClientCap`) e então religar `ai.run` (`setSwitch`) ou
+  liberar o cliente (`resumeAiClient`). Sem subir o teto, a próxima chamada suspende de novo.
+- Também com a chave: Retry-After (segundos ou data) com espera exponencial variável e teto de 60 s (acima disso não repete) e teto de maxTokens (`AI_MAX_TOKENS_CAP`).
+- Fora desta tarefa: teto por lead por dia e por laço (plano 6.3) precisa do lead na chamada, que chega com a 6.5.

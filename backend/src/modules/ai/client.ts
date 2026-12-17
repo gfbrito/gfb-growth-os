@@ -1,6 +1,10 @@
 /** Ponto único de acesso à API Messages da Anthropic. Sem ferramentas ou envio automático. */
 import { Prisma } from "@prisma/client";
 import { aiClientEnabled, readAiConfig, type AiConfig, type AiPrices } from "../../config/aiSchema.js";
+import {
+  aiBudgetEnabled, estimateMaxCostUsd, maxTokensCap, parseRetryAfter, retryDelayMs,
+  type AiBudgetStore, type BudgetIdentity,
+} from "./budget.js";
 
 export type AiUsage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
 export type AiRequest = {
@@ -15,10 +19,19 @@ export interface AiDb {
   aiUsage: { upsert(args: Prisma.AiUsageUpsertArgs): Promise<unknown> };
 }
 export class AiError extends Error {
-  constructor(public readonly code: "DISABLED" | "PAUSED" | "CLIENT" | "TIMEOUT" | "NETWORK" | "HTTP" | "RESPONSE", public readonly status?: number) {
-    super(`IA: ${code}${status ? ` (${status})` : ""}`);
+  /** R1: espera pedida pelo provedor (Retry-After), em ms. */
+  public retryAfterMs: number | null = null;
+  constructor(
+    public readonly code: "DISABLED" | "PAUSED" | "CLIENT" | "TIMEOUT" | "NETWORK" | "HTTP" | "RESPONSE" | "BUDGET",
+    public readonly status?: number,
+    /** 6.3: motivo legível (teto atingido, cliente suspenso, sem teto). */
+    public readonly motivo?: string,
+  ) {
+    super(`IA: ${code}${status ? ` (${status})` : ""}${motivo ? ` - ${motivo}` : ""}`);
   }
 }
+/** Log estruturado injetável (6.3); em produção vai para o logger. */
+export type AiLog = (level: "warn" | "error", fields: Record<string, unknown>, msg: string) => void;
 
 /** Decimal evita erro de ponto flutuante antes do arredondamento da coluna (8 casas). */
 export function calculateAiCost(usage: AiUsage, prices: AiPrices): Prisma.Decimal {
@@ -52,6 +65,13 @@ export function createAiClient(deps: {
   config?: () => AiConfig;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
+  /** 6.3, todos atrás de AI_BUDGET_ENABLED. */
+  budgetEnabled?: () => boolean;
+  budget?: AiBudgetStore;
+  maxTokensCap?: () => number;
+  random?: () => number;
+  alert?: (chave: string, mensagem: string) => void;
+  log?: AiLog;
 }) {
   const fetcher = deps.fetch ?? globalThis.fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -65,11 +85,32 @@ export function createAiClient(deps: {
     if (!await deps.db.client.findFirst({ where: { id: request.clientId, organizationId: request.organizationId }, select: { id: true } })) {
       throw new AiError("CLIENT");
     }
+    const budgetOn = (deps.budgetEnabled ?? aiBudgetEnabled)();
+    if (budgetOn) {
+      if (!deps.budget) throw new AiError("DISABLED");
+      // R4: maxTokens tem teto; acima dele a chamada é recusada antes de qualquer reserva.
+      if (request.maxTokens > (deps.maxTokensCap ?? maxTokensCap)()) throw new AiError("CLIENT");
+    }
     const payload = JSON.stringify({ model: config.model, max_tokens: request.maxTokens, messages: request.messages, system: request.system });
+    const log: AiLog = deps.log ?? (() => undefined);
     for (let attempt = 0; ; attempt++) {
       if (!(deps.enabled ?? aiClientEnabled)()) throw new AiError("DISABLED");
       if (!await deps.allowed()) throw new AiError("PAUSED");
       const startedAt = (deps.now ?? (() => new Date()))();
+      let reserva: Reserva | null = null;
+      if (budgetOn) {
+        const identity = { organizationId: request.organizationId, clientId: request.clientId, month: monthOf(startedAt) };
+        const estimateUsd = estimateMaxCostUsd(payload, request.maxTokens, config.prices[config.model]);
+        const r = await deps.budget!.reserve(identity, estimateUsd);
+        if (!r.ok) {
+          log("warn", { ai: "budget_denied", motivo: r.denial.motivo, pausou: r.denial.pausou, clientId: identity.clientId, organizationId: identity.organizationId },
+            `IA recusada: ${r.denial.texto}`);
+          if (r.denial.alerta) deps.alert?.(r.denial.alerta.chave, r.denial.alerta.mensagem);
+          throw new AiError("BUDGET", undefined, r.denial.texto);
+        }
+        for (const a of r.avisos) deps.alert?.(a.chave, a.mensagem);
+        reserva = { id: r.reservaId, identity, estimateUsd };
+      }
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       let response: { text: string; usage: AiUsage };
@@ -89,7 +130,9 @@ export function createAiClient(deps: {
           if (!res.ok) {
             // Falha ao descartar o corpo não pode transformar 4xx em erro repetível.
             void res.body?.cancel().catch(() => undefined);
-            throw new AiError("HTTP", res.status);
+            const e = new AiError("HTTP", res.status);
+            if (budgetOn) e.retryAfterMs = parseRetryAfter(res.headers?.get("retry-after"), startedAt);
+            throw e;
           }
           // O tempo limite cobre também a leitura do corpo.
           try { return parseResponse(await res.json()); }
@@ -107,19 +150,39 @@ export function createAiClient(deps: {
       } catch (error) {
         const transient = error instanceof AiError && (error.code === "NETWORK" || error.code === "TIMEOUT"
           || (error.code === "HTTP" && (error.status === 429 || (error.status! >= 500 && error.status! <= 599))));
+        if (reserva) await releaseOrKeep(reserva, error, deps.budget!, log, sleep);
         if (!transient || attempt >= config.maxRetries) throw error;
         // Limpa antes da espera para não abortar uma tentativa já encerrada.
         clearTimeout(timer);
-        await sleep(Math.min(config.retryBaseMs * 2 ** attempt, 60_000));
+        if (budgetOn) {
+          // R1: Retry-After, variação e teto; Retry-After acima do teto não tenta de novo.
+          const wait = retryDelayMs(attempt, config.retryBaseMs, (error as AiError).retryAfterMs, deps.random ?? Math.random);
+          if (wait == null) throw error;
+          await sleep(wait);
+        } else {
+          await sleep(Math.min(config.retryBaseMs * 2 ** attempt, 60_000));
+        }
         continue;
       } finally { clearTimeout(timer); }
       const { usage } = response;
       const costUsd = calculateAiCost(usage, config.prices[config.model]);
-      const month = new Date(Date.UTC(startedAt.getUTCFullYear(), startedAt.getUTCMonth(), 1));
+      const month = monthOf(startedAt);
       // O schema 6.1 não tem colunas de cache: entrada soma tokens normais + cache.
       const inputTokens = BigInt(usage.inputTokens) + BigInt(usage.cacheReadTokens) + BigInt(usage.cacheWriteTokens);
       const outputTokens = BigInt(usage.outputTokens);
       const identity = { organizationId: request.organizationId, clientId: request.clientId, month };
+      if (reserva) {
+        // Fecha a reserva e grava o custo real numa transação. R2 da 6.2: falhou, a reserva segue aberta até
+        // vencer e virar possível cobrança; o custo real vai para o log; a resposta paga não é descartada.
+        const rv = reserva;
+        await withRetries(() => deps.budget!.settle(rv.id, rv.identity, costUsd, { inputTokens, outputTokens }), sleep).catch((err) => {
+          log("error", { ai: "settle_pending", reservaId: rv.id, ...rv.identity, month: rv.identity.month.toISOString().slice(0, 10),
+            costUsd: costUsd.toString(), inputTokens: inputTokens.toString(), outputTokens: outputTokens.toString(), err: (err as Error)?.message },
+          "IA: acerto do custo pendente; a reserva vence e conta como possível cobrança");
+          deps.alert?.(`ai.settle_pending:${request.clientId}`, `IA: custo real não gravado do cliente ${request.clientId} (${costUsd.toString()} US$). A reserva conta no teto como possível cobrança; lançar o custo em ai_usage pelo log ai=settle_pending.`);
+        });
+        return { ...response, model: config.model, costUsd, currency: "USD" as const };
+      }
       // Upsert/increment atômico; erro de persistência nunca repete a chamada paga.
       await deps.db.aiUsage.upsert({
         where: { organizationId_clientId_month: identity },
@@ -131,11 +194,50 @@ export function createAiClient(deps: {
   };
 }
 
+const monthOf = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+
+/** Até 3 tentativas com espera curta (gravação local, não chamada paga). */
+async function withRetries(fn: () => Promise<void>, sleep: (ms: number) => Promise<void>): Promise<void> {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (err) { if (i >= 2) throw err; await sleep(100 * (i + 1)); }
+  }
+}
+
+type Reserva = { id: string; identity: BudgetIdentity; estimateUsd: Prisma.Decimal };
+
+/**
+ * Depois de uma tentativa sem resposta válida. HTTP com status é recusa do provedor, sem cobrança: fecha a
+ * reserva sem custo. Tempo limite, rede ou resposta ilegível podem ter sido processados e cobrados: a reserva
+ * vira possível cobrança, inclusive em dobro com a nova tentativa (R3 da 6.2). Falha ao gravar: a reserva
+ * segue aberta e vira possível cobrança ao vencer.
+ */
+async function releaseOrKeep(reserva: Reserva, error: unknown, budget: AiBudgetStore, log: AiLog, sleep: (ms: number) => Promise<void>): Promise<void> {
+  const fields = { reservaId: reserva.id, clientId: reserva.identity.clientId, organizationId: reserva.identity.organizationId, estimateUsd: reserva.estimateUsd.toString() };
+  if (error instanceof AiError && error.code === "HTTP") {
+    await withRetries(() => budget.release(reserva.id, reserva.identity), sleep).catch((err) =>
+      log("warn", { ai: "release_failed", ...fields, err: (err as Error)?.message }, "IA: devolução da reserva falhou; ela vence e conta como possível cobrança"));
+    return;
+  }
+  log("warn", { ai: "possible_charge", ...fields, code: error instanceof AiError ? error.code : "UNKNOWN" },
+    "IA: tentativa sem resposta; reserva contada como possível cobrança");
+  await withRetries(() => budget.keepAsPossibleCharge(reserva.id, reserva.identity), sleep).catch((err) =>
+    log("warn", { ai: "possible_charge_failed", ...fields, err: (err as Error)?.message }, "IA: reserva segue aberta até vencer"));
+}
+
 /** Entrada de produção; imports tardios permitem testes sem banco nem env global. */
 export async function runAi(request: AiRequest) {
   if (!aiClientEnabled()) throw new AiError("DISABLED");
   const [{ prisma }, { aiRunAllowed }] = await Promise.all([
     import("../../services/db.js"), import("../channels/sendAllowed.js"),
   ]);
-  return createAiClient({ db: prisma, allowed: () => aiRunAllowed(prisma) })(request);
+  if (!aiBudgetEnabled()) return createAiClient({ db: prisma, allowed: () => aiRunAllowed(prisma) })(request);
+  const [{ createPrismaBudgetStore }, { alertOps }, { logger }] = await Promise.all([
+    import("./budget.store.js"), import("../ops/alertOps.js"), import("../../utils/logger.js"),
+  ]);
+  return createAiClient({
+    db: prisma, allowed: () => aiRunAllowed(prisma), budget: createPrismaBudgetStore(prisma),
+    alert: (chave, mensagem) => { void alertOps(chave, mensagem); },
+    log: (level, fields, msg) => logger[level](fields, msg),
+  })(request);
 }
