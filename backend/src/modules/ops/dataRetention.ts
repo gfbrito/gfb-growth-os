@@ -11,7 +11,7 @@ import { prisma } from "../../services/db.js";
 import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { trackTimer } from "../../utils/shutdown.js";
-import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js";
+import { beatFail, beatOk, beatStart, registerScheduler } from "./heartbeat.js"; import { GUARDA_NOME, modoGuarda, runGuardaOnce, type GuardaDb, type ModoGuarda } from "./guardaAutomatica.js";
 import { entradaRetencaoLigada, purgarEntradaWhatsapp, type RetencaoResultado } from "../whatsapp/entradaRetencao.js"; import { brtDayKey, MASTER_COUNT_KEY_PREFIX, MASTER_COUNT_RETENTION_DAYS, masterGuardActive } from "../channels/masterCap.js";
 
 const DAY_MS = 86400_000;
@@ -121,7 +121,7 @@ export async function retentionTick(deps: RetentionDeps = {}): Promise<void> {
     beatFail(NAME, err);
     logger.error({ err: (err as Error)?.message }, "Limpeza de dados velhos: falha");
   } finally {
-    ticking = false;
+    await guardaTick(); ticking = false;
   }
 }
 
@@ -131,6 +131,10 @@ export function startDataRetention(): void {
   if (process.env.NODE_ENV === "test" || flag("DATA_RETENTION_DISABLED")) return;
   started = true;
   registerScheduler(NAME, { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 2 * 3600_000 });
+  // 2.5: a guarda roda no fim deste mesmo ciclo; só aparece no painel de saúde quando ligada.
+  if (modoGuarda(process.env.GUARDA_AUTOMATICA_ENABLED) !== "desligada") {
+    registerScheduler(GUARDA_NOME, { intervalMs: TICK_MS, firstDelayMs: FIRST_TICK_MS, maxRunMs: 2 * 3600_000 });
+  }
   const first = trackTimer(setTimeout(() => {
     void retentionTick();
     const iv = trackTimer(setInterval(() => void retentionTick(), TICK_MS));
@@ -162,4 +166,25 @@ export async function cleanMasterCountsIfEnabled(
     if (n < batchSize) break;
   }
   return { masterCountsDeleted: deleted };
+}
+
+/**
+ * Guarda automática (2.5) no fim do ciclo diário. GUARDA_AUTOMATICA_ENABLED: "simular" só conta,
+ * "1" apaga; sem ela não faz nada (nem consulta o banco). Nunca lança: falha ou freio (GuardaAbortada)
+ * vira beatFail e log.
+ * Log só com ids de cliente e contagens.
+ */
+export async function guardaTick(deps: { modo?: ModoGuarda; db?: GuardaDb } = {}): Promise<void> {
+  const modo = deps.modo ?? modoGuarda(process.env.GUARDA_AUTOMATICA_ENABLED);
+  if (modo === "desligada") return;
+  beatStart(GUARDA_NOME);
+  try {
+    const stats = await runGuardaOnce({ modo, db: deps.db ?? (prisma as unknown as GuardaDb) });
+    beatOk(GUARDA_NOME);
+    logger.info(stats, modo === "simular" ? "Guarda automática: simulação (nada apagado)" : "Guarda automática");
+    if (stats.listaCortada) logger.warn({ mostrados: stats.clientes.length, clientesOrfaos: stats.clientesOrfaos }, "Guarda automática: lista de clientes cortada no log");
+  } catch (err) {
+    beatFail(GUARDA_NOME, err);
+    logger.error({ err: (err as Error)?.message }, "Guarda automática: falha");
+  }
 }
