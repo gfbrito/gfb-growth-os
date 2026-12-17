@@ -35,6 +35,7 @@ import { runLote, LOTE_TAMANHO } from "./outboxLote.js";
 import { TickContext } from "./tickContext.js";
 import { chipGatewayEnabled, decidirGatewayDoChip, provedorConfere, MOTIVOS_CHIP, type ChipConta } from "./chipGateway.js";
 import { chipCompartilhadoServe, chipPertenceAoCliente, SHARED_CHIP_REFUSED } from "./sharedChip.js";
+import { SOURCE_PRONTO, TEXTO_PRONTO } from "./descadastroConfirmacao.js";
 import { NOT_SENT_WHY, notSentText, gateDecision, respectsSendingHours, isOptedOut, recordInstanceResult, renderText, reserveSlot, sendsGloballyDisabled } from "./sendGate.js";
 import { sendAllowed, sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { runLaunchExecutorOnce, finalizeLaunchMessages } from "../launches/launch.executor.js";
@@ -261,7 +262,10 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   // Chip de outro cliente não serve; o da agência (sem cliente) segue sharedChip.ts
   const usableInstance = instance && chipPertenceAoCliente(instance, client) && (!chipGatewayEnabled() || chip !== null) && chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType }) ? instance : null;
   const sharedRefused = !!instance && instance.clientId === null && !chipCompartilhadoServe({ chipClientId: instance.clientId, rowClientId: row.clientId, sourceType: row.sourceType });
-  const optedOut = row.recipientKind === "CONTACT" ? await gate.isOptedOut(row.clientId, row.recipient) : false;
+  // 1.10b-1: a confirmação do descadastro (OPTOUT_DONE) é a única linha que sai para quem acabou de se descadastrar
+  // Exceção estrita: tipo, texto fixo aprovado e origem item: (só descadastroConfirmacao grava assim)
+  const confirmacaoDoDescadastro = row.sourceType === SOURCE_PRONTO && row.text === TEXTO_PRONTO && String(row.sourceId ?? "").startsWith("item:");
+  const optedOut = row.recipientKind === "CONTACT" && !confirmacaoDoDescadastro ? await gate.isOptedOut(row.clientId, row.recipient) : false;
 
   let officialWindow: { lastInboundAt: Date | null } | undefined;
   if (process.env.WHATSAPP_OFFICIAL_WINDOW_ENABLED === "1" && row.channelAccountId) {

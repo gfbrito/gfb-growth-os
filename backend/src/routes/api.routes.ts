@@ -416,6 +416,9 @@ router.get("/api/whatsapp/tempo-resposta", tempoResposta);
 
 // 0.35: teto diário do chip (atrás de WHATSAPP_CHIP_CAP_RULES_ENABLED)
 router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);
+// Revogação de descadastro do WhatsApp (1.10b-1, 404 sem WHATSAPP_SUPPRESSIONS_ENABLED=1 e WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1)
+import { revokeWhatsAppSuppression } from "../modules/whatsapp/suppressionRevoke.controller.js";
+router.post("/api/whatsapp/suppressions/revoke", requireRole(UserRole.OWNER, UserRole.ADMIN), revokeWhatsAppSuppression);
 
 export const apiRoutes = router;
 

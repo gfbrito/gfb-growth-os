@@ -17,8 +17,12 @@
  * respondida e a 1.22 publicada. Com isso `kind` fica nulo (o tipo só se sabe lendo o corpo).
  *
  * Mestre (V3.11d) e item sem contato (grupo, lista de transmissão) são ignorados com motivo.
- * Pedido de descadastro (1.10b) fica ignorado com last_error 'adiado:optout', para a tarefa devolver o
- * item a 'recebido' dentro da janela de 14 dias (adiadosEntrada.ts). O pedido de descadastro nunca vira 'feito' aqui.
+ * Pedido de descadastro (1.10b-1): sem WHATSAPP_SUPPRESSIONS_ENABLED=1 e WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1
+ * fica ignorado com last_error 'adiado:optout' (adiadosEntrada.ts devolve o item depois). Com as duas,
+ * SAIR/PARAR/CANCELAR, SIM (kind message_sim) e ENTRAR (kind message_entrar) vão para
+ * descadastroConfirmacao.ts (pergunta, confirmação em 24 h, volta de destinatário de aviso). Item consumido
+ * fecha 'feito' sem virar mensagem na conversa; SIM sem pedido e ENTRAR de quem não é destinatário de
+ * aviso seguem como mensagem comum.
  * Receipt/status (1.8a-status): statusMensagem.ts (Entregue/Lida em delivery_status, só avança). Itens
  * ignorados antes com 'adiado:status' voltam pelo devolverAdiados.
  *
@@ -39,14 +43,14 @@
  * Relógio do provedor: provider_at no futuro é limitado a agora + 5 min antes de message_at e de marcarEntrada.
  *
  * Nada é registrado no boot: registrarEntradaWhatsapp() só registra com WHATSAPP_INBOUND_CYCLE_ENABLED=1
- * e sem trava (channels/whatsappInbound.cycle.ts: TRATAMENTOS_PRONTOS); ninguém a chama por padrão.
+ * e sem trava (channels/whatsappInbound.cycle.ts: tratamentosProntos()); ninguém a chama por padrão.
  */
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { contactKey } from "../../utils/phone.js";
 import { registerInboundHandler, type InboundHandler, type InboundItem, type InboundResult } from "../channels/inbound.cycle.js";
-import { entradaWhatsappPodeRodar, TRATAMENTOS_PRONTOS, type TratamentoEntrada } from "../channels/whatsappInbound.cycle.js";
+import { entradaWhatsappPodeRodar, tratamentosProntos, type TratamentoEntrada } from "../channels/whatsappInbound.cycle.js";
 import { publish } from "../inbox/bus.js";
 import { inboxSseEnabled } from "../inbox/sse.js";
 import { dispararPushMensagem } from "../push/push.mensagem.js";
@@ -55,6 +59,8 @@ import { marcarEntradaResposta, marcarRespostaHumana } from "../inbox/marcosResp
 import { conversationSituationEnabled } from "../inbox/situacaoRegras.js";
 import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatCursor.js";
 import { processarStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
+import { KIND_ENTRAR, KIND_SIM, suppressionRevokeEnabled } from "./optout.js";
+import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
 
 export const entradaLigada = () => process.env.WHATSAPP_INBOUND_CYCLE_ENABLED === "1";
 
@@ -135,6 +141,17 @@ export interface ResultadoEntrada {
   eco?: "fila" | "mensagem" | "celular";
   /** Só no status (1.8a-status): o estado de entrega que o item trouxe e se a mensagem mudou. */
   status?: { estado: EstadoEntrega | null; mudou: boolean };
+  /** Só no descadastro (1.10b-1): o que foi feito com SAIR, SIM ou ENTRAR. */
+  descadastro?: { acao: AcaoDescadastro; enfileirou?: boolean; gravou?: boolean };
+}
+
+/** SAIR, SIM ou ENTRAR com a chave da 1.10b-1 ligada; senão null. */
+function palavraDoItem(it: Pick<Linha, "optout_candidate" | "kind">): Palavra | null {
+  if (!suppressionRevokeEnabled()) return null;
+  if (it.optout_candidate) return "sair";
+  if (it.kind === KIND_SIM) return "sim";
+  if (it.kind === KIND_ENTRAR) return "entrar";
+  return null;
 }
 
 /** Processa um item; devolve detalhes para teste. O processador do ciclo usa só `resultado`. */
@@ -160,19 +177,42 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
     });
     return r.motivo ? { ...ig(r.motivo), messageId: r.messageId, status: r.status } : { resultado: "feito", messageId: r.messageId, status: r.status };
   }
-  if (it.optout_candidate) return ig("adiado:optout");
+  if (it.optout_candidate && !suppressionRevokeEnabled()) return ig("adiado:optout");
+  const palavra = palavraDoItem(it);
   const eco = it.kind === "echo";
-  if (it.kind !== "message" && !eco) return ig("tipo_nao_tratado");
+  // SIM e ENTRAR gravados com a chave ligada continuam mensagem comum se a chave for desligada depois.
+  const mensagem = it.kind === "message" || it.kind === KIND_SIM || it.kind === KIND_ENTRAR || it.optout_candidate;
+  if (!mensagem && !eco) return ig("tipo_nao_tratado");
   if (it.scope !== "CLIENT" || !it.client_id || !it.organization_id || !it.channel_account_id) return ig("sem_dono");
   if (!it.sender_external_id) return ig("sem_contato");
   const telefone = `+${it.sender_external_id}`;
   const chave = contactKey(telefone);
   if (!chave) return ig("sem_contato");
   const providerMessageId = eco ? idDoEco(it.dedupe_key) : idDoProvedor(it.dedupe_key);
-  if (!providerMessageId) return ig("sem_id_provedor");
+  if (!providerMessageId && palavra !== "sair") return ig("sem_id_provedor");
 
   const conta = await contaDoItem(db, it);
   if (!conta) return ig("conta_divergente");
+
+  let descadastro: ResultadoEntrada["descadastro"];
+  if (palavra) {
+    const r = await tratarPalavraDescadastro(db, palavra, {
+      itemId: item.id,
+      clientId: it.client_id,
+      organizationId: it.organization_id,
+      numberId: it.channel_account_id,
+      chipKey: conta.instance_key ?? it.external_account_id,
+      sender: it.sender_external_id,
+      chave,
+      recebidoEm: it.created_at,
+      entradaEm: limitarRelogio(it.provider_at ?? it.created_at, agora),
+    }, agora);
+    logger.info({ itemId: item.id, clientId: it.client_id, palavra, acao: r.acao, enfileirou: r.enfileirou }, "Entrada WhatsApp: descadastro");
+    descadastro = { acao: r.acao, enfileirou: r.enfileirou, gravou: r.gravou };
+    if (r.consumiu) return { resultado: "feito", descadastro };
+    if (!providerMessageId) return { ...ig("sem_id_provedor"), descadastro };
+  }
+  if (!providerMessageId) return ig("sem_id_provedor");
 
   const clientId = it.client_id;
   const numberId = it.channel_account_id;
@@ -245,7 +285,7 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
       data: { conversationId: conv.id, situation: gravada.reabriu },
     });
   }
-  return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova };
+  return { resultado: "feito", conversationId: conv.id, messageId: gravada.id, gravou: gravada.nova, ...(descadastro ? { descadastro } : {}) };
 }
 
 /** Só depois do commit; nunca lança (nem com erro síncrono do push). */
@@ -373,7 +413,7 @@ export const processarItemWhatsapp: InboundHandler = async (item) => {
 /** Registra o processador só com a chave do ciclo ligada e sem trava. Ninguém chama isto no boot. */
 export function registrarEntradaWhatsapp(
   register: typeof registerInboundHandler = registerInboundHandler,
-  prontos: readonly TratamentoEntrada[] = TRATAMENTOS_PRONTOS,
+  prontos: readonly TratamentoEntrada[] = tratamentosProntos(),
 ): boolean {
   if (!entradaWhatsappPodeRodar(prontos)) return false;
   register("whatsapp", processarItemWhatsapp);

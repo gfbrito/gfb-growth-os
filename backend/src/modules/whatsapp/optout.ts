@@ -1,7 +1,10 @@
 /**
  * Descadastro do WhatsApp do contato do cliente (1.10a), atrás de WHATSAPP_SUPPRESSIONS_ENABLED.
- * A mensagem inteira tem que ser só a palavra de saída (D27 provisória: SAIR, PARAR, CANCELAR).
- * Sem mensagem de confirmação: não há texto aprovado (L657).
+ * A mensagem inteira tem que ser só a palavra de saída (D27: SAIR, PARAR, CANCELAR).
+ * registrarSaidaWhatsapp (entrada antiga, conversion.controller) grava direto, sem confirmação.
+ * Com WHATSAPP_SUPPRESSION_REVOKE_ENABLED=1 a entrada nova (1.9) pede confirmação antes (1.10b-1,
+ * D27/D70: SAIR pergunta, SIM em 24 h descadastra, ENTRAR reativa destinatário de aviso); ver
+ * descadastroConfirmacao.ts.
  */
 import { normalizar, pediuSaida } from "../automations/match.js";
 import { contactKey } from "../../utils/phone.js";
@@ -16,6 +19,47 @@ type Db = {
 
 export function suppressionsEnabled(): boolean {
   return process.env.WHATSAPP_SUPPRESSIONS_ENABLED === "1";
+}
+
+/** 1.10b-1: só tem efeito junto com WHATSAPP_SUPPRESSIONS_ENABLED=1 (confirmação na entrada 1.9 e rota de revogação). */
+export function suppressionRevokeEnabled(): boolean {
+  return suppressionsEnabled() && process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED === "1";
+}
+
+/** Palavra de confirmação (SIM) e de volta (ENTRAR) da D27/D70. A mensagem inteira tem que ser só a palavra. */
+export const PALAVRA_CONFIRMA_WHATSAPP = "sim";
+export const PALAVRA_VOLTA_WHATSAPP = "entrar";
+
+function palavraUnica(texto: unknown): string | null {
+  if (typeof texto !== "string") return null;
+  const t = normalizar(texto).split(" ").map((p) => p.replace(/[^a-z]/g, "")).filter(Boolean);
+  return t.length === 1 ? t[0]! : null;
+}
+
+/** "SIM", "sim!", "Sim." sim; "sim, quero" ou "simm" não. */
+export function respondeuSimWhatsapp(texto: unknown): boolean {
+  return palavraUnica(texto) === PALAVRA_CONFIRMA_WHATSAPP;
+}
+
+/** "ENTRAR", "entrar." sim; "quero entrar" não. */
+export function pediuVoltaWhatsapp(texto: unknown): boolean {
+  return palavraUnica(texto) === PALAVRA_VOLTA_WHATSAPP;
+}
+
+/**
+ * Tipo do item de entrada (inbound_items.kind) para SIM e ENTRAR, só com a chave da 1.10b-1 ligada.
+ * A chave de deduplicação continua `message:<id>`: o item é uma mensagem comum que, sem pedido
+ * pendente ou sem ser destinatário de aviso, entra na conversa como qualquer outra.
+ */
+export const KIND_SIM = "message_sim";
+export const KIND_ENTRAR = "message_entrar";
+
+/** Tipo gravado para mensagem de texto do contato: message, ou SIM/ENTRAR com a chave ligada. */
+export function tipoDaMensagemWhatsapp(texto: unknown): "message" | typeof KIND_SIM | typeof KIND_ENTRAR {
+  if (!suppressionRevokeEnabled()) return "message";
+  if (respondeuSimWhatsapp(texto)) return KIND_SIM;
+  if (pediuVoltaWhatsapp(texto)) return KIND_ENTRAR;
+  return "message";
 }
 
 export function pediuSaidaWhatsapp(texto: unknown): boolean {

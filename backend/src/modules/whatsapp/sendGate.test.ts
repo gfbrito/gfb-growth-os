@@ -252,6 +252,13 @@ test("varredura: todo sourceType gravado no código está na tabela, e a tabela 
   const ut = readFileSync(join(srcDir, "modules", "whatsapp", "utilityTemplateOutbox.ts"), "utf8").match(/UTILITY_TEMPLATE_SOURCE\s*=\s*"([A-Z_]+)"/);
   assert.ok(ut, "UTILITY_TEMPLATE_SOURCE não encontrado");
   found.add(ut[1]);
+  // 1.10b-1: pergunta e confirmação do descadastro gravam por SQL cru
+  const dc = readFileSync(join(srcDir, "modules", "whatsapp", "descadastroConfirmacao.ts"), "utf8");
+  for (const nome of ["SOURCE_PERGUNTA", "SOURCE_PRONTO"]) {
+    const m = dc.match(new RegExp(`${nome}\\s*=\\s*"([A-Z_]+)"`));
+    assert.ok(m, `${nome} não encontrado`);
+    found.add(m[1]);
+  }
   const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
   assert.deepEqual([...found].sort(), table);
 });

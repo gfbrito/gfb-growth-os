@@ -20,6 +20,7 @@ const { GatewayUnsupportedError, ProviderSendError } = await import("./gateway.j
 const { logger } = await import("../../utils/logger.js");
 const { QUARANTINE_AFTER } = await import("./sendGate.js");
 const { NOT_CONFIGURED } = await import("./sendGate.js");
+const { TEXTO_PRONTO } = await import("./descadastroConfirmacao.js");
 type OutboxDeps = import("./outbox.executor.js").OutboxDeps;
 type TickContext = import("./tickContext.js").TickContext;
 
@@ -276,6 +277,28 @@ test("opt-out: SKIPPED sem reserva nem envio", async () => {
   assert.equal(r.attempts, 0);
   assert.equal(s.reserves.length, 0);
   assert.equal(s.sends.length, 0);
+});
+
+test("1.10b-1: confirmação do descadastro (OPTOUT_DONE) sai para quem acabou de se descadastrar; a pergunta (OPTOUT_ASK) não", async () => {
+  const w = world(outboxRow({ sourceType: "OPTOUT_DONE", sourceId: "item:1", text: TEXTO_PRONTO, recipientName: null }));
+  const s = setup(w, { optedOut: true });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.equal(w.outbox[0].status, "SENT");
+  assert.ok(!w.calls.includes("isOptedOut"));
+  assert.equal(s.sends.length, 1);
+
+  // exceção estrita: texto diferente do aprovado ou origem fora de item: não fura o opt-out
+  for (const extra of [{ text: "Outro texto" }, { sourceId: "lead:1" }]) {
+    const w3 = world(outboxRow({ sourceType: "OPTOUT_DONE", sourceId: "item:3", text: TEXTO_PRONTO, recipientName: null, ...extra }));
+    const s3 = setup(w3, { optedOut: true });
+    assert.equal(await processOutboxRow(input(w3), s3.ctx, NOW, s3.deps), "SKIP");
+    assert.equal(s3.sends.length, 0);
+  }
+
+  const w2 = world(outboxRow({ sourceType: "OPTOUT_ASK", sourceId: "item:2", text: "Quer?", recipientName: null }));
+  const s2 = setup(w2, { optedOut: true });
+  assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "SKIP");
+  assert.equal(s2.sends.length, 0);
 });
 
 test("reserva recusada: HOLD até o fim do intervalo, sem tentativa", async () => {

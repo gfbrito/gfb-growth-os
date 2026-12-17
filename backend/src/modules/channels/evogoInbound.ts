@@ -4,7 +4,7 @@
  * O cliente sai da conta do chip, nunca do corpo (L1009). Chip sem conta ou AGENCY_SHARED vira `ignorado` (D111 provisória = b).
  */
 import { dedupeKey } from "./dedupeKey.js";
-import { pediuSaidaWhatsapp } from "../whatsapp/optout.js";
+import { pediuSaidaWhatsapp, tipoDaMensagemWhatsapp } from "../whatsapp/optout.js";
 
 export interface ChipDaUrl {
   instanceKey: string;
@@ -128,7 +128,9 @@ function deMensagem(data: Record<string, any>, account: string): Parsed | null {
   const msg = isObj(data.Message) ? data.Message : {};
   const corpoTexto = texto(msg.conversation) || (isObj(msg.extendedTextMessage) ? texto(msg.extendedTextMessage.text) : "");
   const optout = !fromMe && !c.grupo && pediuSaidaWhatsapp(corpoTexto);
-  return { senderExternalId: c.sender, kind, dedupeKey: key, optoutCandidate: optout, providerAt, fromMe, grupo: c.grupo };
+  // 1.10b-1: SIM e ENTRAR ganham tipo próprio só com a chave ligada; a chave de deduplicação não muda.
+  const tipo = !fromMe && !c.grupo && !optout ? tipoDaMensagemWhatsapp(corpoTexto) : kind;
+  return { senderExternalId: c.sender, kind: tipo, dedupeKey: key, optoutCandidate: optout, providerAt, fromMe, grupo: c.grupo };
 }
 
 /** whatsmeow manda Type vazio para entregue; a EvoGo põe o nome no `state` do topo. */
