@@ -3,11 +3,14 @@
  * Na IG.3c troca pelo tipo de modules/channels/policy.ts (validateFlow, triggerTypes e
  * variables entram lá).
  */
+import { janelaOficialAberta, MARGEM_JANELA_OFICIAL_MS, modelosMotorOn } from "./modeloMotor.js";
 
 export interface ContaCanal {
   id: string;
   provider: string;
   scope: string;
+  /** 4.10 (só com AUTOMATION_WHATSAPP_TEMPLATES_ENABLED): conta do WhatsApp é número oficial (Cloud API). Ausente = não. */
+  oficial?: boolean;
 }
 
 export interface ContatoCanal {
@@ -65,12 +68,19 @@ export const politicaInstagramSimulada: PoliticaCanal = {
  * WhatsApp (4.4). DECISAO PROVISÓRIA D31: chip não oficial só envia para quem escreveu nas
  * últimas 24 h; número oficial também, porque texto livre fora da janela de 24 h é proibido e o
  * modelo aprovado só entra na 4.10 (4B). Mesma regra para os dois até a D31 e a 4.10.
+ * 4.10 (AUTOMATION_WHATSAPP_TEMPLATES_ENABLED): o número oficial fecha 10 min antes (margem do portão) e,
+ * fechada, o motor manda modelo (engine.ts); o chip não oficial segue a D31 (confirmada em 16/12), sem mudança.
  */
 export const politicaWhatsApp: PoliticaCanal = {
   channel: "whatsapp",
-  windowFor(contato, _conta, agora) {
+  windowFor(contato, conta, agora) {
     const t = contato.ultimaMensagemEm?.getTime();
     if (t === undefined || !Number.isFinite(t)) return { aberta: false, fechaEm: null, motivo: MOTIVO_JANELA };
+    // 4.10: no número oficial a janela fecha no mesmo ponto do portão da fila e da faixa da 3.1c (10 min antes).
+    if (modelosMotorOn() && conta.oficial === true) {
+      const aberta = janelaOficialAberta(contato.ultimaMensagemEm, agora);
+      return { aberta, fechaEm: new Date(t + JANELA_MS - MARGEM_JANELA_OFICIAL_MS), motivo: aberta ? null : MOTIVO_JANELA };
+    }
     const fechaEm = new Date(t + JANELA_MS);
     const aberta = janelaDeContatoAberta(contato.ultimaMensagemEm, agora);
     return { aberta, fechaEm, motivo: aberta ? null : MOTIVO_JANELA };

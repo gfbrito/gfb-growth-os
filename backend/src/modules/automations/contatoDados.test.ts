@@ -45,3 +45,22 @@ test("lead da conversa (modelo Lead) divergente do lead da execução = ambíguo
 test("referência que não existe no cliente: null", async () => {
   assert.equal(await lerLeadCondicao(fake({}), q({ leadRef: "Z" })), null);
 });
+
+test("4.10 (ressalva 1 da 4.9): com AUTOMATION_WHATSAPP_TEMPLATES_ENABLED o lead da execução prevalece sobre o ambíguo", async () => {
+  const ads = [{ id: "A", stage: "QUALIFICADO", organic: false }];
+  const dados = { ads, conv: ["L"], crm: [{ id: "L", origin: "MANUAL" }] };
+  process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+  try {
+    assert.deepEqual(await lerLeadCondicao(fake(dados), q({ leadRef: "A" })), { etapa: "QUALIFICADO", origem: "ADS" });
+    assert.deepEqual(await lerLeadCondicao(fake({ ads, crm: [{ id: "L", origin: "ADS" }] }), q({ leadRef: "A", contatoLead: "L" })), { etapa: "QUALIFICADO", origem: "ADS" });
+    // Ref da execução apagada ou com o mesmo id nas duas tabelas: regra de sempre (aqui só sobra o L).
+    assert.deepEqual(await lerLeadCondicao(fake(dados), q({ leadRef: "Z" })), { etapa: null, origem: "MANUAL" });
+    assert.equal(await lerLeadCondicao(fake({ ads, crm: [{ id: "A", origin: "ADS" }, { id: "L", origin: "ADS" }] }), q({ leadRef: "A", contatoLead: "L" })), null);
+    // Sem lead da execução, nada muda.
+    assert.equal(await lerLeadCondicao(fake({ ads, conv: ["A"], crm: [{ id: "L", origin: "ADS" }] }), q({ contatoLead: "L", leadRef: null })), null);
+  } finally {
+    delete process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED;
+  }
+  // Desligada: o mesmo caso continua ambíguo.
+  assert.equal(await lerLeadCondicao(fake(dados), q({ leadRef: "A" })), null);
+});

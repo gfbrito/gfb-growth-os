@@ -13,6 +13,14 @@ import type { Sql } from "./executor.js";
 export interface PortasEfeito {
   /** Linha na whatsapp_outbox com source_type AUTOMATION e source_id = stepKey. true = a linha existe. */
   enfileirarWhatsApp(tx: Sql, p: { clientId: string; organizationId: string; channelAccountId: string; channelContactId: string; sourceId: string; texto: string; agora: Date; expiresAt: Date }): Promise<boolean>;
+  /**
+   * 4.10: modelo aprovado na fila de modelo do WhatsApp (whatsapp_outbox, mediaType TEMPLATE, source_type AUTOMATION,
+   * source_id = stepKey). Confere conta oficial do cliente, modelo aprovado e presente (UTILITY ou MARKETING) e
+   * variáveis. ok = a linha existe (nova ou da mesma chave); recusa vem com motivo sem dado do contato.
+   */
+  enfileirarModeloWhatsApp(tx: Sql, p: { clientId: string; organizationId: string; channelAccountId: string; channelContactId: string; sourceId: string; nome: string; idioma: string; valores: string[]; agora: Date; expiresAt: Date }): Promise<{ ok: true } | { ok: false; motivo: string }>;
+  /** 4.10: na publicação, confere o modelo na conta oficial do fluxo (mesmas regras do envio, sem gravar). */
+  conferirModeloWhatsApp(tx: Sql, p: { clientId: string; organizationId: string; channelAccountId: string; nome: string; idioma: string; valores: string[] }): Promise<{ ok: true; categoria: string } | { ok: false; motivo: string }>;
   /** Caminho do funil (traffic.pipeline). Devolve o resultado (ATUALIZADO, SEM_MUDANCA...). */
   moverEtapa(tx: Sql, p: { clientId: string; leadId: string; etapa: string; agora: Date }): Promise<string>;
   /** Tarefa de sistema com a organização da execução. */

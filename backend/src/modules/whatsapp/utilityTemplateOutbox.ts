@@ -25,6 +25,9 @@ import { classifyMetaError } from "../channels/metaErrors.js";
 import { validateTemplateParams, type ParamSlot } from "../channels/templateParams.js";
 import { sendSwitchesEnabled, switchHoldText } from "../channels/sendAllowed.js";
 import { outboxPriorityData } from "./outboxPriority.js";
+import { modelosMotorOn } from "../automations/modeloMotor.js";
+import { liberarEnvioAutomacao, paradasOn, type DbTransacao } from "../automations/parada.js";
+import { provaMarketingExigida, temProvaDeMarketing } from "../crm/permissaoWhatsapp.js";
 import {
   CLIENT_DAILY_CAP,
   MAX_HOLD_MS,
@@ -52,6 +55,20 @@ import type { TickContext } from "./tickContext.js";
 export const UTILITY_TEMPLATE_MEDIA_TYPE = "TEMPLATE";
 export const UTILITY_TEMPLATE_SOURCE = "UTILITY_TEMPLATE";
 export const UTILITY_TEMPLATE_CATEGORY = "UTILITY";
+/** 4.10: categoria de marketing, aceita só no passo de modelo do motor (source_type AUTOMATION, chave ligada). */
+export const MARKETING_TEMPLATE_CATEGORY = "MARKETING";
+/** 4.10: mesmo valor de automationOutbox.ts SOURCE_AUTOMACAO (import direto faria ciclo com outbox.executor). */
+const AUTOMATION_SOURCE_TYPE = "AUTOMATION";
+
+/**
+ * 4.10: categorias aceitas para a linha. Utilidade sempre; marketing só no passo de modelo do motor com
+ * AUTOMATION_WHATSAPP_TEMPLATES_ENABLED=1 (e, com WHATSAPP_MARKETING_PROOF_ENABLED=1, só para quem tem prova).
+ */
+export function categoriasDoEnvio(sourceType: string): readonly string[] {
+  return sourceType === AUTOMATION_SOURCE_TYPE && modelosMotorOn()
+    ? [UTILITY_TEMPLATE_CATEGORY, MARKETING_TEMPLATE_CATEGORY]
+    : [UTILITY_TEMPLATE_CATEGORY];
+}
 /** V3.16b: origem do aviso de lead (mesmo valor de notifications/leadNotify.outbox.ts LEAD_NOTIFY_SOURCE). */
 const LEAD_NOTIFY_SOURCE_TYPE = "LEAD_NOTIFY";
 export const AMBIGUOUS_SEND_REASON = "envio ambíguo na Meta: não reenviado automaticamente para evitar duplicata";
@@ -330,12 +347,13 @@ async function loadCloudAccountRow(db: UtilityTemplateDb, channelAccountId: stri
   });
 }
 
-/** Confere modelo sincronizado, presente, aprovado, categoria UTILITY, isolamento e parâmetros. */
+/** Confere modelo sincronizado, presente, aprovado, categoria (UTILITY; 4.10: as de `categorias`), isolamento e parâmetros. */
 export async function checkUtilityTemplateForSend(
   db: Pick<UtilityTemplateDb, "whatsAppTemplate">,
   expected: { cloudAccountId: string; organizationId: string; clientId: string | null },
   input: { templateName: string; languageCode: string; components?: readonly TemplateComponent[] },
-): Promise<{ ok: true } | { ok: false; motivo: string }> {
+  categorias: readonly string[] = [UTILITY_TEMPLATE_CATEGORY],
+): Promise<{ ok: true; categoria: string } | { ok: false; motivo: string }> {
   const tpl: UtilityTemplateRow | null = await db.whatsAppTemplate.findUnique({
     where: {
       whatsappCloudAccountId_name_language: {
@@ -359,7 +377,7 @@ export async function checkUtilityTemplateForSend(
   }
   if (tpl.missingSince) return { ok: false, motivo: "modelo sumiu da Meta na última sincronização" };
   if (tpl.status !== "APPROVED") return { ok: false, motivo: `modelo não aprovado na Meta (${tpl.status})` };
-  if (tpl.category !== UTILITY_TEMPLATE_CATEGORY) {
+  if (!categorias.includes(tpl.category)) {
     return { ok: false, motivo: `modelo fora da categoria de utilidade (${tpl.category})` };
   }
   const spec = Array.isArray(tpl.parameterSpec) ? (tpl.parameterSpec as ParamSlot[]) : [];
@@ -367,7 +385,7 @@ export async function checkUtilityTemplateForSend(
   if (!check.ok) {
     return { ok: false, motivo: `parâmetros do modelo inválidos: ${check.erros.join("; ")}` };
   }
-  return { ok: true };
+  return { ok: true, categoria: tpl.category };
 }
 
 async function checkContactIsolation(
@@ -411,6 +429,8 @@ export interface EnqueueUtilityTemplateInput {
   createdByUserId?: string | null;
   expiresAt?: Date;
   now?: Date;
+  /** 4.10: categorias aceitas (padrão: só UTILITY). */
+  categorias?: readonly string[];
 }
 
 export type EnqueueUtilityTemplateResult =
@@ -427,7 +447,7 @@ export type PrepareUtilityTemplateResult =
  * do aviso de lead na mesma transação do lead.
  */
 export async function prepareUtilityTemplate(
-  input: Pick<EnqueueUtilityTemplateInput, "clientId" | "channelAccountId" | "channelContactId" | "templateName" | "languageCode" | "components">,
+  input: Pick<EnqueueUtilityTemplateInput, "clientId" | "channelAccountId" | "channelContactId" | "templateName" | "languageCode" | "components" | "categorias">,
   deps: { db?: UtilityTemplateDb; enabled?: () => boolean } = {},
 ): Promise<PrepareUtilityTemplateResult> {
   if (!(deps.enabled ?? utilityTemplateSendEnabled)()) {
@@ -478,6 +498,7 @@ export async function prepareUtilityTemplate(
       clientId: accCheck.loaded.scope === "MASTER" ? null : client.id,
     },
     { templateName: input.templateName, languageCode: input.languageCode, components: input.components },
+    input.categorias,
   );
   if (!tplCheck.ok) return tplCheck;
 
@@ -704,8 +725,18 @@ export async function processUtilityTemplateOutboxRow(
       clientId: scope === "MASTER" ? null : row.clientId,
     },
     { templateName: payload.templateName, languageCode: payload.languageCode, components: payload.components },
+    categoriasDoEnvio(row.sourceType),
   );
   if (!tplCheck.ok) return failNotSent(tplCheck.motivo);
+
+  // 4.10 + 1.21: modelo de marketing (só passo do motor) sai só para contato com prova de permissão de marketing.
+  if (tplCheck.categoria === MARKETING_TEMPLATE_CATEGORY && row.recipientKind === "CONTACT" && provaMarketingExigida()) {
+    const temProva = await (gate.temProvaDeMarketing ?? ((c: string, p: string) => temProvaDeMarketing(prisma, c, p)))(row.clientId, row.recipient);
+    if (!temProva) {
+      await settle({ status: "SKIPPED", statusReason: notSentText(NOT_SENT_WHY.NO_MARKETING_PERMISSION) }, open);
+      return "SKIP";
+    }
+  }
 
   const sentToday = await uDb.whatsAppOutbox.count({
     where: { clientId: row.clientId, status: "SENT", sentAt: { gte: brtDayStart(now) } },
@@ -716,13 +747,22 @@ export async function processUtilityTemplateOutboxRow(
 
   if (outboxParallelEnabled() && stopClaiming()) return "PARADO_DESLIGANDO";
 
-  const lease = new Date(now.getTime() + LEASE_MS);
+  let lease = new Date(now.getTime() + LEASE_MS);
   const attempt = row.attempts + 1;
   const claimed = await db.whatsAppOutbox.updateMany({
     where: { id: row.id, ...open },
     data: { status: "SENDING", attempts: { increment: 1 }, nextAttemptAt: lease, statusReason: null },
   });
   if (!claimed.count) return "SKIP_CLAIM";
+
+  // 4.10 + 4.7 (AUTOMATION_STOPS_ENABLED=1): o modelo do motor passa pela mesma conferência do texto, com a linha
+  // em SENDING, logo antes da Meta. Execução parada cancela a linha; aluguel vencido não envia.
+  if (paradasOn() && row.sourceType === AUTOMATION_SOURCE_TYPE) {
+    const pdb = ("$transaction" in db ? db : prisma) as unknown as DbTransacao;
+    const lib = await liberarEnvioAutomacao(pdb, { id: row.id, clientId: row.clientId, sourceId: row.sourceId, attempts: attempt }, now);
+    if (!lib.ok) return lib.motivo === "parada" ? "CANCELED" : "SKIP_ALUGUEL";
+    lease = lib.aluguel;
+  }
 
   const sendFn =
     uDeps.sendTemplate ??

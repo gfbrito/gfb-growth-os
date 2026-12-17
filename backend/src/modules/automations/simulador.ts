@@ -50,7 +50,11 @@ function descreverEvento(e: Evento): string {
 function descreverEfeito(e: Efeito): string {
   switch (e.tipo) {
     case "enviar":
+      // 4.10: modelo aprovado do WhatsApp (número oficial).
+      if (e.modelo) return `Robô (modelo aprovado "${e.modelo.nome}", ${e.modelo.idioma})` + (e.modelo.valores.length ? `: variáveis "${e.modelo.valores.join('" | "')}"` : "") + ".";
       return `Robô (Direct): "${e.texto}"` + (e.opcoes ? ` [botões: ${e.opcoes.join(" | ")}]` : "");
+    case "pular":
+      return `Passo pulado: ${e.motivo}. A automação segue.`;
     case "etiqueta":
       return `Robô ${e.acao === "adicionar" ? "pôs" : "tirou"} a etiqueta "${e.etiqueta}".`;
     case "campo":

@@ -38,6 +38,8 @@ const AMOSTRA = {
   criar_tarefa: () => ({ no: { id: "n", tipo: "criar_tarefa", sideEffect: "atendimento", titulo: "Ligar" }, rotulos: ["proximo"] }),
   fim: () => ({ no: { id: "n", tipo: "fim", sideEffect: "nenhum" }, rotulos: [] }),
   resposta_publica: () => ({ no: { id: "n", tipo: "resposta_publica", sideEffect: "publico", texto: "Te chamei no Direct!" }, rotulos: ["proximo"] }),
+  // 4.10: na conta do Instagram o modelo não sai; com semModelo "seguir" vira passo pulado (categoria envio).
+  modelo: () => ({ no: { id: "n", tipo: "modelo", sideEffect: "envio", modelo: { nome: "oi", idioma: "pt_BR", valores: [] }, semModelo: "seguir" }, rotulos: ["proximo"] }),
 } satisfies Record<TipoNo, () => { no: Record<string, unknown>; rotulos: string[] }>;
 
 function efeitosDo(tipo: TipoNo): Efeito[] {
@@ -59,7 +61,9 @@ function efeitosDo(tipo: TipoNo): Efeito[] {
 
 test("teste-guarda: todo tipo de nó com efeito gera efeito coberto pelo mapa, com a mesma categoria", () => {
   process.env.IG_PUBLIC_REPLY_ENABLED = "1";
+  process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
   t_cleanup(() => delete process.env.IG_PUBLIC_REPLY_ENABLED);
+  t_cleanup(() => delete process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED);
   for (const tipo of TIPOS_NO) {
     const efeitos = efeitosDo(tipo);
     const lado = SIDE_EFFECT_POR_TIPO[tipo];
@@ -72,6 +76,7 @@ test("teste-guarda: todo tipo de nó com efeito gera efeito coberto pelo mapa, c
     assert.ok(Object.hasOwn(CATEGORIA_POR_EFEITO, t), `${tipo} gera ${t}, fora do mapa`);
     assert.equal(CATEGORIA_POR_EFEITO[t], lado, tipo);
   }
+  delete process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED;
 });
 
 type Chamada = { sql: string; valores: unknown[] };

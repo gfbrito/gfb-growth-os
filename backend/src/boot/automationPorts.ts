@@ -3,7 +3,7 @@
  * recebe as funções que gravam na transação do passo. Chamada por bootModules.
  * Só imports sem efeito no topo (nada de banco nem config/env.ts): boot/modules.ts carrega este
  * arquivo e o registry.test roda sem variáveis de ambiente. Funil, tarefas e fila do WhatsApp entram
- * por import dinâmico na primeira chamada de cada porta.
+ * por import dinâmico na primeira chamada de cada porta. 4.10: modelo do WhatsApp (conferir e enfileirar).
  */
 import type { Prisma } from "@prisma/client";
 import { AUTOR_SISTEMA } from "../modules/automations/chave.js";
@@ -22,6 +22,15 @@ export function registrarPortasAutomacao(): void {
     async enfileirarWhatsApp(tx, p) {
       const { enfileirarAutomacao } = await import("../modules/whatsapp/automationOutbox.js");
       return enfileirarAutomacao(tx, p);
+    },
+    // 4.10: passo de modelo (só chamado com AUTOMATION_WHATSAPP_TEMPLATES_ENABLED=1).
+    async enfileirarModeloWhatsApp(tx, p) {
+      const { enfileirarModeloAutomacao } = await import("../modules/whatsapp/automationTemplate.js");
+      return enfileirarModeloAutomacao(comoTx(tx), p);
+    },
+    async conferirModeloWhatsApp(tx, p) {
+      const { conferirModeloAutomacao } = await import("../modules/whatsapp/automationTemplate.js");
+      return conferirModeloAutomacao(comoTx(tx), p);
     },
     async moverEtapa(tx, p) {
       if (!(ETAPAS_FUNIL as readonly string[]).includes(p.etapa)) return "etapa inválida";

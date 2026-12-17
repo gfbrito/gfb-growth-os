@@ -800,3 +800,49 @@ test("revisão: enqueueUtilityTemplate duplicado devolve o id da linha existente
   assert.equal(second.outboxId, first.outboxId);
   assert.equal(s.w.outbox.length, 1);
 });
+
+test("4.10: modelo de MARKETING só passa na linha AUTOMATION com a chave do motor; prova de permissão vale com WHATSAPP_MARKETING_PROOF_ENABLED=1", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const guard = { m: process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED, p: process.env.WHATSAPP_MARKETING_PROOF_ENABLED };
+  try {
+    const mkt = { templates: [makeTemplate({ category: "MARKETING" })] };
+    // Chave desligada: AUTOMATION com marketing continua recusada (como antes).
+    let s = setupWorld({ ...mkt, outbox: [makeOutboxRow({ sourceType: "AUTOMATION" })] });
+    assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "NOT_SENT");
+    assert.match(String(s.w.outbox[0].statusReason), /categoria de utilidade.*MARKETING/);
+
+    process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+    // Ligada: outra origem (CHAT, UTILITY_TEMPLATE) segue só utilidade.
+    s = setupWorld({ ...mkt, outbox: [makeOutboxRow({ sourceType: "CHAT" })] });
+    assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "NOT_SENT");
+
+    // Ligada, AUTOMATION, prova desligada: sai.
+    s = setupWorld({ ...mkt, outbox: [makeOutboxRow({ sourceType: "AUTOMATION" })] });
+    assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "SENT");
+    assert.equal(s.sentCalls.length, 1);
+
+    // Prova ligada: sem prova pula sem chamar a Meta; com prova sai.
+    process.env.WHATSAPP_MARKETING_PROOF_ENABLED = "1";
+    for (const [tem, esperado] of [[false, "SKIP"], [true, "SENT"]] as const) {
+      s = setupWorld({ ...mkt, outbox: [makeOutboxRow({ sourceType: "AUTOMATION" })] });
+      const perguntas: string[] = [];
+      s.deps.gate.temProvaDeMarketing = async (clientId: string) => { perguntas.push(clientId); return tem; };
+      assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), esperado);
+      assert.deepEqual(perguntas, ["c1"]);
+      assert.equal(s.sentCalls.length, tem ? 1 : 0);
+      if (!tem) {
+        assert.equal(s.w.outbox[0].status, "SKIPPED");
+        assert.match(String(s.w.outbox[0].statusReason), /permissão/);
+      }
+    }
+    // Utilidade não pede prova de marketing.
+    s = setupWorld({ outbox: [makeOutboxRow({ sourceType: "AUTOMATION" })] });
+    s.deps.gate.temProvaDeMarketing = async () => { throw new Error("não deveria perguntar"); };
+    assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "SENT");
+  } finally {
+    for (const [k, v] of [["AUTOMATION_WHATSAPP_TEMPLATES_ENABLED", guard.m], ["WHATSAPP_MARKETING_PROOF_ENABLED", guard.p]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

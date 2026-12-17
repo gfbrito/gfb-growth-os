@@ -7,6 +7,7 @@ import { destino, RE_VARIAVEL, validarGrafo, type Grafo, type No, type Variavel 
 import { casaPalavra, dadoValido, opcaoEscolhida, pediuSaida } from "./match.js";
 import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 import { MAX_PASSAGENS, stepKey } from "./stepKey.js";
+import { MOTIVO_MODELO, modelosMotorOn, type RefModelo, type SemModelo } from "./modeloMotor.js";
 
 export type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 
@@ -94,8 +95,20 @@ export type Evento =
   | { id: string; tipo: "tempo"; em: Date };
 
 type Comum = { chave: string; nodeId: string; passagem: number };
+/**
+ * 4.10: modelo aprovado com as variáveis já preenchidas. Vai pela fila de modelo (mesma da 3.1c);
+ * `semModelo` diz o que fazer se a fila recusar (modelo sumiu, deixou de ser aprovado...).
+ */
+export interface ModeloEnvio {
+  nome: string;
+  idioma: string;
+  valores: string[];
+  semModelo: SemModelo;
+}
 export type Efeito =
-  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[] })
+  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[]; modelo?: ModeloEnvio })
+  /** 4.10: passo de envio que não saiu e a execução segue ("pulado, sem modelo"). Só grava o passo. */
+  | (Comum & { tipo: "pular"; motivo: string })
   | (Comum & { tipo: "etiqueta"; etiqueta: string; acao: "adicionar" | "remover" })
   | (Comum & { tipo: "campo"; campo: string; valor: string })
   | (Comum & { tipo: "humano"; nota: string })
@@ -261,22 +274,81 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     }
     est.visitas[no.id] = passagem;
     const comum = { chave: stepKey({ clientId: est.clientId, runId: est.runId, nodeId: no.id, passagem }), nodeId: no.id, passagem };
+    /** 4.10: passo de envio que não sai. "seguir" grava o passo pulado e vai para "proximo"; "parar" para a execução. */
+    const pularOuParar = (motivo: string, semModelo: SemModelo): Decisao | null => {
+      if (semModelo === "seguir") {
+        efeitos.push({ ...comum, tipo: "pular", motivo });
+        proximo = destino(grafo, no.id, "proximo");
+        return null;
+      }
+      est.status = "parada";
+      est.motivo = motivo;
+      return saida();
+    };
 
+    // 4.10: modelo no lugar do texto (número oficial, janela fechada, ou nó `modelo`). null = texto de sempre.
+    let modeloDoPasso: { ref: RefModelo | undefined; semModelo: SemModelo } | null = null;
     if (no.sideEffect === "envio") {
       if (contato.saiu) {
         est.status = "parada";
         est.motivo = MOTIVO.saida;
         return saida();
       }
-      const janela = politica.windowFor(contato, est.conta, agora);
-      if (!janela.aberta) {
-        est.status = "parada";
-        est.motivo = janela.motivo ?? "janela fechada";
-        return saida();
+      const regra410 = modelosMotorOn() && est.conta.provider === "whatsapp";
+      if (no.tipo === "modelo") {
+        // Só existe com a chave ligada (validarGrafo). Fora do número oficial não há modelo.
+        modeloDoPasso = { ref: est.conta.oficial === true && regra410 ? no.modelo : undefined, semModelo: no.semModelo ?? "parar" };
+        if (!modeloDoPasso.ref) {
+          const r = pularOuParar(MOTIVO_MODELO.naoOficial, modeloDoPasso.semModelo);
+          if (r) return r;
+          continue;
+        }
+      } else {
+        const janela = politica.windowFor(contato, est.conta, agora);
+        if (!janela.aberta) {
+          if (!regra410 || est.conta.oficial !== true) {
+            // Chave desligada ou número não oficial (D31): igual a antes.
+            est.status = "parada";
+            est.motivo = janela.motivo ?? "janela fechada";
+            return saida();
+          }
+          if (no.tipo !== "mensagem") {
+            est.status = "parada";
+            est.motivo = MOTIVO_MODELO.janelaInterativo;
+            return saida();
+          }
+          modeloDoPasso = { ref: no.modelo, semModelo: no.semModelo ?? "parar" };
+          if (!modeloDoPasso.ref) {
+            const r = pularOuParar(MOTIVO_MODELO.janelaSemModelo, modeloDoPasso.semModelo);
+            if (r) return r;
+            continue;
+          }
+        }
+      }
+      if (modeloDoPasso?.ref) {
+        const ref = modeloDoPasso.ref;
+        const valores = ref.valores.map((v) => preencherTexto(v, entrada.variaveis ?? {}).trim());
+        if (valores.some((v) => !v)) {
+          const r = pularOuParar(MOTIVO_MODELO.variavelVazia, modeloDoPasso.semModelo);
+          if (r) return r;
+          continue;
+        }
+        efeitos.push({
+          ...comum,
+          tipo: "enviar",
+          texto: `Modelo "${ref.nome}" (${ref.idioma})`,
+          modelo: { nome: ref.nome, idioma: ref.idioma, valores, semModelo: modeloDoPasso.semModelo },
+        });
+        if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
+        proximo = destino(grafo, no.id, "proximo");
+        continue;
       }
     }
 
     switch (no.tipo) {
+      case "modelo":
+        // Sempre tratado acima (envio).
+        throw new Error(`nó de modelo sem envio: ${no.id}`);
       case "mensagem":
         efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto) });
         if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
@@ -369,6 +441,7 @@ function retomar(grafo: Grafo, no: No, est: Execucao, evento: Evento | undefined
     // Só com pararNoEnvio: a mensagem já saiu, segue para o próximo.
     case "mensagem":
     case "resposta_publica":
+    case "modelo":
       return "proximo";
     case "espera": {
       const desde = Date.parse(est.esperandoDesde ?? "");

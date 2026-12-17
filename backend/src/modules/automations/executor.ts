@@ -18,9 +18,10 @@ import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp, type Conta
 import { automacoesWhatsAppOn } from "./chave.js";
 import { condicoesV2On, grafoUsaLead } from "./condicao.js";
 import { reportStepOutcome } from "./resultado.js";
-import { lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
+import { lerContaOficial, lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
+import { modelosMotorOn } from "./modeloMotor.js";
 import { conferirParada, paradasOn, varrerParadas } from "./parada.js";
-import { desfazerReservas, marcarPassoReservado, reservarVagaFluxo, tetosDiariosOn } from "./tetoDiario.js";
+import { desfazerReservas, devolverVagasFluxo, marcarPassoReservado, reservarVagaFluxo, tetosDiariosOn } from "./tetoDiario.js";
 export { automacoesWhatsAppOn } from "./chave.js";
 
 export const LOTE = 50;
@@ -119,7 +120,7 @@ export function desfecho(d: Decisao, grafo: Grafo, agora: Date, abertos: number)
       const no = grafo.nos.find((n) => n.id === est.noAtual);
       if (no?.tipo === "espera") return { status: "esperando", proxima: new Date(Date.parse(est.esperandoDesde ?? "") + no.horas * 3_600_000), motivo };
       // Mensagem já saiu (envio feito): segue já.
-      if (no?.tipo === "mensagem" || no?.tipo === "resposta_publica") return { status: "esperando", proxima: agora, motivo };
+      if (no?.tipo === "mensagem" || no?.tipo === "resposta_publica" || no?.tipo === "modelo") return { status: "esperando", proxima: agora, motivo };
       return { status: "esperando", proxima: null, motivo }; // espera a pessoa responder
     }
     default:
@@ -286,7 +287,11 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // L575: o grafo é sempre o da versão em que a execução entrou.
     const grafo = c.graph;
     const conta = { id: r.channel_account_id, provider: c.channel, scope: c.scope };
-    const execucao = estado.exec ?? novaExecucao({ clientId: r.client_id, runId: r.id, grafo, conta });
+    const execucaoGravada = estado.exec ?? novaExecucao({ clientId: r.client_id, runId: r.id, grafo, conta });
+    // 4.10 (chave ligada): número oficial lido a cada passo (a conta pode mudar). Desligada, o estado fica como antes.
+    const execucao: Execucao = whatsapp && modelosMotorOn()
+      ? { ...execucaoGravada, conta: { ...execucaoGravada.conta, oficial: await lerContaOficial(tx, { clientId: r.client_id, accountId: r.channel_account_id }) } }
+      : execucaoGravada;
     const evento = estado.exec ? undefined : lerEvento(estado.evento);
     // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
     const doEvento = estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
@@ -346,14 +351,30 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       }
     }
     let passos = 0;
+    const modelosNovos: string[] = [];
     for (const e of d.efeitos) {
-      passos += await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima, comentarioOrigemId });
+      const n = await applyEffect(tx, runEf, e, { agora, commentId, expiresAt, atrasoMs, ultimaEntrada: ultima, comentarioOrigemId });
+      passos += n;
+      if (n > 0 && e.tipo === "enviar" && e.modelo && r.mode === "real") modelosNovos.push(e.chave);
     }
     for (const v of reservados) await marcarPassoReservado(tx, v.chave, v.dia);
+    // 4.10: modelo que a fila recusou já fechou o passo. "falhou" (semModelo = parar) para a execução com o motivo;
+    // nos dois casos a vaga do dia volta.
+    let paradaModelo: string | null = null;
+    if (modelosNovos.length) {
+      const fechados = await tx.$queryRaw<Array<{ chave: string; state: string; outcome: string | null }>>`
+        SELECT idempotency_key AS chave, state, outcome FROM automation_run_steps
+        WHERE run_id = ${r.id} AND idempotency_key = ANY(${modelosNovos}::text[]) AND state IN ('feito', 'falhou')`;
+      if (fechados.length) await devolverVagasFluxo(tx, fechados.map((f) => f.chave), agora);
+      paradaModelo = fechados.find((f) => f.state === "falhou")?.outcome ?? null;
+    }
+    if (paradaModelo) Object.assign(d.proximoEstado, { status: "parada", motivo: paradaModelo });
     // No máximo 1 passo aberto por execução (rodada 2 (2)): o envio para a execução.
     const [{ n: abertos }] = await tx.$queryRaw<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND state IN ('pendente', 'aguardando')`;
-    const { status, proxima, motivo } = desfecho(d, grafo, agora, abertos);
+    const { status, proxima, motivo } = paradaModelo
+      ? { status: "parada" as const, proxima: null, motivo: paradaModelo }
+      : desfecho(d, grafo, agora, abertos);
     const terminal = status === "concluida" || status === "parada" || status === "humano";
     const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado, ...(comentarioOrigemId ? { comentarioOrigem: comentarioOrigemId } : {}) };
     await tx.$executeRaw`

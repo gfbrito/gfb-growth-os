@@ -9,11 +9,13 @@
 import { genId } from "../../services/db.js";
 import { contatoDescadastrado } from "../channels/sendAllowed.js";
 import type { Efeito, Evento, StatusExecucao } from "./engine.js";
-import { condicoesV2On, grafoUsaLead } from "./condicao.js";
-import { lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
+import { condicoesV2On, ETAPAS_CONDICAO, grafoUsaLead, ORIGENS_CONDICAO } from "./condicao.js";
+import { lerContaOficial, lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
+import { modelosDoGrafo, modelosMotorOn } from "./modeloMotor.js";
+import { porta } from "./portas.js";
 import { validarGrafo, type Grafo } from "./graph.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
-import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal } from "./policy.js";
+import { politicaInstagramSimulada, politicaWhatsApp, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 import { simular, type EntradaSimulador } from "./simulador.js";
 import { gravarTetoFluxo, lerTetoSimulado, tetosDiariosOn, type TetoSimulado } from "./tetoDiario.js";
 
@@ -337,6 +339,12 @@ function montarCobertura(
 function descreverPasso(ef: Efeito): { descricao: string; detalhe: Record<string, unknown> } {
   switch (ef.tipo) {
     case "enviar":
+      if (ef.modelo) {
+        return {
+          descricao: `Modelo aprovado simulado: "${ef.modelo.nome}" (${ef.modelo.idioma})` + (ef.modelo.valores.length ? ` [variáveis: ${ef.modelo.valores.join(" | ")}]` : ""),
+          detalhe: { modelo: ef.modelo.nome, idioma: ef.modelo.idioma, valores: [...ef.modelo.valores] },
+        };
+      }
       return {
         descricao: `Direct simulado: "${ef.texto}"` + (ef.opcoes ? ` [botões: ${ef.opcoes.join(" | ")}]` : ""),
         detalhe: ef.opcoes ? { texto: ef.texto, opcoes: [...ef.opcoes] } : { texto: ef.texto },
@@ -376,7 +384,37 @@ function descreverPasso(ef: Efeito): { descricao: string; detalhe: Record<string
         descricao: `Resposta pública simulada no comentário: "${ef.texto}"`,
         detalhe: { texto: ef.texto },
       };
+    case "pular":
+      return {
+        descricao: `Passo pulado: ${ef.motivo}. A automação segue.`,
+        detalhe: { motivo: ef.motivo },
+      };
   }
+}
+
+/**
+ * 4.10 (chave ligada): todo modelo do grafo precisa existir aprovado no número oficial do fluxo, com as variáveis
+ * certas. Fluxo sem número escolhido ou com chip não oficial não publica modelo.
+ */
+async function errosDosModelos(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): Promise<string[]> {
+  if (!modelosMotorOn()) return [];
+  const usados = modelosDoGrafo(grafo.nos as unknown as Array<{ id: string; tipo: string } & Record<string, unknown>>);
+  if (usados.length === 0) return [];
+  if (!flow.channel_account_id) return ["modelo exige um número oficial escolhido no fluxo"];
+  const erros: string[] = [];
+  const conferir = porta("conferirModeloWhatsApp");
+  for (const u of usados) {
+    const r = await conferir(tx as unknown as Parameters<typeof conferir>[0], {
+      clientId: flow.client_id,
+      organizationId: flow.organization_id,
+      channelAccountId: flow.channel_account_id,
+      nome: u.modelo.nome,
+      idioma: u.modelo.idioma,
+      valores: [...u.modelo.valores],
+    });
+    if (!r.ok) erros.push(`modelo "${u.modelo.nome}" (${u.modelo.idioma}) em ${u.nodeId}: ${r.motivo}`);
+  }
+  return erros;
 }
 
 function montarEntradas(
@@ -477,6 +515,7 @@ export async function publicarVersaoFluxo(db: SqlSimulacao, p: ParamsPublicarVer
     if (!flow) return { ok: false, status: 404, code: "FLOW_NOT_FOUND", error: "Fluxo não encontrado." };
 
     const erros = validarGrafoSeguro(p.grafo);
+    if (erros.length === 0) erros.push(...(await errosDosModelos(tx, flow, p.grafo)));
     if (erros.length > 0) {
       return {
         ok: false,
@@ -617,6 +656,15 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
       }
       ultimaMensagemEm = d;
     }
+    // 4.10 (ressalva da 4.9): etapa e origem do contato fictício são conferidas, para o simulador não mentir.
+    if (modelosMotorOn() && condicoesV2On()) {
+      if (p.contato?.etapa && !(ETAPAS_CONDICAO as readonly string[]).includes(p.contato.etapa)) {
+        return { ok: false, status: 400, code: "INVALID_CONTACT_STAGE", error: "Etapa do contato fictício inválida." };
+      }
+      if (p.contato?.origem && !(ORIGENS_CONDICAO as readonly string[]).includes(p.contato.origem)) {
+        return { ok: false, status: 400, code: "INVALID_CONTACT_ORIGIN", error: "Origem do contato fictício inválida." };
+      }
+    }
     const campos = normalizarCampos(p.contato?.campos);
     if (p.contato?.nome && !campos.nome) campos.nome = p.contato.nome;
     contato = {
@@ -632,14 +680,24 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
     contatoTipo = "ficticio";
   }
 
-  const conta: ContaCanal = {
+  let conta: ContaCanal = {
     id: flow.channel_account_id ?? "conta-simulada",
     provider: "instagram",
     scope: "instagram_manage_messages",
   };
+  let politica: PoliticaCanal = politicaInstagramSimulada;
+  // 4.10 (chave ligada): fluxo de número do WhatsApp simula com a regra do WhatsApp (janela, modelo, não oficial).
+  if (modelosMotorOn() && flow.channel_account_id) {
+    const [a] = await db.$queryRaw<Array<{ channel: string; scope: string }>>`
+      SELECT channel, scope FROM channel_accounts WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id}`;
+    if (a?.channel === "whatsapp") {
+      conta = { id: flow.channel_account_id, provider: "whatsapp", scope: a.scope, oficial: await lerContaOficial(db, { clientId: flow.client_id, accountId: flow.channel_account_id }) };
+      politica = politicaWhatsApp;
+    }
+  }
 
   const sim = simular(
-    { grafo, clientId: flow.client_id, conta, contato, politica: politicaInstagramSimulada },
+    { grafo, clientId: flow.client_id, conta, contato, politica },
     entradasRes.entradas,
   );
 

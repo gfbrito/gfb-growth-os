@@ -24,7 +24,7 @@ test("schemaVersion 1 e lista fechada de tipos de nó", () => {
   assert.equal(SCHEMA_VERSION, 1);
   assert.deepEqual([...TIPOS_NO], [
     "mensagem", "botoes", "espera", "condicao", "etiqueta", "campo", "humano", "pedir_dado", "iniciar_lead",
-    "mover_etapa", "criar_tarefa", "fim", "resposta_publica",
+    "mover_etapa", "criar_tarefa", "fim", "resposta_publica", "modelo",
   ]);
   assert.deepEqual(Object.keys(SIDE_EFFECT_POR_TIPO).sort(), [...TIPOS_NO].sort());
 });

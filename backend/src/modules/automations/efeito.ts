@@ -10,6 +10,7 @@ import type { SideEffect } from "./graph.js";
 import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave.js";
 import { porta } from "./portas.js";
 import { chavePublica, FATOR_ATRASO_PUBLICA, respostaPublicaLigada } from "./respostaPublica.js";
+import { modelosMotorOn, pulado } from "./modeloMotor.js";
 
 export const MODOS = ["simulacao", "sem_envio", "real"] as const;
 export type ModoExecucao = (typeof MODOS)[number];
@@ -23,6 +24,7 @@ export const CATEGORIA_POR_EFEITO = {
   mover_etapa: "crm",
   criar_tarefa: "atendimento",
   responder_publico: "publico",
+  pular: "envio",
 } as const satisfies Record<Efeito["tipo"], Exclude<SideEffect, "nenhum">>;
 
 /** DECISAO PROVISÓRIA (IG.4b): limites de etiqueta e campo por contato. */
@@ -101,12 +103,21 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
   }
   if (!modoValido(run.mode)) throw new Error(`modo de execução desconhecido: ${String(run.mode)}`);
   if ((NOS_DA_CHAVE as readonly string[]).includes(efeito.tipo) && !automacoesWhatsAppOn()) throw new Error(MOTIVO_NO_SEM_CHAVE);
+  // 4.10 desligada: passo pulado e envio de modelo são desconhecidos, como antes dela.
+  if ((efeito.tipo === "pular" || (efeito.tipo === "enviar" && efeito.modelo)) && !modelosMotorOn()) {
+    throw new Error(`efeito desconhecido: ${efeito.tipo === "pular" ? "pular" : "enviar modelo"}`);
+  }
+  if (efeito.tipo === "pular") {
+    return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: run.mode !== "real", outcome: pulado(efeito.motivo) });
+  }
   if (run.mode !== "real") return gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: true });
 
   switch (efeito.tipo) {
     case "enviar": {
+      if (efeito.modelo && run.canal !== "whatsapp") throw new Error("modelo só existe no WhatsApp");
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "aguardando", simulado: false });
-      if (n > 0 && run.canal === "whatsapp") await enfileirarWhatsApp(tx, run, efeito, ctx);
+      if (n > 0 && efeito.modelo) await enfileirarModeloWhatsApp(tx, run, efeito, efeito.modelo, ctx);
+      else if (n > 0 && run.canal === "whatsapp") await enfileirarWhatsApp(tx, run, efeito, ctx);
       else if (n > 0) await enfileirar(tx, run, efeito, ctx);
       return n;
     }
@@ -212,6 +223,40 @@ async function enfileirarWhatsApp(tx: Sql, run: RunEfeito, e: Extract<Efeito, { 
     expiresAt: validadeWhatsApp(ctx.agora, ctx.ultimaEntrada ?? null),
   });
   if (!ok) throw new Error("fila do WhatsApp recusou a linha: conta ou contato fora do cliente");
+}
+
+/** 4.10: o modelo não tem janela de 24 h; a linha vence só pelas 6 h da fila. */
+export function validadeModeloWhatsApp(agora: Date): Date {
+  return new Date(agora.getTime() + VALIDADE_WHATSAPP_MS);
+}
+
+/**
+ * 4.10: modelo aprovado pela fila de modelo (mesma da 3.1c: whatsapp_outbox com mediaType TEMPLATE, portão,
+ * descadastro, pausa e teto), source_type AUTOMATION e source_id = stepKey (a volta e a varredura acham o passo).
+ * A porta confere conta oficial, cliente, modelo aprovado e variáveis. Recusa: o passo fecha na hora com o
+ * motivo, "pulado" (semModelo = seguir, a execução segue) ou "falhou" (parar; o executor para a execução).
+ */
+async function enfileirarModeloWhatsApp(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "enviar" }>, m: NonNullable<Extract<Efeito, { tipo: "enviar" }>["modelo"]>, ctx: ContextoEfeito): Promise<void> {
+  const r = await porta("enfileirarModeloWhatsApp")(tx, {
+    clientId: run.clientId,
+    organizationId: run.organizationId,
+    channelAccountId: run.channelAccountId,
+    channelContactId: run.channelContactId,
+    sourceId: e.chave,
+    nome: m.nome,
+    idioma: m.idioma,
+    valores: m.valores,
+    agora: ctx.agora,
+    expiresAt: validadeModeloWhatsApp(ctx.agora),
+  });
+  if (r.ok) return;
+  const motivo = `modelo não saiu: ${r.motivo}`.slice(0, 200);
+  const seguir = m.semModelo === "seguir";
+  await tx.$executeRaw`
+    UPDATE automation_run_steps SET state = ${seguir ? "feito" : "falhou"}, outcome = ${seguir ? pulado(motivo) : motivo},
+      done_at = ${ctx.agora}, updated_at = ${ctx.agora}
+    WHERE idempotency_key = ${e.chave} AND state = 'aguardando'`;
+  logger.info({ runId: run.id, nodeId: e.nodeId, seguir }, "Motor: modelo do WhatsApp não entrou na fila");
 }
 
 /** Fila do Instagram (IG.6/a) com `e.chave` (stepKey) como `source_id`. */
