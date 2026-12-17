@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-test("versões literais da Graph ficam apenas no padrão central", () => {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+// No build do Docker só existe backend/ (sem a raiz do repositório): o teste pula.
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+test("versões literais da Graph ficam apenas no padrão central", { skip: !existsSync(resolve(root, "backend/src")) }, () => {
   const violations: string[] = [];
   function scan(dir: string): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -20,6 +21,6 @@ test("versões literais da Graph ficam apenas no padrão central", () => {
     }
   }
   scan(resolve(root, "backend/src"));
-  scan(resolve(root, "scripts"));
+  if (existsSync(resolve(root, "scripts"))) scan(resolve(root, "scripts"));
   assert.deepEqual(violations, [], `Versões literais fora da constante: ${violations.join(", ")}`);
 });

@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { Request, Response } from "express";
@@ -19,8 +19,10 @@ const { termsHandlers } = await import("./terms.routes.js");
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-test("TERMS_VERSION é a data de 'Última atualização' da página de termos", () => {
-  const html = readFileSync(join(here, "../../../../frontend/public/termos/index.html"), "utf8");
+// No build do Docker só existe backend/: sem a página do frontend, o teste pula.
+const paginaTermos = join(here, "../../../../frontend/public/termos/index.html");
+test("TERMS_VERSION é a data de 'Última atualização' da página de termos", { skip: !existsSync(paginaTermos) }, () => {
+  const html = readFileSync(paginaTermos, "utf8");
   const m = html.match(/Última atualização:\s*(\d{2})\/(\d{2})\/(\d{4})/);
   assert.ok(m, "data não encontrada na página");
   assert.equal(`${m![3]}-${m![2]}-${m![1]}`, TERMS_VERSION);
