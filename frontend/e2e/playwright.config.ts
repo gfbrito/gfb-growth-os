@@ -69,6 +69,9 @@ function buildBackendEnv(): Record<string, string> {
     PORT: '3001',
     API_BASE_URL: baseURL,
     FRONTEND_URL: baseURL,
+    AUTOMATIONS_UI_ENABLED: '1',
+    AUTOMATIONS_SIMULATOR_ENABLED: '1',
+    VITE_IG_AUTOMATIONS_UI_ENABLED: '1',
     // Segredos fictícios apenas para o backend de teste quando ausentes no ambiente
     // (como o dotenv está desligado no E2E, o processo não lê segredos de backend/.env).
     JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET || 'e2e-access-secret-0000000000000000000000',
@@ -79,7 +82,7 @@ function buildBackendEnv(): Record<string, string> {
 }
 
 export default defineConfig({
-  testDir: '.',
+  testDir: e2eDir,
   testMatch: '**/*.spec.ts',
   // Opção conservadora (DECISAO PROVISÓRIA D52): 1 worker e só Chromium.
   fullyParallel: false,
@@ -91,10 +94,10 @@ export default defineConfig({
     timeout: 10_000,
   },
   reporter: process.env.CI
-    ? [['list'], ['html', { open: 'never', outputFolder: '../playwright-report' }]]
+    ? [['list'], ['html', { open: 'never', outputFolder: path.resolve(e2eDir, '../playwright-report') }]]
     : [['list']],
-  outputDir: '../test-results',
-  globalSetup: './global-setup.ts',
+  outputDir: path.resolve(e2eDir, '../test-results'),
+  globalSetup: path.resolve(e2eDir, 'global-setup.ts'),
   use: {
     baseURL,
     trace: 'retain-on-failure',
@@ -126,11 +129,12 @@ export default defineConfig({
   webServer: useExternalServer
     ? undefined
     : {
-        command: `node --import "${DISABLE_DOTENV_IMPORT}" --import tsx src/server.ts`,
+        // A chave do Vite é incorporada ao build, não lida pelo servidor em runtime.
+        command: `npm --prefix ../frontend run build && node --import "${DISABLE_DOTENV_IMPORT}" --import tsx src/server.ts`,
         cwd: backendDir,
         url: `${baseURL}/health`,
         reuseExistingServer: false,
-        timeout: 60_000,
+        timeout: 180_000,
         env: buildBackendEnv(),
       },
 });
