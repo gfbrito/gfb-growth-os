@@ -4,3 +4,4 @@ docs/POLITICA_GUARDA.md merge=union
 docs/SQL_MANUAL.md merge=union
 # Registro de rotas: cada tarefa acrescenta linhas soltas; tsc e testes pegam duplicata (16/12).
 backend/src/routes/api.routes.ts merge=union
+frontend/src/vite-env.d.ts merge=union
