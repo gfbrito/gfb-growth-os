@@ -85,6 +85,10 @@ function makeDb() {
       });
       return 1;
     }
+    // Conta do fluxo (simulação detecta WhatsApp, IG.7b/1): aqui é do Instagram.
+    if (sql.startsWith("SELECT channel, scope FROM channel_accounts")) {
+      return values[1] === state.flow.client_id && values[2] === state.flow.organization_id ? [{ channel: "instagram", scope: "CLIENT" }] : [];
+    }
     if (sql.startsWith("UPDATE automation_flows SET status")) {
       state.flow.status = String(values[0]);
       state.flow.current_version_id = String(values[1]);

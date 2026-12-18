@@ -5,6 +5,7 @@
 import { avaliarCondicaoV2, condicoesV2On, usaCondicaoV2 } from "./condicao.js";
 import { destino, RE_VARIAVEL, validarGrafo, type Grafo, type No, type Variavel } from "./graph.js";
 import { casaPalavra, dadoValido, opcaoEscolhida, pediuSaida } from "./match.js";
+import { comAlternativa, estiloDoNo, opcaoPorNumero, passosV1On, type EstiloOpcoes } from "./passosV1.js";
 import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 import { MAX_PASSAGENS, stepKey } from "./stepKey.js";
 import { MOTIVO_MODELO, modelosMotorOn, type RefModelo, type SemModelo } from "./modeloMotor.js";
@@ -106,7 +107,11 @@ export interface ModeloEnvio {
   semModelo: SemModelo;
 }
 export type Efeito =
-  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[]; modelo?: ModeloEnvio })
+  /**
+   * 4.10: `modelo` só no WhatsApp. IG.7b/1: `imagem` (texto vazio) e `estilo` só no Instagram, com
+   * IG_FLOW_STEPS_V1_ENABLED.
+   */
+  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[]; modelo?: ModeloEnvio; estilo?: EstiloOpcoes; imagem?: string })
   /** 4.10: passo de envio que não saiu e a execução segue ("pulado, sem modelo"). Só grava o passo. */
   | (Comum & { tipo: "pular"; motivo: string })
   | (Comum & { tipo: "etiqueta"; etiqueta: string; acao: "adicionar" | "remover" })
@@ -191,6 +196,8 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
   const efeitos: Efeito[] = [];
   // Texto final do envio: variáveis trocadas e aviso no 1º da execução. A chave não depende dele.
   // O aviso é do Instagram (IG.7a); a execução do WhatsApp (4.4) segue sem ele, como no main.
+  // IG.7b/1 é só do Instagram; a execução do WhatsApp (4.4, 4.10) segue como antes.
+  const v1 = passosV1On() && est.conta.provider !== "whatsapp";
   const textoFinal = (bruto: string): string => {
     const t = preencherTexto(bruto, entrada.variaveis ?? {});
     if (est.avisou || est.conta.provider === "whatsapp") return t;
@@ -350,12 +357,21 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
         // Sempre tratado acima (envio).
         throw new Error(`nó de modelo sem envio: ${no.id}`);
       case "mensagem":
-        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto) });
+        // IG.7b/1: a imagem vai sozinha e não gasta o aviso, que segue no próximo texto.
+        // No WhatsApp a imagem vai no efeito com ou sem a chave: o efeito fecha o passo como pulado (efeito.ts).
+        if (typeof no.imagem === "string" && (v1 || est.conta.provider === "whatsapp")) efeitos.push({ ...comum, tipo: "enviar", texto: "", imagem: no.imagem });
+        else efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto) });
         if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
         proximo = destino(grafo, no.id, "proximo");
         continue;
       case "botoes":
-        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto), opcoes: [...no.opcoes] });
+        // IG.7b/1: a alternativa "responda com o número" vai no texto, para quem não vê o botão.
+        if (v1) {
+          const texto = textoFinal(comAlternativa(no.texto, no.opcoes));
+          efeitos.push({ ...comum, tipo: "enviar", texto, opcoes: [...no.opcoes], estilo: estiloDoNo(no) });
+        } else {
+          efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto), opcoes: [...no.opcoes] });
+        }
         return esperar(est, agora, saida);
       case "pedir_dado":
         efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(passagem > 1 ? (no.textoInvalido ?? no.texto) : no.texto) });
@@ -451,7 +467,8 @@ function retomar(grafo: Grafo, no: No, est: Execucao, evento: Evento | undefined
     case "botoes":
       if (evento?.tipo !== "mensagem") return null;
       // Fora das opções: sai por "outro" se o grafo tiver; senão segue esperando.
-      return opcaoEscolhida(evento.texto, no.opcoes) ?? (destino(grafo, no.id, "outro") ? "outro" : null);
+      return opcaoEscolhida(evento.texto, no.opcoes) ?? (passosV1On() && est.conta.provider !== "whatsapp" ? opcaoPorNumero(evento.texto, no.opcoes) : null) ??
+        (destino(grafo, no.id, "outro") ? "outro" : null);
     case "pedir_dado": {
       if (evento?.tipo !== "mensagem") return null;
       const valor = evento.texto.trim();

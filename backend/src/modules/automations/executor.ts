@@ -10,7 +10,7 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
-import { applyEffect, type ModoExecucao } from "./efeito.js";
+import { applyEffect, puloWhatsApp, type ModoExecucao } from "./efeito.js";
 import { decideNext, MOTIVO, novaExecucao, variaveisDoContato, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp, type ContatoCanal } from "./policy.js";
@@ -338,7 +338,8 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const reservados: Array<{ chave: string; dia: string }> = [];
     if (whatsapp && r.mode === "real" && tetosDiariosOn()) {
       for (const e of d.efeitos) {
-        if (e.tipo !== "enviar") continue;
+        // IG.7b/1: envio que vai ser pulado (imagem ou texto vazio) não gasta vaga do dia.
+        if (e.tipo !== "enviar" || puloWhatsApp(e)) continue;
         const [ja] = await tx.$queryRaw<Array<{ n: number }>>`SELECT 1 AS n FROM automation_run_steps WHERE idempotency_key = ${e.chave}`;
         if (ja) continue;
         const v = await reservarVagaFluxo(tx, { organizationId: r.organization_id, flowId: r.flow_id, channelAccountId: r.channel_account_id, agora });

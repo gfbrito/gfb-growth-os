@@ -91,6 +91,18 @@ export const MOTIVO_PUBLICA = {
   jaRespondido: "comentário já tem resposta pública",
 } as const;
 
+/** IG.7b/1: passo de imagem numa execução do WhatsApp. */
+export const MOTIVO_IMAGEM_WHATSAPP = "pulado: imagem só no Instagram";
+/** IG.7b/1: texto vazio nunca entra na fila do WhatsApp. */
+export const MOTIVO_TEXTO_VAZIO_WHATSAPP = "pulado: texto vazio";
+
+/** Envio do WhatsApp que não sai (imagem ou texto vazio sem modelo): motivo do pulo, ou null. */
+export function puloWhatsApp(e: Extract<Efeito, { tipo: "enviar" }>): string | null {
+  if (e.imagem !== undefined) return MOTIVO_IMAGEM_WHATSAPP;
+  if (!e.modelo && !e.texto.trim()) return MOTIVO_TEXTO_VAZIO_WHATSAPP;
+  return null;
+}
+
 export function modoValido(m: unknown): m is ModoExecucao {
   return typeof m === "string" && (MODOS as readonly string[]).includes(m);
 }
@@ -115,6 +127,13 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
   switch (efeito.tipo) {
     case "enviar": {
       if (efeito.modelo && run.canal !== "whatsapp") throw new Error("modelo só existe no WhatsApp");
+      // IG.7b/1: a fila do WhatsApp só leva texto. Imagem ou texto vazio fecham o passo como pulado, sem enfileirar.
+      const pulo = run.canal === "whatsapp" ? puloWhatsApp(efeito) : null;
+      if (pulo) {
+        const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false, outcome: pulo });
+        if (n > 0) logger.warn({ runId: run.id, nodeId: efeito.nodeId, motivo: pulo }, "Motor: envio do WhatsApp pulado, nada entrou na fila");
+        return n;
+      }
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "aguardando", simulado: false });
       if (n > 0 && efeito.modelo) await enfileirarModeloWhatsApp(tx, run, efeito, efeito.modelo, ctx);
       else if (n > 0 && run.canal === "whatsapp") await enfileirarWhatsApp(tx, run, efeito, ctx);
@@ -261,7 +280,9 @@ async function enfileirarModeloWhatsApp(tx: Sql, run: RunEfeito, e: Extract<Efei
 
 /** Fila do Instagram (IG.6/a) com `e.chave` (stepKey) como `source_id`. */
 async function enfileirar(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "enviar" }>, ctx: ContextoEfeito): Promise<void> {
-  const { agora, commentId, expiresAt } = ctx;
+  const { agora, expiresAt } = ctx;
+  // IG.7b/1: a resposta ao comentário só leva texto; imagem nunca usa o comentário (a publicação já recusa).
+  const commentId = e.imagem !== undefined ? null : ctx.commentId;
   const nextAttemptAt = new Date(agora.getTime() + Math.max(0, ctx.atrasoMs()));
   const enfileirados = await tx.$executeRaw`
     INSERT INTO instagram_outbox (

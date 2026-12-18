@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grafoGuia } from "./cenarios.js";
+import { grafoGuia, grafoLembrete } from "./cenarios.js";
 import type { Grafo } from "./graph.js";
 import { hashGrafo } from "./hash.js";
 import type { SqlSimulacao } from "./fluxoSimulacao.js";
@@ -85,6 +85,8 @@ interface FakeState {
     motivo: string;
   }>;
   sqlLog: string[];
+  /** IG.7b/1: canal da conta do fluxo. */
+  contas?: Array<{ id: string; client_id: string; organization_id: string; channel: string }>;
   /** 4.9 */
   adsLeads?: Array<{ id: string; client_id: string; stage: string; is_organic: boolean }>;
   crmLeads?: Array<{ id: string; client_id: string; origin: string | null }>;
@@ -100,6 +102,12 @@ function makeFakeDb(st: FakeState): SqlSimulacao {
       return [{ t: st.contacts.find((c) => c.id === String(values[1]))?.last_inbound_at ?? null }];
     }
     if (sql.includes("FROM chat_conversations")) return [{ ids: null }];
+    // Conta do fluxo (IG.7b/1 e 4.10). Sem `contas` no estado: conta do Instagram do mesmo cliente e organização.
+    if (sql.includes("FROM channel_accounts") && sql.startsWith("SELECT channel")) {
+      const contas = st.contas ?? st.flows.map((f) => ({ id: f.channel_account_id ?? "", client_id: f.client_id, organization_id: f.organization_id, channel: "instagram" }));
+      return contas.filter((c) => c.id === values[0] && c.client_id === values[1] && c.organization_id === values[2])
+        .map((c) => ({ channel: c.channel, scope: "CLIENT" }));
+    }
     if (sql.includes("FROM ads_leads l")) {
       const ids = values[1] as string[];
       return (st.adsLeads ?? []).filter((l) => l.client_id === values[0] && ids.includes(l.id)).map((l) => ({ id: l.id, stage: l.stage, organic: l.is_organic }));
@@ -703,4 +711,92 @@ test("4.9 chave ligada: ads_leads e leads com ids distintos (execução e contat
     assert.equal(r.ok, true);
     if (r.ok) assert.equal(r.resultado.envios[0]?.texto.startsWith("RAMO NAO"), true);
   });
+});
+
+test("IG.7b/1: com a chave, publicar espera que passa da janela é recusado (400); desligada, publica como antes", async () => {
+  const publicar = (grafo: Grafo) => publicarVersaoFluxo(makeFakeDb(baseState()), {
+    flowId: "fl-1", grafo, actorUserId: "u-owner", agora: T0, scope: { organizationId: "org-1" },
+  });
+  // grafoLembrete espera 25 h antes do lembrete.
+  assert.equal((await publicar(grafoLembrete)).ok, true);
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    const res = await publicar(grafoLembrete);
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(res.code, "INVALID_GRAPH");
+      assert.ok(res.erros?.some((e) => /espera espera de 25 h passa da janela/.test(e)));
+    }
+    assert.equal((await publicar(grafoGuia)).ok, true);
+    // Versão já publicada não revalida (como a condição da 4.9): simular segue aceito.
+    const st = baseState(grafoLembrete);
+    const sim = await simularFluxo(makeFakeDb(st), { flowId: "fl-1", actorUserId: "u-owner", texto: "QUERO", agora: T0, scope: { organizationId: "org-1" } });
+    assert.equal(sim.ok, true);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});
+
+test("IG.7b/1: no fluxo do WhatsApp as regras do Instagram não valem e imagem ou estilo de botões são recusados", async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    const estado = () => {
+      const st = baseState();
+      st.flows[0]!.channel_account_id = "ca-wa";
+      st.contas = [{ id: "ca-wa", client_id: st.flows[0]!.client_id, organization_id: st.flows[0]!.organization_id, channel: "whatsapp" }];
+      return st;
+    };
+    const publicar = (grafo: Grafo) => publicarVersaoFluxo(makeFakeDb(estado()), {
+      flowId: "fl-1", grafo, actorUserId: "u-owner", agora: T0, scope: { organizationId: "org-1" },
+    });
+    // Espera de 25 h: no WhatsApp quem decide a janela é a 4.10 (modelo), não a IG.7b/1.
+    assert.equal((await publicar(grafoLembrete)).ok, true);
+    const comImagem: Grafo = structuredClone(grafoLembrete);
+    (comImagem.nos[2] as { texto: string; imagem?: string }).texto = "";
+    (comImagem.nos[2] as { imagem?: string }).imagem = "https://cdn.exemplo.com/a.png";
+    const r = await publicar(comImagem);
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.ok(r.erros?.some((e) => /imagem só existe no Instagram/.test(e)));
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});
+
+test("IG.7b/1: conta do fluxo fora do cliente ou da organização: publicação recusada (falha fechada)", async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    const st = baseState();
+    st.contas = [{ id: st.flows[0]!.channel_account_id ?? "ca-1", client_id: st.flows[0]!.client_id, organization_id: "org-outra", channel: "instagram" }];
+    const r = await publicarVersaoFluxo(makeFakeDb(st), { flowId: "fl-1", grafo: grafoGuia, actorUserId: "u-owner", agora: T0, scope: { organizationId: "org-1" } });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.ok(r.erros?.some((e) => /conta do fluxo não encontrada/.test(e)));
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});
+
+test("simulação de fluxo do WhatsApp usa a regra do WhatsApp mesmo sem a 4.10 (igual ao executor): sem alternativa numérica", async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    const g: Grafo = {
+      schemaVersion: 1, id: "g-b", gatilho: { tipo: "comentario", palavras: ["QUERO"] }, inicio: "b",
+      nos: [{ id: "b", tipo: "botoes", sideEffect: "envio", texto: "Quer?", opcoes: ["Sim"] }, { id: "f", tipo: "fim", sideEffect: "nenhum" }],
+      arestas: [{ de: "b", rotulo: "Sim", para: "f" }],
+    };
+    const st = baseState(g);
+    st.contas = [{ id: st.flows[0]!.channel_account_id ?? "ca-1", client_id: st.flows[0]!.client_id, organization_id: st.flows[0]!.organization_id, channel: "whatsapp" }];
+    const r = await simularFluxo(makeFakeDb(st), {
+      flowId: "fl-1", actorUserId: "u-owner", agora: T0, scope: { organizationId: "org-1" },
+      texto: "QUERO",
+    } as never);
+    assert.equal(r.ok, true);
+    if (r.ok) {
+      const envio = r.resultado.envios[0];
+      assert.ok(envio, "o WhatsApp envia com a janela aberta");
+      assert.equal(envio.texto.includes("Responda com o número"), false);
+      assert.equal(envio.estilo, undefined);
+    }
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
 });

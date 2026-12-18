@@ -1237,3 +1237,53 @@ test("IG.6-d: no teto, a linha que vence antes da hora livre não é adiada e n�
   assert.equal(fim.find((r) => r.id.endsWith("curta"))!.attempts, 0);
   assert.equal(chamadas, 1);
 });
+
+test("IG.7b/1: Direct leva respostas rápidas, botões e imagem do efeito do passo; resposta ao comentário e chave desligada levam só texto", { skip }, async () => {
+  await ligar();
+  const TXT = "Aqui está seu link exclusivo!\n\nMensagem automática.";
+  const p = await db();
+  const { runInstagramOutboxOnce } = await ig();
+  const casos: Array<{ efeito: Record<string, unknown>; v1: boolean; comentario?: boolean; esperado: unknown }> = [
+    {
+      efeito: { opcoes: ["Sim", "Não"], estilo: "respostas_rapidas" }, v1: true,
+      esperado: { text: TXT, quick_replies: [
+        { content_type: "text", title: "Sim", payload: "opcao:1" }, { content_type: "text", title: "Não", payload: "opcao:2" }] },
+    },
+    {
+      efeito: { opcoes: ["Sim"], estilo: "botoes" }, v1: true,
+      esperado: { attachment: { type: "template", payload: { template_type: "button", text: TXT, buttons: [{ type: "postback", title: "Sim", payload: "opcao:1" }] } } },
+    },
+    { efeito: { imagem: "https://cdn.exemplo.com/a.png" }, v1: true, esperado: { attachment: { type: "image", payload: { url: "https://cdn.exemplo.com/a.png" } } } },
+    { efeito: { opcoes: ["Sim"], estilo: "respostas_rapidas" }, v1: false, esperado: { text: TXT } },
+    { efeito: { opcoes: ["Sim"], estilo: "respostas_rapidas" }, v1: true, comentario: true, esperado: { text: TXT } },
+  ];
+  try {
+    for (const caso of casos) {
+      if (caso.v1) process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+      else delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+      const c = await criarCenario();
+      const e = await emitirERodar(c);
+      if (!caso.comentario) await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL WHERE source_id = ${e.stepIdemp}`;
+      await p.$executeRaw`UPDATE automation_run_steps SET effect = effect || ${JSON.stringify(caso.efeito)}::jsonb WHERE idempotency_key = ${e.stepIdemp}`;
+      const fetch = okFetch();
+      await runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: fetch.fetchFn, getPageTokenFn: okToken, minGapMs: 0 });
+      assert.equal((await lerOutbox(e.stepIdemp))?.status, "SENT");
+      assert.equal(fetch.calls.length, 1);
+      assert.deepEqual(fetch.calls[0]!.body.message, caso.esperado);
+    }
+    // Imagem fora do formato no efeito: falha sem chamar a Meta.
+    process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+    const c = await criarCenario();
+    const e = await emitirERodar(c);
+    await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL WHERE source_id = ${e.stepIdemp}`;
+    await p.$executeRaw`UPDATE automation_run_steps SET effect = effect || '{"imagem":"http://x.com/a.png"}'::jsonb WHERE idempotency_key = ${e.stepIdemp}`;
+    const fetch = okFetch();
+    await runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: fetch.fetchFn, getPageTokenFn: okToken, minGapMs: 0 });
+    const linha = await lerOutbox(e.stepIdemp);
+    assert.equal(linha?.status, "FAILED");
+    assert.equal(linha?.last_error, "passo fora do formato");
+    assert.equal(fetch.calls.length, 0);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});

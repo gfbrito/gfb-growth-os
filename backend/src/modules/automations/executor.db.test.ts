@@ -772,3 +772,107 @@ test("variáveis: a fila recebe o texto preenchido, com aviso só no 1º envio e
   );
   assert.deepEqual(sim.envios.map((e) => e.texto), [await texto(s[0].idempotency_key), await texto(s[1].idempotency_key)]);
 });
+
+// IG.7b/1: passos v1, parte 1, pelo executor (chave IG_FLOW_STEPS_V1_ENABLED).
+const G_V1 = grafo(
+  "g-v1",
+  [
+    msg("m1", "Oi {{first_name}}!"),
+    no({ id: "img", tipo: "mensagem", sideEffect: "envio", texto: "", imagem: "https://cdn.exemplo.com/a.png" }),
+    no({ id: "b", tipo: "botoes", sideEffect: "envio", texto: "Quer mais?", opcoes: ["Sim", "Não"], estilo: "respostas_rapidas" }),
+    fim,
+  ],
+  [["m1", "proximo", "img"], ["img", "proximo", "b"], ["b", "Sim", "f"], ["b", "Não", "f"]],
+);
+
+test("IG.7b/1: imagem e respostas rápidas pela fila; imagem sem comment_id; repetir o passo não duplica", { skip }, async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    await ligar();
+    const c = await cenario(G_V1);
+    const ct = await contato(c, { nome: "Ana Souza" });
+    const { runId } = await emitir(c, { contato: ct });
+    const p = await db();
+    const fila = async (key: string) =>
+      (await p.$queryRaw<Array<{ text: string; comment_id: string | null }>>`SELECT text, comment_id FROM instagram_outbox WHERE source_id = ${key}`)[0];
+
+    await ciclo(T0);
+    let s = await passos(runId!);
+    assert.equal((await fila(s[0].idempotency_key))?.text, "Oi Ana!\n\nMensagem automática.");
+    await relatar(s[0].idempotency_key, "feito");
+    await ciclo(at(1000));
+    s = await passos(runId!);
+    assert.deepEqual(s.map((x) => `${x.node_id}:${x.state}`), ["m1:feito", "img:aguardando"]);
+    assert.deepEqual(s[1].effect, { tipo: "enviar", nodeId: "img", passagem: 1, texto: "", imagem: "https://cdn.exemplo.com/a.png" });
+    assert.deepEqual(await fila(s[1].idempotency_key), { text: "", comment_id: null });
+
+    const [antes] = await p.$queryRaw<Array<{ state: unknown }>>`SELECT state FROM automation_runs WHERE id = ${runId}`;
+    await relatar(s[1].idempotency_key, "feito");
+    await ciclo(at(2000));
+    s = await passos(runId!);
+    assert.equal(s.length, 3);
+    const b = s[2].effect as unknown as { texto: string; opcoes: string[]; estilo: string };
+    assert.equal(b.texto, "Quer mais?\n\nResponda com o número da opção:\n1. Sim\n2. Não");
+    assert.deepEqual([b.opcoes, b.estilo], [["Sim", "Não"], "respostas_rapidas"]);
+    assert.equal((await fila(s[2].idempotency_key))?.text, b.texto);
+
+    // Mesma passagem de novo (estado de antes da imagem): ON CONFLICT, nada duplica na fila nem nos passos.
+    await relatar(s[2].idempotency_key, "feito");
+    await p.$executeRaw`UPDATE automation_runs SET state = ${JSON.stringify(antes.state)}::jsonb, status = 'esperando', next_run_at = ${T0} WHERE id = ${runId}`;
+    await ciclo(at(3000));
+    assert.equal((await passos(runId!)).length, 3);
+    const [{ n }] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM instagram_outbox WHERE client_id = ${c.cli.id}`;
+    assert.equal(n, 3);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});
+
+test("IG.7b/1: janela fechada depois da resposta ao comentário: imagem não grava passo nem linha; parada com motivo", { skip }, async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    await ligar();
+    const c = await cenario(G_V1);
+    const ct = await contato(c, { ultima: at(-25 * H) });
+    const { runId } = await emitir(c, { contato: ct });
+    await ciclo(T0);
+    let s = await passos(runId!);
+    assert.equal(s.length, 1, "a resposta privada ao comentário sai");
+    await relatar(s[0].idempotency_key, "feito");
+    await ciclo(at(1000));
+    s = await passos(runId!);
+    assert.equal(s.length, 1);
+    const r = await run(runId!);
+    assert.deepEqual([r.status, r.reason], ["parada", "janela de 24 h"]);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});
+
+test("IG.7b/1: sem_envio e pessoa com atendente: imagem e botões só como passo simulado, zero linha na fila", { skip }, async () => {
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    await ligar();
+    const c = await cenario(G_V1);
+    const ct = await contato(c);
+    const { runId } = await emitir(c, { contato: ct });
+    const p = await db();
+    // Pessoa com atendente segura antes de qualquer efeito.
+    await p.$executeRaw`UPDATE channel_contacts SET human_takeover_until = ${at(H)} WHERE id = ${ct}`;
+    await ciclo(T0);
+    assert.equal((await passos(runId!)).length, 0);
+    assert.equal((await run(runId!)).reason, "segurada: pessoa com atendente");
+    await p.$executeRaw`UPDATE channel_contacts SET human_takeover_until = NULL WHERE id = ${ct}`;
+    await p.$executeRaw`UPDATE automation_runs SET mode = 'sem_envio', next_run_at = ${T0} WHERE id = ${runId}`;
+    await ciclo(at(1000));
+    const s = await p.$queryRaw<Array<{ node_id: string; simulated: boolean; effect: Record<string, unknown> }>>`
+      SELECT node_id, simulated, effect FROM automation_run_steps WHERE run_id = ${runId} ORDER BY id`;
+    assert.deepEqual(s.map((x) => `${x.node_id}:${x.simulated}`), ["m1:true", "img:true", "b:true"]);
+    assert.equal(s[1].effect.imagem, "https://cdn.exemplo.com/a.png");
+    assert.equal(s[2].effect.estilo, "respostas_rapidas");
+    const [{ n }] = await p.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM instagram_outbox WHERE client_id = ${c.cli.id}`;
+    assert.equal(n, 0);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
+});

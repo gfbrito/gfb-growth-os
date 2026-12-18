@@ -5,6 +5,7 @@
 import { decideNext, MOTIVO, novaExecucao, type Efeito, type Evento, type Execucao, type Variaveis } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { opcaoEscolhida } from "./match.js";
+import { opcaoPorNumero, passosV1On } from "./passosV1.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 
 export type EntradaSimulador =
@@ -52,6 +53,8 @@ function descreverEfeito(e: Efeito): string {
     case "enviar":
       // 4.10: modelo aprovado do WhatsApp (número oficial).
       if (e.modelo) return `Robô (modelo aprovado "${e.modelo.nome}", ${e.modelo.idioma})` + (e.modelo.valores.length ? `: variáveis "${e.modelo.valores.join('" | "')}"` : "") + ".";
+      if (e.imagem !== undefined) return `Robô (Direct): imagem ${e.imagem}`;
+      if (e.estilo === "respostas_rapidas") return `Robô (Direct): "${e.texto}" [respostas rápidas: ${e.opcoes?.join(" | ") ?? ""}]`;
       return `Robô (Direct): "${e.texto}"` + (e.opcoes ? ` [botões: ${e.opcoes.join(" | ")}]` : "");
     case "pular":
       return `Passo pulado: ${e.motivo}. A automação segue.`;
@@ -78,6 +81,8 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
   const { grafo, clientId, conta } = opcoes;
   const politica = opcoes.politica ?? politicaInstagramSimulada;
   const dedupe = opcoes.dedupeEventos ?? true;
+  // IG.7b/1 é só do Instagram.
+  const v1 = passosV1On() && conta.provider !== "whatsapp";
   let contato: ContatoCanal = structuredClone(opcoes.contato);
 
   const linhas: string[] = [];
@@ -119,6 +124,13 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
     if (proximoEstado.status === "esperando" && no?.tipo === "espera" && proximoEstado.esperandoDesde === evento.em.toISOString()) {
       linhas.push(`${h} Robô espera ${no.horas} h antes do próximo passo.`);
     }
+    // IG.7b/1: botões e pedir dado esperam a pessoa; a linha diz o que ela pode responder.
+    if (v1 && proximoEstado.status === "esperando" && no?.tipo === "botoes" && enviou) {
+      linhas.push(`${h} Robô espera a resposta: ${no.opcoes.map((o, i) => `"${o}" ou ${i + 1}`).join(", ")}.`);
+    }
+    if (v1 && proximoEstado.status === "parada" && !enviou && proximoEstado.motivo === "janela de 24 h") {
+      linhas.push(`${h} Passo pulado, janela fechada: nada sai para o Instagram.`);
+    }
     if (proximoEstado.status === "concluida" && antes.status !== "concluida") linhas.push(`${h} Automação terminou.`);
     if (proximoEstado.status === "nova" && proximoEstado.motivo === MOTIVO.semGatilho) {
       linhas.push(`${h} Comentário sem a palavra do gatilho: nada a fazer.`);
@@ -157,7 +169,7 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
     if (antes.status === "esperando" && antes.noAtual && evento.tipo === "mensagem") {
       const noEsp = grafo.nos.find((n) => n.id === antes.noAtual);
       if (noEsp?.tipo === "botoes") {
-        const esc = opcaoEscolhida(evento.texto, noEsp.opcoes);
+        const esc = opcaoEscolhida(evento.texto, noEsp.opcoes) ?? (v1 ? opcaoPorNumero(evento.texto, noEsp.opcoes) : null);
         if (esc) ramosBotoes.add(`${noEsp.id}:${esc}`);
       }
     }

@@ -39,7 +39,7 @@ after(async () => {
   await p.$executeRaw`DELETE FROM whatsapp_outbox WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_triggers WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL, draft_version_id = NULL WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
@@ -595,4 +595,74 @@ test("fila real: linha AUTOMATION sem passo (sumido) ou de outro cliente fecha n
     assert.equal(await ex.processOutboxRow(linha as never, ctx, new Date(NO_HORARIO.getTime() + i * H), await depsFila()), "SENT");
   }
   assert.equal((await passos(idA))[0].state, "aguardando", "passo de A intocado");
+});
+
+// ---- IG.7b/1: imagem e texto vazio nunca entram na fila do WhatsApp ----
+
+const G_IMG = grafoSo("g-wa-img", [
+  { id: "img", tipo: "mensagem", sideEffect: "envio", texto: "", imagem: "https://cdn.exemplo.com/a.png" },
+  { id: "vazio", tipo: "mensagem", sideEffect: "envio", texto: "   " },
+  { id: "m2", tipo: "mensagem", sideEffect: "envio", texto: "Depois" },
+]);
+
+async function rodarImagemEVazio(c: Cen) {
+  const id = await emitir(c);
+  await ciclo();
+  await ciclo(at(1000));
+  await ciclo(at(2000));
+  const ps = await passos(id);
+  assert.deepEqual(ps.map((s) => [s.node_id, s.state, s.outcome]), [
+    ["img", "feito", "pulado: imagem só no Instagram"],
+    ["vazio", "feito", "pulado: texto vazio"],
+    ["m2", "aguardando", null],
+  ]);
+  const fila = await filaWa(c.cli);
+  assert.deepEqual(fila.map((l) => l.text), ["Depois"], "só o texto de verdade entra na fila");
+  assert.equal((await runDe(id)).status, "aguardando");
+}
+
+test("IG.7b/1: versão publicada com a chave desligada, imagem e texto vazio no WhatsApp: passos pulados, sem fila, execução segue", { skip }, async () => {
+  await preparar();
+  delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  const c = await cenario({ grafo: G_IMG });
+  await rodarImagemEVazio(c);
+});
+
+test("IG.7b/1: conta trocada para WhatsApp depois de publicar (chave ligada): imagem pulada, sem fila, execução segue", { skip }, async () => {
+  await preparar();
+  process.env.IG_FLOW_STEPS_V1_ENABLED = "1";
+  try {
+    const p = await db();
+    const c = await cenario();
+    const g = grafoSo("g-wa-troca", [
+      { id: "m0", tipo: "mensagem", sideEffect: "envio", texto: "Oi" },
+      { id: "img", tipo: "mensagem", sideEffect: "envio", texto: "", imagem: "https://cdn.exemplo.com/a.png" },
+      { id: "m2", tipo: "mensagem", sideEffect: "envio", texto: "Depois" },
+    ]);
+    // Publicada quando a conta era do Instagram (as regras do Instagram aceitam a imagem depois do 1º envio).
+    await p.$executeRaw`UPDATE channel_accounts SET channel = 'instagram' WHERE id = ${c.conta}`;
+    const { publicarVersaoFluxo } = await import("../modules/automations/fluxoSimulacao.js");
+    const pub = await publicarVersaoFluxo(p as never, { flowId: c.flow, grafo: g, actorUserId: "u-teste", agora: T0, scope: { organizationId: c.cli.organizationId } });
+    assert.equal(pub.ok, true, JSON.stringify(pub));
+    if (!pub.ok) return;
+    await p.$executeRaw`UPDATE automation_flows SET current_version_id = ${pub.versionId} WHERE id = ${c.flow}`;
+    await p.$executeRaw`UPDATE channel_accounts SET channel = 'whatsapp' WHERE id = ${c.conta}`;
+
+    const id = await emitir(c);
+    await ciclo();
+    const [m0] = await passos(id);
+    const { reportarAutomacao } = await import("../modules/whatsapp/automationOutbox.js");
+    assert.equal(await reportarAutomacao({ sourceId: m0.idempotency_key, clientId: c.cli.id }, "SENT", null, at(500), p), true);
+    await ciclo(at(1000));
+    await ciclo(at(2000));
+    const ps = await passos(id);
+    assert.deepEqual(ps.map((s) => [s.node_id, s.state, s.node_id === "m0" ? null : s.outcome]), [
+      ["m0", "feito", null],
+      ["img", "feito", "pulado: imagem só no Instagram"],
+      ["m2", "aguardando", null],
+    ]);
+    assert.deepEqual((await filaWa(c.cli)).map((l) => l.text).sort(), ["Depois", "Oi"]);
+  } finally {
+    delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  }
 });

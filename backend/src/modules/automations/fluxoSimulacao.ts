@@ -14,6 +14,7 @@ import { lerContaOficial, lerLeadCondicao, lerUltimaEntrada } from "./contatoDad
 import { modelosDoGrafo, modelosMotorOn } from "./modeloMotor.js";
 import { porta } from "./portas.js";
 import { validarGrafo, type Grafo } from "./graph.js";
+import { errosPassosSoInstagram, errosPassosV1, passosV1On } from "./passosV1.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
 import { politicaInstagramSimulada, politicaWhatsApp, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 import { simular, type EntradaSimulador } from "./simulador.js";
@@ -88,7 +89,7 @@ export interface RelatoSimulacao {
   statusFinal: StatusExecucao | null;
   motivoParada: string | null;
   passos: PassoSimulado[];
-  envios: Array<{ nodeId: string; passagem: number; texto: string; opcoes?: string[] }>;
+  envios: Array<{ nodeId: string; passagem: number; texto: string; opcoes?: string[]; estilo?: "botoes" | "respostas_rapidas"; imagem?: string }>;
   relato: string[];
   cobertura: CoberturaSimulacao;
   liberadoParaAtivar: boolean;
@@ -345,9 +346,11 @@ function descreverPasso(ef: Efeito): { descricao: string; detalhe: Record<string
           detalhe: { modelo: ef.modelo.nome, idioma: ef.modelo.idioma, valores: [...ef.modelo.valores] },
         };
       }
+      // IG.7b/1: imagem e respostas rápidas só existem com IG_FLOW_STEPS_V1_ENABLED.
+      if (ef.imagem !== undefined) return { descricao: `Direct simulado: imagem ${ef.imagem}`, detalhe: { texto: ef.texto, imagem: ef.imagem } };
       return {
-        descricao: `Direct simulado: "${ef.texto}"` + (ef.opcoes ? ` [botões: ${ef.opcoes.join(" | ")}]` : ""),
-        detalhe: ef.opcoes ? { texto: ef.texto, opcoes: [...ef.opcoes] } : { texto: ef.texto },
+        descricao: `Direct simulado: "${ef.texto}"` + (ef.opcoes ? ` [${ef.estilo === "respostas_rapidas" ? "respostas rápidas" : "botões"}: ${ef.opcoes.join(" | ")}]` : ""),
+        detalhe: ef.opcoes ? { texto: ef.texto, opcoes: [...ef.opcoes], ...(ef.estilo ? { estilo: ef.estilo } : {}) } : { texto: ef.texto },
       };
     case "etiqueta":
       return {
@@ -415,6 +418,23 @@ async function errosDosModelos(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): P
     if (!r.ok) erros.push(`modelo "${u.modelo.nome}" (${u.modelo.idioma}) em ${u.nodeId}: ${r.motivo}`);
   }
   return erros;
+}
+
+/**
+ * IG.7b/1 (chave ligada), só na publicação, como a condição da 4.9 (versão já publicada não revalida).
+ * Os passos v1 são do Instagram: no fluxo de número do WhatsApp, imagem e estilo de botões são
+ * recusados e as regras da janela do Instagram não valem (lá a 4.10 manda modelo com a janela fechada).
+ */
+async function errosPassosV1DoCanal(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): Promise<string[]> {
+  if (!passosV1On()) return [];
+  if (!flow.channel_account_id) return errosPassosV1(grafo);
+  const [conta] = await tx.$queryRaw<Array<{ channel: string }>>`
+    SELECT channel FROM channel_accounts
+    WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
+  // Falha fechada: conta do fluxo fora do cliente ou da organização não publica.
+  if (!conta) return ["conta do fluxo não encontrada neste cliente"];
+  if (conta.channel === "whatsapp") return errosPassosSoInstagram(grafo);
+  return errosPassosV1(grafo);
 }
 
 function montarEntradas(
@@ -516,6 +536,7 @@ export async function publicarVersaoFluxo(db: SqlSimulacao, p: ParamsPublicarVer
 
     const erros = validarGrafoSeguro(p.grafo);
     if (erros.length === 0) erros.push(...(await errosDosModelos(tx, flow, p.grafo)));
+    if (erros.length === 0) erros.push(...(await errosPassosV1DoCanal(tx, flow, p.grafo)));
     if (erros.length > 0) {
       return {
         ok: false,
@@ -686,12 +707,17 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
     scope: "instagram_manage_messages",
   };
   let politica: PoliticaCanal = politicaInstagramSimulada;
-  // 4.10 (chave ligada): fluxo de número do WhatsApp simula com a regra do WhatsApp (janela, modelo, não oficial).
-  if (modelosMotorOn() && flow.channel_account_id) {
+  // Fluxo de número do WhatsApp simula com a regra do WhatsApp, como o executor (que decide pelo canal da conta,
+  // com ou sem a 4.10). Só a 4.10 (chave ligada) lê se o número é oficial (janela, modelo, não oficial).
+  if (flow.channel_account_id) {
     const [a] = await db.$queryRaw<Array<{ channel: string; scope: string }>>`
-      SELECT channel, scope FROM channel_accounts WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id}`;
+      SELECT channel, scope FROM channel_accounts
+      WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
     if (a?.channel === "whatsapp") {
-      conta = { id: flow.channel_account_id, provider: "whatsapp", scope: a.scope, oficial: await lerContaOficial(db, { clientId: flow.client_id, accountId: flow.channel_account_id }) };
+      conta = {
+        id: flow.channel_account_id, provider: "whatsapp", scope: a.scope,
+        ...(modelosMotorOn() ? { oficial: await lerContaOficial(db, { clientId: flow.client_id, accountId: flow.channel_account_id }) } : {}),
+      };
       politica = politicaWhatsApp;
     }
   }
@@ -733,6 +759,8 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
     passagem: e.passagem,
     texto: e.texto,
     ...(e.opcoes ? { opcoes: [...e.opcoes] } : {}),
+    ...(e.estilo ? { estilo: e.estilo } : {}),
+    ...(e.imagem !== undefined ? { imagem: e.imagem } : {}),
   }));
 
   const nosEnvioDestaRun = [...new Set(sim.envios.map((e) => e.nodeId))].sort(cmp);

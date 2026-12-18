@@ -22,6 +22,8 @@ import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { reportStepOutcome } from "../automations/index.js";
 import { canalInstagram } from "../automations/policy.js";
+import { passosV1On } from "../automations/passosV1.js";
+import { montarMensagemDirect, type MensagemDirect } from "./igPassos.js";
 import { alvoDaLinha, PREFIXO_PUBLICA, respostaPublicaLigada, TETO_PUBLICA_HORA } from "../automations/respostaPublica.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
@@ -212,10 +214,10 @@ export interface PrivateReplyParams {
   onUsage?: (usage: { pct: number | null; regainMin: number }) => void;
 }
 
-async function sendDirect(p: Omit<PrivateReplyParams, "commentId"> & { recipientId: string }): Promise<PrivateReplyResult> {
+async function sendDirect(p: Omit<PrivateReplyParams, "commentId"> & { recipientId: string; message?: MensagemDirect }): Promise<PrivateReplyResult> {
   if (!SAFE_META_ID.test(p.pageId) || !SAFE_META_ID.test(p.recipientId)) throw new GraphError("Destinatário inválido para envio", "other", 100, undefined, { httpStatus: 400 });
   const res = await graphWrite<{ message_id?: unknown; recipient_id?: unknown }>("dm", `${p.pageId}/messages`, p.pageToken,
-    { recipient: { id: p.recipientId }, message: { text: p.text } },
+    { recipient: { id: p.recipientId }, message: p.message ?? { text: p.text } },
     { singleAttempt: true, skipGlobalThrottle: true, jsonBody: true, timeoutMs: p.timeoutMs ?? SEND_TIMEOUT_MS, fetchFn: p.fetchFn, onUsage: p.onUsage });
   const messageId = typeof res?.message_id === "string" ? res.message_id.trim() : "";
   if (!messageId) throw new GraphError("Resposta da Meta sem message_id", "other", undefined, undefined, { httpStatus: 200 });
@@ -1001,6 +1003,20 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       continue;
     }
 
+    // IG.7b/1: imagem, botões e respostas rápidas vêm do efeito gravado no passo (só Direct; a resposta ao comentário leva só texto).
+    let mensagemV1: MensagemDirect | undefined;
+    if (passosV1On() && alvo.tipo === "direct" && row.source_type === "AUTOMATION") {
+      const [passo] = await db.$queryRaw<Array<{ effect: unknown }>>`
+        SELECT effect FROM automation_run_steps WHERE idempotency_key = ${row.source_id} AND client_id = ${row.client_id}`;
+      try {
+        mensagemV1 = passo ? montarMensagemDirect(row.text, passo.effect) : undefined;
+      } catch {
+        await concluirLinha(db, row, dono, agora, { status: "FAILED", lastError: "passo fora do formato" }, opts.onComplete);
+        cont.falhas++;
+        continue;
+      }
+    }
+
     // Throttle por conta (cabeçalhos de uso da Meta desta conta; sem sleep).
     const pauseUntil = throttle.blockedUntil(row.channel_account_id, agora.getTime());
     if (pauseUntil) {
@@ -1092,7 +1108,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
         ? await sendPublicReply({ ...params, commentId: alvo.commentId })
         : alvo.tipo === "privada"
           ? await sendPrivateReply({ ...params, commentId: alvo.commentId })
-          : await sendDirect({ ...params, recipientId: ctx.contact_external_id });
+          : await sendDirect({ ...params, recipientId: ctx.contact_external_id, message: mensagemV1 });
     } catch (err) {
       sendErr = err;
     }

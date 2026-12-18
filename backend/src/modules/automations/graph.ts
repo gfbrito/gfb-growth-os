@@ -79,10 +79,14 @@ type Base<T extends TipoNo> = { id: string; tipo: T; sideEffect: (typeof SIDE_EF
 /**
  * 4.10 (AUTOMATION_WHATSAPP_TEMPLATES_ENABLED): no número oficial com a janela de 24 h fechada sai `modelo`
  * no lugar do texto; sem modelo, `semModelo` decide (padrão "parar").
+ * IG.7b/1 (IG_FLOW_STEPS_V1_ENABLED): `imagem` (https) vai sozinha, com texto vazio, só no Instagram; desligada, é ignorada.
  */
-export type NoMensagem = Base<"mensagem"> & { texto: string; modelo?: RefModelo; semModelo?: SemModelo };
-/** Cada opção é também o rótulo da aresta; "outro" pega resposta fora da lista. */
-export type NoBotoes = Base<"botoes"> & { texto: string; opcoes: string[] };
+export type NoMensagem = Base<"mensagem"> & { texto: string; modelo?: RefModelo; semModelo?: SemModelo; imagem?: string };
+/**
+ * Cada opção é também o rótulo da aresta; "outro" pega resposta fora da lista. IG.7b/1: `estilo`
+ * escolhe botões ou respostas rápidas (padrão botões); desligada, é ignorado.
+ */
+export type NoBotoes = Base<"botoes"> & { texto: string; opcoes: string[]; estilo?: "botoes" | "respostas_rapidas" };
 export type NoEspera = Base<"espera"> & { horas: number };
 export type NoCondicao = Base<"condicao"> & { se: SeCondicao };
 export type NoEtiqueta = Base<"etiqueta"> & { etiqueta: string; acao: "adicionar" | "remover" };
