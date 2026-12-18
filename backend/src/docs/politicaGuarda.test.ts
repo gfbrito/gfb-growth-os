@@ -90,9 +90,9 @@ test("a linha citada existe e a constante citada está nela", () => {
     ["backend/src/routes/api.routes.ts", "343", "exportLeadData"],
     ["backend/src/routes/api.routes.ts", "344", "offboardClientData"],
     ["frontend/src/components/crm/useLeads.ts", "79", "handleDeleteLead"],
-    ["frontend/src/components/crm/CrmLeadsTab.tsx", "358", "handleDeleteLead"],
+    ["frontend/src/components/crm/CrmLeadsTab.tsx", "364", "handleDeleteLead"],
     ["frontend/src/components/crm/leadExport.ts", "4", "handleExportSubject"],
-    ["frontend/src/components/crm/LeadProfileDrawer.tsx", "87", "handleExportSubject"],
+    ["frontend/src/components/crm/LeadProfileDrawer.tsx", "88", "handleExportSubject"],
   ];
   const trechoDe = (c: string, pos: string) => {
     const [i, f] = pos.split("-").map(Number);

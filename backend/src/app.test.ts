@@ -60,6 +60,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["expressInit", "/^\\/?(?=\\/|$)/i"],
   ["requestIdMiddleware", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/api\\/ai\\/suggestions\\/?(?=\\/|$)/i"], // 6.11: porta da aprovação de sugestões, antes de helmet, CORS e parsers
+  ["<anonymous>", "/^\\/api\\/ai\\/qualification\\/?(?=\\/|$)/i"], // 6.5/2: porta do disparo da qualificação por IA
   ["helmetMiddleware", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/s\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],

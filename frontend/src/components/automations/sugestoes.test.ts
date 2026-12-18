@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   TEXTOS, TEXTO_MAX, mensagemDaLista, mensagemDoErro, mensagemDoServidor, pedeRecarregar, trocarSugestao, podeDecidirSugestao, rotuloTipo, sugestoesIaLigada,
-  textoAtual, validarEdicao,
+  textoAtual, validarEdicao, sugestoesVisiveis,
 } from './sugestoes.ts';
 
 test('chave: só "1" liga', () => {
@@ -71,4 +71,13 @@ test('tela manda a versão na edição e na aprovação e não diz "por você"',
   assert.match(tela, /body: \{ texto, versao \}/);
   assert.match(tela, /body: aprovar \? \{ versao: s\.versao \} : \{\}/);
   assert.ok(!/editado por você/i.test(tela));
+});
+
+test('chave de nota desligada: sugestão de qualificação sai da lista, da contagem e do vazio; ligada, fica', () => {
+  const l = [{ id: 'a', tipo: 'LEAD_QUALIFICATION' }, { id: 'b', tipo: 'WHATSAPP_REPLY' }];
+  assert.deepEqual(sugestoesVisiveis(l, false).map((s) => s.id), ['b']);
+  assert.deepEqual(sugestoesVisiveis([l[0]], false), []);
+  assert.deepEqual(sugestoesVisiveis(l, true).map((s) => s.id), ['a', 'b']);
+  const tela = readFileSync(new URL('./SugestoesPanel.tsx', import.meta.url), 'utf8');
+  assert.match(tela, /setLista\(sugestoesVisiveis\(r\.sugestoes, qualificacaoUiLigada\(\)\)\)/);
 });

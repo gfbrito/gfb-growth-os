@@ -98,7 +98,7 @@ function ClientCrmInner({
       {/* SUB-TAB 1: BASE DE LEADS & RFM */}
       {/* ======================================================== */}
       {currentTab === 'leads' && (
-        <CrmLeadsTab leadsData={leadsData} simulator={simulator} profile={profile} userRole={userRole} isAttendant={isAttendant} onOpenChat={onOpenChat} />
+        <CrmLeadsTab clientId={clientId} leadsData={leadsData} simulator={simulator} profile={profile} userRole={userRole} isAttendant={isAttendant} onOpenChat={onOpenChat} />
       )}
 
       {/* ======================================================== */}

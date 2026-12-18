@@ -53,6 +53,11 @@ export function buildApp(): express.Express {
     if (process.env.AI_SUGGESTIONS_REVIEW_ENABLED === "1") return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
+  // 6.5/2: mesma porta para o disparo da qualificação por IA (AI_LEAD_QUALIFY_UI_ENABLED desligada: 404 para tudo).
+  app.use("/api/ai/qualification", (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.AI_LEAD_QUALIFY_UI_ENABLED === "1") return next();
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+  });
   // Middleware stack
   app.use(
     helmet({

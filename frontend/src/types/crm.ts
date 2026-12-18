@@ -75,6 +75,10 @@ export interface Lead {
   customFields?: Record<string, string | number | boolean>;
   createdAt?: string;
   updatedAt?: string;
+  /** 6.5/2: nota de IA aprovada pela agência (só com a chave ligada e para quem aprova). */
+  qualificacao?: import('../components/crm/qualificacao').QualificacaoLead | null;
+  /** 6.5/2: há nota sugerida esperando aprovação. Nunca é dado do lead. */
+  qualificacaoPendente?: boolean;
 }
 
 export interface SaleOrder {

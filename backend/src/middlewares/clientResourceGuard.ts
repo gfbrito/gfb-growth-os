@@ -54,6 +54,11 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     resolve: async (id, db) => (await db.aiSuggestion.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
+    // 6.5/2: o lote da qualificação (uuid) acha o cliente pelos jobs
+    pattern: /^\/api\/ai\/qualification\/batches\/([^/]+)/i,
+    resolve: async (id, db) => (await db.$queryRaw<Array<{ client_id: string }>>`SELECT client_id FROM ai_qualification_jobs WHERE batch_id = ${id} LIMIT 1`)[0]?.client_id,
+  },
+  {
     pattern: /^\/api\/crm\/notifications\/([^/]+)/i,
     resolve: async (id, db) =>
       (await db.operationalNotification.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,

@@ -74,7 +74,7 @@ export const pedeRecarregar = (status: number, code?: string | null): boolean =>
 
 /** Mensagem do servidor quando ela é específica (decisão ou mudança no meio); senão a padrão. */
 export const mensagemDoServidor = (status: number, code: string | null | undefined, doServidor: string): string =>
-  code === 'NOT_PENDING' || code === 'CHANGED' ? doServidor : mensagemDoErro(status, code);
+  code === 'NOT_PENDING' || code === 'CHANGED' || code === 'INVALID_FORMAT' ? doServidor : mensagemDoErro(status, code);
 
 /** Troca na lista a sugestão que mudou pelo estado atual que o servidor devolveu. */
 export const trocarSugestao = (lista: Sugestao[], atual: Sugestao): Sugestao[] => lista.map((s) => (s.id === atual.id ? atual : s));
@@ -86,3 +86,7 @@ export function mensagemDaLista(status: number): string {
   if (status === 0) return mensagemDoErro(0);
   return 'Não foi possível carregar as sugestões. Tente de novo.';
 }
+
+/** 6.5/2: com VITE_AI_QUALIFY_UI_ENABLED desligada, nota de lead não aparece na tela (nem na contagem nem no estado vazio). */
+export const sugestoesVisiveis = (lista: Sugestao[], qualificacaoLigada: boolean): Sugestao[] =>
+  qualificacaoLigada ? lista : lista.filter((s) => s.tipo !== 'LEAD_QUALIFICATION');

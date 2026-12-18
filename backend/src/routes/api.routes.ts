@@ -404,6 +404,8 @@ import { automationsLinksRoutes } from "./automationsLinks.routes.js";
 router.use(automationsLinksRoutes);
 import { aiSuggestionsRoutes } from "./aiSuggestions.routes.js";
 router.use(aiSuggestionsRoutes);
+import { aiQualificationRoutes } from "./aiQualification.routes.js";
+router.use(aiQualificationRoutes);
 // V3.14b (C3): teto diário do número mestre (WHATSAPP_MASTER_CAP_ENABLED=1; desligada responde 404).
 import { getMasterDailyCap, putMasterDailyCap } from "../modules/channels/masterCap.controller.js";
 router.get("/api/admin/whatsapp/master/:id/cap", getMasterDailyCap);

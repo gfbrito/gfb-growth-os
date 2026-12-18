@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { TIPO_SUGESTAO, parseQualificacao, qualifyUiEnabled, validarQualificacaoEditada } from "./qualify.js";
 
 export const TEXTO_MAX = 4000;
 export const LISTA_MAX = 100;
@@ -51,7 +52,7 @@ const linha = (s: Linha): SugestaoPendente => ({
 
 export async function listarPendentes(db: Db, escopo: EscopoCliente, clientId: string): Promise<SugestaoPendente[]> {
   const rows = await db.aiSuggestion.findMany({
-    where: { clientId, status: "PENDING", client: escopo },
+    where: { clientId, status: "PENDING", client: escopo, ...(qualifyUiEnabled() ? {} : { type: { not: TIPO_SUGESTAO } }) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: LISTA_MAX,
     select: SELECT,
@@ -101,13 +102,13 @@ async function semEfeito(db: Pick<PrismaClient, "aiSuggestion">, escopo: EscopoC
  */
 async function travadaNaVersao<T>(
   db: Db, escopo: EscopoCliente, id: string, versao: string,
-  gravar: (tx: Prisma.TransactionClient, atual: { output: string; editedOutput: string | null }) => Promise<Resultado<T>>,
+  gravar: (tx: Prisma.TransactionClient, atual: { type: string; output: string; editedOutput: string | null }) => Promise<Resultado<T>>,
 ): Promise<Resultado<T>> {
   return db.$transaction(async (tx) => {
     const visivel = await tx.aiSuggestion.findFirst({ where: { id, client: escopo }, select: { id: true } });
     if (!visivel) return NAO_ENCONTRADA;
     await tx.$queryRaw`SELECT id FROM ai_suggestions WHERE id = ${id} FOR UPDATE`;
-    const atual = await tx.aiSuggestion.findFirst({ where: { id, status: "PENDING", client: escopo }, select: { output: true, editedOutput: true } });
+    const atual = await tx.aiSuggestion.findFirst({ where: { id, status: "PENDING", client: escopo }, select: { type: true, output: true, editedOutput: true } });
     if (!atual || versaoDe("PENDING", atual.output, atual.editedOutput) !== versao) return semEfeito(tx, escopo, id);
     return gravar(tx, atual);
   });
@@ -116,15 +117,25 @@ async function travadaNaVersao<T>(
 /** Edita só se o texto atual é o que a pessoa viu; a versão devolvida é a do texto gravado. */
 export async function editarTexto(db: Db, escopo: EscopoCliente, id: string, texto: string, versao: string): Promise<Resultado<{ id: string; textoEditado: string; versao: string }>> {
   return travadaNaVersao(db, escopo, id, versao, async (tx, atual) => {
-    const r = await tx.aiSuggestion.updateMany({ where: { id, status: "PENDING", client: escopo }, data: { editedOutput: texto } });
+    // 6.5/2: nota de lead só aceita o formato nota/motivo/próxima ação; grava o JSON normalizado.
+    let gravado = texto;
+    if (atual.type === TIPO_SUGESTAO) {
+      const v = validarQualificacaoEditada(texto);
+      if (!v.ok) return { ok: false, status: 400, code: "INVALID_FORMAT", error: v.error };
+      gravado = v.json;
+    }
+    const r = await tx.aiSuggestion.updateMany({ where: { id, status: "PENDING", client: escopo }, data: { editedOutput: gravado } });
     if (r.count === 0) return semEfeito(tx, escopo, id);
-    return { ok: true, valor: { id, textoEditado: texto, versao: versaoDe("PENDING", atual.output, texto) } };
+    return { ok: true, valor: { id, textoEditado: gravado, versao: versaoDe("PENDING", atual.output, gravado) } };
   });
 }
 
 /** Aprova exatamente a versão que a pessoa viu e confirmou; se o texto mudou, 409 CHANGED. */
 export async function aprovar(db: Db, escopo: EscopoCliente, id: string, usuarioId: string, agora: Date, versao: string): Promise<Resultado<{ id: string; status: "APPROVED" | "EDITED" }>> {
   return travadaNaVersao(db, escopo, id, versao, async (tx, atual) => {
+    if (atual.type === TIPO_SUGESTAO && !parseQualificacao(atual.editedOutput ?? atual.output)) {
+      return { ok: false, status: 400, code: "INVALID_FORMAT", error: "O texto desta nota não está no formato nota, motivo e próxima ação. Edite antes de aprovar." };
+    }
     const status = atual.editedOutput !== null && atual.editedOutput !== atual.output ? "EDITED" : "APPROVED";
     const r = await tx.aiSuggestion.updateMany({ where: { id, status: "PENDING", client: escopo }, data: { status, reviewedById: usuarioId, reviewedAt: agora } });
     if (r.count === 0) return semEfeito(tx, escopo, id);

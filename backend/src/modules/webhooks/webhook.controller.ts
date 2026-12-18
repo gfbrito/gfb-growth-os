@@ -5,6 +5,7 @@ import { requireOrganization, scopedClient } from "../../middlewares/orgScope.js
  * no Identity Graph, CAPI Server e fechamento de itens de recuperação.
  */
 
+import { podeVerQualificacao, qualificacoesDosLeads, qualifyUiEnabled } from "../ai/qualify.leitura.js";
 import { Request, Response } from "express";
 import { identityService } from "../../services/identityService.js";
 import { isScopedUser, isUnrestrictedRole } from "../../middlewares/access.js";
@@ -13,6 +14,7 @@ import { authenticateSalesWebhook, type SalesPlatform } from "./webhookAuth.js";
 import { parseEduzz, parseHotmart, parseKiwify, validateSaleEvent, type SaleEvent } from "./platforms.js";
 import { ingestSaleEvent } from "./salesIngest.js";
 import { logger } from "../../utils/logger.js";
+import { prisma } from "../../services/db.js";
 
 /** Simulação (usuário logado): cliente só pela URL (?clientId=), nunca pelo corpo. */
 function resolveSimulationClientId(req: Request): string {
@@ -116,9 +118,15 @@ export const getLeadTimeline = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "Lead não encontrado" });
     }
 
+    // 6.5/2: só a nota aprovada vira dado do lead; a pendente aparece como "aguardando aprovação".
+    let lead: typeof profile.lead & { qualificacao?: unknown; qualificacaoPendente?: boolean } = profile.lead;
+    if (qualifyUiEnabled() && podeVerQualificacao(user?.role)) {
+      const q = (await qualificacoesDosLeads(prisma, [profile.lead.clientId], [profile.lead.id])).get(profile.lead.id);
+      lead = { ...profile.lead, qualificacao: q?.aprovada ?? null, qualificacaoPendente: q?.aguardandoAprovacao ?? false };
+    }
     return res.status(200).json({
       success: true,
-      lead: profile.lead,
+      lead,
       identifiers: profile.identifiers,
       timeline: profile.timeline,
       orders: profile.orders,

@@ -4,6 +4,7 @@ import type { CrmSubTab, Lead } from '../../types/crm';
 import { handleExportSubject } from './leadExport';
 import type { LeadProfileData } from './useLeadProfile';
 import type { ClientCrmProps, CrmUserRole } from './types';
+import { QualificacaoNaFicha } from './QualificacaoLead';
 
 interface LeadProfileDrawerProps {
   profile: LeadProfileData;
@@ -156,6 +157,11 @@ export function LeadProfileDrawer({ profile, userRole, currentTab, onOpenChat, s
             </div>
           )}
         </div>
+
+        {/* 6.5/2: nota de IA aprovada (ou aguardando aprovação); só com a chave ligada e para quem aprova */}
+        <QualificacaoNaFicha
+          lead={{ ...selectedLead, ...(leadProfileData?.lead?.id === selectedLead.id ? { qualificacao: leadProfileData.lead.qualificacao, qualificacaoPendente: leadProfileData.lead.qualificacaoPendente } : {}) }}
+        />
 
         {/* Bloco 1: Rastreamento de Origem */}
         <div style={{ background: 'rgba(6, 182, 212, 0.05)', border: '1px solid rgba(6, 182, 212, 0.2)', padding: '14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.8rem' }}>

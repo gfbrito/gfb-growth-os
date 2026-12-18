@@ -148,6 +148,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/automations(\/|$)/i, modules: ["automacoes"] },
   // 6.11: aprovação das sugestões de IA fica na aba Automações
   { pattern: /^\/api\/ai\/suggestions(\/|$)/i, modules: ["automacoes"] },
+  // 6.5/2: disparo da qualificação por IA fica no CRM
+  { pattern: /^\/api\/ai\/qualification(\/|$)/i, modules: ["crm"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },

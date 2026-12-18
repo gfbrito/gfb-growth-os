@@ -1,4 +1,5 @@
 import { clientWhere, orgScope, requireOrganization, requireScopedClient, scopedClientIds } from "../../middlewares/orgScope.js";
+import { podeVerQualificacao, qualificacoesDosLeads, qualifyUiEnabled } from "../ai/qualify.leitura.js";
 import { instanceScope } from "../whatsapp/instanceScope.js";
 import { Request, Response } from "express";
 import { validateAutomationPatch } from "./automationRule.validate.js";
@@ -138,6 +139,16 @@ export async function listLeads(req: Request, res: Response): Promise<void> {
     totalSpent: Number(l.totalSpentCents) / 100,
   }));
 
+  // 6.5/2: nota aprovada (ou "aguardando aprovação") só para quem aprova, com AI_LEAD_QUALIFY_UI_ENABLED ligada.
+  if (qualifyUiEnabled() && podeVerQualificacao(req.user?.role)) {
+    const quals = await qualificacoesDosLeads(prisma, [...new Set(leads.map((l) => l.clientId))], leads.map((l) => l.id));
+    const comQual = enriched.map((l) => {
+      const q = quals.get(l.id);
+      return { ...l, qualificacao: q?.aprovada ?? null, qualificacaoPendente: q?.aguardandoAprovacao ?? false };
+    });
+    res.json({ leads: comQual, total, limit, offset });
+    return;
+  }
   res.json({ leads: enriched, total, limit, offset });
 }
 

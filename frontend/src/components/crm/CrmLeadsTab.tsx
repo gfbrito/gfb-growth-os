@@ -3,9 +3,11 @@ import { activateOnKey } from '../ui/clickable';
 import type { LeadsData } from './useLeads';
 import type { WebhookSimulatorData } from './useWebhookSimulator';
 import type { LeadProfileData } from './useLeadProfile';
+import { QualificacaoNaLista, QualificarLote } from './QualificacaoLead';
 import type { ClientCrmProps, CrmUserRole } from './types';
 
 interface CrmLeadsTabProps {
+  clientId: string;
   leadsData: LeadsData;
   simulator: WebhookSimulatorData;
   profile: LeadProfileData;
@@ -15,8 +17,8 @@ interface CrmLeadsTabProps {
 }
 
 /** Sub-aba Base de Leads: simulador (só agência), busca, filtros, tabela paginada e ações por lead. */
-export function CrmLeadsTab({ leadsData, simulator, profile, userRole, isAttendant, onOpenChat }: CrmLeadsTabProps) {
-  const { searchLead, setSearchLead, filterTemp, setFilterTemp, filterStage, setFilterStage, filterOrigin, setFilterOrigin, leadPage, setLeadPage, leadsTotal, setIsLeadModalOpen, setEditingLead, leadsPerPage, handleDeleteLead, handleExportLeadsCsv, totalPages, paginatedLeads } = leadsData;
+export function CrmLeadsTab({ clientId, leadsData, simulator, profile, userRole, isAttendant, onOpenChat }: CrmLeadsTabProps) {
+  const { searchLead, setSearchLead, filterTemp, setFilterTemp, filterStage, setFilterStage, filterOrigin, setFilterOrigin, leadPage, setLeadPage, leadsTotal, debouncedSearch, setIsLeadModalOpen, setEditingLead, leadsPerPage, handleDeleteLead, handleExportLeadsCsv, totalPages, paginatedLeads } = leadsData;
   const { isSimulating, simulationStatus, handleRunSimulation } = simulator;
   const { handleOpenLeadProfile } = profile;
   return (
@@ -131,7 +133,10 @@ export function CrmLeadsTab({ leadsData, simulator, profile, userRole, isAttenda
           </div>
 
           {/* Action Buttons */}
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+            {!isAttendant && (filterOrigin === 'ALL' || filterOrigin === 'ADS') && (
+              <QualificarLote clientId={clientId} filtro={{ temperature: filterTemp, stage: filterStage, search: debouncedSearch }} />
+            )}
             {!isAttendant && (
             <button
               onClick={handleExportLeadsCsv}
@@ -276,6 +281,7 @@ export function CrmLeadsTab({ leadsData, simulator, profile, userRole, isAttenda
                 <td style={{ padding: '14px 16px' }}>
                   <div style={{ fontWeight: 700, color: 'var(--white)' }}>{lead.name}</div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{lead.email}</div>
+                  <QualificacaoNaLista lead={lead} />
                 </td>
                 <td style={{ padding: '14px 16px' }}>
                   {lead.phone ? (

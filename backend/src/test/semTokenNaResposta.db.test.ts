@@ -61,6 +61,7 @@ const PULADAS: Record<string, string> = {
   "/api/public/reports/:token": "precisa do token cru de um link de relatório (só o hash fica no banco)",
   "/api/public/reports/:token/thumb/:key": "precisa do token cru de um link de relatório",
   "/api/reports/:clientId/thumb/:key": "chave de miniatura vem do relatório gerado na Meta",
+  "/api/ai/qualification/batches/:loteId": "precisa de lote de qualificação semeado (uuid); coberto em aiQualification.routes.db.test.ts",
   "/api/launches/:id/groups/:groupId/participants": "precisa de grupo de lançamento semeado",
   "/api/launches/:id/webhooks/:webhookId/deliveries": "precisa de webhook de lançamento semeado",
   "/api/admin/lead-notify/clients/:id/forms/:formId/questions": "formulário vem da Meta (rede)",

@@ -37,8 +37,8 @@ Tudo abaixo é FATO, conferido lendo o `main`.
 - `backend/src/modules/tracking/tracking.retention.ts`: apaga rastreamento com mais de 90 dias e tira o dado pessoal em claro dos checkouts com mais de 7 dias. `TRACKING_RETENTION_DISABLED=1` desliga (linha 130).
 - `backend/src/modules/crm/privacy.service.ts`: exclusão por lead (`eraseSubject`, linha 219) e por cliente (`eraseClientData`, linha 375). `eraseSubject` apaga as mensagens e as conversas do titular, a fila de WhatsApp dele e os checkouts (`checkout_intents`) ligados a ele. Não apaga `events_raw`. Os pedidos ficam, com nome e e-mail trocados (art. 16, I da LGPD). `eraseClientData` exige o cliente CANCELADO; os arquivos de mídia que ficam no disco sem linha são apagados pela limpeza diária. Os dois apagam também a fila de mídia recebida e a mídia INBOUND.
 - `backend/src/modules/crm/crm.controller.ts`: as funções das rotas de exclusão, exportação e desligamento do cliente (`deleteLead`, `exportLeadData`, `offboardClientData`). Só a agência (dono ou administrador) usa a exportação e o desligamento.
-- `frontend/src/components/crm/useLeads.ts:79` (`handleDeleteLead`): o botão "Excluir lead" do CRM. A confirmação (linha 82) chama `DELETE /api/crm/leads/:id` (linha 84). O botão é usado em `frontend/src/components/crm/CrmLeadsTab.tsx:358`.
-- `frontend/src/components/crm/leadExport.ts:4` (`handleExportSubject`): baixa tudo do titular em JSON, chamando `/api/crm/leads/:id/export` (linha 6) e salvando `titular_<id>.json` (linha 15). O botão fica em `frontend/src/components/crm/LeadProfileDrawer.tsx:87`, com o título "Exportar todos os dados deste titular (LGPD)" (linha 90).
+- `frontend/src/components/crm/useLeads.ts:79` (`handleDeleteLead`): o botão "Excluir lead" do CRM. A confirmação (linha 82) chama `DELETE /api/crm/leads/:id` (linha 84). O botão é usado em `frontend/src/components/crm/CrmLeadsTab.tsx:364`.
+- `frontend/src/components/crm/leadExport.ts:4` (`handleExportSubject`): baixa tudo do titular em JSON, chamando `/api/crm/leads/:id/export` (linha 6) e salvando `titular_<id>.json` (linha 15). O botão fica em `frontend/src/components/crm/LeadProfileDrawer.tsx:88`, com o título "Exportar todos os dados deste titular (LGPD)" (linha 90).
 - `backend/src/routes/api.routes.ts`: as rotas `DELETE /api/crm/leads/:id` (linha 307), `GET /api/crm/leads/:id/export` (linha 343) e `POST /api/crm/offboard` (linha 344).
 
 ## Pedido LGPD
@@ -47,7 +47,7 @@ Quem pede: o titular (a pessoa dona dos dados), falando com o cliente da agênci
 
 Existe hoje (FATO):
 
-- Exportar tudo do titular em JSON: `GET /api/crm/leads/:id/export`. Só dono ou administrador. Na tela: botão no perfil do lead (`frontend/src/components/crm/LeadProfileDrawer.tsx:87`).
+- Exportar tudo do titular em JSON: `GET /api/crm/leads/:id/export`. Só dono ou administrador. Na tela: botão no perfil do lead (`frontend/src/components/crm/LeadProfileDrawer.tsx:88`).
 - Apagar o titular que é um lead: `DELETE /api/crm/leads/:id`, que chama `eraseSubject`. Atendente não pode. Na tela: botão "Excluir lead" (`frontend/src/components/crm/useLeads.ts:79`).
 - Apagar os dados de um cliente que saiu: `POST /api/crm/offboard`, com o cliente já CANCELADO e o nome dele digitado para confirmar.
 - Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:423`, mas nenhuma rota a chama hoje.

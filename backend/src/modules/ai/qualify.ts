@@ -43,6 +43,11 @@ export function qualifyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.AI_LEAD_QUALIFY_ENABLED === "1";
 }
 
+/** AI_LEAD_QUALIFY_UI_ENABLED (6.5/2): rotas de disparo/resumo e a nota nas respostas do CRM. Desligada por padrão. */
+export function qualifyUiEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.AI_LEAD_QUALIFY_UI_ENABLED === "1";
+}
+
 /** Chaves que precisam estar ligadas junto com AI_LEAD_QUALIFY_ENABLED; devolve as que faltam. */
 export function qualifyPrereqsFaltando(env: NodeJS.ProcessEnv = process.env): string[] {
   const faltam: string[] = [];
@@ -119,6 +124,37 @@ export function parseQualificacao(texto: string): Qualificacao | null {
   const acao = texto1(o.proxima_acao, ACAO_MAX);
   if (!motivo || !acao) return null;
   return { nota: nota as Qualificacao["nota"], motivo, proxima_acao: acao };
+}
+
+/**
+ * Valida o texto que uma pessoa edita antes de aprovar (6.5/2). Mais rígida que a da IA: não corta nada em silêncio,
+ * recusa texto acima do teto. Devolve o JSON normalizado (o mesmo formato que a IA grava) ou a mensagem do problema.
+ */
+export function validarQualificacaoEditada(texto: string): { ok: true; valor: Qualificacao; json: string } | { ok: false; error: string } {
+  const bruto = parseBruto(texto);
+  if (!bruto) return { ok: false, error: "O texto da nota precisa ter nota, motivo e próxima ação." };
+  if (!(typeof bruto.nota === "number" && Number.isInteger(bruto.nota) && bruto.nota >= 1 && bruto.nota <= 5)) return { ok: false, error: "A nota precisa ser um número inteiro de 1 a 5." };
+  // Primeiro mascara e normaliza; só então confere o tamanho do resultado (a máscara pode alongar o texto). Nunca corta.
+  const limpo = (x: unknown): string => (typeof x === "string" ? umaLinha(maskFreeText(x)) : "");
+  const motivo = limpo(bruto.motivo);
+  const acao = limpo(bruto.proxima_acao);
+  if (!motivo) return { ok: false, error: "Escreva o motivo da nota." };
+  if (Array.from(motivo).length > MOTIVO_MAX) return { ok: false, error: `O motivo passa de ${MOTIVO_MAX} caracteres (dados pessoais viram marcas como [email], que ocupam espaço).` };
+  if (!acao) return { ok: false, error: "Escreva a próxima ação." };
+  if (Array.from(acao).length > ACAO_MAX) return { ok: false, error: `A próxima ação passa de ${ACAO_MAX} caracteres (dados pessoais viram marcas como [email], que ocupam espaço).` };
+  const q: Qualificacao = { nota: bruto.nota as Qualificacao["nota"], motivo, proxima_acao: acao };
+  return { ok: true, valor: q, json: JSON.stringify(q) };
+}
+
+function parseBruto(texto: string): Record<string, unknown> | null {
+  let s = texto.trim();
+  const cerca = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+  if (cerca) s = cerca[1].trim();
+  if (!s.startsWith("{") || !s.endsWith("}")) return null;
+  try {
+    const v: unknown = JSON.parse(s);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch { return null; }
 }
 
 /**

@@ -3,9 +3,12 @@ import { ApiError, apiFetch } from '../../api';
 import { Button } from '../ui/Button';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
+import {
+  TEXTOS_QUALIFICACAO, TIPO_QUALIFICACAO, ACAO_MAX, MOTIVO_MAX, edicaoDe, lerQualificacao, qualificacaoUiLigada, textoDaEdicao, textoNota, validarEdicaoQualificacao, type EdicaoQualificacao,
+} from '../crm/qualificacao';
 import { toast } from '../ui/Toast';
 import {
-  TEXTOS, TEXTO_MAX, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, textoAtual, trocarSugestao, validarEdicao, type Sugestao,
+  TEXTOS, TEXTO_MAX, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
 } from './sugestoes';
 
 const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
@@ -20,6 +23,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null);
   const [tentou, setTentou] = useState(false);
+  const [editandoQ, setEditandoQ] = useState<{ id: string; campos: EdicaoQualificacao } | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const pode = podeDecidirSugestao(role);
 
@@ -27,14 +31,14 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
     setErro(null);
     try {
       const r = await apiFetch<{ sugestoes: Sugestao[] }>(`/api/ai/suggestions?clientId=${encodeURIComponent(clientId)}`);
-      setLista(r.sugestoes);
+      setLista(sugestoesVisiveis(r.sugestoes, qualificacaoUiLigada()));
     } catch (e) {
       setLista(null);
       setErro(mensagemDaLista(e instanceof ApiError ? e.status : 0));
     }
   }, [clientId]);
 
-  useEffect(() => { setLista(null); setEditando(null); setTentou(false); if (pode) void carregar(); }, [carregar, pode]);
+  useEffect(() => { setLista(null); setEditando(null); setEditandoQ(null); setTentou(false); if (pode) void carregar(); }, [carregar, pode]);
 
   const rodar = async (chave: string, fn: () => Promise<void>) => {
     setOcupado(chave);
@@ -45,23 +49,26 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
       const code = e instanceof ApiError ? e.code : null;
       toast.error(mensagemDoServidor(status, code, e instanceof Error ? e.message : ''));
       const atual = e instanceof ApiError && code === 'CHANGED' ? (e.data as { atual?: Sugestao } | undefined)?.atual : undefined;
-      if (atual) { setEditando(null); setLista((l) => trocarSugestao(l ?? [], atual)); }
-      else if (pedeRecarregar(status, code) || code === 'CHANGED') { setEditando(null); await carregar(); }
+      if (atual) { setEditando(null); setEditandoQ(null); setLista((l) => trocarSugestao(l ?? [], atual)); }
+      else if (pedeRecarregar(status, code) || code === 'CHANGED') { setEditando(null); setEditandoQ(null); await carregar(); }
     } finally {
       setOcupado(null);
     }
   };
 
   const salvarEdicao = () => {
-    if (!editando) return;
+    const q = editandoQ;
+    if (!editando && !q) return;
     setTentou(true);
-    if (validarEdicao(editando.texto)) return;
-    const { id, texto } = editando;
+    if (q ? Object.keys(validarEdicaoQualificacao(q.campos)).length > 0 : validarEdicao(editando!.texto)) return;
+    const id = q ? q.id : editando!.id;
+    const texto = q ? textoDaEdicao(q.campos) : editando!.texto;
     const versao = (lista ?? []).find((s) => s.id === id)?.versao;
     void rodar(`ed:${id}`, async () => {
       const r = await apiFetch<{ textoEditado: string; versao: string }>(`/api/ai/suggestions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { texto, versao } });
       setLista((l) => (l ?? []).map((s) => (s.id === id ? { ...s, textoEditado: r.textoEditado, versao: r.versao } : s)));
       setEditando(null);
+      setEditandoQ(null);
       setTentou(false);
       toast.success('Edição salva. Ainda falta aprovar.');
     });
@@ -84,6 +91,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
   };
 
   const erroEdicao = editando && tentou ? validarEdicao(editando.texto) : undefined;
+  const qualificacaoLigada = qualificacaoUiLigada();
 
   return (
     <section aria-labelledby="ia-sug-titulo" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', padding: 'var(--space-4)' }}>
@@ -110,7 +118,9 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
       {pode && lista !== null && lista.length > 0 && (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {lista.map((s) => {
-            const emEdicao = editando?.id === s.id;
+            const qual = qualificacaoLigada && s.tipo === TIPO_QUALIFICACAO ? lerQualificacao(textoAtual(s)) : null;
+            const original = qualificacaoLigada && s.tipo === TIPO_QUALIFICACAO ? lerQualificacao(s.texto) : null;
+            const emEdicao = editando?.id === s.id || editandoQ?.id === s.id;
             const trabalhando = ocupado !== null && ocupado.endsWith(`:${s.id}`);
             return (
               <li key={s.id} style={cartao}>
@@ -119,10 +129,12 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
                   <span style={mudo}>{new Date(s.criadaEm).toLocaleString('pt-BR')}</span>
                 </div>
                 {s.contexto && <p style={mudo}>Contexto: {s.contexto}</p>}
-                {emEdicao ? (
+                {editandoQ?.id === s.id ? (
+                  <FormQualificacao campos={editandoQ.campos} mostrarErros={tentou} ocupado={ocupado === `ed:${s.id}`} onChange={(campos) => setEditandoQ({ id: s.id, campos })} onSalvar={salvarEdicao} onCancelar={() => { setEditandoQ(null); setTentou(false); }} />
+                ) : emEdicao ? (
                   <form onSubmit={(e) => { e.preventDefault(); salvarEdicao(); }} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     <Field label="Texto da resposta" hint={`Até ${TEXTO_MAX} caracteres.`} error={erroEdicao}>
-                      <textarea className="gfb-input" rows={5} value={editando.texto} onChange={(e) => setEditando({ id: s.id, texto: e.target.value })} />
+                      <textarea className="gfb-input" rows={5} value={editando?.texto ?? ""} onChange={(e) => setEditando({ id: s.id, texto: e.target.value })} />
                     </Field>
                     <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                       <Button type="submit" variant="primary" loading={ocupado === `ed:${s.id}`}>Salvar edição</Button>
@@ -130,13 +142,23 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
                     </div>
                   </form>
                 ) : (
+                  qual ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                      <p style={{ margin: 0 }}><strong>Nota: {textoNota(qual.nota)}</strong></p>
+                      <p style={{ margin: 0, lineHeight: 1.5 }}>Motivo: {qual.motivo}</p>
+                      <p style={{ margin: 0, lineHeight: 1.5 }}>Próxima ação: {qual.proxima_acao}</p>
+                      <p style={mudo}>{TEXTOS_QUALIFICACAO.aviso}</p>
+                      {s.textoEditado !== null && original && <p style={mudo}>Texto editado. O da IA era: nota {textoNota(original.nota)}. Motivo: {original.motivo} Próxima ação: {original.proxima_acao}</p>}
+                    </div>
+                  ) : (
                   <>
                     <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoAtual(s)}</p>
                     {s.textoEditado !== null && <p style={mudo}>Texto editado. O da IA era: {s.texto}</p>}
                   </>
+                  )
                 )}
                 <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                  {!emEdicao && <Button type="button" disabled={trabalhando} onClick={() => { setEditando({ id: s.id, texto: textoAtual(s) }); setTentou(false); }}>Editar</Button>}
+                  {!emEdicao && <Button type="button" disabled={trabalhando} onClick={() => { if (qual) setEditandoQ({ id: s.id, campos: edicaoDe(qual) }); else setEditando({ id: s.id, texto: textoAtual(s) }); setTentou(false); }}>Editar</Button>}
                   <Button type="button" variant="primary" disabled={emEdicao || trabalhando} loading={ocupado === `approve:${s.id}`} onClick={() => void decidir(s, 'approve')}>Aprovar</Button>
                   <Button type="button" variant="danger" disabled={emEdicao || trabalhando} loading={ocupado === `reject:${s.id}`} onClick={() => void decidir(s, 'reject')}>Rejeitar</Button>
                 </div>
@@ -147,5 +169,31 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
         </ul>
       )}
     </section>
+  );
+}
+
+/** Edição da nota de lead: campos separados, com as mesmas regras do servidor (nota de 1 a 5, motivo e próxima ação com teto). */
+function FormQualificacao({ campos, mostrarErros, ocupado, onChange, onSalvar, onCancelar }: {
+  campos: EdicaoQualificacao; mostrarErros: boolean; ocupado: boolean; onChange: (c: EdicaoQualificacao) => void; onSalvar: () => void; onCancelar: () => void;
+}) {
+  const erros = mostrarErros ? validarEdicaoQualificacao(campos) : {};
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSalvar(); }} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+      <Field label="Nota (1 a 5)" error={erros.nota}>
+        <select className="gfb-input" value={campos.nota} onChange={(e) => onChange({ ...campos, nota: e.target.value })}>
+          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={String(n)}>{textoNota(n)}</option>)}
+        </select>
+      </Field>
+      <Field label="Motivo" hint={`Até ${MOTIVO_MAX} caracteres.`} error={erros.motivo}>
+        <textarea className="gfb-input" rows={3} value={campos.motivo} onChange={(e) => onChange({ ...campos, motivo: e.target.value })} />
+      </Field>
+      <Field label="Próxima ação" hint={`Até ${ACAO_MAX} caracteres.`} error={erros.proximaAcao}>
+        <textarea className="gfb-input" rows={2} value={campos.proximaAcao} onChange={(e) => onChange({ ...campos, proximaAcao: e.target.value })} />
+      </Field>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+        <Button type="submit" variant="primary" loading={ocupado}>Salvar edição</Button>
+        <Button type="button" onClick={onCancelar}>Cancelar</Button>
+      </div>
+    </form>
   );
 }
