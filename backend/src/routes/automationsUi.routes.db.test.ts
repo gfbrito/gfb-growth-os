@@ -15,7 +15,7 @@ import { novaFabrica } from "../test/factory.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
-const CHAVES = ["AUTOMATIONS_SIMULATOR_ENABLED", "AUTOMATIONS_UI_ENABLED"] as const;
+const CHAVES = ["AUTOMATIONS_SIMULATOR_ENABLED", "AUTOMATIONS_UI_ENABLED", "AUTOMATION_WHATSAPP_TEMPLATES_ENABLED", "AUTOMATION_CONDITIONS_V2_ENABLED"] as const;
 const originais = CHAVES.map((c) => process.env[c]);
 
 let f: ReturnType<typeof novaFabrica> | undefined;
@@ -40,6 +40,8 @@ after(async () => {
   await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
   await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`DELETE FROM whatsapp_templates WHERE client_id LIKE ${like}`;
+  await p.$executeRaw`DELETE FROM whatsapp_cloud_accounts WHERE channel_account_id IN (SELECT id FROM channel_accounts WHERE client_id LIKE ${like})`;
   await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
   await f.limpar().catch(() => {});
   await p.$disconnect();
@@ -470,6 +472,266 @@ test("IG.9c contatos, histórico por contato e resumo de 7 dias: só leitura, pa
     assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${cb}`, { orgId: orgA })).status, 404);
     assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${b.id}&contactId=${c1}`, { orgId: b.organizationId })).status, 404);
     assert.deepEqual((await req("GET", `/api/automations/contacts?clientId=${b.id}`, { orgId: b.organizationId })).json.contatos.map((c: any) => c.usuario), ["outro"]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("4.12 lista traz canal e oficial; modelos aprovados do número do fluxo só com a chave, papéis e isolamento", { skip }, async () => {
+  const { deriveParameterSpec } = await import("../modules/channels/templateParams.js");
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const b: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  delete process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED;
+  const { server, req } = await montarApp();
+  const n = Date.now();
+  const nova = async (cli: any, id: string, oficial: boolean) => {
+    const conta = `${f!.prefixo}-ca-${id}`;
+    await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+      VALUES (${conta}, 'whatsapp', ${`1000009${n}${id}`}, ${cli.id}, ${cli.organizationId}, 'CLIENT', ${oficial ? "whatsapp_cloud" : "nenhum"}, ${oficial ? "whatsapp" : "chip"})`;
+    let wa: string | null = null;
+    if (oficial) {
+      wa = `${f!.prefixo}-wc-${id}`;
+      await p.$executeRaw`INSERT INTO whatsapp_cloud_accounts (id, channel_account_id, waba_id, status, updated_at) VALUES (${wa}, ${conta}, ${`9988${n}${id}`}, 'CONNECTED', now())`;
+    }
+    const flow = `${f!.prefixo}-fl-${id}`;
+    await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+      VALUES (${flow}, ${cli.id}, ${cli.organizationId}, ${conta}, ${`Fluxo ${id}`}, 'rascunho')`;
+    return { conta, wa, flow };
+  };
+  const modelo = async (cli: any, wa: string, name: string, extra: { category?: string; status?: string; missing?: boolean; body?: string }) => {
+    const BODY = [{ type: "BODY", text: extra.body ?? "Olá {{1}}, seu pedido saiu." }];
+    await p.whatsAppTemplate.create({
+      data: {
+        organizationId: cli.organizationId, clientId: cli.id, whatsappCloudAccountId: wa, name, language: "pt_BR",
+        category: extra.category ?? "UTILITY", status: extra.status ?? "APPROVED", components: BODY as object[],
+        parameterSpec: deriveParameterSpec(BODY) as object[], contentHash: `${f!.prefixo}-${name}`, syncedAt: new Date(),
+        ...(extra.missing ? { missingSince: new Date() } : {}),
+      },
+    });
+  };
+  try {
+    const oficial = await nova(a, "of", true);
+    const chip = await nova(a, "chip", false);
+    const alheio = await nova(b, "outro", true);
+    await modelo(a, oficial.wa!, "pedido_saiu", {});
+    await modelo(a, oficial.wa!, "promo_mes", { category: "MARKETING" });
+    await modelo(a, oficial.wa!, "pendente", { status: "PENDING" });
+    await modelo(a, oficial.wa!, "sumiu", { missing: true });
+    await modelo(a, oficial.wa!, "codigo", { category: "AUTHENTICATION" });
+    await modelo(b, alheio.wa!, "do_outro", {});
+
+    const lista = (await req("GET", `/api/automations/flows?clientId=${a.id}`, { orgId: orgA })).json.fluxos as any[];
+    const porId = (id: string) => lista.find((x) => x.id === id);
+    assert.equal(porId(oficial.flow).canal, "whatsapp");
+    assert.equal(porId(oficial.flow).oficial, true);
+    assert.equal(porId(chip.flow).canal, "whatsapp");
+    assert.equal(porId(chip.flow).oficial, false);
+
+    // chave dos modelos desligada: 404
+    assert.equal((await req("GET", `/api/automations/flows/${oficial.flow}/whatsapp-templates`, { orgId: orgA })).status, 404);
+    process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+    const ok = await req("GET", `/api/automations/flows/${oficial.flow}/whatsapp-templates`, { orgId: orgA });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.oficial, true);
+    assert.deepEqual(ok.json.modelos.map((m: any) => m.nome), ["pedido_saiu", "promo_mes"]);
+    assert.deepEqual(ok.json.modelos[0].variaveis, ["variável 1"]);
+    assert.equal(ok.json.modelos[0].corpo, "Olá {{1}}, seu pedido saiu.");
+    // chip: sem modelos
+    const c = await req("GET", `/api/automations/flows/${chip.flow}/whatsapp-templates`, { orgId: orgA });
+    assert.deepEqual(c.json, { oficial: false, modelos: [], truncado: false });
+    // papéis: GESTOR do cliente lê; CLIENT e COLLABORATOR não
+    assert.equal((await req("GET", `/api/automations/flows/${oficial.flow}/whatsapp-templates`, { role: "GESTOR", orgId: orgA, clientId: a.id })).status, 200);
+    for (const role of ["CLIENT", "COLLABORATOR"]) {
+      assert.equal((await req("GET", `/api/automations/flows/${oficial.flow}/whatsapp-templates`, { role, orgId: orgA, clientId: a.id })).status, 403, role);
+    }
+    // isolamento: outra organização e fluxo inexistente dão 404; o cliente b não vê os modelos do a
+    assert.equal((await req("GET", `/api/automations/flows/${oficial.flow}/whatsapp-templates`, { orgId: b.organizationId })).status, 404);
+    assert.equal((await req("GET", `/api/automations/flows/nao-existe/whatsapp-templates`, { orgId: orgA })).status, 404);
+    const dele = await req("GET", `/api/automations/flows/${alheio.flow}/whatsapp-templates`, { orgId: b.organizationId });
+    assert.deepEqual(dele.json.modelos.map((m: any) => m.nome), ["do_outro"]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+async function contaWa(p: any, cli: any, id: string, oficial = true) {
+  const conta = `${f!.prefixo}-ca-${id}`;
+  const n = Date.now();
+  await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+    VALUES (${conta}, 'whatsapp', ${`1000008${n}${id}`}, ${cli.id}, ${cli.organizationId}, 'CLIENT', ${oficial ? "whatsapp_cloud" : "nenhum"}, ${oficial ? "whatsapp" : "chip"})`;
+  let wa: string | null = null;
+  if (oficial) {
+    wa = `${f!.prefixo}-wc-${id}`;
+    await p.$executeRaw`INSERT INTO whatsapp_cloud_accounts (id, channel_account_id, waba_id, status, updated_at) VALUES (${wa}, ${conta}, ${`7766${n}${id}`}, 'CONNECTED', now())`;
+  }
+  const flow = `${f!.prefixo}-fl-${id}`;
+  await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
+    VALUES (${flow}, ${cli.id}, ${cli.organizationId}, ${conta}, ${`Fluxo ${id}`}, 'rascunho')`;
+  return { conta, wa, flow };
+}
+async function tpl(p: any, cli: any, wa: string, name: string, components: object[], extra: { category?: string } = {}) {
+  const { deriveParameterSpec } = await import("../modules/channels/templateParams.js");
+  await p.whatsAppTemplate.create({
+    data: {
+      organizationId: cli.organizationId, clientId: cli.id, whatsappCloudAccountId: wa, name, language: "pt_BR",
+      category: extra.category ?? "UTILITY", status: "APPROVED", components, parameterSpec: deriveParameterSpec(components) as object[],
+      contentHash: `${f!.prefixo}-${name}`, syncedAt: new Date(),
+    },
+  });
+}
+
+test("4.12 achados 5, 6, 8 e lacunas: mais de 200 modelos, limite de 20 variáveis, slots não textuais, outro número, cliente e flags x papéis", { skip }, async () => {
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const a2: any = await f.cliente({ id: a.organizationId });
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+  const { server, req } = await montarApp();
+  try {
+    const n1 = await contaWa(p, a, "n1");
+    const n2 = await contaWa(p, a, "n2");
+    const outro = await contaWa(p, a2, "cli2");
+    const corpo = (n: number) => [{ type: "BODY", text: Array.from({ length: n }, (_, i) => `{{${i + 1}}}`).join(" ") }];
+    // 205 modelos utilizáveis: todos voltam, sem truncar
+    for (let i = 0; i < 205; i++) await tpl(p, a, n1.wa!, `m${String(i).padStart(3, "0")}`, corpo(1));
+    await tpl(p, a, n1.wa!, "vinte", corpo(20));
+    await tpl(p, a, n1.wa!, "vinte_e_um", corpo(21));
+    await tpl(p, a, n1.wa!, "com_imagem", [{ type: "HEADER", format: "IMAGE", example: { header_handle: ["x"] } }, { type: "BODY", text: "Oi" }]);
+    await tpl(p, a, n1.wa!, "com_video", [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Oi" }]);
+    await tpl(p, a, n2.wa!, "so_do_n2", corpo(1));
+    await tpl(p, a2, outro.wa!, "so_do_cli2", corpo(1));
+
+    const get = (flow: string, o: { role?: string; orgId?: string; clientId?: string } = {}) =>
+      req("GET", `/api/automations/flows/${flow}/whatsapp-templates`, { role: o.role, orgId: o.orgId ?? orgA, clientId: o.clientId });
+    const r1 = await get(n1.flow);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.json.truncado, false);
+    const nomes = r1.json.modelos.map((m: any) => m.nome);
+    assert.equal(nomes.filter((x: string) => /^m\d{3}$/.test(x)).length, 205);
+    assert.ok(nomes.includes("vinte"));
+    assert.ok(!nomes.includes("vinte_e_um"), "mais de 20 variáveis não serve ao passo");
+    assert.ok(!nomes.includes("com_imagem") && !nomes.includes("com_video"), "slot não textual fica de fora");
+    // outro número do mesmo cliente não aparece, e o do outro cliente também não
+    assert.ok(!nomes.includes("so_do_n2") && !nomes.includes("so_do_cli2"));
+    assert.deepEqual((await get(n2.flow)).json.modelos.map((m: any) => m.nome), ["so_do_n2"]);
+    // GESTOR restrito ao cliente a: lê o fluxo do cliente a, não o do cliente a2 (mesma organização)
+    assert.equal((await get(n1.flow, { role: "GESTOR", clientId: a.id })).status, 200);
+    assert.equal((await get(outro.flow, { role: "GESTOR", clientId: a.id })).status, 404);
+    assert.equal((await get(outro.flow, { role: "OWNER" })).status, 200);
+
+    // matriz de chaves x papéis: nenhuma combinação com chave desligada vaza 403 ou 200
+    for (const role of ["OWNER", "ADMIN", "GESTOR", "CLIENT", "COLLABORATOR"]) {
+      for (const [ui, tp] of [[false, false], [false, true], [true, false]] as const) {
+        if (ui) process.env.AUTOMATIONS_UI_ENABLED = "1"; else delete process.env.AUTOMATIONS_UI_ENABLED;
+        if (tp) process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1"; else delete process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED;
+        const r = await get(n1.flow, { role, clientId: role === "OWNER" || role === "ADMIN" ? undefined : a.id });
+        assert.equal(r.status, 404, `${role} ui=${ui} modelos=${tp}`);
+      }
+      process.env.AUTOMATIONS_UI_ENABLED = "1";
+      process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+      const ok = await get(n1.flow, { role, clientId: role === "OWNER" || role === "ADMIN" ? undefined : a.id });
+      assert.equal(ok.status, role === "CLIENT" || role === "COLLABORATOR" ? 403 : 200, role);
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("4.12 achado 1: percurso inteiro via endpoint com janela aberta e fechada, cobertura completa e ativação", { skip }, async () => {
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+  process.env.AUTOMATION_CONDITIONS_V2_ENABLED = "1";
+  (await import("../boot/automationPorts.js")).registrarPortasAutomacao();
+  const { server, req } = await montarApp();
+  try {
+    const c = await contaWa(p, a, "jan");
+    await tpl(p, a, c.wa!, "pedido_saiu", [{ type: "BODY", text: "Oi {{1}}" }]);
+    const grafo = {
+      schemaVersion: 1, id: c.flow, gatilho: { tipo: "comentario", palavras: ["quero"] }, inicio: "p1",
+      nos: [
+        { id: "p1", tipo: "condicao", sideEffect: "nenhum", se: { janela: "aberta" } },
+        { id: "p2", tipo: "mensagem", sideEffect: "envio", texto: "Oi {{first_name}}, tudo bem?" },
+        { id: "p3", tipo: "modelo", sideEffect: "envio", modelo: { nome: "pedido_saiu", idioma: "pt_BR", valores: ["{{first_name}}"] }, semModelo: "parar" },
+        { id: "fim", tipo: "fim", sideEffect: "nenhum" },
+      ],
+      arestas: [
+        { de: "p1", rotulo: "sim", para: "p2" }, { de: "p1", rotulo: "nao", para: "p3" },
+        { de: "p2", rotulo: "proximo", para: "fim" }, { de: "p3", rotulo: "proximo", para: "fim" },
+      ],
+    };
+    const pub = await req("POST", `/api/automations/flows/${c.flow}/publish`, { role: "GESTOR", orgId: orgA, clientId: a.id, body: { grafo } });
+    assert.equal(pub.status, 201, JSON.stringify(pub.json));
+    const sim = (contato: object) => req("POST", `/api/automations/flows/${c.flow}/simulate`, {
+      role: "GESTOR", orgId: orgA, clientId: a.id, body: { eventos: [{ tipo: "comentario", texto: "quero" }], contato },
+    });
+    // janela fechada (contato sem mensagem recebida): o comentário do teste NÃO abre a janela e sai o modelo
+    const fechada = await sim({ nome: "Ana" });
+    assert.equal(fechada.status, 200, JSON.stringify(fechada.json));
+    assert.deepEqual(fechada.json.cobertura.nosEnvioFaltantes, ["p2"]);
+    assert.equal(fechada.json.liberadoParaAtivar, false);
+    // janela aberta: sai o texto, e a soma das duas simulações cobre tudo
+    const aberta = await sim({ nome: "Ana", ultimaMensagemEm: new Date(Date.now() - 3600_000).toISOString() });
+    assert.equal(aberta.status, 200, JSON.stringify(aberta.json));
+    assert.equal(aberta.json.cobertura.completa, true, JSON.stringify(aberta.json.cobertura));
+    assert.equal(aberta.json.liberadoParaAtivar, true);
+    const act = await req("POST", `/api/automations/flows/${c.flow}/activate`, { role: "ADMIN", orgId: orgA, body: { status: "no_ar" } });
+    assert.equal(act.status, 200, JSON.stringify(act.json));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("4.12 rev2: modelo só com {{username}} fecha a cobertura com o contato de teste e ativa", { skip }, async () => {
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  process.env.AUTOMATION_WHATSAPP_TEMPLATES_ENABLED = "1";
+  (await import("../boot/automationPorts.js")).registrarPortasAutomacao();
+  const { server, req } = await montarApp();
+  try {
+    const c = await contaWa(p, a, "usr");
+    await tpl(p, a, c.wa!, "so_usuario", [{ type: "BODY", text: "Seu usuário: {{1}}" }]);
+    const grafo = {
+      schemaVersion: 1, id: c.flow, gatilho: { tipo: "comentario", palavras: ["quero"] }, inicio: "p1",
+      nos: [
+        { id: "p1", tipo: "modelo", sideEffect: "envio", modelo: { nome: "so_usuario", idioma: "pt_BR", valores: ["{{username}}"] }, semModelo: "parar" },
+        { id: "fim", tipo: "fim", sideEffect: "nenhum" },
+      ],
+      arestas: [{ de: "p1", rotulo: "proximo", para: "fim" }],
+    };
+    assert.equal((await req("POST", `/api/automations/flows/${c.flow}/publish`, { role: "GESTOR", orgId: orgA, clientId: a.id, body: { grafo } })).status, 201);
+    const sim = (contato: object) => req("POST", `/api/automations/flows/${c.flow}/simulate`, { role: "GESTOR", orgId: orgA, clientId: a.id, body: { eventos: [{ tipo: "comentario", texto: "quero" }], contato } });
+    // sem username fictício, o valor fica vazio e o passo para
+    const sem = await sim({ nome: "Ana" });
+    assert.equal(sem.json.cobertura.completa, false);
+    // com o username que a tela manda, sai e a cobertura fecha
+    const com = await sim({ nome: "Contato de teste", username: "contato_teste" });
+    assert.equal(com.status, 200, JSON.stringify(com.json));
+    assert.equal(com.json.cobertura.completa, true, JSON.stringify(com.json.relato));
+    assert.equal((await req("POST", `/api/automations/flows/${c.flow}/activate`, { role: "ADMIN", orgId: orgA, body: { status: "no_ar" } })).status, 200);
+    // só username, sem nome
+    const so = await sim({ username: "contato_teste" });
+    assert.equal(so.json.cobertura.completa, true);
   } finally {
     server.closeAllConnections();
     server.close();

@@ -14,7 +14,7 @@ import {
   podeLigarDesligar, podeMontar, resumoDaSimulacao, rotuloEstado, textoGatilho, textoUltimaExecucao, validarFormulario,
   PALAVRAS_MAX, RESPOSTA_MAX, type FluxoLista, type Formulario, type RelatoSimulacao,
 } from './automacoes';
-import { alvosFaltantes, cenarioParaAlvo, igEditorPassosLigado, lerGrafo, textoNaoCobriu, type AlvoCobertura, type CenarioSimulacao } from './passos';
+import { alvosFaltantes, cenarioParaAlvo, igEditorPassosLigado, lerGrafo, textoNaoCobriu, waEditorPassosLigado, editorDoFluxoLigado, fraseSemEdicao, linhaDoCartao, mostraEditarFormulario, mostraEditarPassos, type CenarioSimulacao, type ContextoEditor } from './passos';
 
 const COR = { ligado: 'var(--accent-green)', teste: 'var(--warning, #d97706)', desligado: 'var(--text-muted)' } as const;
 const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border, #334155)', borderRadius: 'var(--radius-md, 8px)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
@@ -34,8 +34,13 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
   const [editando, setEditando] = useState<{ id: string | null; form: Formulario } | null>(null);
   const [tentou, setTentou] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown } | null>(null);
-  const editorLigado = igEditorPassosLigado();
+  const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown; canal: 'instagram' | 'whatsapp'; oficial: boolean } | null>(null);
+  const editorIg = igEditorPassosLigado();
+  const editorWa = waEditorPassosLigado();
+  // Fluxo do WhatsApp abre no editor só com a chave do WhatsApp; o do Instagram, só com a do Instagram.
+  const chaves = { ig: editorIg, wa: editorWa };
+  const editorLigadoDo = (f: Pick<FluxoLista, 'canal'>): boolean => editorDoFluxoLigado(f, chaves);
+  const editorLigado = editorIg;
   const [relatos, setRelatos] = useState<Record<string, ReturnType<typeof resumoDaSimulacao>>>({});
   const contatosOn = igContatosLigados();
   const [aba, setAba] = useState<'automacoes' | 'contatos'>('automacoes');
@@ -80,18 +85,21 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
       setEditando(null); setTentou(false);
       const lista = await carregar();
       const nova = novoId ? lista?.find((x) => x.id === novoId) : undefined;
-      if (editorLigado && nova && lerGrafo(nova.grafo).ok) setPassosDe({ id: nova.id, nome: nova.nome, grafo: nova.grafo });
+      if (editorLigado && nova && lerGrafo(nova.grafo).ok) setPassosDe({ id: nova.id, nome: nova.nome, grafo: nova.grafo, canal: 'instagram', oficial: false });
     });
   };
 
   const simular = (f: FluxoLista) => rodar(`sim:${f.id}`, async () => {
     const url = `/api/automations/flows/${encodeURIComponent(f.id)}/simulate`;
-    const lido = editorLigado ? lerGrafo(f.grafo) : null;
+    const whats = f.canal === 'whatsapp';
+    const ctx: ContextoEditor = { canal: whats ? 'whatsapp' : 'instagram', oficial: whats && f.oficial === true, modelos: null };
+    const lido = editorLigadoDo(f) ? lerGrafo(f.grafo, ctx.canal) : null;
     const palavra = f.gatilho.palavras[0] ?? '';
-    const base: CenarioSimulacao | null = lido?.ok ? cenarioParaAlvo(lido.passos, palavra) : null;
+    const base: CenarioSimulacao | null = lido?.ok ? cenarioParaAlvo(lido.passos, palavra, undefined, ctx) : null;
     let r: RelatoSimulacao;
     let aviso = '';
-    if (lido?.ok && base && (lido.passos.length > 1 || lido.passos.some((p) => p.tipo === 'botoes'))) {
+    // WhatsApp sempre simula por caminho: o contato de teste precisa da janela de 24 h aberta ou fechada conforme o passo.
+    if (lido?.ok && base && (whats || lido.passos.length > 1 || lido.passos.some((p) => p.tipo === 'botoes'))) {
       // O servidor só libera Ligar com todos os passos de envio e botões cobertos (soma das simulações). Simula o caminho
       // base e depois, a cada rodada, o caminho mais curto até o que o servidor ainda diz que falta.
       const envios: RelatoSimulacao['envios'] = [];
@@ -106,7 +114,7 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
         const alvo = alvosFaltantes(atual.cobertura).find((x) => !tentados.has(JSON.stringify(x)));
         if (!alvo) break;
         tentados.add(JSON.stringify(alvo));
-        const c = cenarioParaAlvo(lido.passos, palavra, alvo);
+        const c = cenarioParaAlvo(lido.passos, palavra, alvo, ctx);
         if (c) atual = await rodar(c);
       }
       r = { ...atual, envios };
@@ -170,6 +178,8 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
           flowId={passosDe.id}
           nome={passosDe.nome}
           grafo={passosDe.grafo}
+          canal={passosDe.canal}
+          oficial={passosDe.oficial}
           onCancel={() => setPassosDe(null)}
           onSaved={() => { setRelatos((r) => { const { [passosDe.id]: _, ...resto } = r; return resto; }); setPassosDe(null); void carregar(); }}
         />
@@ -214,15 +224,15 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
                 <strong>{f.nome}</strong>
                 <span style={{ color: COR[f.estado], fontWeight: 600 }}>{rotuloEstado(f)}</span>
               </div>
-              <p style={mudo}>{textoGatilho(f.gatilho.palavras)}</p>
+              <p style={mudo}>{linhaDoCartao(f, chaves, textoGatilho(f.gatilho.palavras))}</p>
               <p style={mudo}>Última execução: {textoUltimaExecucao(f.ultimaExecucaoEm)}</p>
               {f.resposta && <p style={{ ...mudo, whiteSpace: 'pre-wrap' }}>Resposta: {f.resposta}</p>}
               {f.alteracaoPendente && <p style={mudo}>Há alterações ainda não ativadas. A versão que está no ar continua a anterior.</p>}
-              {!f.editavel && !(editorLigado && lerGrafo(f.grafo).ok) && <p style={mudo}>Esta automação foi montada fora da tela e só pode ser editada pela agência.</p>}
+              {fraseSemEdicao(f, chaves) && <p style={mudo}>{fraseSemEdicao(f, chaves)}</p>}
               {relato && <p role="status" aria-live="polite" style={{ margin: 0, color: relato.ok ? 'var(--accent-green)' : 'var(--danger, #dc2626)' }}>{relato.titulo}{relato.envios.length > 0 && ` Direct: "${relato.envios.join('" / "')}"`}</p>}
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-                {montar && editorLigado && lerGrafo(f.grafo).ok && <Button type="button" size="sm" onClick={() => { setEditando(null); setPassosDe({ id: f.id, nome: f.nome, grafo: f.grafo }); }}>Editar passos</Button>}
-                {montar && f.editavel && <Button type="button" size="sm" onClick={() => { setEditando({ id: f.id, form: formularioDoFluxo(f) }); setTentou(false); }}>Editar</Button>}
+                {montar && mostraEditarPassos(f, chaves) && <Button type="button" size="sm" onClick={() => { setEditando(null); setPassosDe({ id: f.id, nome: f.nome, grafo: f.grafo, canal: f.canal === 'whatsapp' ? 'whatsapp' : 'instagram', oficial: f.oficial === true }); }}>Editar passos</Button>}
+                {montar && mostraEditarFormulario(f, chaves) && <Button type="button" size="sm" onClick={() => { setEditando({ id: f.id, form: formularioDoFluxo(f) }); setTentou(false); }}>Editar</Button>}
                 {montar && f.podeLigar && <Button type="button" size="sm" loading={ocupado === `sim:${f.id}`} onClick={() => void simular(f)}>Simular</Button>}
                 {ligar && f.estado !== 'desligado' && <Button type="button" size="sm" variant="danger" loading={ocupado === `des:${f.id}`} onClick={() => void desligarFluxo(f)}>Desligar</Button>}
                 {ligar && f.podeLigar && (

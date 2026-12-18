@@ -192,11 +192,17 @@ test("simulador: linhas do modelo e do passo pulado", () => {
   ligar();
   const conta = { id: "wa-1", provider: "whatsapp", scope: "CLIENT", oficial: true };
   const com = simular(
+    { grafo: msg({ modelo: MODELO }), clientId: "cli", conta, contato: contato(horas(1)), politica: politicaWhatsApp, variaveis: { first_name: "Ana" } },
+    [{ evento: { id: "c1", tipo: "comentario", texto: "x", em: t0 } }],
+  );
+  // 4.12: no WhatsApp o comentário do teste é só o gatilho e não abre a janela; vale a última mensagem recebida (1 h atrás): sai texto.
+  assert.ok(com.linhas.some((l) => l.includes('Robô (Direct): "Oi Ana"')));
+  // Última mensagem há 40 h: o comentário NÃO reabre a janela, então sai o modelo (antes saía texto).
+  const velho = simular(
     { grafo: msg({ modelo: MODELO }), clientId: "cli", conta, contato: contato(horas(40)), politica: politicaWhatsApp, variaveis: { first_name: "Ana" } },
     [{ evento: { id: "c1", tipo: "comentario", texto: "x", em: t0 } }],
   );
-  // O comentário do simulador conta como mensagem recebida agora: janela aberta, sai texto.
-  assert.ok(com.linhas.some((l) => l.includes('Robô (Direct): "Oi Ana"')));
+  assert.ok(velho.linhas.some((l) => l.includes('Robô (modelo aprovado "pedido_saiu"')), velho.linhas.join("\n"));
   const fechado = simular(
     { grafo: msg({ modelo: MODELO }), clientId: "cli", conta, contato: contato(horas(40)), politica: { ...politicaWhatsApp, windowFor: () => ({ aberta: false, fechaEm: null, motivo: "janela de 24 h" }) }, variaveis: { first_name: "Ana" } },
     [{ evento: { id: "c1", tipo: "comentario", texto: "x", em: t0 } }],

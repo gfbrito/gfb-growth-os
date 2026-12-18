@@ -8,7 +8,7 @@
  */
 import { genId } from "../../services/db.js";
 import { contatoDescadastrado } from "../channels/sendAllowed.js";
-import type { Efeito, Evento, StatusExecucao } from "./engine.js";
+import { variaveisDoContato, type Efeito, type Evento, type StatusExecucao } from "./engine.js";
 import { condicoesV2On, ETAPAS_CONDICAO, grafoUsaLead, ORIGENS_CONDICAO } from "./condicao.js";
 import { lerContaOficial, lerLeadCondicao, lerUltimaEntrada } from "./contatoDados.js";
 import { modelosDoGrafo, modelosMotorOn } from "./modeloMotor.js";
@@ -37,6 +37,8 @@ export interface EscopoFluxo {
 
 export interface SimulacaoContatoInput {
   nome?: string;
+  /** 4.12: usuário fictício, para {{username}} dos modelos no WhatsApp. */
+  username?: string;
   etiquetas?: string[];
   campos?: Record<string, string>;
   saiu?: boolean;
@@ -722,8 +724,13 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
     }
   }
 
+  // 4.12: no WhatsApp com modelos, {{first_name}} do contato de teste vem do nome informado; sem isso o passo de modelo
+  // pararia com "variável do modelo ficou sem valor" e a cobertura nunca fecharia.
+  const variaveis = conta.provider === "whatsapp" && modelosMotorOn() && contatoTipo === "ficticio" && (p.contato?.nome || p.contato?.username)
+    ? variaveisDoContato({ display_name: p.contato.nome ?? null, username: typeof p.contato.username === "string" ? p.contato.username : null })
+    : undefined;
   const sim = simular(
-    { grafo, clientId: flow.client_id, conta, contato, politica },
+    { grafo, clientId: flow.client_id, conta, contato, politica, ...(variaveis ? { variaveis } : {}) },
     entradasRes.entradas,
   );
 

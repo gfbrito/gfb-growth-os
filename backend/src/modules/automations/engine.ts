@@ -216,8 +216,11 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
 
   const textoDaPessoa = evento && evento.tipo !== "tempo" ? evento.texto : null;
   // A mensagem que chega agora já abre a janela, mesmo que o contato ainda não tenha sido gravado.
+  // 4.12: no WhatsApp (regra da 4.10) o gatilho do CRM chega como "comentario" sintético e não é mensagem da pessoa:
+  // só mensagem recebida abre a janela; o início do fluxo preserva a última mensagem real do contato.
+  const soMensagemAbreJanela = modelosMotorOn() && est.conta.provider === "whatsapp";
   const contato: ContatoCanal =
-    evento && evento.tipo !== "tempo" && (!entrada.contato.ultimaMensagemEm || entrada.contato.ultimaMensagemEm < evento.em)
+    evento && evento.tipo !== "tempo" && (!soMensagemAbreJanela || evento.tipo === "mensagem") && (!entrada.contato.ultimaMensagemEm || entrada.contato.ultimaMensagemEm < evento.em)
       ? { ...entrada.contato, ultimaMensagemEm: evento.em }
       : entrada.contato;
 

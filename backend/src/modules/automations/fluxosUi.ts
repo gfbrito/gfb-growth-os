@@ -108,6 +108,10 @@ export interface FluxoLista {
   editavel: boolean;
   /** IG.9b: grafo da versão alvo (rascunho, senão a publicada), para o editor em lista; null sem versão. */
   grafo: unknown;
+  /** 4.12: canal da conta do fluxo (null = fluxo sem conta escolhida, como os da IG.9a). */
+  canal: "instagram" | "whatsapp" | null;
+  /** 4.12: a conta é um número oficial da Meta (tem janela de 24 h e aceita modelo). */
+  oficial: boolean;
   ultimaExecucaoEm: string | null;
   /** Há versão nova ainda não ativada (editada depois de ligada). */
   alteracaoPendente: boolean;
@@ -127,6 +131,8 @@ interface LinhaLista {
   current_version_id: string | null;
   draft_graph: unknown;
   current_graph: unknown;
+  canal: string | null;
+  oficial: boolean | null;
   ultima: Date | null;
   updated_at: Date;
 }
@@ -137,10 +143,13 @@ export async function listarFluxos(db: SqlSimulacao, scope: EscopoFluxo, clientI
   const linhas = await db.$queryRaw<LinhaLista[]>`
     SELECT f.id, f.name, f.status, f.client_id, f.draft_version_id, f.current_version_id, f.updated_at,
       dv.graph AS draft_graph, cv.graph AS current_graph,
+      ca.channel AS canal,
+      (ca.id IS NOT NULL AND EXISTS (SELECT 1 FROM whatsapp_cloud_accounts w WHERE w.channel_account_id = ca.id)) AS oficial,
       (SELECT max(r.created_at) FROM automation_runs r WHERE r.flow_id = f.id AND r.client_id = f.client_id) AS ultima
     FROM automation_flows f
     LEFT JOIN automation_flow_versions dv ON dv.id = f.draft_version_id AND dv.flow_id = f.id
     LEFT JOIN automation_flow_versions cv ON cv.id = f.current_version_id AND cv.flow_id = f.id
+    LEFT JOIN channel_accounts ca ON ca.id = f.channel_account_id AND ca.client_id = f.client_id AND ca.organization_id = f.organization_id
     WHERE f.client_id = ${clientId}
       AND (${orgId}::text IS NULL OR f.organization_id = ${orgId}::text)
       AND (${clientIds}::text[] IS NULL OR f.client_id = ANY(${clientIds}::text[]))
@@ -164,6 +173,8 @@ export async function listarFluxos(db: SqlSimulacao, scope: EscopoFluxo, clientI
       resposta: form?.resposta ?? null,
       editavel: alvo === null || form !== null,
       grafo: alvo,
+      canal: l.canal === "whatsapp" ? "whatsapp" : l.canal === "instagram" ? "instagram" : null,
+      oficial: l.canal === "whatsapp" && l.oficial === true,
       ultimaExecucaoEm: l.ultima ? new Date(l.ultima).toISOString() : null,
       alteracaoPendente,
       simulada: podeLigar ? await versaoFoiSimulada(db, { clientId: l.client_id, flowId: l.id, status: l.status, grafo: alvo }) : false,

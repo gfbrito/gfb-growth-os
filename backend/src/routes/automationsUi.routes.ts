@@ -24,6 +24,8 @@ import {
   validarFormulario,
   type ResultadoGravacao,
 } from "../modules/automations/fluxosUi.js";
+import { modelosDoFluxo } from "../modules/whatsapp/modelosFluxo.js";
+import { modelosMotorOn } from "../modules/automations/modeloMotor.js";
 import { exportarContatos, historicoDoContato, listarContatos, resumoDaSemana } from "../modules/automations/leituraUi.js";
 import type { SqlSimulacao } from "../modules/automations/index.js";
 import { prisma } from "../services/db.js";
@@ -140,6 +142,20 @@ export function deactivateFlowHandler(deps: AutomationsUiDeps) {
   };
 }
 
+/**
+ * 4.12: modelos aprovados do número oficial do fluxo (para o passo "enviar modelo" do editor).
+ * Só com a chave dos modelos do motor (4.10); papéis iguais aos de montar e publicar (OWNER, ADMIN, GESTOR).
+ */
+export function flowTemplatesHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled() || !modelosMotorOn()) return naoEncontrado(res);
+    if (!requireOrganization(req, res)) return;
+    const r = await modelosDoFluxo(deps.db, orgScope(req), String(req.params.id ?? "").trim());
+    if (!r) return naoEncontrado(res);
+    res.json(r);
+  };
+}
+
 /** Cliente da query, dentro do escopo; responde 400 ou 404 e devolve null quando não passa. */
 async function clienteDaQuery(req: Request, res: Response): Promise<string | null> {
   if (!requireOrganization(req, res)) return null;
@@ -208,6 +224,12 @@ function leituraLigada(_req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
+/** 4.12: as duas chaves (tela e modelos) respondem 404 antes de qualquer checagem de papel. */
+function modelosLigados(_req: Request, res: Response, next: NextFunction): void {
+  if (!automationsUiEnabled() || !modelosMotorOn()) return naoEncontrado(res);
+  next();
+}
+
 /** Chave desligada responde 404 antes de qualquer checagem de papel (nenhuma rota nova aparece). */
 function chaveLigada(_req: Request, res: Response, next: NextFunction): void {
   if (!automationsUiEnabled()) return naoEncontrado(res);
@@ -220,6 +242,7 @@ const router = wrapAsyncRouter(Router());
 router.get("/api/automations/flows", chaveLigada, listFlowsHandler(defaultDeps));
 router.post("/api/automations/flows", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), createFlowHandler(defaultDeps));
 router.put("/api/automations/flows/:id", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), updateFlowHandler(defaultDeps));
+router.get("/api/automations/flows/:id/whatsapp-templates", modelosLigados, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), flowTemplatesHandler(defaultDeps));
 router.post("/api/automations/flows/:id/deactivate", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN), deactivateFlowHandler(defaultDeps));
 
 router.get("/api/automations/summary", leituraLigada, summaryHandler(defaultDeps));

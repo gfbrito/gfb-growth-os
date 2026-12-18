@@ -5,6 +5,7 @@
 import { decideNext, MOTIVO, novaExecucao, type Efeito, type Evento, type Execucao, type Variaveis } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { opcaoEscolhida } from "./match.js";
+import { modelosMotorOn } from "./modeloMotor.js";
 import { opcaoPorNumero, passosV1On } from "./passosV1.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 
@@ -153,7 +154,8 @@ export function simular(opcoes: OpcoesSimulacao, entradas: EntradaSimulador[]): 
     }
     eventosVistos.add(evento.id);
     linhas.push(`${hora(evento.em)} ${descreverEvento(evento)}`);
-    if (evento.tipo !== "tempo") {
+    // 4.12: no WhatsApp (4.10) o "comentário" do teste é só o gatilho; não abre a janela de 24 h.
+    if (evento.tipo !== "tempo" && !(conta.provider === "whatsapp" && modelosMotorOn() && evento.tipo === "comentario")) {
       const ult = contato.ultimaMensagemEm;
       if (!ult || ult < evento.em) contato = { ...contato, ultimaMensagemEm: evento.em };
     }

@@ -21,6 +21,9 @@ export interface FluxoLista {
   editavel: boolean;
   /** IG.9b: grafo da versão alvo, para o editor em lista. */
   grafo?: unknown;
+  /** 4.12: canal da conta do fluxo (null ou ausente = Instagram, como os da IG.9a) e se o número do WhatsApp é oficial. */
+  canal?: 'instagram' | 'whatsapp' | null;
+  oficial?: boolean;
   ultimaExecucaoEm: string | null;
   alteracaoPendente: boolean;
   simulada: boolean;
