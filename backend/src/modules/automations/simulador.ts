@@ -7,6 +7,7 @@ import type { Grafo } from "./graph.js";
 import { opcaoEscolhida } from "./match.js";
 import { modelosMotorOn } from "./modeloMotor.js";
 import { opcaoPorNumero, passosV1On } from "./passosV1.js";
+import { LINK_SIMULADO, MARCA_LINK } from "./passosV1b.js";
 import { politicaInstagramSimulada, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 
 export type EntradaSimulador =
@@ -55,6 +56,8 @@ function descreverEfeito(e: Efeito): string {
       // 4.10: modelo aprovado do WhatsApp (número oficial).
       if (e.modelo) return `Robô (modelo aprovado "${e.modelo.nome}", ${e.modelo.idioma})` + (e.modelo.valores.length ? `: variáveis "${e.modelo.valores.join('" | "')}"` : "") + ".";
       if (e.imagem !== undefined) return `Robô (Direct): imagem ${e.imagem}`;
+      // IG.7b/2: a URL rastreada só existe na hora de enfileirar.
+      if (e.link) return `Robô (Direct): "${e.texto.split(MARCA_LINK).join(LINK_SIMULADO)}"`;
       if (e.estilo === "respostas_rapidas") return `Robô (Direct): "${e.texto}" [respostas rápidas: ${e.opcoes?.join(" | ") ?? ""}]`;
       return `Robô (Direct): "${e.texto}"` + (e.opcoes ? ` [botões: ${e.opcoes.join(" | ")}]` : "");
     case "pular":
@@ -62,7 +65,7 @@ function descreverEfeito(e: Efeito): string {
     case "etiqueta":
       return `Robô ${e.acao === "adicionar" ? "pôs" : "tirou"} a etiqueta "${e.etiqueta}".`;
     case "campo":
-      return `Robô gravou ${e.campo} = "${e.valor}".`;
+      return e.dadoDaPessoa ? `Robô gravou a resposta em ${e.campo}: "${e.valor}".` : `Robô gravou ${e.campo} = "${e.valor}".`;
     case "humano":
       return `Conversa passada para a equipe: "${e.nota}".`;
     case "responder_publico":

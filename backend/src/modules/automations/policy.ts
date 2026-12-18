@@ -23,6 +23,8 @@ export interface ContatoCanal {
   campos: Record<string, string>;
   /** 4.9: lead do contato (etapa e origem), só carregado com AUTOMATION_CONDITIONS_V2_ENABLED; ausente = não achado. */
   lead?: { etapa: string | null; origem: string | null } | null;
+  /** IG.7b/2: ref do ig.me que trouxe o contato (origem_kind = ref, a primeira vence); ausente = sem ref. */
+  origemRef?: string | null;
 }
 
 export interface JanelaCanal {

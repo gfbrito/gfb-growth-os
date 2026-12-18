@@ -10,7 +10,8 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
-import { applyEffect, puloWhatsApp, type ModoExecucao } from "./efeito.js";
+import { applyEffect, DadoNaoGravado, MOTIVO_IMAGEM_PRIMEIRO, puloWhatsApp, type ModoExecucao } from "./efeito.js";
+import { passosV1bOn } from "./passosV1b.js";
 import { decideNext, MOTIVO, novaExecucao, variaveisDoContato, type Decisao, type Evento, type Execucao } from "./engine.js";
 import type { Grafo } from "./graph.js";
 import { canalInstagram, politicaInstagramSimulada, politicaWhatsApp, type ContatoCanal } from "./policy.js";
@@ -72,6 +73,32 @@ export interface EstadoGravado {
   paradaIsentaAte?: string;
   /** IG.5/b: tipo do gatilho do canal que já casou (mensagem, resposta_story, mencao_story, link_ref). */
   gatilhoCasado?: string;
+  /**
+   * IG.7b/2: hora da última resposta da pessoa consumida (só a hora, sem texto). A validade dos envios seguintes
+   * conta dela, não do gatilho: a resposta atual reabre o prazo junto com a janela do Direct.
+   */
+  ultimaRespostaEm?: string;
+}
+
+/** IG.7b/2: resposta entregue (automation_run_replies) ainda não consumida. */
+type RespostaPendente = { id: string; node_id: string; passagem: number; texto: string | null; event_key: string; responded_at: Date };
+
+/**
+ * IG.7b/2: lê e consome (na transação do passo, com a execução travada) a resposta pendente. Só vale a que foi
+ * entregue para o nó e a passagem em que a execução ainda espera; outra (nó já deixado para trás) é descartada.
+ * Consumida ou descartada, o texto sai da linha (fica a marca do evento para o dedupe).
+ */
+async function consumirResposta(tx: Tx, run: { id: string; client_id: string }, exec: Execucao, agora: Date): Promise<EventoGravado | null> {
+  const [p] = await tx.$queryRaw<RespostaPendente[]>`
+    SELECT id, node_id, passagem, texto, event_key, responded_at FROM automation_run_replies
+    WHERE run_id = ${run.id} AND client_id = ${run.client_id} AND consumed_at IS NULL
+    ORDER BY responded_at, id LIMIT 1 FOR UPDATE`;
+  if (!p) return null;
+  const vale = exec.status === "esperando" && exec.noAtual === p.node_id && (exec.visitas[p.node_id] ?? 0) === p.passagem && typeof p.texto === "string";
+  await tx.$executeRaw`
+    UPDATE automation_run_replies SET texto = NULL, consumed_at = ${agora}, outcome = ${vale ? "consumida" : "descartada"}
+    WHERE id = ${p.id}`;
+  return vale ? { id: p.event_key, tipo: "mensagem", texto: p.texto!, em: p.responded_at.toISOString() } : null;
 }
 
 /** IG.5/b: o mesmo nome lido pela webhook do Instagram; ausente = desligado. */
@@ -181,6 +208,8 @@ type Ctx = {
   custom_fields: unknown;
   username: string | null;
   display_name: string | null;
+  origin_kind: string | null;
+  origin_ref: string | null;
 };
 
 /** Etiquetas e campos gravados no contato (IG.4b). Só texto entra. */
@@ -236,7 +265,8 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const [c] = await tx.$queryRaw<Ctx[]>`
       SELECT v.graph, ct.channel, ct.external_id,
         NULL::timestamptz AS last_inbound_at,
-        ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields, ct.username, ct.display_name
+        ct.human_takeover_until, a.scope, ct.tags, ct.custom_fields, ct.username, ct.display_name,
+        ct.origin_kind, ct.origin_ref
       FROM automation_flow_versions v, channel_contacts ct, channel_accounts a
       WHERE v.id = ${r.flow_version_id} AND ct.id = ${r.channel_contact_id} AND a.id = ${r.channel_account_id}`;
     if (!c) throw new Error("versão, contato ou conta não encontrados");
@@ -295,20 +325,28 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const execucao: Execucao = whatsapp && modelosMotorOn()
       ? { ...execucaoGravada, conta: { ...execucaoGravada.conta, oficial: await lerContaOficial(tx, { clientId: r.client_id, accountId: r.channel_account_id }) } }
       : execucaoGravada;
-    const evento = estado.exec ? undefined : lerEvento(estado.evento);
+    // IG.7b/2: execução já em andamento só recebe evento quando a resposta da pessoa foi entregue a ela.
+    const resposta = passosV1bOn() && estado.exec ? await consumirResposta(tx, r, estado.exec, agora) : null;
+    const evento = estado.exec ? lerEvento(resposta ?? undefined) : lerEvento(estado.evento);
     // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
-    const doEvento = estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
+    const doEvento = resposta ? new Date(resposta.em) : estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
     // Mesma função do simulador (contatoDados.ts): contato, mensagens do Instagram e conversa do WhatsApp (4.4).
     c.last_inbound_at = await lerUltimaEntrada(tx, { clientId: r.client_id, contactId: r.channel_contact_id, accountId: r.channel_account_id });
     const ultima = [c.last_inbound_at, doEvento].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-    const contato: ContatoCanal = { id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields) };
+    const contato: ContatoCanal = {
+      id: r.channel_contact_id, ultimaMensagemEm: ultima, saiu, ...lerContato(c.tags, c.custom_fields),
+      // IG.7b/2: origem ref do ig.me (só a condição `ref` lê, com a chave ligada).
+      origemRef: c.origin_kind === "ref" && typeof c.origin_ref === "string" ? c.origin_ref : null,
+    };
     // 4.9: lead (etapa e origem) só é lido com a chave ligada e condição que use; sempre pelo cliente da execução.
     if (condicoesV2On() && grafoUsaLead(grafo)) {
       const [ref] = await tx.$queryRaw<Array<{ lead_ref: string | null }>>`
         SELECT lead_ref FROM channel_contacts WHERE id = ${r.channel_contact_id} AND client_id = ${r.client_id}`;
       contato.lead = await lerLeadCondicao(tx, { clientId: r.client_id, accountId: r.channel_account_id, leadRef: r.lead_ref, contatoLead: ref?.lead_ref ?? null, externalId: c.external_id });
     }
-    const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar'`;
+    // IG.7b/2: imagem pulada por ser o 1º envio não gasta a resposta ao comentário.
+    const [{ n: enviosAnteriores }] = await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM automation_run_steps
+      WHERE run_id = ${r.id} AND effect->>'tipo' = 'enviar' AND outcome IS DISTINCT FROM ${MOTIVO_IMAGEM_PRIMEIRO}`;
     const commentId = !whatsapp && enviosAnteriores === 0 && estado.evento?.tipo === "comentario" ? estado.evento.id : null;
     // IG.6/c: a resposta pública vai sempre ao comentário que abriu a execução (não gasta a resposta privada); no WhatsApp não há comentário.
     // Gravado no estado na criação; execução antiga sem o campo usa o evento só na primeira chamada.
@@ -327,14 +365,16 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
         gatilhoCasado: !whatsapp && !!estado.gatilhoCasado && gatilhosMensagemOn() },
     );
 
-    const baseExpMs = estado.evento ? Date.parse(estado.evento.em) : agora.getTime();
-    const expiresAt = new Date((Number.isNaN(baseExpMs) ? agora.getTime() : baseExpMs) + validadeS * 1000);
+    // IG.7b/2: depois de uma resposta atual, a validade dos envios conta da resposta (a do gatilho já pode ter vencido).
+    const bases = [estado.evento?.em, estado.ultimaRespostaEm, resposta?.em].map((t) => (t ? Date.parse(t) : Number.NaN)).filter((t) => !Number.isNaN(t));
+    const baseExpMs = bases.length ? Math.max(...bases) : agora.getTime();
+    const expiresAt = new Date(baseExpMs + validadeS * 1000);
     const atrasoMs = () => (o.atrasoEnvioMs ? o.atrasoEnvioMs() : randomInt(ATRASO_ENVIO_MIN_MS, ATRASO_ENVIO_MAX_MS + 1));
 
     const runEf = {
       id: r.id, clientId: r.client_id, organizationId: r.organization_id,
       channelAccountId: r.channel_account_id, channelContactId: r.channel_contact_id, mode: r.mode,
-      canal, leadRef: r.lead_ref,
+      canal, leadRef: r.lead_ref, flowVersionId: r.flow_version_id,
     } as const;
     // 4.8 (chave ligada, envio real no WhatsApp): vaga do dia do fluxo reservada antes de gravar o passo, na
     // mesma transação. Teto atingido: nada é gravado e a execução volta no dia seguinte, no mesmo nó.
@@ -381,6 +421,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
       : desfecho(d, grafo, agora, abertos);
     const terminal = status === "concluida" || status === "parada" || status === "humano";
     const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado, ...(comentarioOrigemId ? { comentarioOrigem: comentarioOrigemId } : {}) };
+    if (resposta) novoEstado.ultimaRespostaEm = resposta.em;
     await tx.$executeRaw`
       UPDATE automation_runs SET status = ${status}, current_node_id = ${d.proximoEstado.noAtual},
         state = ${JSON.stringify(novoEstado)}::jsonb, next_run_at = ${proxima}, reason = ${motivo},
@@ -473,6 +514,21 @@ export interface OpcoesCiclo extends OpcoesPasso {
   wake?: () => void;
 }
 
+/**
+ * IG.7b/2: resposta entregue a uma execução que acabou antes de consumir (cancelada, parada, humano, fluxo encerrado
+ * por fora do executor) ou que ficou 24 h sem consumo: o texto sai da linha (fica a marca do evento para o dedupe).
+ */
+export async function descartarRespostasParadas(db: Db, agora: Date, lote = 500): Promise<number> {
+  const limite = new Date(agora.getTime() - 24 * 3600_000);
+  return db.$executeRaw`
+    UPDATE automation_run_replies SET texto = NULL, consumed_at = ${agora}, outcome = 'descartada'
+    WHERE id IN (
+      SELECT q.id FROM automation_run_replies q
+      JOIN automation_runs r ON r.id = q.run_id AND r.client_id = q.client_id
+      WHERE q.consumed_at IS NULL AND (r.status NOT IN ('nova', 'esperando', 'aguardando') OR q.created_at < ${limite})
+      LIMIT ${lote})`;
+}
+
 export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo> {
   const db = o.db ?? prisma;
   const { agora } = o;
@@ -493,6 +549,12 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
       logger.warn({ erro: erroCurto(err) }, "Motor: varredura de paradas falhou; tenta no próximo ciclo");
     }
   }
+  try {
+    const n = await descartarRespostasParadas(db, agora);
+    if (n > 0) logger.info({ n }, "Motor: respostas pendentes de execuções encerradas descartadas (texto apagado)");
+  } catch (err) {
+    logger.warn({ erro: erroCurto(err) }, "Motor: limpeza de respostas pendentes falhou; tenta no próximo ciclo");
+  }
   const dono = o.dono ?? `motor:${randomUUID()}`;
   const runs = await alugar(db, agora, dono, o.lote ?? LOTE);
   cont.alugadas = runs.length;
@@ -504,7 +566,14 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
     }
     let p: Passo;
     try {
-      p = await rodarPasso(db, run.id, agora, dono, o);
+      try {
+        p = await rodarPasso(db, run.id, agora, dono, o);
+      } catch (err) {
+        // IG.7b/2 (rev2): dado recusado na escrita desfez o passo; decide de novo já, com o contato relido.
+        if (!(err instanceof DadoNaoGravado)) throw err;
+        logger.info({ runId: run.id }, "Motor: dado da pessoa recusado pelo contato; passo decidido de novo");
+        p = await rodarPasso(db, run.id, agora, dono, o);
+      }
     } catch (err) {
       cont.falhas++;
       await registrarFalha(db, run, agora, dono, err);

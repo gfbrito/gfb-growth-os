@@ -33,7 +33,9 @@ export type SeCondicao =
   | { origem: string }
   | { horario: Horario }
   | { janela: "aberta" }
-  | { descadastrado: true };
+  | { descadastrado: true }
+  /** IG.7b/2 (IG_FLOW_STEPS_V1B_ENABLED): origem ref do contato (ig.me); conferida em passosV1b.ts. */
+  | { ref: string };
 
 /** Chaves novas da 4.9 (as da IG.4b não entram aqui). */
 export const CHAVES_V2 = ["etapa", "origem", "horario", "janela", "descadastrado"] as const;

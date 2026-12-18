@@ -32,9 +32,10 @@ export function publicReportUrl(token: string, env: Record<string, string | unde
   return `${publicBaseUrl(env)}/r/${token}`;
 }
 
-/** Tira o token de caminhos antes de logar. */
+/** Tira o token de caminhos antes de logar. IG.7b/2: link rastreado /r/<token>/<execução>.<assinatura> inteiro. */
 export function redactReportPath(path: string): string {
   return path.replace(/^(\/api\/public\/reports\/)[^/]+/i, "$1[token]")
+    .replace(/^\/r\/[^/]+\/.*$/is, "/r/[token]/[ref]")
     .replace(/^(\/api\/webhooks\/whatsapp\/(?:evogo|evolution)\/[^/]+\/)[^/]+/i, "$1[sig]");
 }
 

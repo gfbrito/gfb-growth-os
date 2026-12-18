@@ -399,6 +399,9 @@ router.use(automationsUiRoutes);
 // IG.9d: controle de envios (AUTOMATIONS_SENDS_UI_ENABLED=1)
 import { automationsSendsRoutes } from "./automationsSends.routes.js";
 router.use(automationsSendsRoutes);
+// IG.7b/2: link rastreado /r/:token/:ref e lista de domínios liberados (IG_FLOW_STEPS_V1B_ENABLED=1)
+import { automationsLinksRoutes } from "./automationsLinks.routes.js";
+router.use(automationsLinksRoutes);
 import { aiSuggestionsRoutes } from "./aiSuggestions.routes.js";
 router.use(aiSuggestionsRoutes);
 // V3.14b (C3): teto diário do número mestre (WHATSAPP_MASTER_CAP_ENABLED=1; desligada responde 404).

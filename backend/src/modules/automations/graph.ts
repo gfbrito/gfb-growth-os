@@ -8,6 +8,7 @@ import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave
 import { condicoesV2On, MOTIVO_CONDICAO_SEM_CHAVE, usaCondicaoV2, validarSe, type SeCondicao } from "./condicao.js";
 import { respostaPublicaLigada } from "./respostaPublica.js";
 import { MOTIVO_MODELO_SEM_CHAVE, modelosMotorOn, semModeloValido, validarRefModelo, type RefModelo, type SemModelo } from "./modeloMotor.js";
+import { ehCondicaoRef, errosCondicaoRef, passosV1bOn } from "./passosV1b.js";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -80,8 +81,10 @@ type Base<T extends TipoNo> = { id: string; tipo: T; sideEffect: (typeof SIDE_EF
  * 4.10 (AUTOMATION_WHATSAPP_TEMPLATES_ENABLED): no número oficial com a janela de 24 h fechada sai `modelo`
  * no lugar do texto; sem modelo, `semModelo` decide (padrão "parar").
  * IG.7b/1 (IG_FLOW_STEPS_V1_ENABLED): `imagem` (https) vai sozinha, com texto vazio, só no Instagram; desligada, é ignorada.
+ * IG.7b/2 (IG_FLOW_STEPS_V1B_ENABLED): `link` (destino https de domínio liberado) sai no fim do texto como /r/:token,
+ * com o destino gravado no servidor (automation_links); desligada, é ignorado.
  */
-export type NoMensagem = Base<"mensagem"> & { texto: string; modelo?: RefModelo; semModelo?: SemModelo; imagem?: string };
+export type NoMensagem = Base<"mensagem"> & { texto: string; modelo?: RefModelo; semModelo?: SemModelo; imagem?: string; link?: string };
 /**
  * Cada opção é também o rótulo da aresta; "outro" pega resposta fora da lista. IG.7b/1: `estilo`
  * escolhe botões ou respostas rápidas (padrão botões); desligada, é ignorado.
@@ -92,7 +95,10 @@ export type NoCondicao = Base<"condicao"> & { se: SeCondicao };
 export type NoEtiqueta = Base<"etiqueta"> & { etiqueta: string; acao: "adicionar" | "remover" };
 export type NoCampo = Base<"campo"> & { campo: string; valor: string };
 export type NoHumano = Base<"humano"> & { nota: string };
-/** textoInvalido é usado da 2ª passagem em diante. */
+/**
+ * textoInvalido é usado da 2ª passagem em diante. IG.7b/2 (chave ligada, Instagram): resposta errada pede de novo
+ * uma vez (com textoInvalido) e, na 2ª errada, segue por "invalido" (o caminho "não informou").
+ */
 export type NoPedirDado = Base<"pedir_dado"> & {
   texto: string;
   textoInvalido?: string;
@@ -211,7 +217,9 @@ export function validarGrafo(grafo: Grafo, opcoes: { paraExecucao?: boolean } = 
     // 4.9: ligada, o `se` é conferido inteiro; desligada, só recusa as chaves novas (o resto fica como era).
     // Execução não revalida a condição: versão já publicada com forma desconhecida avalia "não" (falha fechada), sem lançar.
     if (no.tipo === "condicao" && !opcoes.paraExecucao) {
-      if (condicoesV2On()) erros.push(...validarSe(no.id, no.se));
+      // IG.7b/2: origem `ref` do contato, só com a chave ligada (desligada, segue como antes).
+      if (passosV1bOn() && ehCondicaoRef(no.se)) erros.push(...errosCondicaoRef(no.id, no.se));
+      else if (condicoesV2On()) erros.push(...validarSe(no.id, no.se));
       else if (usaCondicaoV2(no.se)) erros.push(`${MOTIVO_CONDICAO_SEM_CHAVE}: ${no.id}`);
     }
     if (no.tipo === "mover_etapa" && !(ETAPAS_FUNIL as readonly string[]).includes(no.etapa)) erros.push(`etapa inválida em ${no.id}`);

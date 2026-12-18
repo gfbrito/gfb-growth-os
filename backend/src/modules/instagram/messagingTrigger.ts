@@ -23,6 +23,8 @@ import { automationsRunOn } from "../channels/sendAllowed.js";
 import type { InboundHandler, InboundItem } from "../channels/inbound.cycle.js";
 import { acharMessaging, igMessagingTriggersOn } from "./instagram.webhook.js";
 import { criarProcessadorComentario, INTERVALO_PADRAO_S } from "./commentTrigger.js";
+import { passosV1bOn } from "../automations/passosV1b.js";
+import { entregarResposta } from "./respostaFluxo.js";
 
 /** Janela do Direct: evento mais velho que isso não dispara (INFERÊNCIA: a resposta sairia fora da janela). */
 export const MAX_IDADE_MS = 24 * 3600_000;
@@ -207,6 +209,19 @@ export function criarProcessadorMensagem(opts: { db?: Db; agora?: () => Date } =
   const relogio = opts.agora ?? (() => new Date());
 
   return async (item: InboundItem) => {
+    // IG.7b/2: resposta a uma execução parada em botões ou pedir dado vai para ela (inclusive "SAIR") e não abre outro fluxo.
+    // Entregue (ou já entregue antes, em outro processamento do mesmo item): feito. Execução com resposta ainda não
+    // consumida: lança, e o item volta para a fila (sem sobrescrever e sem cair nos gatilhos). Botão de pergunta
+    // que ninguém espera mais: ignorado, sem abrir fluxo.
+    if (passosV1bOn() && item.channel === "instagram" && (item.kind === "message" || item.kind === "postback") && (await automationsRunOn(db))) {
+      const e = await entregarResposta(db, item.id, relogio());
+      if (e.tipo === "entregue" || e.tipo === "ja_entregue") {
+        logger.info({ itemId: item.id, runId: e.runId, repetido: e.tipo === "ja_entregue" }, "Direct entregue à execução que esperava resposta");
+        return "feito";
+      }
+      if (e.tipo === "ocupada") throw new Error(`execução ${e.runId} ainda não consumiu a resposta anterior; tenta de novo`);
+      if (e.tipo === "botao_antigo") return { ignorado: "resposta:botao_antigo" };
+    }
     if (!igMessagingTriggersOn()) return "ignorado";
     if (!(await automationsRunOn(db))) return "ignorado";
     if (item.channel !== "instagram" || !KINDS_MENSAGEM.has(item.kind)) return "ignorado";

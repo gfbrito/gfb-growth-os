@@ -24,6 +24,9 @@ import { reportStepOutcome } from "../automations/index.js";
 import { canalInstagram } from "../automations/policy.js";
 import { passosV1On } from "../automations/passosV1.js";
 import { montarMensagemDirect, type MensagemDirect } from "./igPassos.js";
+
+/** IG.7b/2: Direct da automação sem texto e sem a chave da IG.7b/1 (imagem que perdeu o formato). */
+export const MOTIVO_TEXTO_VAZIO_CHAVE = "texto vazio: imagem com IG_FLOW_STEPS_V1_ENABLED desligada";
 import { alvoDaLinha, PREFIXO_PUBLICA, respostaPublicaLigada, TETO_PUBLICA_HORA } from "../automations/respostaPublica.js";
 import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
@@ -850,8 +853,10 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   const rows = await alugarOutbox(db, agora, dono, lote, porConta, minGapMs);
   cont.alugadas = rows.length;
 
+  // Relógio do ciclo: `opts.agora` mais o tempo real decorrido.
+  const relogio = () => new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
   for (const [i, row] of rows.entries()) {
-    const agora = new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
+    const agora = relogio();
     if (stopClaiming()) {
       logger.info({ restantes: rows.length - i }, "Desligando: fila do Instagram parou no meio do lote");
       break;
@@ -1016,12 +1021,18 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       const [passo] = await db.$queryRaw<Array<{ effect: unknown }>>`
         SELECT effect FROM automation_run_steps WHERE idempotency_key = ${row.source_id} AND client_id = ${row.client_id}`;
       try {
-        mensagemV1 = passo ? montarMensagemDirect(row.text, passo.effect) : undefined;
+        mensagemV1 = passo ? montarMensagemDirect(row.text, passo.effect, row.source_id) : undefined;
       } catch {
         await concluirLinha(db, row, dono, agora, { status: "FAILED", lastError: "passo fora do formato" }, opts.onComplete);
         cont.falhas++;
         continue;
       }
+    } else if (alvo.tipo === "direct" && row.source_type === "AUTOMATION" && !row.text.trim()) {
+      // IG.7b/2: linha de imagem (texto vazio) enfileirada com a chave ligada e enviada depois de desligá-la:
+      // a Meta recusaria {text: ""}; fecha antes da vaga, sem chamar a Meta, com o motivo claro.
+      await concluirLinha(db, row, dono, agora, { status: "FAILED", lastError: MOTIVO_TEXTO_VAZIO_CHAVE }, opts.onComplete);
+      cont.falhas++;
+      continue;
     }
 
     // Throttle por conta (cabeçalhos de uso da Meta desta conta; sem sleep).
@@ -1121,18 +1132,21 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
 
     if (sent) {
+      // IG.7b/2 rev3: sent_at = hora da confirmação da Meta, lida agora (depois do token e do POST), não a do começo
+      // da iteração. Vai também para o completion e daí para o done_at do passo (ordem real dos envios entre workers).
+      const confirmadaEm = relogio();
       try {
         const ok = await concluirLinha(
           db,
           row,
           dono,
-          agora,
+          confirmadaEm,
           {
             status: "SENT",
             lastError: null,
             presumed: false,
             providerMessageId: sent.messageId,
-            sentAt: agora,
+            sentAt: confirmadaEm,
           },
           opts.onComplete,
         );
@@ -1165,18 +1179,20 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
         const [jaEnviado] = await db.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM instagram_outbox WHERE channel_account_id = ${row.channel_account_id} AND comment_id = ${row.comment_id} AND id <> ${row.id} AND status = 'SENT'`;
         if (row.ambiguous && !jaEnviado.n) {
           // L904 (g) + seção 7: timeout/ambíguo seguido de "já respondido" = SENT presumido (ENVIADO_ANTES).
+          // rev3: hora da resposta da Meta, como no SENT normal.
+          const confirmadaEm = relogio();
           const ok = await concluirLinha(
             db,
             row,
             dono,
-            agora,
+            confirmadaEm,
             {
               status: "SENT",
               presumed: true,
               ambiguous: true,
               retryReason: row.retry_reason ?? "ambiguous",
               lastError: "ENVIADO_ANTES",
-              sentAt: agora,
+              sentAt: confirmadaEm,
             },
             opts.onComplete,
           );

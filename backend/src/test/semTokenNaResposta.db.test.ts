@@ -68,6 +68,7 @@ const PULADAS: Record<string, string> = {
   "/api/traffic/:clientId/midia/:key/thumb": "chave de mídia vem da Meta",
   "/api/traffic/:clientId/midia/:key/video": "chave de mídia vem da Meta",
   "/l/:slug": "página pública de lançamento, precisa de lançamento semeado",
+  "/r/:token/:ref": "IG.7b/2: redirecionamento do link rastreado; precisa do token de um link gravado na publicação e responde só 302/404 em texto",
 };
 
 /** Fallback do SPA (só existe com frontend/dist): serve index.html; chamado por um caminho qualquer. */

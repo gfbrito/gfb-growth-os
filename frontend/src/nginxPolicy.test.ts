@@ -41,6 +41,11 @@ const KNOWN = new Map([
   ['= /api/inbox/events', { kind: 'proxy' }],
   ['^~ /l/', { kind: 'proxy' }],
   ['^~ /s/', { kind: 'proxy' }],
+  // IG.7b/2: link rastreado das automações (/r/:token/:ref); /r/:token com 1 segmento segue sendo do painel.
+  ['~ "^/r/[A-Za-z0-9_-]{16,64}/[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9_-]{22}$"', { kind: 'proxy' }],
+  // rev2: /r/<a>/<...> fora do formato do link e a página de erro do link: resposta fixa do nginx (sem arquivo nem proxy).
+  ['~* "^/r/[^/]+/"', { kind: 'fixa' }],
+  ['@r_erro', { kind: 'fixa' }],
   ['= /health', { kind: 'proxy' }],
   ['= /health/ready', { kind: 'proxy' }],
   // Página de erro do nginx: HTML fixo, sem dado do painel.
@@ -101,6 +106,13 @@ function check(text) {
       const serveFile = loc.body.some((l) => /^\s*(try_files|root|alias)\b/.test(l));
       if (serveFile || !loc.body.some((l) => /^\s*proxy_pass\b/.test(l))) {
         errors.push(`location "${loc.key}" (linha ${loc.line}) é de proxy, mas ${serveFile ? 'serve arquivo' : 'não tem proxy_pass'}`);
+      }
+      continue;
+    }
+    if (rule.kind === 'fixa') {
+      const outro = loc.body.some((l) => /^\s*(try_files|root|alias|proxy_pass)\b/.test(l));
+      if (outro || !loc.body.some((l) => /^\s*return\s+\d{3}\s*;/.test(l))) {
+        errors.push(`location "${loc.key}" (linha ${loc.line}) é de resposta fixa, mas ${outro ? 'serve arquivo ou faz proxy' : 'não tem return'}`);
       }
       continue;
     }

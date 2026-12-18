@@ -35,6 +35,8 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   instagram_outbox: "channels.outbox",
   automation_runs: "automations.runs",
   automation_run_steps: "automations.steps",
+  automation_run_replies: "automations.replies",
+  automation_link_clicks: "automations.clicks",
   inbound_items: "channels.items",
   inbound_media_jobs: "inboundMediaJobs",
   ai_suggestions: "aiSuggestions",
@@ -87,7 +89,6 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
-  automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
   ads_lead_stage_events: "lead_id (id do lead na Meta), note, value e reason: o histórico de etapa do lead de anúncio fica sem o lead",
@@ -239,6 +240,14 @@ async function semearCliente(p: Prisma, cid: string) {
     },
     automation_run_steps: () => p.$executeRaw`INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, updated_at)
       VALUES (${`${cid}-run`}, ${cid}, ${ORG}, 'n1', 1, ${`${cid}-k`}, now())`,
+    automation_run_replies: () => p.$executeRaw`INSERT INTO automation_run_replies (id, run_id, client_id, organization_id, channel_account_id, event_key, node_id, passagem, texto, responded_at)
+      VALUES (${`${cid}-arr`}, ${`${cid}-run`}, ${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-mid`}, 'n1', 1, 'ana@exemplo.com', now())`,
+    automation_link_clicks: async () => {
+      await p.$executeRaw`INSERT INTO automation_links (id, client_id, organization_id, flow_id, flow_version_id, node_id, token, destination_url)
+        VALUES (${`${cid}-lk`}, ${cid}, ${ORG}, ${`${cid}-fl`}, ${`${cid}-fv`}, 'n1', ${`tok${cid}`.replace(/[^A-Za-z0-9_-]/g, "").padEnd(32, "x").slice(0, 64)}, 'https://loja.exemplo.com.br/p')`;
+      await p.$executeRaw`INSERT INTO automation_link_clicks (id, link_id, run_id, channel_contact_id, client_id, organization_id)
+        VALUES (${`${cid}-alc`}, ${`${cid}-lk`}, ${`${cid}-run`}, ${`${cid}-cc`}, ${cid}, ${ORG})`;
+    },
     inbound_items: async () => {
       const [ev] = await p.$queryRaw<Array<{ id: bigint }>>`INSERT INTO inbound_events (channel, body, body_bytes)
         VALUES ('instagram', '{"texto":"oi"}'::jsonb, 14) RETURNING id`;
@@ -278,7 +287,7 @@ async function limpar(p: Prisma): Promise<void> {
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
   await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
   // Filhas antes das mães (FK RESTRICT): execução, fila IG, fluxo, contato, item, conta.
-  for (const t of ["inbound_media_jobs", "automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
+  for (const t of ["inbound_media_jobs", "automation_link_clicks", "automation_links", "automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
   await p.$executeRaw`DELETE FROM inbound_events WHERE id = ANY(${eventos}::bigint[])`;

@@ -2,8 +2,15 @@
 # A query leva segredos (?key= dos webhooks de venda e do /health/ready,
 # ?signature= da Kiwify, ?hottok= da Hotmart) e o stdout vai para os logs do
 # Easypanel. Fica no nível http (este arquivo é incluído dentro de http {}).
-log_format noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
+log_format noquery '$remote_addr - $remote_user [$time_local] "$request_method $uri_log $server_protocol" '
                    '$status $body_bytes_sent "$http_user_agent"';
+# IG.7b/2: o link rastreado (/r/<token>/<execução>.<assinatura>) leva token e assinatura no caminho; o access log
+# grava só "/r/[token]/[ref]", inclusive para caminho malformado com 2 segmentos ou mais e /R/ maiúsculo.
+# /r/<token> (1 segmento, relatório do SPA) segue como antes.
+map $uri $uri_log {
+    "~*^/r/[^/]+/"  "/r/[token]/[ref]";
+    default        $uri;
+}
 
 server {
     listen 80;
@@ -89,6 +96,36 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Request-Id $request_id;
+    }
+
+    # IG.7b/2: link rastreado das automações (/r/<token>/<execução>.<assinatura>) vai para o backend, que
+    # redireciona ao destino gravado no servidor. /r/<token> (1 segmento) segue sendo o relatório público do SPA.
+    # Regex antes da dos arquivos estáticos: a primeira que casa vence.
+    location ~ "^/r/[A-Za-z0-9_-]{16,64}/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{22}$" {
+        # O erro do proxy (backend fora) grava a linha do pedido com o caminho: aqui só o nível crit. A página de erro
+        # vem de @r_erro (sem abrir arquivo), não do /50x.html, que roda fora desta location.
+        error_log /var/log/nginx/error.log crit;
+        error_page 500 502 503 504 = @r_erro;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+    }
+
+    # rev2: qualquer outro /r/<a>/<...> (malformado, com extensão, segmento a mais, /R/ maiúsculo) para aqui, antes da
+    # regex de arquivos estáticos: sem abrir arquivo (que gravaria o caminho no error log) e sem cair no SPA.
+    location ~* "^/r/[^/]+/" {
+        error_log /var/log/nginx/error.log crit;
+        log_not_found off;
+        return 404;
+    }
+
+    location @r_erro {
+        error_log /var/log/nginx/error.log crit;
+        return 502;
     }
 
     location ^~ /s/ {

@@ -11,6 +11,8 @@ import { automacoesWhatsAppOn, MOTIVO_NO_SEM_CHAVE, NOS_DA_CHAVE } from "./chave
 import { porta } from "./portas.js";
 import { chavePublica, FATOR_ATRASO_PUBLICA, respostaPublicaLigada } from "./respostaPublica.js";
 import { modelosMotorOn, pulado } from "./modeloMotor.js";
+import { MARCA_LINK } from "./passosV1b.js";
+import { tokenDoLink, urlRastreada } from "./linkRastreado.js";
 
 export const MODOS = ["simulacao", "sem_envio", "real"] as const;
 export type ModoExecucao = (typeof MODOS)[number];
@@ -55,6 +57,8 @@ export interface RunEfeito {
   canal?: "instagram" | "whatsapp";
   /** Lead do CRM que abriu a execução (4.3); sem lead, mover etapa é pulado. */
   leadRef?: string | null;
+  /** IG.7b/2: versão em que a execução entrou (acha o destino do link rastreado). */
+  flowVersionId?: string;
 }
 
 export { registrarPortasEfeito, limparPortasEfeito, type PortasEfeito } from "./portas.js";
@@ -93,6 +97,14 @@ export const MOTIVO_PUBLICA = {
 
 /** IG.7b/1: passo de imagem numa execução do WhatsApp. */
 export const MOTIVO_IMAGEM_WHATSAPP = "pulado: imagem só no Instagram";
+/**
+ * IG.7b/2: imagem como 1º envio de execução aberta por comentário (versão publicada sem a regra, ou chave ligada
+ * depois): a resposta ao comentário só leva texto, e um Direct para quem nunca escreveu seria recusado.
+ * O passo fecha pulado e não conta como envio (o texto seguinte ainda usa o comentário).
+ */
+export const MOTIVO_IMAGEM_PRIMEIRO = "pulado: imagem não pode ser o primeiro envio";
+/** IG.7b/2: versão sem destino gravado para o link do nó (publicada com a chave desligada). */
+export const MOTIVO_LINK_SEM_DESTINO = "pulado: link sem destino gravado (publique de novo)";
 /** IG.7b/1: texto vazio nunca entra na fila do WhatsApp. */
 export const MOTIVO_TEXTO_VAZIO_WHATSAPP = "pulado: texto vazio";
 
@@ -116,7 +128,8 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
   if (!modoValido(run.mode)) throw new Error(`modo de execução desconhecido: ${String(run.mode)}`);
   if ((NOS_DA_CHAVE as readonly string[]).includes(efeito.tipo) && !automacoesWhatsAppOn()) throw new Error(MOTIVO_NO_SEM_CHAVE);
   // 4.10 desligada: passo pulado e envio de modelo são desconhecidos, como antes dela.
-  if ((efeito.tipo === "pular" || (efeito.tipo === "enviar" && efeito.modelo)) && !modelosMotorOn()) {
+  // IG.7b/2: o pulo do dado que não coube no contato (dadoDaPessoa) não depende da 4.10.
+  if (((efeito.tipo === "pular" && !efeito.dadoDaPessoa) || (efeito.tipo === "enviar" && efeito.modelo)) && !modelosMotorOn()) {
     throw new Error(`efeito desconhecido: ${efeito.tipo === "pular" ? "pular" : "enviar modelo"}`);
   }
   if (efeito.tipo === "pular") {
@@ -134,10 +147,27 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
         if (n > 0) logger.warn({ runId: run.id, nodeId: efeito.nodeId, motivo: pulo }, "Motor: envio do WhatsApp pulado, nada entrou na fila");
         return n;
       }
+      // IG.7b/2: imagem nunca vai como resposta ao comentário; o passo fecha pulado em vez de virar Direct recusado.
+      if (run.canal !== "whatsapp" && efeito.imagem !== undefined && ctx.commentId) {
+        const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false, outcome: MOTIVO_IMAGEM_PRIMEIRO });
+        if (n > 0) logger.warn({ runId: run.id, nodeId: efeito.nodeId }, "Motor: imagem como primeiro envio pulada, nada entrou na fila");
+        return n;
+      }
+      // IG.7b/2: o link entra só na linha da fila; o passo guarda o texto com a marca (sem token).
+      let paraFila = efeito;
+      if (run.canal !== "whatsapp" && efeito.link && efeito.texto.includes(MARCA_LINK)) {
+        const token = run.flowVersionId ? await tokenDoLink(tx, { clientId: run.clientId, flowVersionId: run.flowVersionId, nodeId: efeito.nodeId }) : null;
+        if (!token) {
+          const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false, outcome: MOTIVO_LINK_SEM_DESTINO });
+          if (n > 0) logger.warn({ runId: run.id, nodeId: efeito.nodeId }, "Motor: mensagem com link sem destino gravado, nada entrou na fila");
+          return n;
+        }
+        paraFila = { ...efeito, texto: efeito.texto.split(MARCA_LINK).join(urlRastreada(token, run.id)) };
+      }
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "aguardando", simulado: false });
       if (n > 0 && efeito.modelo) await enfileirarModeloWhatsApp(tx, run, efeito, efeito.modelo, ctx);
       else if (n > 0 && run.canal === "whatsapp") await enfileirarWhatsApp(tx, run, efeito, ctx);
-      else if (n > 0) await enfileirar(tx, run, efeito, ctx);
+      else if (n > 0) await enfileirar(tx, run, paraFila, ctx);
       return n;
     }
     case "mover_etapa": {
@@ -165,7 +195,11 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
     case "campo": {
       // A linha do passo decide: reprocessar a mesma chave não escreve de novo.
       const n = await gravarPasso(tx, run, efeito, ctx.agora, { estado: "feito", simulado: false });
-      if (n > 0) await escreverNoContato(tx, run, efeito, ctx.agora);
+      const recusa = n > 0 ? await escreverNoContato(tx, run, efeito, ctx.agora) : null;
+      // IG.7b/2 (rev2): dado da pessoa que o contato recusou na escrita (ex.: outro processo encheu os campos entre a
+      // leitura e o UPDATE) desfaz a transação do passo inteira, inclusive o consumo da resposta e o caminho "valido".
+      // O executor decide de novo com o contato relido (cheio: segue por "invalido").
+      if (recusa && efeito.tipo === "campo" && efeito.dadoDaPessoa) throw new DadoNaoGravado(recusa);
       return n;
     }
     case "humano":
@@ -179,10 +213,24 @@ export async function applyEffect(tx: Sql, run: RunEfeito, efeito: Efeito, ctx: 
 }
 
 type Recusa = { runId: string; nodeId: string; motivo: string } & Record<string, unknown>;
-const recusar = (r: Recusa) => logger.info(r, "Motor: etiqueta ou campo não entrou no contato");
+const recusar = (r: Recusa): string => {
+  logger.info(r, "Motor: etiqueta ou campo não entrou no contato");
+  return r.motivo;
+};
 
-/** Uma instrução por efeito, só no contato da execução. Log sem etiqueta, chave ou valor. */
-async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "etiqueta" | "campo" }>, agora: Date): Promise<void> {
+/**
+ * IG.7b/2 (rev2): o contato recusou o dado da pessoa na escrita. Desfaz a transação do passo; o executor roda o passo
+ * de novo na hora (uma vez), com o contato relido. A mensagem não leva o valor.
+ */
+export class DadoNaoGravado extends Error {
+  constructor(readonly recusa: string) {
+    super(`dado não gravado no contato (${recusa})`);
+    this.name = "DadoNaoGravado";
+  }
+}
+
+/** Uma instrução por efeito, só no contato da execução. Log sem etiqueta, chave ou valor. Devolve o motivo da recusa, ou null. */
+async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { tipo: "etiqueta" | "campo" }>, agora: Date): Promise<string | null> {
   const base = { runId: run.id, nodeId: e.nodeId };
   if (e.tipo === "etiqueta") {
     if (!etiquetaValida(e.etiqueta)) return recusar({ ...base, motivo: "etiqueta fora do formato" });
@@ -190,7 +238,7 @@ async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { t
       await tx.$executeRaw`
         UPDATE channel_contacts SET tags = array_remove(tags, ${e.etiqueta}), updated_at = ${agora}
         WHERE id = ${run.channelContactId} AND client_id = ${run.clientId} AND ${e.etiqueta} = ANY(tags)`;
-      return;
+      return null;
     }
     // `total` lê o contato antes do UPDATE (mesmo snapshot da instrução).
     const [r] = await tx.$queryRaw<Array<{ aplicado: boolean; total: number | null }>>`
@@ -201,8 +249,8 @@ async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { t
         RETURNING 1)
       SELECT EXISTS (SELECT 1 FROM u) AS aplicado,
         (SELECT cardinality(coalesce(tags, '{}'))::int FROM channel_contacts WHERE id = ${run.channelContactId} AND client_id = ${run.clientId}) AS total`;
-    if (r && !r.aplicado && (r.total ?? 0) >= ETIQUETAS_MAX) recusar({ ...base, motivo: "limite de etiquetas", etiquetas: r.total });
-    return;
+    if (r && !r.aplicado && (r.total ?? 0) >= ETIQUETAS_MAX) return recusar({ ...base, motivo: "limite de etiquetas", etiquetas: r.total });
+    return null;
   }
   if (!campoValido(e.campo, e.valor)) return recusar({ ...base, motivo: "campo fora do formato" });
   const [r] = await tx.$queryRaw<Array<{ aplicado: boolean; total: number | null }>>`
@@ -213,11 +261,29 @@ async function escreverNoContato(tx: Sql, run: RunEfeito, e: Extract<Efeito, { t
       RETURNING 1)
     SELECT EXISTS (SELECT 1 FROM u) AS aplicado,
       (SELECT count(*)::int FROM channel_contacts c, jsonb_object_keys(c.custom_fields) WHERE c.id = ${run.channelContactId} AND c.client_id = ${run.clientId}) AS total`;
-  if (r && !r.aplicado && (r.total ?? 0) >= CAMPOS_MAX) recusar({ ...base, motivo: "limite de campos", campos: r.total });
+  if (r && !r.aplicado && (r.total ?? 0) >= CAMPOS_MAX) return recusar({ ...base, motivo: "limite de campos", campos: r.total });
+  if (r && !r.aplicado) return recusar({ ...base, motivo: "contato não encontrado" });
+  return null;
+}
+
+/**
+ * IG.7b/2: a linha do passo é auditoria e não guarda dado da pessoa. O valor respondido no pedir dado vai só para o
+ * contato (a linha fica com o nome do campo); `iniciar_lead` leva os campos do contato e da execução (e-mail,
+ * telefone) e fica só com os nomes. Vale em todos os modos (simulação e sem envio também gravam a linha).
+ */
+export function semDadoPessoal(e: Omit<Efeito, "chave">): Record<string, unknown> {
+  const x = e as Record<string, unknown>;
+  if (x.tipo === "campo" && x.dadoDaPessoa) return { ...x, valor: undefined };
+  if (x.tipo === "iniciar_lead") {
+    const { campos, ...resto } = x;
+    return { ...resto, camposNomes: Object.keys(typeof campos === "object" && campos !== null ? campos : {}).sort() };
+  }
+  return x;
 }
 
 async function gravarPasso(tx: Sql, run: RunEfeito, e: Efeito, agora: Date, p: { estado: "feito" | "aguardando"; simulado: boolean; outcome?: string }): Promise<number> {
-  const { chave, ...efeito } = e;
+  const { chave, ...resto } = e;
+  const efeito = semDadoPessoal(resto);
   return tx.$executeRaw`
     INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, done_at, simulated, outcome, created_at, updated_at)
     VALUES (${run.id}, ${run.clientId}, ${run.organizationId}, ${e.nodeId}, ${e.passagem}, ${chave},

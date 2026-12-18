@@ -9,6 +9,8 @@ import { comAlternativa, estiloDoNo, opcaoPorNumero, passosV1On, type EstiloOpco
 import type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 import { MAX_PASSAGENS, stepKey } from "./stepKey.js";
 import { MOTIVO_MODELO, modelosMotorOn, type RefModelo, type SemModelo } from "./modeloMotor.js";
+import { avaliarCondicaoRef, CAMPOS_MAX_CONTATO, ehCondicaoRef, idAuxiliar, MARCA_LINK, NOTA_AJUDA, passosV1bOn, pediuAjuda, SUFIXO_AJUDA, SUFIXO_DADO, TENTATIVAS_DADO, validarDado } from "./passosV1b.js";
+import type { NoPedirDado } from "./graph.js";
 
 export type { ContaCanal, ContatoCanal, PoliticaCanal } from "./policy.js";
 
@@ -88,6 +90,8 @@ export interface Execucao {
   continuarEm?: string | null;
   /** Já saiu o aviso de mensagem automática; ausente = não. */
   avisou?: boolean;
+  /** IG.7b/2: respostas erradas por nó de pedir dado nesta visita; ausente = nenhuma. */
+  dadoTentativas?: Record<string, number>;
 }
 
 export type Evento =
@@ -111,11 +115,14 @@ export type Efeito =
    * 4.10: `modelo` só no WhatsApp. IG.7b/1: `imagem` (texto vazio) e `estilo` só no Instagram, com
    * IG_FLOW_STEPS_V1_ENABLED.
    */
-  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[]; modelo?: ModeloEnvio; estilo?: EstiloOpcoes; imagem?: string })
+  /** IG.7b/2: `link` = o texto leva MARCA_LINK, trocada pela URL rastreada na hora de enfileirar. */
+  | (Comum & { tipo: "enviar"; texto: string; opcoes?: string[]; modelo?: ModeloEnvio; estilo?: EstiloOpcoes; imagem?: string; link?: true })
   /** 4.10: passo de envio que não saiu e a execução segue ("pulado, sem modelo"). Só grava o passo. */
-  | (Comum & { tipo: "pular"; motivo: string })
+  /** IG.7b/2: `dadoDaPessoa` = dado do pedir dado que não coube no contato (vale sem a chave da 4.10). */
+  | (Comum & { tipo: "pular"; motivo: string; dadoDaPessoa?: true })
   | (Comum & { tipo: "etiqueta"; etiqueta: string; acao: "adicionar" | "remover" })
-  | (Comum & { tipo: "campo"; campo: string; valor: string })
+  /** IG.7b/2: `dadoDaPessoa` = valor respondido no pedir dado; a linha do passo não guarda o valor. */
+  | (Comum & { tipo: "campo"; campo: string; valor: string; dadoDaPessoa?: true })
   | (Comum & { tipo: "humano"; nota: string })
   | (Comum & { tipo: "iniciar_lead"; campos: Record<string, string> })
   | (Comum & { tipo: "mover_etapa"; etapa: string })
@@ -198,8 +205,11 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
   // O aviso é do Instagram (IG.7a); a execução do WhatsApp (4.4) segue sem ele, como no main.
   // IG.7b/1 é só do Instagram; a execução do WhatsApp (4.4, 4.10) segue como antes.
   const v1 = passosV1On() && est.conta.provider !== "whatsapp";
-  const textoFinal = (bruto: string): string => {
-    const t = preencherTexto(bruto, entrada.variaveis ?? {});
+  // IG.7b/2 também é só do Instagram (a condição `ref` vale em qualquer canal: sem ref de origem, "não").
+  const v1b = passosV1bOn() && est.conta.provider !== "whatsapp";
+  const textoFinal = (bruto: string, comLink = false): string => {
+    const preenchido = preencherTexto(bruto, entrada.variaveis ?? {});
+    const t = comLink ? `${preenchido.trimEnd()}\n${MARCA_LINK}` : preenchido;
     if (est.avisou || est.conta.provider === "whatsapp") return t;
     est.avisou = true;
     return `${t}\n\n${AVISO_AUTOMATICO}`;
@@ -251,12 +261,45 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
     proximo = grafo.inicio;
   } else {
     const no = acharNo(grafo, est.noAtual);
-    const rotulo = retomar(grafo, no, est, evento, agora);
-    if (rotulo === null) {
-      est.motivo = MOTIVO.aguardando;
-      return saida();
+    if (v1b && no.tipo === "pedir_dado") {
+      // IG.7b/2: a saída ("SAIR") já parou acima, sem contar tentativa nem gravar campo; depois vem o pedido de ajuda,
+      // depois a validação. Errada pede de novo uma vez; na 2ª errada segue por "invalido" (não informou).
+      const r = retomarDado(no, est, evento);
+      const passagemAtual = est.visitas[no.id] ?? 1;
+      // Linha extra com id que não colide com nó do grafo (idAuxiliar).
+      const extra = (sufixo: string) => {
+        const nodeId = idAuxiliar(grafo, no.id, sufixo);
+        return { chave: stepKey({ clientId: est.clientId, runId: est.runId, nodeId, passagem: passagemAtual }), nodeId, passagem: passagemAtual };
+      };
+      if (r.acao === "esperar") {
+        est.motivo = MOTIVO.aguardando;
+        return saida();
+      }
+      if (r.acao !== "repetir" && est.dadoTentativas) delete est.dadoTentativas[no.id];
+      if (r.acao === "ajuda") {
+        efeitos.push({ ...extra(SUFIXO_AJUDA), tipo: "humano", nota: NOTA_AJUDA });
+        est.status = "humano";
+        est.motivo = MOTIVO.humano;
+        return saida();
+      }
+      // Contato sem espaço para campo novo (o efeito seria recusado): não conta como dado gravado; segue por
+      // "invalido" com o passo extra pulado e o motivo.
+      const semEspaco = r.acao === "valido" && !Object.hasOwn(contato.campos, no.campo) && Object.keys(contato.campos).length >= CAMPOS_MAX_CONTATO;
+      if (r.acao === "valido" && semEspaco) {
+        efeitos.push({ ...extra(SUFIXO_DADO), tipo: "pular", motivo: MOTIVO_DADO_SEM_ESPACO, dadoDaPessoa: true });
+      } else if (r.acao === "valido") {
+        est.campos[no.campo] = r.valor;
+        efeitos.push({ ...extra(SUFIXO_DADO), tipo: "campo", campo: no.campo, valor: r.valor, dadoDaPessoa: true });
+      }
+      proximo = r.acao === "repetir" ? no.id : destino(grafo, no.id, r.acao === "valido" && !semEspaco ? "valido" : "invalido");
+    } else {
+      const rotulo = retomar(grafo, no, est, evento, agora);
+      if (rotulo === null) {
+        est.motivo = MOTIVO.aguardando;
+        return saida();
+      }
+      proximo = destino(grafo, no.id, rotulo);
     }
-    proximo = destino(grafo, no.id, rotulo);
   }
 
   const maxNos = opcoes.maxNos ?? MAX_NOS_POR_CHAMADA;
@@ -363,6 +406,8 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
         // IG.7b/1: a imagem vai sozinha e não gasta o aviso, que segue no próximo texto.
         // No WhatsApp a imagem vai no efeito com ou sem a chave: o efeito fecha o passo como pulado (efeito.ts).
         if (typeof no.imagem === "string" && (v1 || est.conta.provider === "whatsapp")) efeitos.push({ ...comum, tipo: "enviar", texto: "", imagem: no.imagem });
+        // IG.7b/2: o link vai no fim do texto (antes do aviso); a URL rastreada entra na hora de enfileirar.
+        else if (v1b && typeof no.link === "string") efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto, true), link: true });
         else efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto) });
         if (opcoes.pararNoEnvio) return esperar(est, agora, saida);
         proximo = destino(grafo, no.id, "proximo");
@@ -376,12 +421,22 @@ export function decideNext(entrada: EntradaDecisao, opcoes: OpcoesDecisao = {}):
           efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(no.texto), opcoes: [...no.opcoes] });
         }
         return esperar(est, agora, saida);
-      case "pedir_dado":
-        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(passagem > 1 ? (no.textoInvalido ?? no.texto) : no.texto) });
+      case "pedir_dado": {
+        // IG.7b/2: o texto de nova tentativa sai só quando o robô pede de novo (não numa volta de laço).
+        const repetindo = v1b ? (est.dadoTentativas?.[no.id] ?? 0) > 0 : passagem > 1;
+        efeitos.push({ ...comum, tipo: "enviar", texto: textoFinal(repetindo ? (no.textoInvalido ?? no.texto) : no.texto) });
         return esperar(est, agora, saida);
+      }
       case "espera":
         return esperar(est, agora, saida);
       case "condicao": {
+        // IG.7b/2: origem `ref` do contato (ig.me). Desligada, a forma segue o caminho de antes.
+        if (passosV1bOn() && ehCondicaoRef(no.se)) {
+          const r = avaliarCondicaoRef(no.se, contato);
+          avaliacoes.push({ nodeId: no.id, sim: r.sim, texto: r.texto });
+          proximo = destino(grafo, no.id, r.sim ? "sim" : "nao");
+          continue;
+        }
         if (condicoesV2On()) {
           const bruto = no.se as unknown;
           const legado = typeof bruto === "object" && bruto !== null && (typeof (bruto as { etiqueta?: unknown }).etiqueta === "string" || typeof (bruto as { campo?: unknown }).campo === "string") && !usaCondicaoV2(bruto);
@@ -452,6 +507,26 @@ function acharNo(grafo: Grafo, id: string | null): No {
   const no = grafo.nos.find((n) => n.id === id);
   if (!no) throw new Error(`nó ${String(id)} não existe no grafo ${grafo.id}`);
   return no;
+}
+
+/** IG.7b/2: dado válido, mas o contato já tem o máximo de campos e o campo é novo. */
+export const MOTIVO_DADO_SEM_ESPACO = "contato sem espaço para mais um campo";
+
+type RetomadaDado = { acao: "esperar" | "ajuda" | "repetir" | "nao_informou" } | { acao: "valido"; valor: string };
+
+/** IG.7b/2: resposta no pedir dado (a palavra de saída já foi tratada no início de decideNext). */
+function retomarDado(no: NoPedirDado, est: Execucao, evento: Evento | undefined): RetomadaDado {
+  if (evento?.tipo !== "mensagem") return { acao: "esperar" };
+  if (pediuAjuda(evento.texto)) return { acao: "ajuda" };
+  // Mesma validação e normalização do que o contato aceita gravar (passosV1b.validarDado).
+  const valor = validarDado(no.dado, evento.texto);
+  if (valor !== null) return { acao: "valido", valor };
+  const erradas = (est.dadoTentativas?.[no.id] ?? 0) + 1;
+  if (erradas < TENTATIVAS_DADO) {
+    est.dadoTentativas = { ...(est.dadoTentativas ?? {}), [no.id]: erradas };
+    return { acao: "repetir" };
+  }
+  return { acao: "nao_informou" };
 }
 
 /** Rótulo da aresta para sair do nó em espera, ou null para continuar esperando. */

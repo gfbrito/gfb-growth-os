@@ -1287,3 +1287,20 @@ test("IG.7b/1: Direct leva respostas rápidas, botões e imagem do efeito do pas
     delete process.env.IG_FLOW_STEPS_V1_ENABLED;
   }
 });
+
+test("IG.7b/2: linha de imagem (texto vazio) enviada com a chave desligada falha com motivo, sem chamar a Meta nem gastar vaga", { skip }, async () => {
+  await ligar();
+  delete process.env.IG_FLOW_STEPS_V1_ENABLED;
+  const p = await db();
+  const { runInstagramOutboxOnce, MOTIVO_TEXTO_VAZIO_CHAVE } = await ig();
+  const c = await criarCenario();
+  const e = await emitirERodar(c);
+  await p.$executeRaw`UPDATE instagram_outbox SET comment_id = NULL, text = '' WHERE source_id = ${e.stepIdemp}`;
+  await p.$executeRaw`UPDATE automation_run_steps SET effect = effect || '{"texto":"","imagem":"https://cdn.exemplo.com/a.png"}'::jsonb WHERE idempotency_key = ${e.stepIdemp}`;
+  const fetch = okFetch();
+  await runInstagramOutboxOnce({ agora: T0, db: p, fetchFn: fetch.fetchFn, getPageTokenFn: okToken, minGapMs: 0 });
+  const linha = await lerOutbox(e.stepIdemp);
+  assert.equal(linha?.status, "FAILED");
+  assert.equal(linha?.last_error, MOTIVO_TEXTO_VAZIO_CHAVE);
+  assert.equal(fetch.calls.length, 0);
+});

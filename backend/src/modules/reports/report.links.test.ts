@@ -94,3 +94,12 @@ test("redige assinaturas de webhooks nos caminhos dos logs", () => {
     assert.equal(L.redactReportPath(`/api/webhooks/whatsapp/${provider}/conta/segredo`), `/api/webhooks/whatsapp/${provider}/conta/[sig]`);
   }
 });
+
+test("IG.7b/2 (revisão F1): link rastreado sai do log inteiro mascarado; relatório e outras rotas seguem iguais", () => {
+  const tok = "abcdefghijklmnopqrstuvwxyz012345";
+  assert.equal(L.redactReportPath(`/r/${tok}/run_1.${"A".repeat(22)}`), "/r/[token]/[ref]");
+  assert.equal(L.redactReportPath(`/r/${tok}/quebrado/mais`), "/r/[token]/[ref]");
+  assert.equal(L.redactReportPath(`/r/${tok}/`), "/r/[token]/[ref]");
+  assert.equal(L.redactReportPath(`/R/${tok}/x`), "/r/[token]/[ref]");
+  assert.equal(L.redactReportPath("/rr/a/b"), "/rr/a/b");
+});

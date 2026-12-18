@@ -16,16 +16,25 @@ export type EstiloOpcoes = (typeof ESTILOS_OPCOES)[number];
 /** INFERÊNCIA (documentação da Meta, sem chamada real): até 3 botões e 13 respostas rápidas, rótulo de até 20 caracteres. */
 export const MAX_OPCOES: Record<EstiloOpcoes, number> = { botoes: 3, respostas_rapidas: 13 };
 export const ROTULO_OPCAO_MAX = 20;
-/** INFERÊNCIA (Meta): texto do Direct até 1000 caracteres; o modelo de botões aceita até 640. */
-export const TEXTO_MAX = 1000;
+/**
+ * INFERÊNCIA (Meta): texto do Direct até 1000 bytes UTF-8 (IG.7b/2: contado em bytes, não em caracteres).
+ * TODO(IG.7b/2): conferir o limite na conta de teste antes de ligar a chave; se for outro, mude só esta constante.
+ */
+export const TEXTO_MAX_BYTES = 1000;
+/** INFERÊNCIA (Meta): o modelo de botões aceita até 640 caracteres. TODO(IG.7b/2): conferir se também é em bytes. */
 export const TEXTO_BOTOES_MAX = 640;
 export const URL_IMAGEM_MAX = 2000;
 /** DECISAO PROVISÓRIA (IG.7b/1): soma das esperas até um envio, desde a última fala da pessoa, com 1 h de folga na janela de 24 h. */
 export const ESPERA_MAX_H = 23;
-/** Espaço guardado no Direct para o aviso de mensagem automática (D95). */
+/** Espaço guardado no Direct para o aviso de mensagem automática (D95), em bytes. */
 const RESERVA_AVISO = 40;
 /** Pior caso de uma variável preenchida ({{first_name}} até 40, {{username}} com @). */
 const VARIAVEL_MAX_CHARS = 41;
+/**
+ * Pior caso em bytes: {{first_name}} tem até 40 caracteres de até 4 bytes; {{username}} do Instagram só
+ * tem letras, números, ponto e sublinhado (até 30) mais o @.
+ */
+const VARIAVEL_MAX_BYTES: Record<string, number> = { first_name: 40 * 4, username: 31 };
 
 /** Texto fixo da alternativa para quem usa o computador (ou o Instagram que não mostra botão). */
 export const ALTERNATIVA_TITULO = "Responda com o número da opção:";
@@ -55,15 +64,31 @@ export function estiloDoNo(no: { estilo?: unknown }): EstiloOpcoes {
 
 const chars = (s: string) => Array.from(s).length;
 
-/** Tamanho no pior caso: cada variável vale o maior valor que pode receber. */
+/** Tamanho no pior caso, em caracteres: cada variável vale o maior valor que pode receber. */
 function tamanhoPiorCaso(texto: string): number {
   return chars(texto.replace(RE_VARIAVEL, "x".repeat(VARIAVEL_MAX_CHARS)));
 }
 
-/** Chave solta ("{{nome" ou "{first_name}}") apareceria crua para a pessoa. */
-function temChaveSolta(texto: string): boolean {
+/** Tamanho no pior caso, em bytes UTF-8 (limite do Direct). Variável desconhecida conta como a maior. */
+export function bytesPiorCaso(texto: string): number {
+  let extra = 0;
+  const sem = texto.replace(RE_VARIAVEL, (_m, nome: string) => {
+    extra += VARIAVEL_MAX_BYTES[nome] ?? VARIAVEL_MAX_BYTES.first_name!;
+    return "";
+  });
+  return Buffer.byteLength(sem, "utf8") + extra;
+}
+
+/** Limite do texto do Direct, em bytes, já sem o espaço do aviso automático. */
+export const TEXTO_DIRECT_UTIL_BYTES = TEXTO_MAX_BYTES - RESERVA_AVISO;
+
+/**
+ * Chave solta ("{{nome", "{first_name}}" ou "{first_name}") apareceria crua para a pessoa.
+ * IG.7b/2: uma chave só de cada lado em volta de um nome também é recusada.
+ */
+export function temChaveSolta(texto: string): boolean {
   const sem = texto.replace(RE_VARIAVEL, (m, nome: string) => ((VARIAVEIS as readonly string[]).includes(nome) ? "" : m));
-  return /\{\{|\}\}/.test(sem);
+  return /\{\{|\}\}/.test(sem) || /\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}/.test(sem);
 }
 
 export function urlImagemValida(u: unknown): u is string {
@@ -111,7 +136,8 @@ export function primeirosEnvios(grafo: Grafo): No[] {
 function errosDeJanela(grafo: Grafo): string[] {
   const porId = new Map(grafo.nos.map((n) => [n.id, n]));
   const saidas = (id: string) => grafo.arestas.filter((a) => a.de === id).map((a) => a.para);
-  const erros = new Set<string>();
+  // Um erro por nó de envio: o laço não repete a mesma frase a cada volta.
+  const erros = new Map<string, string>();
   const origens = [grafo.inicio, ...grafo.nos.filter((n) => ESPERA_PESSOA.has(n.tipo)).flatMap((n) => saidas(n.id))];
   for (const origem of origens) {
     // Melhor (maior) soma já vista por nó a partir desta origem: evita explorar de novo caminho com soma menor.
@@ -131,15 +157,15 @@ function errosDeJanela(grafo: Grafo): string[] {
         horas += no.horas;
         esperas = [...esperas, no.id];
       }
-      if (no.sideEffect === "envio" && atual.horas > ESPERA_MAX_H) {
-        erros.add(`espera de ${atual.horas} h antes de ${no.id} passa da janela de 24 h (máximo ${ESPERA_MAX_H} h; esperas: ${atual.esperas.join(", ")})`);
+      if (no.sideEffect === "envio" && atual.horas > ESPERA_MAX_H && !erros.has(no.id)) {
+        erros.set(no.id, `espera de ${atual.horas} h antes de ${no.id} passa da janela de 24 h (máximo ${ESPERA_MAX_H} h; esperas: ${atual.esperas.join(", ")})`);
       }
       // Botões e pedir dado esperam a pessoa: a janela recomeça (essa saída já é uma origem).
       if (ESPERA_PESSOA.has(no.tipo) || no.tipo === "humano" || no.tipo === "fim") continue;
       for (const para of saidas(no.id)) pilha.push({ id: para, horas, esperas, profundidade: atual.profundidade + 1 });
     }
   }
-  return [...erros];
+  return [...erros.values()];
 }
 
 /** Regras da IG.7b/1 conferidas na publicação (com a chave ligada). Lista vazia = pode publicar. */
@@ -182,11 +208,16 @@ export function errosPassosV1(grafo: Grafo): string[] {
       else if (Array.isArray(no.opcoes) && no.opcoes.every((o) => typeof o === "string")) {
         // O texto do botão é o que a Meta mostra no modelo; o Direct leva a alternativa junto.
         if (tamanhoPiorCaso(no.texto) > TEXTO_BOTOES_MAX) erros.push(`texto de ${no.id} passa de ${TEXTO_BOTOES_MAX} caracteres`);
-        if (tamanhoPiorCaso(comAlternativa(no.texto, no.opcoes)) > TEXTO_MAX - RESERVA_AVISO) erros.push(`texto de ${no.id} com a alternativa passa do limite do Direct`);
+        if (bytesPiorCaso(comAlternativa(no.texto, no.opcoes)) > TEXTO_DIRECT_UTIL_BYTES) erros.push(`texto de ${no.id} com a alternativa passa do limite do Direct`);
       }
     }
-    if ((no.tipo === "mensagem" || no.tipo === "pedir_dado") && typeof no.texto === "string" && tamanhoPiorCaso(no.texto) > TEXTO_MAX - RESERVA_AVISO) {
+    if ((no.tipo === "mensagem" || no.tipo === "pedir_dado") && typeof no.texto === "string" && bytesPiorCaso(no.texto) > TEXTO_DIRECT_UTIL_BYTES) {
       erros.push(`texto de ${no.id} passa do limite do Direct`);
+    }
+    // IG.7b/2: o texto da 2ª tentativa do pedir dado também vai para o Direct.
+    const textoInvalido = (no as { textoInvalido?: unknown }).textoInvalido;
+    if (no.tipo === "pedir_dado" && typeof textoInvalido === "string" && bytesPiorCaso(textoInvalido) > TEXTO_DIRECT_UTIL_BYTES) {
+      erros.push(`texto de nova tentativa de ${no.id} passa do limite do Direct`);
     }
     for (const t of [(no as { texto?: unknown }).texto, (no as { textoInvalido?: unknown }).textoInvalido]) {
       if (typeof t === "string" && temChaveSolta(t)) erros.push(`chave solta no texto de ${no.id}: use {{first_name}} ou {{username}}`);

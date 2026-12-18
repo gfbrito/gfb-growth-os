@@ -46,6 +46,7 @@ const SALES_WEBHOOK = "webhook de venda da plataforma, sem login; o cliente vem 
 
 const EXCEPTIONS: Record<string, Exception> = {
   "GET /l/:slug": PUB("redirecionamento público do link do lançamento, sem login; o slug identifica o lançamento"),
+  "GET /r/:token/:ref": PUB("IG.7b/2: link rastreado da automação, sem login; o token acha o destino gravado no servidor e o :ref assinado, a execução"),
   "POST /api/webhooks/kiwify": PUB(SALES_WEBHOOK),
   "POST /api/webhooks/hotmart": PUB(SALES_WEBHOOK),
   "POST /api/webhooks/eduzz": PUB(SALES_WEBHOOK),
@@ -57,6 +58,9 @@ const EXCEPTIONS: Record<string, Exception> = {
   "DELETE /api/reports/templates/:id": ORG(REPORT_TEMPLATE),
   "GET /api/tasks/config": ORG("configuração de tarefas da organização: resolveOrganization(req.user) (SUPER_ADMIN cai na primeira)"),
   "PATCH /api/tasks/config": ORG("configuração de tarefas da organização: resolveOrganization(req.user), só agência irrestrita"),
+  "GET /api/automations/link-domains": ORG("IG.7b/2: lista de domínios do link rastreado é da organização: soAgencia exige req.user.organizationId (sem = 400, restrito = 403) e o SQL filtra por ela"),
+  "POST /api/automations/link-domains": ORG("IG.7b/2: lista de domínios do link rastreado é da organização: soAgencia exige req.user.organizationId (sem = 400, restrito = 403) e o SQL filtra por ela"),
+  "DELETE /api/automations/link-domains/:id": ORG("IG.7b/2: lista de domínios do link rastreado é da organização: soAgencia exige req.user.organizationId (sem = 400, restrito = 403) e o SQL filtra por ela"),
   "GET /api/users": ORG("membros por organizationMember.organizationId = req.user.organizationId"),
   "GET /api/whatsapp/instances": ORG(WA_ORG),
   "POST /api/whatsapp/instances": ORG("chip novo nasce com a chave e a organização de orgDoUsuario; restrito só no próprio cliente (clientAllowed)"),

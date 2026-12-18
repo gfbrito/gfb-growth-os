@@ -14,7 +14,9 @@ import { lerContaOficial, lerLeadCondicao, lerUltimaEntrada } from "./contatoDad
 import { modelosDoGrafo, modelosMotorOn } from "./modeloMotor.js";
 import { porta } from "./portas.js";
 import { validarGrafo, type Grafo } from "./graph.js";
-import { errosPassosSoInstagram, errosPassosV1, passosV1On } from "./passosV1.js";
+import { bytesPiorCaso, errosPassosSoInstagram, errosPassosV1, passosV1On, TEXTO_DIRECT_UTIL_BYTES } from "./passosV1.js";
+import { errosPassosV1b, LINK_SIMULADO, MARCA_LINK, passosV1bOn } from "./passosV1b.js";
+import { errosLinksDaPublicacao, publicBaseUrl, gravarLinksDaVersao } from "./linkRastreado.js";
 import { alvosCobertura, hashGrafo, normalizarGrafo } from "./hash.js";
 import { politicaInstagramSimulada, politicaWhatsApp, type ContaCanal, type ContatoCanal, type PoliticaCanal } from "./policy.js";
 import { simular, type EntradaSimulador } from "./simulador.js";
@@ -46,6 +48,8 @@ export interface SimulacaoContatoInput {
   /** 4.9: etapa e origem do lead do contato fictício (só valem com AUTOMATION_CONDITIONS_V2_ENABLED). */
   etapa?: string;
   origem?: string;
+  /** IG.7b/2: ref do ig.me de origem do contato fictício (só vale com IG_FLOW_STEPS_V1B_ENABLED). */
+  ref?: string;
 }
 
 export interface SimulacaoEventoInput {
@@ -164,6 +168,8 @@ interface ContactRow {
   last_inbound_at: Date | null;
   lead_ref: string | null;
   channel_account_id: string;
+  origin_kind: string | null;
+  origin_ref: string | null;
 }
 
 interface SimulacaoGovRow {
@@ -350,6 +356,11 @@ function descreverPasso(ef: Efeito): { descricao: string; detalhe: Record<string
       }
       // IG.7b/1: imagem e respostas rápidas só existem com IG_FLOW_STEPS_V1_ENABLED.
       if (ef.imagem !== undefined) return { descricao: `Direct simulado: imagem ${ef.imagem}`, detalhe: { texto: ef.texto, imagem: ef.imagem } };
+      // IG.7b/2: a URL rastreada só existe na hora de enfileirar; a simulação mostra o lugar dela.
+      if (ef.link) {
+        const texto = ef.texto.split(MARCA_LINK).join(LINK_SIMULADO);
+        return { descricao: `Direct simulado: "${texto}"`, detalhe: { texto, link: true } };
+      }
       return {
         descricao: `Direct simulado: "${ef.texto}"` + (ef.opcoes ? ` [${ef.estilo === "respostas_rapidas" ? "respostas rápidas" : "botões"}: ${ef.opcoes.join(" | ")}]` : ""),
         detalhe: ef.opcoes ? { texto: ef.texto, opcoes: [...ef.opcoes], ...(ef.estilo ? { estilo: ef.estilo } : {}) } : { texto: ef.texto },
@@ -361,7 +372,7 @@ function descreverPasso(ef: Efeito): { descricao: string; detalhe: Record<string
       };
     case "campo":
       return {
-        descricao: `Gravar campo ${ef.campo} = "${ef.valor}"`,
+        descricao: ef.dadoDaPessoa ? `Gravar no campo ${ef.campo} a resposta da pessoa: "${ef.valor}"` : `Gravar campo ${ef.campo} = "${ef.valor}"`,
         detalhe: { campo: ef.campo, valor: ef.valor },
       };
     case "humano":
@@ -428,15 +439,36 @@ async function errosDosModelos(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): P
  * recusados e as regras da janela do Instagram não valem (lá a 4.10 manda modelo com a janela fechada).
  */
 async function errosPassosV1DoCanal(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): Promise<string[]> {
-  if (!passosV1On()) return [];
-  if (!flow.channel_account_id) return errosPassosV1(grafo);
+  if (!passosV1On()) return errosPassosV1bDoCanal(tx, flow, grafo);
+  if (!flow.channel_account_id) return [...errosPassosV1(grafo), ...(await errosPassosV1bDoCanal(tx, flow, grafo))];
   const [conta] = await tx.$queryRaw<Array<{ channel: string }>>`
     SELECT channel FROM channel_accounts
     WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
   // Falha fechada: conta do fluxo fora do cliente ou da organização não publica.
   if (!conta) return ["conta do fluxo não encontrada neste cliente"];
-  if (conta.channel === "whatsapp") return errosPassosSoInstagram(grafo);
-  return errosPassosV1(grafo);
+  // Revisão IG.7b/2 (F7): com a /2 ligada, o link no fluxo do WhatsApp também é recusado aqui.
+  if (conta.channel === "whatsapp") return [...errosPassosSoInstagram(grafo), ...(await errosPassosV1bDoCanal(tx, flow, grafo))];
+  return [...errosPassosV1(grafo), ...(await errosPassosV1bDoCanal(tx, flow, grafo))];
+}
+
+/**
+ * IG.7b/2 (chave ligada), só na publicação: pedir dado com 2 tentativas, formato do link e domínio na lista do
+ * ADMIN da agência. Link é do Instagram: no fluxo de número do WhatsApp é recusado.
+ */
+async function errosPassosV1bDoCanal(tx: SqlSimulacao, flow: FlowRow, grafo: Grafo): Promise<string[]> {
+  if (!passosV1bOn()) return [];
+  if (flow.channel_account_id) {
+    const [conta] = await tx.$queryRaw<Array<{ channel: string }>>`
+      SELECT channel FROM channel_accounts
+      WHERE id = ${flow.channel_account_id} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
+    if (!conta) return ["conta do fluxo não encontrada neste cliente"];
+    if (conta.channel === "whatsapp") {
+      return grafo.nos.filter((n) => n.tipo === "mensagem" && (n as { link?: unknown }).link !== undefined).map((n) => `${n.id}: link rastreado só existe no Instagram`);
+    }
+  }
+  const erros = errosPassosV1b(grafo, { bytesPiorCaso, utilBytes: TEXTO_DIRECT_UTIL_BYTES, baseUrl: publicBaseUrl() });
+  if (erros.length) return erros;
+  return errosLinksDaPublicacao(tx, { organizationId: flow.organization_id, grafo });
 }
 
 function montarEntradas(
@@ -564,6 +596,11 @@ export async function publicarVersaoFluxo(db: SqlSimulacao, p: ParamsPublicarVer
     await tx.$executeRaw`
       UPDATE automation_flows SET draft_version_id = ${versionId}, updated_at = ${p.agora} WHERE id = ${flow.id}`;
 
+    // IG.7b/2: destino de cada link da versão, gravado no servidor (a URL só leva o token).
+    if (passosV1bOn()) {
+      await gravarLinksDaVersao(tx, { clientId: flow.client_id, organizationId: flow.organization_id, flowId: flow.id, versionId, grafo: grafoNormalizado });
+    }
+
     // 4.8: o teto do dia é de quem publica; fica fora do hash do grafo e vale na hora do envio.
     const tetoDiario = tetosDiariosOn() && p.tetoDiario !== undefined ? p.tetoDiario : undefined;
     if (tetoDiario !== undefined) {
@@ -640,7 +677,8 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
   let descadastroConferido = true;
   if (p.channelContactId) {
     const [ct] = await db.$queryRaw<ContactRow[]>`
-      SELECT id, client_id, organization_id, channel, external_id, tags, custom_fields, last_inbound_at, lead_ref, channel_account_id
+      SELECT id, client_id, organization_id, channel, external_id, tags, custom_fields, last_inbound_at, lead_ref, channel_account_id,
+        origin_kind, origin_ref
       FROM channel_contacts
       WHERE id = ${p.channelContactId} AND client_id = ${flow.client_id} AND organization_id = ${flow.organization_id}`;
     if (!ct) {
@@ -664,6 +702,7 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
       saiu: desc.saiu,
       etiquetas: Array.isArray(ct.tags) ? [...ct.tags] : [],
       campos: normalizarCampos(ct.custom_fields),
+      ...(passosV1bOn() ? { origemRef: ct.origin_kind === "ref" ? ct.origin_ref : null } : {}),
     };
     // 4.9: lead do contato escolhido, sempre pelo cliente do fluxo; não achado = sem lead (condição falha fechada).
     if (condicoesV2On() && grafoUsaLead(grafo)) {
@@ -699,6 +738,7 @@ export async function simularFluxo(db: SqlSimulacao, p: ParamsSimularFluxo): Pro
       ...(condicoesV2On() && (p.contato?.etapa || p.contato?.origem)
         ? { lead: { etapa: p.contato?.etapa ?? null, origem: p.contato?.origem ?? null } }
         : {}),
+      ...(passosV1bOn() && typeof p.contato?.ref === "string" && p.contato.ref.trim() ? { origemRef: p.contato.ref.trim() } : {}),
     };
     contatoTipo = "ficticio";
   }

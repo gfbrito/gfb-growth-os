@@ -66,6 +66,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "POST /api/webhooks/whatsapp/evogo/:numberId/:sig": PUB("webhook com assinatura do caminho e token do chip"),
   "POST /api/webhook/kiwify/:pixel_key": PUB("webhook da Kiwify, identificado pela chave do pixel"),
   "GET /l/:slug": PUB("redirecionamento do link do lançamento, sem login"),
+  "GET /r/:token/:ref": PUB("IG.7b/2: link rastreado da automação, sem login; destino gravado no servidor pelo token, :ref assinado só identifica a execução do clique"),
   "GET /api/public/reports/:token": PUB("relatório público por token revogável"),
   "GET /api/public/reports/:token/thumb/:key": PUB("miniatura do relatório público por token"),
 
@@ -106,6 +107,7 @@ const EXCEPTIONS: Record<string, Exception> = {
   "DELETE /api/reports/templates/:id": HND(TEMPLATE),
   "PUT /api/whatsapp/clients/:clientId/pause": HND("handler responde 403 a todo restrito (freio só da agência) e filtra por organizationId"),
   "PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers": HND("IG.6/c: handler responde 403 a todo restrito (só OWNER/ADMIN da agência), confere o cliente por requireScopedClient e a conta por client_id"),
+  "DELETE /api/automations/link-domains/:id": HND("IG.7b/2: domínio é da organização; restrito recebe 403 (soAgencia) e o DELETE filtra por organization_id de req.user"),
   "DELETE /api/push/subscriptions/:id": HND("aparelho do próprio usuário: deleteMany com o userId de quem pede"),
   "POST /api/push/campaigns/:id/cancel": HND("requireManager e busca por organizationId (e createdBy, se não for irrestrito)"),
   "PUT /api/push/rules/:id": HND(PUSH_RULE),

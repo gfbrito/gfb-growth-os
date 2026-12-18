@@ -109,6 +109,7 @@ model Organization {
   automationRunSteps     AutomationRunStep[]
   automationLinks        AutomationLink[]
   automationLinkClicks   AutomationLinkClick[]
+  automationRunReplies   AutomationRunReply[]
   automationAllowedDomains AutomationAllowedDomain[]
 
   @@map("organizations")
@@ -289,6 +290,7 @@ model Client {
   automationRunSteps     AutomationRunStep[]
   automationLinks        AutomationLink[]
   automationLinkClicks   AutomationLinkClick[]
+  automationRunReplies   AutomationRunReply[]
   instagramOutbox InstagramOutbox[]
 
   termsAcceptances TermsAcceptance[]
@@ -2489,6 +2491,7 @@ model AutomationRun {
   channelContact ChannelContact        @relation(fields: [channelContactId, channelAccountId], references: [id, channelAccountId], onDelete: Restrict)
   steps          AutomationRunStep[]
   linkClicks     AutomationLinkClick[]
+  replies        AutomationRunReply[]
 
   @@unique([flowId, triggerKey])
   @@unique([id, clientId])
@@ -2553,6 +2556,34 @@ model AutomationLinkClick {
   @@index([clientId])
   @@index([organizationId])
   @@map("automation_link_clicks")
+}
+
+/// IG.7b/2: resposta do Direct entregue a uma execução parada em botões ou pedir dado. Uma linha por evento
+/// da conta (dedupe durável, vale com a execução concluída); `texto` é apagado quando o executor consome.
+model AutomationRunReply {
+  id               String    @id @default(cuid())
+  runId            String    @map("run_id")
+  clientId         String    @map("client_id")
+  organizationId   String    @map("organization_id")
+  channelAccountId String    @map("channel_account_id")
+  eventKey         String    @map("event_key")
+  nodeId           String    @map("node_id")
+  passagem         Int
+  texto            String?
+  respondedAt      DateTime  @map("responded_at") @db.Timestamptz(3)
+  consumedAt       DateTime? @map("consumed_at") @db.Timestamptz(3)
+  outcome          String?
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  run          AutomationRun @relation(fields: [runId, clientId], references: [id, clientId], onDelete: Cascade)
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([channelAccountId, eventKey])
+  @@index([runId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@map("automation_run_replies")
 }
 
 /// Domínios liberados pelo ADMIN da agência para links rastreados.
@@ -2747,6 +2778,8 @@ model InstagramOutbox {
   lockOwner         String?   @map("lock_owner")
   lastAttemptAt     DateTime? @map("last_attempt_at") @db.Timestamptz(3)
   lastError         String?   @map("last_error")
+  /// Hora da confirmação da Meta: lida depois da resposta do POST (ou do "já respondido" do SENT presumido), não no
+  /// começo da iteração. A mesma hora vai para o done_at do passo da automação (IG.7b/2 rev3).
   sentAt            DateTime? @map("sent_at") @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
