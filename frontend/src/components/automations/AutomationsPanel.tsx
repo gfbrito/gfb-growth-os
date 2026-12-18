@@ -4,6 +4,8 @@ import { Button } from '../ui/Button';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { PassosEditor } from './PassosEditor';
+import { ContatosPanel, ResumoSemanaFaixa } from './ContatosPanel';
+import { igContatosLigados, podeVerContatos } from './contatos';
 import { toast } from '../ui/Toast';
 import { SendsControl } from './SendsControl';
 import { igEnviosUiLigada } from './envios';
@@ -35,6 +37,12 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
   const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown } | null>(null);
   const editorLigado = igEditorPassosLigado();
   const [relatos, setRelatos] = useState<Record<string, ReturnType<typeof resumoDaSimulacao>>>({});
+  const contatosOn = igContatosLigados();
+  const [aba, setAba] = useState<'automacoes' | 'contatos'>('automacoes');
+  // 404 nas leituras novas = backend sem a chave: a seção e a faixa somem e a tela fica como era.
+  const [contatosApi, setContatosApi] = useState(true);
+  const semContatosApi = useCallback(() => { setContatosApi(false); setAba('automacoes'); }, []);
+  const verContatos = contatosOn && contatosApi && podeVerContatos(role);
   const montar = podeMontar(role);
   const ligar = podeLigarDesligar(role);
 
@@ -51,7 +59,7 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
     }
   }, [clientId]);
 
-  useEffect(() => { setFluxos(null); setEditando(null); setPassosDe(null); void carregar(); }, [carregar]);
+  useEffect(() => { setFluxos(null); setEditando(null); setPassosDe(null); setAba('automacoes'); setContatosApi(true); void carregar(); }, [carregar]);
 
   const rodar = async (chave: string, fn: () => Promise<void>) => {
     setOcupado(chave);
@@ -138,14 +146,25 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
           <h2 id="ig-aut-titulo" style={{ margin: 0, fontSize: 'var(--fs-lg, 1.125rem)' }}>Automações</h2>
           <p style={mudo}>{clientName}: quando alguém comenta uma palavra, recebe um Direct.</p>
         </div>
-        {montar && !editando && !passosDe && (
+        {montar && !editando && !passosDe && aba === 'automacoes' && (
           <Button type="button" variant="primary" onClick={() => { setEditando({ id: null, form: formularioVazio() }); setTentou(false); }}>Nova automação</Button>
         )}
       </header>
 
-      {igEnviosUiLigada() && <SendsControl clientId={clientId} clientName={clientName} role={role} />}
+      {igEnviosUiLigada() && aba === 'automacoes' && <SendsControl clientId={clientId} clientName={clientName} role={role} />}
 
-      {passosDe && (
+      {verContatos && (
+        <div role="group" aria-label="Seções de Automações" style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <Button type="button" style={{ minHeight: 44 }} variant={aba === 'automacoes' ? 'primary' : 'secondary'} aria-pressed={aba === 'automacoes'} onClick={() => setAba('automacoes')}>Automações</Button>
+          <Button type="button" style={{ minHeight: 44 }} variant={aba === 'contatos' ? 'primary' : 'secondary'} aria-pressed={aba === 'contatos'} onClick={() => setAba('contatos')}>Contatos</Button>
+        </div>
+      )}
+
+      {verContatos && aba === 'contatos' && <ContatosPanel clientId={clientId} clientName={clientName} onIndisponivel={semContatosApi} />}
+
+      {contatosOn && contatosApi && aba === 'automacoes' && <ResumoSemanaFaixa clientId={clientId} onIndisponivel={semContatosApi} />}
+
+      {aba === 'automacoes' && passosDe && (
         <PassosEditor
           key={passosDe.id}
           flowId={passosDe.id}
@@ -156,7 +175,7 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
         />
       )}
 
-      {editando && (
+      {aba === 'automacoes' && editando && (
         <form style={cartao} onSubmit={(e) => { e.preventDefault(); salvar(); }} aria-label={editando.id ? 'Editar automação' : 'Nova automação'} noValidate>
           <Field label="Nome" error={mostra('nome')}>
             <input className="gfb-input" value={editando.form.nome} maxLength={120} onChange={(e) => setEditando({ ...editando, form: { ...editando.form, nome: e.target.value } })} />
@@ -174,18 +193,18 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
         </form>
       )}
 
-      {erro && (
+      {aba === 'automacoes' && erro && (
         <div role="alert" style={cartao}>
           <p style={{ margin: 0 }}>{erro}</p>
           <div><Button type="button" onClick={() => void carregar()}>Tentar de novo</Button></div>
         </div>
       )}
-      {!erro && fluxos === null && <p role="status" aria-live="polite" style={mudo}>Carregando automações.</p>}
-      {fluxos !== null && fluxos.length === 0 && (
+      {aba === 'automacoes' && !erro && fluxos === null && <p role="status" aria-live="polite" style={mudo}>Carregando automações.</p>}
+      {aba === 'automacoes' && fluxos !== null && fluxos.length === 0 && (
         <p style={mudo}>Nenhuma automação ainda.{montar ? ' Crie a primeira: quando alguém comentar uma palavra, recebe um Direct.' : ''}</p>
       )}
 
-      <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      <ul hidden={aba !== 'automacoes'} style={{ listStyle: 'none', padding: 0, margin: 0, display: aba === 'automacoes' ? 'flex' : 'none', flexDirection: 'column', gap: 'var(--space-3)' }}>
         {(fluxos ?? []).map((f) => {
           const passo = passoDaAtivacao(f);
           const relato = relatos[f.id];

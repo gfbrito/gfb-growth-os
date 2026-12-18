@@ -6,6 +6,11 @@
  * (ligar sem a trava de simulação não existe): desligada, as quatro rotas respondem 404.
  * Papéis: ler, qualquer usuário do cliente; criar e editar, OWNER, ADMIN e GESTOR; desligar, OWNER e ADMIN
  * (CLIENT e COLLABORATOR só leem, como no plano). Escopo: orgScope e cliente da própria organização.
+ * IG.9c (mesma chave, só leitura):
+ * - GET /api/automations/summary: só contadores (números e datas, nenhum dado de pessoa), por isso fica aberto a qualquer
+ *   usuário do cliente, sem requireRole (decisão do coordenador); o teste confere que a resposta não traz dado de pessoa.
+ * - GET /api/automations/contacts (?busca=&pagina=), /contacts/export (?busca=&parte=, partes de até 5000) e /contact-runs (?contactId=&pagina=):
+ *   dados de pessoas, só OWNER, ADMIN e GESTOR.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { UserRole } from "@prisma/client";
@@ -19,6 +24,7 @@ import {
   validarFormulario,
   type ResultadoGravacao,
 } from "../modules/automations/fluxosUi.js";
+import { exportarContatos, historicoDoContato, listarContatos, resumoDaSemana } from "../modules/automations/leituraUi.js";
 import type { SqlSimulacao } from "../modules/automations/index.js";
 import { prisma } from "../services/db.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
@@ -32,6 +38,12 @@ export interface AutomationsUiDeps {
   db: SqlSimulacao;
   now?: () => Date;
 }
+
+/** Código do 404 das leituras novas quando a chave está desligada: a tela só esconde a seção por este código. */
+export const CODIGO_CHAVE_DESLIGADA = "AUTOMATIONS_UI_OFF";
+const chaveDesligada = (res: Response): void => {
+  res.status(404).json({ error: "Não encontrado", code: CODIGO_CHAVE_DESLIGADA });
+};
 
 const naoEncontrado = (res: Response): void => {
   res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
@@ -128,6 +140,74 @@ export function deactivateFlowHandler(deps: AutomationsUiDeps) {
   };
 }
 
+/** Cliente da query, dentro do escopo; responde 400 ou 404 e devolve null quando não passa. */
+async function clienteDaQuery(req: Request, res: Response): Promise<string | null> {
+  if (!requireOrganization(req, res)) return null;
+  const clientId = typeof req.query.clientId === "string" ? req.query.clientId.trim() : "";
+  if (!clientId) {
+    res.status(400).json({ error: "Informe o cliente.", code: "MISSING_CLIENT" });
+    return null;
+  }
+  if (!(await scopedClient(req, clientId))) {
+    res.status(404).json({ error: "Cliente não encontrado", code: "NOT_FOUND" });
+    return null;
+  }
+  return clientId;
+}
+
+export function summaryHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled()) return chaveDesligada(res);
+    const clientId = await clienteDaQuery(req, res);
+    if (!clientId) return;
+    res.json(await resumoDaSemana(deps.db, orgScope(req), clientId, (deps.now ?? (() => new Date()))()));
+  };
+}
+
+export function contactsHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled()) return chaveDesligada(res);
+    const clientId = await clienteDaQuery(req, res);
+    if (!clientId) return;
+    const p = await listarContatos(deps.db, orgScope(req), clientId, { busca: req.query.busca, pagina: req.query.pagina });
+    res.json({ contatos: p.itens, total: p.total, pagina: p.pagina, porPagina: p.porPagina });
+  };
+}
+
+export function contactsExportHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled()) return chaveDesligada(res);
+    const clientId = await clienteDaQuery(req, res);
+    if (!clientId) return;
+    res.json(await exportarContatos(deps.db, orgScope(req), clientId, req.query.busca, { parte: req.query.parte }));
+  };
+}
+
+export function contactRunsHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled()) return chaveDesligada(res);
+    const clientId = await clienteDaQuery(req, res);
+    if (!clientId) return;
+    const contactId = typeof req.query.contactId === "string" ? req.query.contactId.trim() : "";
+    if (!contactId) {
+      res.status(400).json({ error: "Informe o contato.", code: "MISSING_CONTACT" });
+      return;
+    }
+    const p = await historicoDoContato(deps.db, orgScope(req), clientId, contactId, { pagina: req.query.pagina });
+    if (!p) {
+      res.status(404).json({ error: "Contato não encontrado", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ execucoes: p.itens, total: p.total, pagina: p.pagina, porPagina: p.porPagina });
+  };
+}
+
+/** Leituras da IG.9c: chave desligada responde 404 com código próprio, antes de qualquer checagem de papel. */
+function leituraLigada(_req: Request, res: Response, next: NextFunction): void {
+  if (!automationsUiEnabled()) return chaveDesligada(res);
+  next();
+}
+
 /** Chave desligada responde 404 antes de qualquer checagem de papel (nenhuma rota nova aparece). */
 function chaveLigada(_req: Request, res: Response, next: NextFunction): void {
   if (!automationsUiEnabled()) return naoEncontrado(res);
@@ -141,5 +221,10 @@ router.get("/api/automations/flows", chaveLigada, listFlowsHandler(defaultDeps))
 router.post("/api/automations/flows", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), createFlowHandler(defaultDeps));
 router.put("/api/automations/flows/:id", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), updateFlowHandler(defaultDeps));
 router.post("/api/automations/flows/:id/deactivate", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN), deactivateFlowHandler(defaultDeps));
+
+router.get("/api/automations/summary", leituraLigada, summaryHandler(defaultDeps));
+router.get("/api/automations/contacts", leituraLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), contactsHandler(defaultDeps));
+router.get("/api/automations/contacts/export", leituraLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), contactsExportHandler(defaultDeps));
+router.get("/api/automations/contact-runs", leituraLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), contactRunsHandler(defaultDeps));
 
 export const automationsUiRoutes = router;

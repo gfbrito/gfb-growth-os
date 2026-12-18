@@ -295,3 +295,183 @@ test("IG.9b editor em lista: palavras trocadas pelo publish valem só na ativaç
     server.close();
   }
 });
+
+test("IG.9c contatos, histórico por contato e resumo de 7 dias: só leitura, papéis e isolamento por cliente", { skip }, async () => {
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const b: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  const { server, req } = await montarApp();
+  const agora = new Date();
+  const dias = (n: number) => new Date(agora.getTime() - n * 86400000).toISOString();
+  try {
+    process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+    delete process.env.AUTOMATIONS_UI_ENABLED;
+    for (const rota of ["summary", "contacts", "contacts/export", "contact-runs"]) {
+      const off = await req("GET", `/api/automations/${rota}?clientId=${a.id}&contactId=x`, { orgId: orgA });
+      assert.equal(off.status, 404, "chave desligada");
+      assert.equal(off.json.code, "AUTOMATIONS_UI_OFF"); // a tela só esconde a seção por este código
+    }
+    process.env.AUTOMATIONS_UI_ENABLED = "1";
+
+    // Vazio: sem contato e sem execução
+    const vazio = await req("GET", `/api/automations/contacts?clientId=${a.id}`, { orgId: orgA });
+    assert.equal(vazio.status, 200);
+    assert.deepEqual(vazio.json, { contatos: [], total: 0, pagina: 1, porPagina: 50 });
+    const resumoVazio = await req("GET", `/api/automations/summary?clientId=${a.id}`, { orgId: orgA });
+    assert.equal(resumoVazio.json.disparos, 0);
+    assert.equal(resumoVazio.json.contatosNovos, 0);
+
+    const criada = await req("POST", "/api/automations/flows", { role: "ADMIN", orgId: orgA, body: { clientId: a.id, nome: "Guia", palavras: "quero", resposta: "Oi!" } });
+    assert.equal(criada.status, 201, JSON.stringify(criada.json));
+    const flowId = criada.json.flowId as string;
+    const [fr] = await p.$queryRaw<Array<{ draft_version_id: string }>>`SELECT draft_version_id FROM automation_flows WHERE id = ${flowId}`;
+    const contaA = `${f.prefixo}-ca-c9`;
+    const contaB = `${f.prefixo}-cb-c9`;
+    await p.$executeRaw`
+      INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+      VALUES (${contaA}, 'instagram', ${`17841911${Date.now()}`}, ${a.id}, ${orgA}, 'CLIENT', 'instagram', 'facebook'),
+             (${contaB}, 'instagram', ${`17841922${Date.now()}`}, ${b.id}, ${b.organizationId}, 'CLIENT', 'instagram', 'facebook')`;
+    const c1 = `${f.prefixo}-c9-1`;
+    const c2 = `${f.prefixo}-c9-2`;
+    const cb = `${f.prefixo}-c9-b`;
+    await p.$executeRaw`
+      INSERT INTO channel_contacts (id, client_id, organization_id, channel_account_id, channel, external_id, username, display_name, tags, custom_fields, origin_kind, origin_ref, last_inbound_at, created_at)
+      VALUES (${c1}, ${a.id}, ${orgA}, ${contaA}, 'instagram', 'ig-1', 'maria', 'Maria', ARRAY['quente','guia']::text[], '{"cidade":"Recife","idade":30,"aninhado":{"x":1}}'::jsonb, 'post', 'post-9', ${dias(1)}::timestamptz, ${dias(2)}::timestamptz),
+             (${c2}, ${a.id}, ${orgA}, ${contaA}, 'instagram', 'ig-2', 'joao', NULL, ARRAY[]::text[], '{}'::jsonb, NULL, NULL, NULL, ${dias(20)}::timestamptz),
+             (${cb}, ${b.id}, ${b.organizationId}, ${contaB}, 'instagram', 'ig-b', 'outro', NULL, ARRAY['segredo']::text[], '{}'::jsonb, NULL, NULL, NULL, ${dias(1)}::timestamptz)`;
+    const run = (id: string, contato: string, modo: string, status: string, quando: string, motivo: string | null, chave: string | null = null) =>
+      p.$executeRaw`
+        INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, mode, status, reason, trigger_key, created_at)
+        VALUES (${id}, ${a.id}, ${orgA}, ${flowId}, ${fr.draft_version_id}, ${contaA}, ${contato}, ${modo}, ${status}, ${motivo}, ${chave}, ${quando}::timestamptz)`;
+    await run(`${f.prefixo}-r9-1`, c1, "real", "concluida", dias(1), null, "comment:abc");
+    await run(`${f.prefixo}-r9-2`, c1, "real", "parada", dias(3), "pediu para sair");
+    await run(`${f.prefixo}-r9-3`, c1, "simulacao", "concluida", dias(2), null);
+    await run(`${f.prefixo}-r9-old`, c2, "real", "concluida", dias(10), null); // fora dos 7 dias
+    await p.$executeRaw`
+      INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, simulated, done_at)
+      VALUES (${`${f.prefixo}-r9-1`}, ${a.id}, ${orgA}, 'resposta', 1, ${`${f.prefixo}-k1`}, 'feito', false, ${dias(1)}::timestamptz),
+             (${`${f.prefixo}-r9-3`}, ${a.id}, ${orgA}, 'resposta', 1, ${`${f.prefixo}-k3`}, 'feito', true, ${dias(2)}::timestamptz)`;
+
+    // Contatos: etiquetas, campos só simples, origem, contagem de disparos reais; ordem pelo último contato
+    const lista = await req("GET", `/api/automations/contacts?clientId=${a.id}`, { role: "GESTOR", orgId: orgA, clientId: a.id });
+    assert.equal(lista.status, 200);
+    assert.deepEqual(lista.json.contatos.map((c: any) => c.usuario), ["maria", "joao"]);
+    const maria = lista.json.contatos[0];
+    assert.deepEqual(maria.etiquetas, ["quente", "guia"]);
+    assert.deepEqual(maria.campos, { cidade: "Recife", idade: "30" });
+    assert.equal(maria.origem.tipo, "post");
+    assert.equal(maria.disparos, 2);
+    assert.equal(lista.json.contatos[1].disparos, 1);
+    assert.equal(JSON.stringify(lista.json).includes("segredo"), false);
+
+    // Histórico do contato: só dele, mais novo primeiro, passos com simulado marcado
+    const hist = await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${c1}`, { role: "GESTOR", orgId: orgA, clientId: a.id });
+    assert.equal(hist.status, 200);
+    assert.deepEqual(hist.json.execucoes.map((e: any) => [e.modo, e.estado]), [["real", "concluida"], ["simulacao", "concluida"], ["real", "parada"]]);
+    assert.equal(hist.json.execucoes[0].automacao, "Guia");
+    assert.deepEqual(hist.json.execucoes.map((e: any) => e.gatilho), ["comentario", null, null]); // só a chave comment: prova a origem
+    assert.equal(hist.json.total, 3);
+    assert.equal(hist.json.pagina, 1);
+    assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${c1}&pagina=2`, { orgId: orgA })).json.execucoes.length, 0);
+    assert.equal(hist.json.execucoes[2].motivo, "pediu para sair");
+    assert.deepEqual(hist.json.execucoes[1].passos.map((s: any) => s.simulado), [true]);
+    assert.equal(hist.json.execucoes[0].passos[0].passo, "resposta");
+    assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${c2}`, { orgId: orgA })).json.execucoes.length, 1);
+    assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}`, { orgId: orgA })).status, 400);
+    // 404 de contato que não existe NÃO usa o código da chave desligada (a tela mostra erro e deixa voltar)
+    const semContato = await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=nao-existe`, { orgId: orgA });
+    assert.equal(semContato.status, 404);
+    assert.equal(semContato.json.code, "NOT_FOUND");
+
+    // Resumo dos 7 dias: real, teste, concluídos, paradas, contatos novos e passos feitos reais (o simulado não conta)
+    const resumo = (await req("GET", `/api/automations/summary?clientId=${a.id}`, { role: "CLIENT", orgId: orgA, clientId: a.id })).json;
+    assert.equal(resumo.disparos, 2); // a simulação e a execução fora dos 7 dias não entram
+    assert.equal(resumo.concluidos, 1);
+    assert.equal(resumo.paradas, 1);
+    assert.equal(resumo.contatosNovos, 1);
+    assert.equal(resumo.passosFeitos, 1);
+    // Só números e datas: nenhuma chave de pessoa, e a de teste não existe mais
+    assert.deepEqual(Object.keys(resumo).sort(), ["ateDia", "comPessoa", "concluidos", "contatosNovos", "desdeDia", "disparos", "paradas", "passosFeitos"]);
+    for (const [k, v] of Object.entries(resumo)) assert.ok(typeof v === "number" || /^\d{4}-\d{2}-\d{2}$/.test(String(v)), k);
+    assert.equal(JSON.stringify(resumo).includes("maria"), false);
+    // Execução real de outro canal (WhatsApp) do mesmo cliente não entra nos números do Instagram
+    const contaW = `${f.prefixo}-cw-c9`;
+    await p.$executeRaw`
+      INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
+      VALUES (${contaW}, 'whatsapp', ${`5511${Date.now()}`}, ${a.id}, ${orgA}, 'CLIENT', 'whatsapp', 'facebook')`;
+    await p.$executeRaw`
+      INSERT INTO channel_contacts (id, client_id, organization_id, channel_account_id, channel, external_id, username)
+      VALUES (${`${f.prefixo}-c9-w`}, ${a.id}, ${orgA}, ${contaW}, 'whatsapp', 'wa-1', 'zap')`;
+    await p.$executeRaw`
+      INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, mode, status, created_at)
+      VALUES (${`${f.prefixo}-r9-w`}, ${a.id}, ${orgA}, ${flowId}, ${fr.draft_version_id}, ${contaW}, ${`${f.prefixo}-c9-w`}, 'real', 'concluida', ${dias(1)}::timestamptz)`;
+    const depoisWa = (await req("GET", `/api/automations/summary?clientId=${a.id}`, { orgId: orgA })).json;
+    assert.equal(depoisWa.disparos, 2);
+    assert.equal(depoisWa.contatosNovos, 1);
+
+    // Papéis: CLIENT e COLLABORATOR leem o resumo e não veem pessoas
+    for (const role of ["CLIENT", "COLLABORATOR"]) {
+      assert.equal((await req("GET", `/api/automations/contacts?clientId=${a.id}`, { role, orgId: orgA, clientId: a.id })).status, 403);
+      assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${c1}`, { role, orgId: orgA, clientId: a.id })).status, 403);
+      assert.equal((await req("GET", `/api/automations/summary?clientId=${a.id}`, { role, orgId: orgA, clientId: a.id })).status, 200);
+    }
+
+    // Busca no servidor, sobre todos os contatos: nome, etiqueta, campo; % e _ valem como texto
+    const busca = async (q: string, role = "ADMIN") => (await req("GET", `/api/automations/contacts?clientId=${a.id}&busca=${encodeURIComponent(q)}`, { role, orgId: orgA })).json;
+    assert.deepEqual((await busca("quente")).contatos.map((c: any) => c.usuario), ["maria"]);
+    assert.deepEqual((await busca("recife")).contatos.map((c: any) => c.usuario), ["maria"]);
+    assert.equal((await busca("%")).total, 0);
+    assert.equal((await busca("_")).total, 0);
+
+    // Paginação: 55 contatos a mais, 50 por página, nenhum fica de fora
+    await p.$executeRaw`
+      INSERT INTO channel_contacts (id, client_id, organization_id, channel_account_id, channel, external_id, username, created_at)
+      SELECT ${`${f.prefixo}-c9-lote-`} || g, ${a.id}, ${orgA}, ${contaA}, 'instagram', 'lote-' || g, 'lote' || g, ${dias(30)}::timestamptz - g * interval '1 minute'
+      FROM generate_series(1, 55) g`;
+    const p1 = (await req("GET", `/api/automations/contacts?clientId=${a.id}`, { orgId: orgA })).json;
+    const p2 = (await req("GET", `/api/automations/contacts?clientId=${a.id}&pagina=2`, { orgId: orgA })).json;
+    assert.equal(p1.total, 57);
+    assert.equal(p1.contatos.length, 50);
+    assert.equal(p2.contatos.length, 7);
+    assert.equal(new Set([...p1.contatos, ...p2.contatos].map((c: any) => c.id)).size, 57);
+    assert.equal((await busca("lote")).total, 55);
+    assert.equal((await req("GET", `/api/automations/contacts?clientId=${a.id}&pagina=3`, { orgId: orgA })).json.contatos.length, 0);
+
+    // CSV no servidor: todos os contatos da busca, sem o limite da página; só quem vê pessoas
+    const exp = (await req("GET", `/api/automations/contacts/export?clientId=${a.id}&busca=lote`, { role: "GESTOR", orgId: orgA, clientId: a.id })).json;
+    assert.equal(exp.exportados, 55);
+    assert.equal(exp.total, 55);
+    assert.deepEqual([exp.parte, exp.partes, exp.de, exp.ate], [1, 1, 1, 55]);
+    assert.equal(exp.csv.trimEnd().split("\r\n").length, 56);
+    assert.ok(exp.csv.startsWith("\uFEFFUsuário;Nome;"));
+    const tudo = (await req("GET", `/api/automations/contacts/export?clientId=${a.id}`, { orgId: orgA })).json;
+    assert.equal(tudo.exportados, 57);
+    // Partes: com limite de 20, os 57 contatos saem em 3 partes sem repetir nem perder nenhum
+    const { exportarContatos } = await import("../modules/automations/leituraUi.js");
+    const partes = [];
+    for (const n of [1, 2, 3, 4]) partes.push(await exportarContatos(p as any, { organizationId: orgA }, a.id, "", { parte: n, limite: 20 }));
+    assert.deepEqual(partes.map((x) => [x.exportados, x.partes, x.de, x.ate]), [[20, 3, 1, 20], [20, 3, 21, 40], [17, 3, 41, 57], [0, 3, 0, 0]]);
+    const linhasCsv = partes.flatMap((x) => x.csv.replace("\uFEFF", "").trimEnd().split("\r\n").slice(1));
+    assert.equal(linhasCsv.length, 57);
+    assert.equal(new Set(linhasCsv.map((l) => l.split(";")[0])).size, 57);
+    assert.equal((await req("GET", `/api/automations/contacts/export?clientId=${a.id}&parte=2`, { orgId: orgA })).json.exportados, 0);
+    for (const role of ["CLIENT", "COLLABORATOR"]) {
+      assert.equal((await req("GET", `/api/automations/contacts/export?clientId=${a.id}`, { role, orgId: orgA, clientId: a.id })).status, 403);
+    }
+    assert.equal((await req("GET", `/api/automations/contacts/export?clientId=${a.id}`, { orgId: b.organizationId })).status, 404);
+
+    // Isolamento: outra organização e GESTOR de outro cliente não leem nada do a; contato de b não abre pelo cliente a
+    for (const rota of ["summary", "contacts"]) {
+      assert.equal((await req("GET", `/api/automations/${rota}?clientId=${a.id}`, { orgId: b.organizationId })).status, 404);
+      assert.notEqual((await req("GET", `/api/automations/${rota}?clientId=${a.id}`, { role: "GESTOR", orgId: orgA, clientId: b.id })).status, 200);
+    }
+    assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${a.id}&contactId=${cb}`, { orgId: orgA })).status, 404);
+    assert.equal((await req("GET", `/api/automations/contact-runs?clientId=${b.id}&contactId=${c1}`, { orgId: b.organizationId })).status, 404);
+    assert.deepEqual((await req("GET", `/api/automations/contacts?clientId=${b.id}`, { orgId: b.organizationId })).json.contatos.map((c: any) => c.usuario), ["outro"]);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
