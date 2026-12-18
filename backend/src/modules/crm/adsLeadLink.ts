@@ -11,7 +11,7 @@
  * o pedido só espelha o status do evento no momento.
  */
 import type { Prisma } from "@prisma/client";
-import { identityService } from "../../services/identityService.js";
+import { identityService, travarClienteELeadTx } from "../../services/identityService.js";
 import { applyLeadSaleDelta } from "../webhooks/salesIngest.js";
 import { planOrderTransition } from "./orderStatus.js";
 import { recordSaleTx } from "./sales.service.js";
@@ -81,6 +81,8 @@ export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise
 
   if (action === "REFUND") {
     if (!current || !planOrderTransition(current.status, "REFUNDED").apply) return;
+    // rev3: cliente e lead travados antes do pedido (ordem canônica da exclusão LGPD e do offboarding).
+    if (current.leadId) await travarClienteELeadTx(tx, ch.clientId, current.leadId);
     await tx.order.update({ where: { id: current.id }, data: { status: "REFUNDED" } });
     if (current.leadId) await applyLeadSaleDelta(tx, current.leadId, -1, current.grossAmountCents);
     return;
@@ -89,6 +91,7 @@ export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise
   const amountCents = BigInt(Math.round((ch.value as number) * 100));
   if (current) {
     if (current.grossAmountCents === amountCents) return;
+    if (current.leadId) await travarClienteELeadTx(tx, ch.clientId, current.leadId);
     await tx.order.update({ where: { id: current.id }, data: { grossAmountCents: amountCents } });
     if (current.leadId) {
       await applyLeadSaleDelta(tx, current.leadId, -1, current.grossAmountCents);

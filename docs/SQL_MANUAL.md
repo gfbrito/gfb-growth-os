@@ -37,6 +37,12 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
+| ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem titular: `lead_id` ou `channel_contact_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha) | 20261221165100_6_5_1_qualificacao_fila |
+| ai_qualification_jobs | ai_qualification_jobs_state_chk | CHECK | `state` só na_fila, processando, feito, falhou ou pulado | 20261221165100_6_5_1_qualificacao_fila |
+| ai_qualification_jobs | ai_qualification_jobs_contadores_chk | CHECK | `attempts` e `calls` não negativos | 20261221165100_6_5_1_qualificacao_fila |
+| ai_qualification_jobs | ai_qualification_jobs_janela_uq | índice único parcial | um job por lead, versão do prompt e janela fora de `pulado` (idempotência da 6.5/1) | 20261221165100_6_5_1_qualificacao_fila |
+| ai_qualification_jobs | ai_qualification_jobs_fila_idx | índice parcial | aluguel da fila por `(next_at, id)` com `state` = na_fila | 20261221165100_6_5_1_qualificacao_fila |
+| ai_qualification_jobs | ai_qualification_jobs_lock_idx | índice parcial | lock vencido por `locked_until` com `state` = processando | 20261221165100_6_5_1_qualificacao_fila |
 | channel_accounts | channel_accounts_active_uniq | índice único parcial | uma conta ativa por `(channel, external_id)`; troca de dono = linha nova | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_scope_chk | CHECK | `scope` só CLIENT, AGENCY_SHARED ou MASTER | 20261214110000_ig_2_e_ig2e_inbound_tables |

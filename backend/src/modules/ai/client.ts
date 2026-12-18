@@ -18,6 +18,13 @@ export type AiRequest = {
   contextAudit?: AiContextAudit;
   /** 6.4 (R4): lead cujo dado vai na chamada. Com leadId ou contextAudit, o pedido tem de vir de `toAiRequest`. */
   leadId?: string;
+  /** 6.5/1: modelo desta chamada (ex.: o barato da qualificação); precisa de tarifa em AI_MODEL_PRICES_JSON. Ausente = AI_MODEL. */
+  model?: string;
+  /**
+   * 6.5/1 (R1 da revisão): teto de novas tentativas DESTE pedido, nunca acima de AI_MAX_RETRIES. A qualificação manda 0:
+   * cada HTTP passa pelo teto por lead e por lote da fila, e tempo limite ou rede não são repetidos (resultado incerto).
+   */
+  maxRetries?: number;
 };
 export interface AiDb {
   client: { findFirst(args: { where: { id: string; organizationId: string }; select: { id: true } }): Promise<{ id: string } | null> };
@@ -89,6 +96,11 @@ export function createAiClient(deps: {
     }
     // R4 da 6.4: dado de lead só sai pelo montador de contexto (lista fechada e máscara).
     if ((request.leadId !== undefined || request.contextAudit !== undefined) && !isBuiltContextRequest(request)) throw new AiError("CLIENT");
+    const model = request.model ?? config.model;
+    if (typeof model !== "string" || !model || !Object.hasOwn(config.prices, model)) throw new AiError("CLIENT");
+    const prices = config.prices[model];
+    if (request.maxRetries !== undefined && (!Number.isSafeInteger(request.maxRetries) || request.maxRetries < 0)) throw new AiError("CLIENT");
+    const maxRetries = Math.min(config.maxRetries, request.maxRetries ?? config.maxRetries);
     if (!await deps.db.client.findFirst({ where: { id: request.clientId, organizationId: request.organizationId }, select: { id: true } })) {
       throw new AiError("CLIENT");
     }
@@ -98,7 +110,7 @@ export function createAiClient(deps: {
       // R4: maxTokens tem teto; acima dele a chamada é recusada antes de qualquer reserva.
       if (request.maxTokens > (deps.maxTokensCap ?? maxTokensCap)()) throw new AiError("CLIENT");
     }
-    const payload = JSON.stringify({ model: config.model, max_tokens: request.maxTokens, messages: request.messages, system: request.system });
+    const payload = JSON.stringify({ model, max_tokens: request.maxTokens, messages: request.messages, system: request.system });
     const log: AiLog = deps.log ?? (() => undefined);
     if (request.contextAudit) {
       const a = request.contextAudit;
@@ -113,7 +125,7 @@ export function createAiClient(deps: {
       let reserva: Reserva | null = null;
       if (budgetOn) {
         const identity = { organizationId: request.organizationId, clientId: request.clientId, month: monthOf(startedAt) };
-        const estimateUsd = estimateMaxCostUsd(payload, request.maxTokens, config.prices[config.model]);
+        const estimateUsd = estimateMaxCostUsd(payload, request.maxTokens, prices);
         const r = await deps.budget!.reserve(identity, estimateUsd);
         if (!r.ok) {
           log("warn", { ai: "budget_denied", motivo: r.denial.motivo, pausou: r.denial.pausou, clientId: identity.clientId, organizationId: identity.organizationId },
@@ -164,7 +176,7 @@ export function createAiClient(deps: {
         const transient = error instanceof AiError && (error.code === "NETWORK" || error.code === "TIMEOUT"
           || (error.code === "HTTP" && (error.status === 429 || (error.status! >= 500 && error.status! <= 599))));
         if (reserva) await releaseOrKeep(reserva, error, deps.budget!, log, sleep);
-        if (!transient || attempt >= config.maxRetries) throw error;
+        if (!transient || attempt >= maxRetries) throw error;
         // Limpa antes da espera para não abortar uma tentativa já encerrada.
         clearTimeout(timer);
         if (budgetOn) {
@@ -178,7 +190,7 @@ export function createAiClient(deps: {
         continue;
       } finally { clearTimeout(timer); }
       const { usage } = response;
-      const costUsd = calculateAiCost(usage, config.prices[config.model]);
+      const costUsd = calculateAiCost(usage, prices);
       const month = monthOf(startedAt);
       // O schema 6.1 não tem colunas de cache: entrada soma tokens normais + cache.
       const inputTokens = BigInt(usage.inputTokens) + BigInt(usage.cacheReadTokens) + BigInt(usage.cacheWriteTokens);
@@ -194,7 +206,7 @@ export function createAiClient(deps: {
           "IA: acerto do custo pendente; a reserva vence e conta como possível cobrança");
           deps.alert?.(`ai.settle_pending:${request.clientId}`, `IA: custo real não gravado do cliente ${request.clientId} (${costUsd.toString()} US$). A reserva conta no teto como possível cobrança; lançar o custo em ai_usage pelo log ai=settle_pending.`);
         });
-        return { ...response, model: config.model, costUsd, currency: "USD" as const };
+        return { ...response, model, costUsd, currency: "USD" as const };
       }
       // Upsert/increment atômico; erro de persistência nunca repete a chamada paga.
       await deps.db.aiUsage.upsert({
@@ -202,7 +214,7 @@ export function createAiClient(deps: {
         create: { ...identity, inputTokens, outputTokens, costUsd },
         update: { inputTokens: { increment: inputTokens }, outputTokens: { increment: outputTokens }, costUsd: { increment: costUsd } },
       });
-      return { ...response, model: config.model, costUsd, currency: "USD" as const };
+      return { ...response, model, costUsd, currency: "USD" as const };
     }
   };
 }

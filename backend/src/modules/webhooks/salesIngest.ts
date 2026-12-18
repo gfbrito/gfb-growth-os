@@ -11,7 +11,7 @@
  */
 import type { Lead, Order, Prisma } from "@prisma/client";
 import { prisma, genId, toDateOrNull } from "../../services/db.js";
-import { identityService, matchCheckoutIntentTx } from "../../services/identityService.js";
+import { identityService, marcarIntentConvertidaTx, matchCheckoutIntentTx } from "../../services/identityService.js";
 import { applyLeadDelta, planOrderTransition, type OrderStatus } from "../crm/orderStatus.js";
 import type { SaleEvent } from "./platforms.js";
 import { enqueueCapiEventTx, kickCapiSender } from "../capi/capi.outbox.js";
@@ -121,7 +121,8 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
     // gravado se o evento trouxer valor; sem valor não há o que registrar.
     if (!existing && ev.grossCents === null) return { action: "IGNORED" as const, reason: `pedido ${externalOrderId} desconhecido e sem valor` };
 
-    const intent = await matchCheckoutIntentTx(tx, clientId, ev.capiIdx);
+    // rev3: só lê a intenção aqui; marca depois de resolver o lead (ordem canônica cliente, lead, resto).
+    const intent = await matchCheckoutIntentTx(tx, clientId, ev.capiIdx, { marcar: false });
     const fbp = intent?.fbp ?? null;
     const fbc = intent?.fbc ?? null;
     const { lead: resolved } = await identityService.resolveOrCreateLeadTx(tx, {
@@ -139,6 +140,7 @@ export async function ingestSaleEvent(clientId: string, ev: SaleEvent, opts: Ing
       // Comprador: base legal = execução de contrato
       legalBasis: "CONTRATO",
     });
+    await marcarIntentConvertidaTx(tx, intent);
 
     const now = new Date();
     const status = opts.forceStatus ?? nextStatus;

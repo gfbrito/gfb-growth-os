@@ -83,8 +83,12 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_MAX_TOKENS_CAP` | não | teto de maxTokens por chamada com AI_BUDGET_ENABLED=1; padrão 4096, entre 1 e 64000 |
 | `AI_SUGGESTIONS_REVIEW_ENABLED` | não | "1" (6.11) liga as rotas da tela de aprovação das sugestões de IA (listar pendentes, editar texto, aprovar, rejeitar); padrão desligado, tudo responde 404; só OWNER, ADMIN e GESTOR; aprovar não envia nada, só grava quem decidiu e quando |
 | `AI_CONTEXT_ENABLED` | não | "1" libera o montador de contexto da IA (6.4, D34: sem telefone); padrão desligado. Ligar só depois de a política de privacidade e o contrato dizerem que vão à IA só o texto e o primeiro nome, com o telefone trocado por um código |
-| `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
-| `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); falta a D34 respondida e o envio da 6.4 |
+| `AI_LEAD_QUALIFY_ENABLED` | não | "1" (6.5/1) liga a qualificação de lead de anúncio em lote (fila, tetos por lead e por lote, sugestão PENDING em ai_suggestions); padrão desligado. Só roda com `AI_CLIENT_ENABLED`, `AI_CONTEXT_ENABLED` e `AI_BUDGET_ENABLED` ligadas. Não ligar antes da 6.10 no ar nem antes da D34 na política |
+| `AI_QUALIFY_MODEL` | não | modelo da qualificação (o barato), com tarifa em `AI_MODEL_PRICES_JSON`; ausente usa `AI_MODEL` |
+| `AI_QUALIFY_MAX_PER_LEAD_DAY` | não | teto de chamadas por lead em 24 h; padrão 2, entre 1 e 20 |
+| `AI_QUALIFY_BATCH_MAX_LEADS` | não | teto de leads por lote; padrão 50, entre 1 e 500 |
+| `AI_QUALIFY_BATCH_MAX_CALLS` | não | teto de chamadas somadas num lote (laço); padrão 60, entre 1 e 1000 |
+| `AI_QUALIFY_WINDOW_HOURS` | não | janela de idempotência em horas; padrão 24, entre 1 e 720 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -93,6 +97,7 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 
 | Nome | Obrigatória | Para que serve |
 |---|---|---|
+| `AI_LEAD_QUALIFY_DISABLED` | não | para o agendador da fila de qualificação de lead por IA (6.5/1); os jobs ficam na fila; sem `AI_LEAD_QUALIFY_ENABLED=1` ele já não faz nada |
 | `CAPI_OUTBOX_DISABLED` | não | para o envio de conversões à Meta (CAPI) |
 | `CHIP_STATUS_JOB_DISABLED` | não | para a checagem periódica do status dos chips de WhatsApp |
 | `DATA_RETENTION_DISABLED` | não | para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp) |
@@ -366,7 +371,7 @@ O acumulado mensal usa mês UTC e incremento atômico por organização e client
 entrada comum, saída, leitura e escrita de cache têm tarifas próprias. Como o schema da 6.1 não tem colunas de cache,
 inputTokens acumula entrada comum mais leitura e escrita de cache; o resultado do cliente também devolve os quatro contadores separados.
 Erros sem usage válido não inventam tokens nem custo. Se a persistência falhar após resposta válida, o erro sobe sem repetir a chamada paga.
-Contexto da 6.4: ver abaixo. Qualificação da 6.5 ainda depende da tarefa.
+Contexto da 6.4 e qualificação da 6.5/1: ver abaixo.
 
 Contexto da IA (6.4), atrás de `AI_CONTEXT_ENABLED=1` (ausente, `buildAiContext` recusa): `backend/src/modules/ai/context.ts`, função pura.
 - D34 (dono, 16/12): sim à IA, SEM telefone. Vão só o texto e o primeiro nome; o telefone vira um código. Precisa constar na
@@ -389,7 +394,7 @@ Contexto da IA (6.4), atrás de `AI_CONTEXT_ENABLED=1` (ausente, `buildAiContext
 - Tamanho: `maxChars` (padrão 6000, entre 500 e 50000). Campos sempre entram (até 300 caracteres cada); da conversa entram as mensagens
   mais recentes que couberem inteiras, a mais recente pode sair cortada com `…`, e as antigas saem com a linha `[N mensagens anteriores omitidas]`.
 - Auditoria: `toAiRequest` leva `contextAudit` ao cliente da 6.2, que registra o log `ai=context` com leadRef, nomes dos campos, corte e
-  contagem de máscaras, nunca valores. Nenhum chamador ainda (a 6.5 liga).
+  contagem de máscaras, nunca valores. Primeiro chamador: a qualificação da 6.5/1 (`ai/qualify.fila.ts`).
 
 Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 segue igual): `backend/src/modules/ai/budget.ts` e `budget.store.ts`.
 - Teto em US$ (a Anthropic cobra em dólar, D81). Configuração em app_settings de `_system`, sem migração:
@@ -422,7 +427,7 @@ Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 seg
 - Retomar é ação humana, pelo runbook: subir o teto (`setAiBudget` ou `setAiClientCap`) e então religar `ai.run` (`setSwitch`) ou
   liberar o cliente (`resumeAiClient`). Sem subir o teto, a próxima chamada suspende de novo.
 - Também com a chave: Retry-After (segundos ou data) com espera exponencial variável e teto de 60 s (acima disso não repete) e teto de maxTokens (`AI_MAX_TOKENS_CAP`).
-- Fora desta tarefa: teto por lead por dia e por laço (plano 6.3) precisa do lead na chamada, que chega com a 6.5.
+- Teto por lead por dia e por laço (plano 6.3): na qualificação da 6.5/1, ver a seção 6.5/1.
 
 ## 6.10 IA na exclusão, na exportação e na política
 
@@ -433,3 +438,59 @@ Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 seg
 - Exportação (`exportSubject`): seção `sugestoesDeIa` com tipo, estado, datas, modelo, entrada, texto sugerido e texto editado. Sem id de quem revisou e sem custo.
 - Política: `privacidade`, `termos` e `exclusao-de-dados` ganham o texto da D34 (provedor, finalidade, só texto e primeiro nome, pessoa identificada por código interno sem o telefone). D34 respondida pelo dono em 16/12/2026 ("sim, sem telefone; texto + primeiro nome; telefone vira código; constar na política e no contrato"). A cláusula do contrato com os clientes (6.0) continua pendente. A 6.4 implementa o mascaramento de telefone, e-mail e CPF escritos na mensagem. Versão dos textos: provisória 3, 17/12/2026.
 - Código: `backend/src/modules/crm/privacyAi.ts`. Teste de banco: `privacy.ia.db.test.ts`.
+
+## 6.5/1 Qualificação de lead em lote
+
+Qualificação de lead em lote (6.5/1), atrás de `AI_LEAD_QUALIFY_ENABLED=1` (desligada: enfileirar recusa e o agendador não sobe):
+`backend/src/modules/ai/qualify.ts` (puro), `qualify.fila.ts` (banco) e `qualify.agenda.ts` (agendador `ai-qualify`, 60 s, freio
+`AI_LEAD_QUALIFY_DISABLED`). Só sugere: grava nota (1 a 5), motivo e próxima ação como sugestão `LEAD_QUALIFICATION` PENDING; nunca muda o lead.
+- Pré-requisitos: com a chave ligada e faltando `AI_CLIENT_ENABLED`, `AI_CONTEXT_ENABLED` ou `AI_BUDGET_ENABLED`, o agendador não sobe (log
+  `ai=qualify_nao_subiu`). Antes de ligar: 6.10 em produção (sem ela, a FK RESTRICT de ai_suggestions trava a exclusão do lead), D34 na política e no
+  contrato, tetos da 6.3 gravados e o modelo barato com tarifa (`AI_QUALIFY_MODEL`).
+- Entrada: só pelo montador da 6.4, sem o nome (viés): temperatura, etapa, origem, tipo de origem, título e texto do anúncio e UTMs; sem conversa.
+  `input_summary` guarda só os nomes dos campos enviados, o código do lead, corte, contagem de máscaras, lote e job (R6 da 6.4).
+- Fila `ai_qualification_jobs` (só ids, estado e contadores; sai com o lead por FK CASCADE). Enfileirar (`enfileirarQualificacao`): um lote
+  por chamada, até `AI_QUALIFY_BATCH_MAX_LEADS`; só lead com `origin = 'ADS'`: sem lista, pega os mais recentes do cliente; com
+  lista, lead do cliente fora de ADS recusa o lote inteiro (`NAO_ANUNCIO`). Um job por lead, versão do prompt e janela (`AI_QUALIFY_WINDOW_HOURS`), garantido pelo índice único parcial;
+  lead com sugestão de qualificação PENDING não entra; só `pulado` (nada chamado) libera a janela.
+- Aluguel com `FOR UPDATE SKIP LOCKED` e `UPDATE ... RETURNING`; o SELECT final reimpõe `ORDER BY next_at, id` (o RETURNING não garante ordem).
+  Até 10 jobs por ciclo em 2 vagas; cada vaga aluga um job só quando fica livre (nenhum aluguel corre esperando vaga). Prazo do aluguel:
+  tempo limite de uma chamada + 3 min (mínimo 10 min). O ciclo não aluga com `ai.run` desligada.
+- Tetos antes de cada chamada, numa transação com trava consultiva por lead e por lote: chamadas do lead nas últimas 24 h
+  (`AI_QUALIFY_MAX_PER_LEAD_DAY`, soma de todos os jobs do lead) e chamadas somadas do lote (`AI_QUALIFY_BATCH_MAX_CALLS`). Passou:
+  `pulado` com `teto_lead_dia` ou `teto_lote`, sem chamar. O teto mensal da 6.3 vale dentro do cliente (recusa: `pulado`/`teto_mes`).
+  Recusa antes de qualquer HTTP (pausa, chave, teto mensal, pedido inválido) devolve a chamada reservada no teto (calls - 1).
+- Não cobra duas vezes: o pedido vai com `maxRetries: 0` (sem nova tentativa interna da 6.2; uma reserva no teto = no máximo um HTTP).
+  Só chama de novo quando nada foi chamado (pausa, chave) ou o provedor recusou (HTTP 429/5xx, até 2 tentativas, passando pelo teto).
+  Tempo limite, rede, resposta ilegível ou saída fora do formato: `falhou`, sem nova chamada. Lock vencido no meio da chamada:
+  `falhou`/`resultado_incerto`; se a resposta chegar depois, ainda grava. Sugestão e fim do job na mesma transação: uma sugestão por job.
+- Reprocessar: novo lote numa janela nova ou com nova versão do prompt (`PROMPT_VERSION` em qualify.ts).
+- Log só com ids, códigos e contagens (`ai=qualify_*`); nunca dado do lead, contexto ou saída.
+- Exclusão LGPD vence. Ordem canônica das travas (rev3): cliente, lead, demais linhas.
+  - O titular (`eraseSubject`, `eraseSubjectByKey`) trava o cliente `FOR KEY SHARE` e o(s) lead(s) `FOR UPDATE` antes de
+    qualquer outra linha. Vários leads do mesmo telefone são travados juntos, em ordem de id.
+  - O offboarding (`eraseClientData`) trava o cliente `FOR UPDATE` no começo. Assim espera quem está em curso, e nenhum
+    INSERT com FK para o cliente (lead, sugestão, job, pedido) nasce até o fim.
+  - Escritores alinhados: `identityService.resolveOrCreateLeadTx` toma a barreira do cliente antes de travar ou criar o
+    lead (vale para webhook de venda, ajuste de venda do funil, carrinho, CSV, CRM e conversões). O webhook de venda
+    (`salesIngest`) só lê a intenção de checkout antes do lead e a marca depois (`marcarIntentConvertidaTx`). O estorno e
+    a correção de venda do funil (`adsLeadLink`) travam cliente e lead (`travarClienteELeadTx`) antes do pedido.
+  - Retentativa da transação inteira (até 3 tentativas, espera curta) só em conflito de lista fechada, por código
+    estruturado: P2034; SQLSTATE 40P01/40001 no `code` do driver ou no `meta.code` do P2010; FK 23503 só das restrições
+    RESTRICT de ai_suggestions, pelo nome exato; e lead apagado no meio por outra exclusão. A cadeia `cause` é percorrida
+    (o erro do módulo vem embrulhado). Código fora da lista não refaz, nem com texto de conflito na mensagem. Sem código,
+    só o diagnóstico `PostgresError { code: ... }` do PrismaClientUnknownRequestError conta. Log `lgpd=exclusao_retentativa`
+    só com operação, código, tentativa e cliente.
+  - Inversões que ficam, cobertas pela retentativa (teste de deadlock real com escritor pedido -> lead em
+    `crm/privacy.concorrencia.db.test.ts`, em que a exclusão é a vítima e é refeita). Quando a vítima é o escritor, ele
+    falha como antes (webhook devolve erro e a plataforma reenvia):
+    - `salesIngest` com pedido antigo ligado a OUTRO lead (diferente do contato resolvido): lead do contato, pedido, lead
+      antigo (`applyLeadSaleDelta(order.leadId)`);
+    - escritores que mudam o lead direto, sem `resolveOrCreateLeadTx` nem `travarClienteELeadTx` (edição no CRM, etapa,
+      entrada do WhatsApp) e depois inserem linha com FK para o cliente: ciclo cliente/lead com o offboarding;
+    - qualquer escritor que toque outra tabela do titular antes do lead. Não foram mapeados um a um.
+  - Qualificação: enfileirar, reservar e gravar leem o cliente `FOR KEY SHARE` e recusam CANCELADO (`CANCELADO` ou
+    `cliente_cancelado`). Reservar e gravar leem também o lead `FOR KEY SHARE` e, com ele apagado, não gravam (`lead_sumiu`).
+  - Não cancela um HTTP já autorizado: a exclusão no meio da chamada só impede a gravação.
+- R5 da 6.10: CHECK `ai_suggestions_alvo_chk` (lead_id ou channel_contact_id) entrou `NOT VALID`; validar depois de 7 dias com
+  `scripts/precheck/6_5_1_validar.sql` sem linha (roteiro no arquivo).

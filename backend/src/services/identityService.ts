@@ -77,7 +77,26 @@ export interface ResolveLeadParams {
  * Acha o CheckoutIntent do capiIdx, só se o pixel dele for do mesmo cliente (um capiIdx de outro
  * cliente não empresta fbp/fbc), e o marca como convertido. Sem capiIdx ou sem intent → null.
  */
-export async function matchCheckoutIntentTx(tx: Tx, clientId: string, capiIdx: string | null | undefined) {
+/**
+ * 6.5/1 (rev3): ordem canônica de travas para quem escreve no lead: cliente (FOR KEY SHARE, a barreira que o offboarding
+ * toma FOR UPDATE no começo), depois o lead, depois as demais linhas (pedido, intenção, recuperação...). A exclusão LGPD
+ * segue a mesma ordem; assim as duas não formam ciclo.
+ */
+export async function travarClienteTx(tx: Tx, clientId: string): Promise<void> {
+  await tx.$executeRaw`SELECT id FROM clients WHERE id = ${clientId} FOR KEY SHARE`;
+}
+
+/** Barreira do cliente e trava do lead (FOR UPDATE), antes de mexer em pedido ou outra linha do contato. */
+export async function travarClienteELeadTx(tx: Tx, clientId: string, leadId: string): Promise<void> {
+  await travarClienteTx(tx, clientId);
+  await tx.$executeRaw`SELECT id FROM leads WHERE id = ${leadId} AND client_id = ${clientId} FOR UPDATE`;
+}
+
+/**
+ * Intenção de checkout do pedido (pelo capiIdx), se for do cliente. `marcar: false` só lê: quem ainda vai resolver o
+ * lead marca depois (marcarIntentConvertidaTx), para não travar a intenção antes do lead (ordem canônica, rev3).
+ */
+export async function matchCheckoutIntentTx(tx: Tx, clientId: string, capiIdx: string | null | undefined, a: { marcar?: boolean } = {}) {
   if (!capiIdx || typeof capiIdx !== "string" || capiIdx.length > 200) return null;
   const intent = await tx.checkoutIntent.findUnique({ where: { capiIdx } });
   if (!intent) return null;
@@ -85,8 +104,12 @@ export async function matchCheckoutIntentTx(tx: Tx, clientId: string, capiIdx: s
     (await tx.clientPixel.findFirst({ where: { pixelKey: intent.pixelKey, clientId }, select: { id: true } })) ??
     (await tx.client.findFirst({ where: { id: clientId, pixelKey: intent.pixelKey }, select: { id: true } }));
   if (!owner) return null;
-  if (!intent.isConverted) await tx.checkoutIntent.update({ where: { capiIdx }, data: { isConverted: true } });
+  if (a.marcar !== false) await marcarIntentConvertidaTx(tx, intent);
   return intent;
+}
+
+export async function marcarIntentConvertidaTx(tx: Tx, intent: { capiIdx: string; isConverted: boolean } | null): Promise<void> {
+  if (intent && !intent.isConverted) await tx.checkoutIntent.update({ where: { capiIdx: intent.capiIdx }, data: { isConverted: true } });
 }
 
 class IdentityService {
@@ -158,6 +181,8 @@ class IdentityService {
     const normEmail = this.normalizeEmail(params.email || "");
     const now = new Date();
 
+    // rev3: barreira do cliente antes de travar ou criar o lead (ordem canônica cliente, lead, resto).
+    await travarClienteTx(tx, clientId);
     await this.lockContact(tx, clientId, normEmail, normPhone);
 
     // 1. Procurar lead existente (do mesmo cliente) por telefone ou email

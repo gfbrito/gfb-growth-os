@@ -307,6 +307,10 @@ function withRollback(db: FakeDb): FakeDb {
 const mod = {
   calls: [] as { module: string; fn: string; args: unknown[]; leadsA: number; ordersA: number }[],
   failB: false,
+  /** rev3: erros que o MOD_B lança, um por chamada, antes de responder normal. */
+  erros: [] as unknown[],
+  /** rev3: transações abertas (tentativas da exclusão). */
+  transacoes: 0,
   db: null as FakeDb | null,
 };
 const MOD_A = "ig4d-teste-a";
@@ -324,6 +328,7 @@ function ensureModules(): void {
       ordersA: db.order.rows.filter((r) => r.clientId === "cA").length,
     });
     if (module === MOD_B && mod.failB) throw new Error("falha de teste");
+    if (module === MOD_B && mod.erros.length) throw mod.erros.shift();
     return ret;
   };
   registerModules([
@@ -334,9 +339,13 @@ function ensureModules(): void {
 
 function freshDb(): FakeDb {
   const db = withRollback(seed());
+  const tx = db.$transaction;
+  db.$transaction = async (fn, o) => { mod.transacoes++; return tx(fn, o); };
   mod.db = db;
   mod.calls = [];
   mod.failB = false;
+  mod.erros = [];
+  mod.transacoes = 0;
   return db;
 }
 
@@ -689,4 +698,111 @@ test("2.1c: notas internas saem antes da conversa no apagamento do titular e do 
   assert.equal(cc.chatNotes, 2);
   assert.equal(of(db3, "chatConversationNote", (r) => r.clientId === "cA").length, 0);
   assert.equal(snapshotB(db3), antesB, "cliente B mudou");
+});
+
+// ---------------------------------------------------------------------------
+// 6.5/1 (R6/R7 da rev2): retentativa limitada da exclusão inteira só nos conflitos identificados.
+// ---------------------------------------------------------------------------
+test("rev3: conflitoDeExclusao só aceita a lista fechada por código estruturado e percorre a cadeia cause", async () => {
+  const { conflitoDeExclusao, ConflitoExclusao } = await import("./privacy.service.js");
+  const erro = (o: Record<string, unknown>, msg = "x") => Object.assign(new Error(msg), o);
+  const fkSug = "ai_suggestions_lead_id_client_id_fkey";
+  // Permitidos.
+  assert.equal(conflitoDeExclusao(erro({ code: "P2034" })), "P2034");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2010", meta: { code: "40P01", message: "deadlock detected" } })), "40P01");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2010", meta: { code: "40001" } })), "40001");
+  assert.equal(conflitoDeExclusao(erro({ code: "40P01" })), "40P01", "erro do driver: SQLSTATE no code");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2003", meta: { field_name: `${fkSug} (index)` } })), "23503");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2003", meta: { constraint: "ai_suggestions_channel_contact_id_client_id_fkey" } })), "23503");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2010", meta: { code: "23503", message: `update or delete on table "leads" violates foreign key constraint "${fkSug}" on table "ai_suggestions"` } })), "23503");
+  assert.equal(conflitoDeExclusao(erro({ code: "23503", constraint: fkSug })), "23503");
+  assert.equal(conflitoDeExclusao(new ConflitoExclusao("lead_sumiu")), "lead_sumiu");
+  assert.equal(conflitoDeExclusao(erro({ name: "PrismaClientUnknownRequestError" }, 'ConnectorError(PostgresError { code: "40P01", message: "deadlock detected" })')), "40P01");
+  // Encapsulado (runModuleErase usa `cause`), inclusive em dois níveis.
+  assert.equal(conflitoDeExclusao(new Error("módulo falhou", { cause: erro({ code: "P2034" }) })), "P2034");
+  assert.equal(conflitoDeExclusao(new Error("a", { cause: new Error("b", { cause: erro({ code: "P2010", meta: { code: "40P01" } }) }) })), "40P01");
+  // Não permitidos: o código estruturado decide, mesmo com o texto de conflito na mensagem ou nos dados.
+  assert.equal(conflitoDeExclusao(erro({ code: "P2002" }, "invalid id 40001")), null);
+  assert.equal(conflitoDeExclusao(erro({ code: "P2002", meta: { target: ["40P01"] } }, "deadlock detected 40P01 23503 ai_suggestions")), null);
+  assert.equal(conflitoDeExclusao(erro({ code: "P2003", meta: { field_name: "orders_lead_id_fkey (index)" } }, `cita ${fkSug}`)), null);
+  assert.equal(conflitoDeExclusao(erro({ code: "P2003", meta: { field_name: `x ${fkSug}` } })), null, "nome exato da restrição");
+  assert.equal(conflitoDeExclusao(erro({ code: "P2010", meta: { code: "23503", message: 'violates foreign key constraint "orders_lead_id_fkey" ai_suggestions' } })), null);
+  assert.equal(conflitoDeExclusao(erro({ code: "P2010", meta: { code: "42P01", message: "deadlock detected 40P01" } })), null);
+  assert.equal(conflitoDeExclusao(new Error("módulo falhou", { cause: erro({ code: "P2002" }, "40P01 deadlock detected") })), null);
+  // Sem código: nem a mensagem nem a causa sem código bastam.
+  assert.equal(conflitoDeExclusao(new Error("deadlock detected 40P01")), null);
+  assert.equal(conflitoDeExclusao(erro({ name: "PrismaClientUnknownRequestError" }, "erro 40P01 qualquer")), null);
+  assert.equal(conflitoDeExclusao(erro({ code: "P2025" })), null);
+  assert.equal(conflitoDeExclusao(null), null);
+});
+
+test("rev2: comRetentativa refaz até 3 vezes, só no conflito, e loga código e tentativa sem dado pessoal", async (t) => {
+  const { comRetentativa, ConflitoExclusao } = await import("./privacy.service.js");
+  const { logger } = await import("../../utils/logger.js");
+  const avisos: unknown[] = [];
+  t.mock.method(logger, "warn", (o: unknown) => { avisos.push(o); });
+  t.mock.method(logger, "error", (o: unknown) => { avisos.push(o); });
+  const esperas: number[] = [];
+  const esperar = async (ms: number) => { esperas.push(ms); };
+  let n = 0;
+  assert.equal(await comRetentativa("apagar_titular", "cli-1", async () => {
+    if (++n < 3) throw Object.assign(new Error("deadlock detected"), { code: "P2010", meta: { code: "40P01" } });
+    return "ok";
+  }, { esperar }), "ok");
+  assert.equal(n, 3);
+  assert.equal(esperas.length, 2);
+  assert.ok(esperas.every((ms) => ms >= 25 && ms < 100));
+  assert.deepEqual(avisos.map((a) => { const { lgpd, op, codigo, tentativa, clientId } = a as Record<string, unknown>; return [lgpd, op, codigo, tentativa, clientId]; }),
+    [["exclusao_retentativa", "apagar_titular", "40P01", 1, "cli-1"], ["exclusao_retentativa", "apagar_titular", "40P01", 2, "cli-1"]]);
+  for (const a of avisos) assert.deepEqual(Object.keys(a as object).sort(), ["clientId", "codigo", "lgpd", "op", "tentativa"]);
+  // Esgotou: sobe o erro original depois da 3ª.
+  n = 0; avisos.length = 0;
+  await assert.rejects(comRetentativa("apagar_cliente", "cli-1", async () => { n++; throw new ConflitoExclusao("lead_sumiu"); }, { esperar }), ConflitoExclusao);
+  assert.equal(n, 3);
+  assert.equal((avisos.at(-1) as Record<string, unknown>).lgpd, "exclusao_conflito");
+  // Erro que não é conflito: uma tentativa só.
+  n = 0;
+  await assert.rejects(comRetentativa("apagar_cliente", "cli-1", async () => { n++; throw Object.assign(new Error("x"), { code: "P2003", meta: { field_name: "orders_fkey" } }); }, { esperar }));
+  assert.equal(n, 1);
+});
+
+test("rev3: conflito encapsulado pelo módulo refaz a transação real inteira (titular e offboarding), sem efeito dobrado", async () => {
+  ensureModules();
+  const { logger } = await import("../../utils/logger.js");
+  const warn = logger.warn;
+  const avisos: Array<Record<string, unknown>> = [];
+  (logger as { warn: unknown }).warn = (o: Record<string, unknown>) => { avisos.push(o); };
+  try {
+    const db = freshDb();
+    // O runModuleErase embrulha: Error("LGPD: privacy do módulo ... falhou", { cause: P2034 }).
+    mod.erros = [Object.assign(new Error("Transaction failed due to a write conflict or a deadlock. Please retry your transaction"), { code: "P2034" })];
+    const s = await eraseSubject("cA", "L-cA", asDb(db));
+    assert.equal(mod.transacoes, 2, "refez a transação");
+    assert.equal(s!.leads, 1);
+    assert.equal(s!.orders, 1, "contagens da tentativa que valeu, sem somar a desfeita");
+    assert.equal(db.lead.rows.filter((r) => r.id === "L-cA").length, 0);
+    assert.equal(db.privacyRequest.rows.filter((r) => r.clientId === "cA").length, 1, "um registro do pedido, não dois");
+    assert.deepEqual(avisos.map((a) => [a.lgpd, a.op, a.codigo, a.tentativa]), [["exclusao_retentativa", "apagar_titular", "P2034", 1]]);
+
+    const db2 = freshDb();
+    avisos.length = 0;
+    mod.erros = [Object.assign(new Error("raw"), { code: "P2010", meta: { code: "40P01", message: "deadlock detected" } })];
+    const c = await eraseClientData("cA", asDb(db2));
+    assert.equal(mod.transacoes, 2);
+    assert.equal(c.leads, 2);
+    assert.equal(db2.privacyRequest.rows.filter((r) => r.clientId === "cA").length, 1);
+    assert.deepEqual(avisos.map((a) => [a.op, a.codigo]), [["apagar_cliente", "40P01"]]);
+  } finally {
+    (logger as { warn: unknown }).warn = warn;
+  }
+});
+
+test("rev3: erro fora da lista com texto de conflito na mensagem não refaz (função real) e desfaz tudo", async () => {
+  ensureModules();
+  const db = freshDb();
+  const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]), (_k, v) => (typeof v === "bigint" ? String(v) : v));
+  mod.erros = [Object.assign(new Error("deadlock detected 40P01 40001 23503 ai_suggestions_lead_id_client_id_fkey"), { code: "P2002", meta: { target: ["40P01"] } })];
+  await assert.rejects(eraseSubject("cA", "L-cA", asDb(db)), (e: Error) => (e.cause as { code?: string })?.code === "P2002");
+  assert.equal(mod.transacoes, 1, "uma tentativa só");
+  assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows]), (_k, v) => (typeof v === "bigint" ? String(v) : v)), antes, "desfez tudo");
 });

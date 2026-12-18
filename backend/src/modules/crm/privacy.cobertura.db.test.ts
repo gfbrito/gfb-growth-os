@@ -84,6 +84,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   push_rules: "INFERÊNCIA: regra de alerta; destinatários são usuários da agência",
   tasks: "INFERÊNCIA: tarefa interna da agência, sem contato do CRM",
   whatsapp_instances: "INFERÊNCIA: chip do próprio cliente (nome e número do cliente, não de contato)",
+  ai_qualification_jobs: "6.5/1: fila técnica da qualificação, só ids, estado e contadores; sai junto com o lead (FK ON DELETE CASCADE) no eraseClientData e no eraseSubject",
   whatsapp_templates: "modelo de mensagem da conta oficial (nome, idioma, categoria, situação e componentes), sem contato (V3.14a)",
 };
 

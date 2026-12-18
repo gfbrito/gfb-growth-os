@@ -88,11 +88,12 @@ test("6.11 lista, edita, aprova e rejeita com chave, papel e isolamento", { skip
   const dono: any = await f.usuario({ role: "OWNER", clientIds: [], organizationId: orgA });
   const gestor: any = await f.usuario({ role: "GESTOR", clientIds: [a.id], modules: ["automacoes"], organizationId: orgA });
   const { server, req } = await montarApp();
+  // 6.5/1 (R5 da 6.10): toda sugestão tem titular; aqui, um lead do próprio cliente.
   const nova = async (cli: any, extra: Record<string, unknown> = {}) =>
     (await p.aiSuggestion.create({
       data: {
-        organizationId: cli.organizationId, clientId: cli.id, type: "WHATSAPP_REPLY", inputSummary: "Pergunta sobre preço", output: "Oi! Posso ajudar.",
-        model: "teste", inputTokens: 1, outputTokens: 1, costUsd: "0.0001", ...extra,
+        organizationId: cli.organizationId, clientId: cli.id, leadId: (await f!.lead(cli)).id, type: "WHATSAPP_REPLY",
+        inputSummary: "Pergunta sobre preço", output: "Oi! Posso ajudar.", model: "teste", inputTokens: 1, outputTokens: 1, costUsd: "0.0001", ...extra,
       } as any,
     })).id;
   const lista = (cli: any, o: { role?: string; orgId?: string; userId?: string } = {}) =>

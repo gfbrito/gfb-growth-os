@@ -88,6 +88,7 @@ model Organization {
   aiSuggestions AiSuggestion[]
   knowledgeItems KnowledgeItem[]
   aiUsage AiUsage[]
+  aiQualificationJobs AiQualificationJob[]
   inboundMediaJobs InboundMediaJob[]
   tasks Task[]
   taskRoutines TaskRoutine[]
@@ -297,6 +298,7 @@ model Client {
   aiSuggestions AiSuggestion[]
   knowledgeItems KnowledgeItem[]
   aiUsage AiUsage[]
+  aiQualificationJobs AiQualificationJob[]
 
   @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
@@ -475,6 +477,7 @@ model Lead {
   updatedAt         DateTime?  @map("updated_at") @db.Timestamptz(3)
 
   aiSuggestions AiSuggestion[]
+  aiQualificationJobs AiQualificationJob[]
   identities LeadIdentity[]
   client     Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
@@ -2853,6 +2856,7 @@ model AiSuggestion {
   reviewedBy     User? @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
   lead           Lead? @relation(fields: [leadId, clientId], references: [id, clientId], onDelete: Restrict)
   channelContact ChannelContact? @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+  qualificationJobs AiQualificationJob[]
 
   @@index([organizationId, clientId, status, createdAt], map: "ai_suggestions_organization_id_client_id_status_created_at_idx")
   @@index([organizationId, clientId, createdAt], map: "ai_suggestions_org_client_created_idx")
@@ -2860,6 +2864,43 @@ model AiSuggestion {
   @@index([channelContactId, clientId], map: "ai_suggestions_contact_client_idx")
   @@index([reviewedById], map: "ai_suggestions_reviewed_by_id_idx")
   @@map("ai_suggestions")
+}
+
+/// 6.5/1: fila da qualificação de lead em lote. Só ids, estado e contadores; nenhum dado do lead.
+/// Um job por lead, versão do prompt e janela (índice único parcial fora de `pulado`, ver SQL_MANUAL).
+/// `calls` conta as chamadas à IA feitas pelo job (teto por lead por dia e por lote); `calling` marca chamada em curso
+/// sem desfecho gravado: lock vencido com `calling` vira `falhou`/`resultado_incerto` e não chama de novo.
+model AiQualificationJob {
+  id             BigInt    @id @default(autoincrement())
+  organizationId String    @map("organization_id")
+  clientId       String    @map("client_id")
+  leadId         String    @map("lead_id")
+  batchId        String    @map("batch_id")
+  promptVersion  String    @map("prompt_version")
+  windowStart    DateTime  @map("window_start") @db.Timestamptz(3)
+  /// na_fila | processando | feito | falhou | pulado (CHECK no banco)
+  state          String    @default("na_fila")
+  attempts       Int       @default(0)
+  calls          Int       @default(0)
+  calling        Boolean   @default(false)
+  lastCallAt     DateTime? @map("last_call_at") @db.Timestamptz(3)
+  nextAt         DateTime  @default(now()) @map("next_at") @db.Timestamptz(3)
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  lockOwner      String?   @map("lock_owner")
+  lastError      String?   @map("last_error")
+  suggestionId   String?   @map("suggestion_id")
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "ai_qualification_jobs_org_fkey")
+  client         Client        @relation(fields: [clientId], references: [id], onDelete: Restrict, map: "ai_qualification_jobs_client_fkey")
+  lead           Lead          @relation(fields: [leadId, clientId], references: [id, clientId], onDelete: Cascade, map: "ai_qualification_jobs_lead_fkey")
+  suggestion     AiSuggestion? @relation(fields: [suggestionId], references: [id], onDelete: SetNull, map: "ai_qualification_jobs_suggestion_fkey")
+
+  @@index([clientId, leadId, lastCallAt], map: "ai_qualification_jobs_lead_calls_idx")
+  @@index([batchId], map: "ai_qualification_jobs_batch_idx")
+  @@index([suggestionId], map: "ai_qualification_jobs_suggestion_idx")
+  @@map("ai_qualification_jobs")
 }
 
 model AiUsage {

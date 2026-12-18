@@ -31,6 +31,106 @@ type Db = typeof prisma;
 const MSG_BATCH = 1000;
 const ERASE_TX = { timeout: 120_000, maxWait: 30_000 };
 
+/**
+ * 6.5/1 (R6/R7 da rev2, classificador da rev3): a exclusão vence conflito com escritor concorrente. Conflito
+ * identificado refaz a transação INTEIRA (até 3 tentativas, espera curta). Lista fechada, só por código estruturado:
+ * - P2034 do Prisma (conflito de escrita ou deadlock na transação);
+ * - SQLSTATE 40P01 (deadlock) e 40001 (serialização), no `code` do erro do driver ou no `meta.code` do P2010;
+ * - FK 23503 só das restrições RESTRICT de ai_suggestions (sugestão nascida no meio), pelo nome exato da restrição;
+ * - ConflitoExclusao (lead apagado no meio por outra exclusão).
+ * A cadeia `cause` é percorrida (o runModuleErase embrulha o erro do módulo). Código estruturado fora da lista
+ * decide na hora: não refaz, nem se a mensagem citar outro código. Sem código, só o diagnóstico do Postgres no
+ * PrismaClientUnknownRequestError (`PostgresError { code: "40P01" ...`) vale. Log: operação, código e tentativa.
+ */
+export class ConflitoExclusao extends Error {
+  override name = "ConflitoExclusao";
+  constructor(readonly codigo: string) { super(`LGPD: conflito na exclusão (${codigo})`); }
+}
+export const ERASE_TENTATIVAS = 3;
+const PG_CONFLITO = new Set(["40P01", "40001"]);
+/** FKs RESTRICT para lead/contato que uma sugestão nascida no meio da exclusão viola. */
+const FK_CONFLITO = new Set(["ai_suggestions_lead_id_client_id_fkey", "ai_suggestions_channel_contact_id_client_id_fkey"]);
+
+const nomeRestricao = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const m = /^"?([a-z0-9_]+)"?(?: \(index\))?$/.exec(v.trim());
+  return m ? m[1] : null;
+};
+
+/** Decide por um elo da cadeia: código permitido, "nao" (código estruturado fora da lista) ou null (sem código). */
+function codigoDoElo(x: Record<string, unknown>): string | "nao" | null {
+  if (x instanceof ConflitoExclusao) return x.codigo;
+  const code = typeof x.code === "string" ? x.code : null;
+  const meta = (x.meta && typeof x.meta === "object" ? x.meta : {}) as Record<string, unknown>;
+  if (code === "P2034") return "P2034";
+  if (code === "P2010" && typeof meta.code === "string") {
+    if (PG_CONFLITO.has(meta.code)) return meta.code;
+    if (meta.code === "23503") {
+      const m = /violates foreign key constraint "([a-z0-9_]+)"/.exec(typeof meta.message === "string" ? meta.message : "");
+      return m && FK_CONFLITO.has(m[1]) ? "23503" : "nao";
+    }
+    return "nao";
+  }
+  if (code === "P2003") {
+    const n = nomeRestricao(meta.constraint) ?? nomeRestricao(meta.field_name);
+    return n && FK_CONFLITO.has(n) ? "23503" : "nao";
+  }
+  if (code !== null) {
+    // Erro do driver do Postgres: `code` é o SQLSTATE e `constraint` o nome da restrição.
+    if (PG_CONFLITO.has(code)) return code;
+    if (code === "23503") return FK_CONFLITO.has(String(x.constraint ?? "")) ? "23503" : "nao";
+    return "nao";
+  }
+  if (x.name === "PrismaClientUnknownRequestError" && typeof x.message === "string") {
+    const m = /PostgresError \{ code: "(40P01|40001)"/.exec(x.message);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** Código do conflito que justifica refazer a exclusão, ou null. Pura (testada). */
+export function conflitoDeExclusao(e: unknown): string | null {
+  let x: unknown = e;
+  for (let i = 0; i < 8 && x && typeof x === "object"; i++) {
+    const c = codigoDoElo(x as Record<string, unknown>);
+    if (c === "nao") return null;
+    if (c) return c;
+    x = (x as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
+/** Roda a transação da exclusão com retentativa limitada nos conflitos de conflitoDeExclusao. */
+export async function comRetentativa<T>(op: string, clientId: string, fn: () => Promise<T>,
+  a: { tentativas?: number; esperar?: (ms: number) => Promise<void> } = {}): Promise<T> {
+  const max = a.tentativas ?? ERASE_TENTATIVAS;
+  const esperar = a.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const codigo = conflitoDeExclusao(e);
+      if (!codigo || tentativa >= max) {
+        if (codigo) logger.error({ lgpd: "exclusao_conflito", op, codigo, tentativa, clientId }, "LGPD: exclusão desistiu depois das retentativas");
+        throw e;
+      }
+      logger.warn({ lgpd: "exclusao_retentativa", op, codigo, tentativa, clientId }, "LGPD: conflito na exclusão; refazendo a transação");
+      await esperar(25 * 2 ** (tentativa - 1) + Math.floor(Math.random() * 25));
+    }
+  }
+}
+
+/**
+ * Barreira por cliente (R7 da rev2). Ordem canônica (rev3): cliente, lead, demais linhas. Exclusão do titular trava o
+ * cliente FOR KEY SHARE (como os escritores que passam por identityService.travarClienteELeadTx/resolveOrCreateLeadTx e
+ * a qualificação) e o lead FOR UPDATE antes de tudo; o offboarding trava o cliente FOR UPDATE no começo e assim espera
+ * quem já está em curso e segura qualquer INSERT com FK para o cliente (lead, sugestão, job) até terminar.
+ */
+async function travarCliente(tx: Tx, clientId: string, modo: "compartilhada" | "exclusiva"): Promise<void> {
+  if (modo === "exclusiva") await tx.$executeRaw`SELECT id FROM clients WHERE id = ${clientId} FOR UPDATE`;
+  else await tx.$executeRaw`SELECT id FROM clients WHERE id = ${clientId} FOR KEY SHARE`;
+}
+
 async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<number> {
   let n = 0;
   for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
@@ -150,6 +250,10 @@ const sha = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
 
 /** Apaga o titular dentro da transação. Devolve contagens por tabela (sem PII). */
 async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record<string, number>> {
+  // 6.5/1 (rev3): lead travado antes de qualquer outra linha do titular (ordem canônica cliente, lead, resto, a mesma
+  // dos escritores de venda e da qualificação). Gravação de sugestão em curso (FOR KEY SHARE no lead) termina antes e sai
+  // no DELETE das sugestões; a que chega depois espera e acha o lead apagado (R5).
+  await tx.$executeRaw`SELECT id FROM leads WHERE id = ${lead.id} AND client_id = ${clientId} FOR UPDATE`;
   const k = await subjectKeys(tx, lead);
   const c: Record<string, number> = {};
   const launchIds = (await tx.launch.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
@@ -214,17 +318,24 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
     for (const [k, n] of Object.entries(t)) c[k] = (c[k] ?? 0) + n;
   }
   // LeadIdentity sai em cascata; whatsappOptInAt/Source/TextVersion/Category saem com a linha (1.21).
-  await tx.lead.delete({ where: { id: lead.id } });
+  try {
+    await tx.lead.delete({ where: { id: lead.id } });
+  } catch (e) {
+    // Outra exclusão (titular ou offboarding) apagou o lead no meio: refaz; a releitura acha o lead já apagado.
+    if ((e as { code?: unknown })?.code === "P2025") throw new ConflitoExclusao("lead_sumiu");
+    throw e;
+  }
   c.leads = 1;
   return c;
 }
 
 /** Exclusão do titular. Devolve contagens por tabela (sem PII) para o registro. */
 export async function eraseSubject(clientId: string, leadId: string, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number> | null> {
-  const counts = await db.$transaction(async (tx) => {
+  const counts = await comRetentativa("apagar_titular", clientId, () => db.$transaction(async (tx) => {
+    await travarCliente(tx, clientId, "compartilhada");
     const lead = await tx.lead.findFirst({ where: { id: leadId, clientId } });
     return lead ? gravarPedido(tx, clientId, "apagar_titular", lead.id, await eraseLeadTx(tx, clientId, lead), pedido) : null;
-  }, ERASE_TX);
+  }, ERASE_TX));
   if (!counts) return null;
   identityService.forgetTimeline(leadId);
   logger.info({ clientId, leadId, counts }, "LGPD: titular excluído");
@@ -311,12 +422,17 @@ async function erasePhoneTx(tx: Tx, clientId: string, e164: string): Promise<Rec
  */
 export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number>> {
   const { key, e164 } = normalizeChannelKey(ref);
-  const leadIds: string[] = [];
-  const counts = await db.$transaction(async (tx) => {
+  let leadIds: string[] = [];
+  const counts = await comRetentativa("apagar_titular_chave", clientId, () => db.$transaction(async (tx) => {
+    leadIds = [];
     const c: Record<string, number> = {};
+    await travarCliente(tx, clientId, "compartilhada");
     if (key.channel === "whatsapp") {
-      const leads = await tx.lead.findMany({ where: { clientId, phone: { in: phoneVariants(e164) } } });
+      // R6 da rev2: vários leads do mesmo telefone em ordem fixa de id (duas exclusões travam na mesma ordem).
+      const leads = await tx.lead.findMany({ where: { clientId, phone: { in: phoneVariants(e164) } }, orderBy: { id: "asc" } });
       if (leads.length) {
+        // rev3: todos os leads do titular travados de uma vez, em ordem de id, antes de qualquer outra linha.
+        await tx.$executeRaw`SELECT id FROM leads WHERE id = ANY(${leads.map((l) => l.id)}::text[]) ORDER BY id FOR UPDATE`;
         for (const lead of leads) {
           leadIds.push(lead.id);
           for (const [t, n] of Object.entries(await eraseLeadTx(tx, clientId, lead))) c[t] = (c[t] ?? 0) + n;
@@ -329,7 +445,7 @@ export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: D
     c.aiSuggestions = await eraseAiSuggestions(tx, clientId, [], [key]); // 6.10: antes do contato (FK RESTRICT)
     await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, key));
     return gravarPedido(tx, clientId, "apagar_titular", null, c, pedido); // sem Lead: a chave do canal não vai para o registro
-  }, ERASE_TX);
+  }, ERASE_TX));
   for (const id of leadIds) identityService.forgetTimeline(id);
   logger.info({ clientId, channel: key.channel, leadIds, counts }, "LGPD: titular excluído pela chave do canal");
   return counts;
@@ -381,8 +497,12 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
  * disco ficam. Exige o cliente já CANCELADO. Exporte antes (CSV de leads / export por titular).
  */
 export async function eraseClientData(clientId: string, db: Db = prisma, pedido?: PedidoOpts): Promise<Record<string, number>> {
-  const c: Record<string, number> = {};
-  await db.$transaction(async (tx) => {
+  let c: Record<string, number> = {};
+  await comRetentativa("apagar_cliente", clientId, () => db.$transaction(async (tx) => {
+    c = {};
+    // R7 da rev2: trava o cliente primeiro. Exclusão do titular e qualificação em curso terminam antes; nenhum lead,
+    // sugestão ou job novo do cliente nasce até o fim (todo INSERT com FK para clients espera esta trava).
+    await travarCliente(tx, clientId, "exclusiva");
     c.capiOutbox = (await tx.capiOutbox.deleteMany({ where: { clientId } })).count;
     c.orders = (await tx.order.deleteMany({ where: { clientId } })).count;
     c.recoveryItems = (await tx.recoveryItem.deleteMany({ where: { clientId } })).count;
@@ -416,7 +536,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
       data: { salesWebhookSecret: null, kiwifyWebhookToken: null, hotmartHottok: null, eduzzWebhookKey: null, metaToken: null, metaTokenValid: false },
     });
     await gravarPedido(tx, clientId, "apagar_cliente", null, c, pedido);
-  }, ERASE_TX);
+  }, ERASE_TX));
   logger.info({ clientId, counts: c }, "LGPD: dados do CRM do cliente apagados (offboarding)");
   return c;
 }

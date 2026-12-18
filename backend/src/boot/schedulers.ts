@@ -20,6 +20,7 @@ import { startPushCampaignsScheduler } from "../modules/push/push.campaigns.js";
 import { startPushRulesScheduler } from "../modules/push/push.rules.js";
 import { registerBadMetricPushTask } from "../modules/push/push.metricJob.js";
 import { startDataRetention } from "../modules/ops/dataRetention.js";
+import { startFilaQualificacao } from "../modules/ai/qualify.agenda.js";
 
 export type Scheduler = { name: string; flag: FlagName; start: () => void };
 
@@ -45,4 +46,6 @@ export const SCHEDULERS: readonly Scheduler[] = [
   // N46: coberto; a execução sai cedo com a flag (push.metricJob.ts:56).
   { name: "push-metric-digest", flag: "PUSH_METRIC_DIGEST_DISABLED", start: registerBadMetricPushTask },
   { name: "data-retention", flag: "DATA_RETENTION_DISABLED", start: startDataRetention },
+  // 6.5/1: não faz nada sem AI_LEAD_QUALIFY_ENABLED=1 (e sem AI_CLIENT_ENABLED, AI_CONTEXT_ENABLED e AI_BUDGET_ENABLED).
+  { name: "ai-qualify", flag: "AI_LEAD_QUALIFY_DISABLED", start: startFilaQualificacao },
 ];

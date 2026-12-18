@@ -17,9 +17,11 @@ const FREE = new Set(["modules/ops/heartbeat.ts", "utils/shutdown.ts"]);
 /** Estado de 14/12/2026: arquivo e quantos timers tinha. Subir a conta só com ok do coordenador. */
 const ALLOWED: Record<string, number> = {
   "modules/ai/client.ts": 2, // 6.2: espera limitada entre tentativas e timeout por chamada, limpo no finally; sem agendador
+  "modules/ai/qualify.agenda.ts": 2, // agendador da fila de qualificação de lead (6.5/1), sem efeito sem a chave
   "modules/auth/auth.controller.ts": 2,
   "modules/capi/capi.outbox.ts": 2,
   "modules/channels/whatsappInbound.agenda.ts": 2, // agendador do ciclo de entrada do WhatsApp (1.9-boot), sem efeito sem a chave
+  "modules/crm/privacy.service.ts": 1, // 6.5/1 rev2: espera curta (até ~75 ms) entre as 3 tentativas da exclusão LGPD em conflito; sem agendador
   "modules/inbox/sse.ts": 1, // batimento do SSE, um por conexão (3.2a2)
   "modules/launches/launch.executor.ts": 1,
   "modules/launches/launch.publicPage.ts": 1,

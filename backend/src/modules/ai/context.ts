@@ -245,7 +245,7 @@ export function isBuiltContextRequest(request: object): boolean {
  * contextAudit) que não tenha vindo daqui. A auditoria segue junto e o cliente registra `ai=context` (só nomes).
  * Ninguém chama ainda (6.5).
  */
-export function toAiRequest(ctx: AiContext, args: { organizationId: string; clientId: string; system: string; maxTokens: number }): AiRequest {
+export function toAiRequest(ctx: AiContext, args: { organizationId: string; clientId: string; system: string; maxTokens: number; model?: string; maxRetries?: number }): AiRequest {
   const meta = built.get(ctx);
   if (!meta) throw new AiContextError("INPUT");
   const message = Object.freeze({ role: "user" as const, content: ctx.text });
@@ -256,6 +256,8 @@ export function toAiRequest(ctx: AiContext, args: { organizationId: string; clie
     system: maskFreeText(args.system, meta.surnames),
     messages: Object.freeze([message]) as unknown as AiRequest["messages"],
     contextAudit: audit,
+    ...(args.model !== undefined ? { model: args.model } : {}),
+    ...(args.maxRetries !== undefined ? { maxRetries: args.maxRetries } : {}),
   });
   fromBuilder.add(request);
   return request;
