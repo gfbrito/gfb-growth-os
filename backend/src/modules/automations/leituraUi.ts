@@ -30,6 +30,7 @@ export interface PassoHistorico {
   simulado: boolean;
   resultado: string | null;
   feitoEm: string | null;
+  whatsapp?: { janela: "aberta" | "fechada" | "modelo" | "nao_identificada"; modelo: string | null; idioma: string | null; motivo: string | null };
 }
 
 export interface ExecucaoHistorico {
@@ -266,6 +267,27 @@ interface LinhaPasso {
   simulated: boolean;
   outcome: string | null;
   done_at: Date | null;
+  effect: unknown;
+  whatsapp: boolean;
+}
+
+function detalheWhatsApp(p: LinhaPasso, run: Pick<LinhaExecucao, "reason">): PassoHistorico["whatsapp"] {
+  if (!p.whatsapp) return undefined;
+  const effect = p.effect && typeof p.effect === "object" && !Array.isArray(p.effect) ? p.effect as Record<string, unknown> : {};
+  const modelo = effect.modelo && typeof effect.modelo === "object" && !Array.isArray(effect.modelo) ? effect.modelo as Record<string, unknown> : null;
+  const outcome = p.outcome ?? "";
+  let motivo = outcome.startsWith("pulado: ") ? outcome.slice(8) : outcome.startsWith("modelo não saiu:") ? outcome : null;
+  motivo = motivo?.replace(/^(?:(?:pulado:\s*)?modelo não saiu:\s*)+/i, "") ?? null;
+  if (p.state === "falhou" && modelo) motivo = texto(run.reason) ?? motivo;
+  if (p.state === "aguardando") motivo = null;
+  const janela = modelo ? "modelo" : motivo?.includes("janela de 24 h") ? "fechada" : effect.tipo === "enviar" ? "aberta" : "nao_identificada";
+  if (janela === "nao_identificada") return undefined;
+  return {
+    janela,
+    modelo: typeof modelo?.nome === "string" ? modelo.nome : null,
+    idioma: typeof modelo?.idioma === "string" ? modelo.idioma : null,
+    motivo,
+  };
 }
 
 /** A chave do gatilho da execução só prova o comentário (`comment:<id>`); qualquer outra fica sem origem registrada. */
@@ -308,8 +330,11 @@ export async function historicoDoContato(
   if (runs.length === 0) return { itens: [], total, pagina, porPagina: POR_PAGINA };
   const ids = runs.map((r) => r.id);
   const passos = await db.$queryRaw<LinhaPasso[]>`
-    SELECT s.run_id, s.node_id, s.passagem, s.state, s.simulated, s.outcome, s.done_at
+    SELECT s.run_id, s.node_id, s.passagem, s.state, s.simulated, s.outcome, s.done_at, s.effect,
+      (ca.channel = 'whatsapp') AS whatsapp
     FROM automation_run_steps s
+    JOIN automation_runs r ON r.id = s.run_id AND r.client_id = s.client_id
+    JOIN channel_accounts ca ON ca.id = r.channel_account_id AND ca.client_id = r.client_id
     WHERE s.client_id = ${clientId} AND s.run_id = ANY(${ids}::text[])
       AND (${orgId}::text IS NULL OR s.organization_id = ${orgId}::text)
       AND (${clientIds}::text[] IS NULL OR s.client_id = ANY(${clientIds}::text[]))
@@ -325,7 +350,10 @@ export async function historicoDoContato(
     terminouEm: iso(r.finished_at),
     passos: passos
       .filter((p) => p.run_id === r.id)
-      .map((p) => ({ passo: p.node_id, passagem: Number(p.passagem), estado: p.state, simulado: p.simulated, resultado: p.outcome, feitoEm: iso(p.done_at) })),
+      .map((p) => {
+        const whatsapp = process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED === "1" ? detalheWhatsApp(p, r) : undefined;
+        return { passo: p.node_id, passagem: Number(p.passagem), estado: p.state, simulado: p.simulated, resultado: p.outcome, feitoEm: iso(p.done_at), ...(whatsapp ? { whatsapp } : {}) };
+      }),
   }));
   return { itens, total, pagina, porPagina: POR_PAGINA };
 }

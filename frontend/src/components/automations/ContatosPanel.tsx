@@ -3,7 +3,7 @@ import { ApiError, apiFetch } from '../../api';
 import { Button } from '../ui/Button';
 import { toast } from '../ui/Toast';
 import {
-  avisoDoCsv, chaveDesligadaNoServidor, criarSequencia, proximaParte, contadoresDaSemana, dataCurta, faixaDaPagina, mensagemDoErroContatos, nomeDoArquivoCsv, nomeDoContato, porQueRecebeu,
+  avisoDoCsv, chaveDesligadaNoServidor, criarSequencia, proximaParte, contadoresDaSemana, dataCurta, detalheWhatsApp, faixaDaPagina, mensagemDoErroContatos, nomeDoArquivoCsv, nomeDoContato, porQueRecebeu,
   resumoVazio, rotuloEstadoDisparo, rotuloEstadoPasso, rotuloModo, temAnterior, temProxima, textoCampos, textoDisparos, textoOrigem,
   textoPeriodo, textoUltimoContato, TEXTO_RESUMO_VAZIO, type ContatoLista, type ExecucaoHistorico, type ExportacaoCsv, type PaginaInfo, type ResumoSemana,
 } from './contatos';
@@ -136,7 +136,7 @@ function HistoricoDoContato({ clientId, contato, onVoltar, onIndisponivel }: { c
             {e.passos.length > 0 && (
               <ol style={{ ...mudo, paddingLeft: 'var(--space-5)' }}>
                 {e.passos.map((p, i) => (
-                  <li key={`${p.passo}-${p.passagem}-${i}`}>Passo {i + 1}: {rotuloEstadoPasso(p)}{p.feitoEm ? `, ${dataCurta(p.feitoEm)}` : ''}</li>
+                  <li key={`${p.passo}-${p.passagem}-${i}`}>Passo {i + 1}: {rotuloEstadoPasso(p)}{p.feitoEm ? `, ${dataCurta(p.feitoEm)}` : ''}{detalheWhatsApp(p) ? ` — ${detalheWhatsApp(p)}` : ''}</li>
                 ))}
               </ol>
             )}

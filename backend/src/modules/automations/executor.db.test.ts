@@ -107,23 +107,24 @@ const G_MEM = grafo(
 );
 
 type Cli = { id: string; organizationId: string };
-type Cenario = { cli: Cli; conta: string; flow: string; versao: string };
+type Cenario = { cli: Cli; conta: string; flow: string; versao: string; channel?: "instagram" | "whatsapp" };
 
-async function cenario(g: Grafo, o: { status?: string; validFor?: number | null; cli?: Cli } = {}): Promise<Cenario> {
+async function cenario(g: Grafo, o: { status?: string; validFor?: number | null; cli?: Cli; channel?: "instagram" | "whatsapp" } = {}): Promise<Cenario> {
   const p = await db();
   const cli = o.cli ?? ((await f!.cliente()) as Cli);
   const n = ++seq;
   const conta = `${f!.prefixo}-ca-${n}`;
   const flow = `${f!.prefixo}-fl-${n}`;
   const versao = `${flow}-v1`;
+  const channel = o.channel ?? "instagram";
   await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
-    VALUES (${conta}, 'instagram', ${`ext-${conta}`}, ${cli.id}, ${cli.organizationId}, 'CLIENT', 'instagram', 'instagram')`;
+    VALUES (${conta}, ${channel}, ${`ext-${conta}`}, ${cli.id}, ${cli.organizationId}, 'CLIENT', 'instagram', 'instagram')`;
   await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
     VALUES (${flow}, ${cli.id}, ${cli.organizationId}, ${conta}, 'fluxo', ${o.status ?? "no_ar"})`;
   await versaoNova(cli, flow, versao, 1, g);
   await p.$executeRaw`INSERT INTO automation_triggers (id, flow_id, client_id, organization_id, kind, keywords, valid_for_seconds)
     VALUES (${`${flow}-tg`}, ${flow}, ${cli.id}, ${cli.organizationId}, 'comentario', ARRAY['quero'], ${o.validFor ?? null}::int)`;
-  return { cli, conta, flow, versao };
+  return { cli, conta, flow, versao, channel };
 }
 
 async function versaoNova(cli: Cli, flow: string, id: string, v: number, g: Grafo) {
@@ -137,7 +138,7 @@ async function contato(c: Cenario, extra: { takeover?: Date; ultima?: Date; nome
   const p = await db();
   const id = `${f!.prefixo}-ct-${++seq}`;
   await p.$executeRaw`INSERT INTO channel_contacts (id, channel_account_id, client_id, organization_id, channel, external_id, human_takeover_until, last_inbound_at, display_name, username)
-    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, 'instagram', ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? T0}::timestamptz,
+    VALUES (${id}, ${c.conta}, ${c.cli.id}, ${c.cli.organizationId}, ${c.channel ?? "instagram"}, ${`igsid-${id}`}, ${extra.takeover ?? null}::timestamptz, ${extra.ultima ?? T0}::timestamptz,
       ${extra.nome ?? null}, ${extra.username ?? null})`;
   return id;
 }
@@ -190,6 +191,58 @@ async function passos(runId: string): Promise<Step[]> {
   return (await db()).$queryRaw<Step[]>`
     SELECT node_id, passagem, state, idempotency_key, client_id, effect FROM automation_run_steps WHERE run_id = ${runId} ORDER BY id`;
 }
+
+test("4.11: histórico WhatsApp lê janela, modelo e passo pulado dos dados gravados", { skip }, async () => {
+  const c = await cenario(grafo("hist", [fim], []), { channel: "whatsapp" });
+  const contactId = await contato(c);
+  const p = await db();
+  const runId = `${f!.prefixo}-history-run`;
+  await p.$executeRaw`INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, mode, status, created_at, updated_at)
+    VALUES (${runId}, ${c.cli.id}, ${c.cli.organizationId}, ${c.flow}, ${c.versao}, ${c.conta}, ${contactId}, 'real', 'concluida', ${T0}, ${T0})`;
+  const efeitos = [
+    { tipo: "enviar", texto: "Oi" },
+    { tipo: "enviar", texto: 'Modelo "pedido_saiu" (pt_BR)', modelo: { nome: "pedido_saiu", idioma: "pt_BR", valores: ["Ana"] } },
+    { tipo: "pular", motivo: "janela de 24 h fechada e o passo não tem modelo aprovado" },
+    { tipo: "enviar", texto: "Modelo pedido_saiu", modelo: { nome: "pedido_saiu", idioma: "pt_BR" } },
+    { tipo: "enviar", texto: "Modelo pedido_saiu", modelo: { nome: "pedido_saiu", idioma: "pt_BR" } },
+  ];
+  for (let i = 0; i < efeitos.length; i++) {
+    await p.$executeRaw`INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, simulated, outcome, done_at, created_at, updated_at)
+      VALUES (${runId}, ${c.cli.id}, ${c.cli.organizationId}, ${`node${i}`}, 1, ${`${runId}-step-${i}`}, ${i === 3 ? "falhou" : i === 4 ? "aguardando" : "feito"}, ${JSON.stringify(efeitos[i])}::jsonb, false, ${i === 2 ? `pulado: ${efeitos[i]!.tipo === "pular" ? efeitos[i]!.motivo : ""}` : i === 3 ? "modelo não saiu: modelo não saiu: provedor recusou" : null}, ${T0}, ${T0}, ${T0})`;
+  }
+  await p.$executeRaw`UPDATE automation_runs SET reason = 'provedor recusou' WHERE id = ${runId}`;
+  const anterior = process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED;
+  process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED = "1";
+  try {
+    const { historicoDoContato } = await import("./leituraUi.js");
+    const h = await historicoDoContato(p as never, { organizationId: c.cli.organizationId, clientIds: [c.cli.id] }, c.cli.id, contactId);
+    assert.deepEqual(h?.itens[0]?.passos.map((s) => s.whatsapp), [
+      { janela: "aberta", modelo: null, idioma: null, motivo: null },
+      { janela: "modelo", modelo: "pedido_saiu", idioma: "pt_BR", motivo: null },
+      { janela: "fechada", modelo: null, idioma: null, motivo: "janela de 24 h fechada e o passo não tem modelo aprovado" },
+      { janela: "modelo", modelo: "pedido_saiu", idioma: "pt_BR", motivo: "provedor recusou" },
+      { janela: "modelo", modelo: "pedido_saiu", idioma: "pt_BR", motivo: null },
+    ]);
+    assert.equal(await historicoDoContato(p as never, { organizationId: `${c.cli.organizationId}-outro`, clientIds: [c.cli.id] }, c.cli.id, contactId), null);
+    assert.equal(await historicoDoContato(p as never, { organizationId: c.cli.organizationId, clientIds: [`${c.cli.id}-outro`] }, c.cli.id, contactId), null);
+    delete process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED;
+    const semFlag = await historicoDoContato(p as never, { organizationId: c.cli.organizationId, clientIds: [c.cli.id] }, c.cli.id, contactId);
+    assert.ok(semFlag?.itens[0]?.passos.every((s) => !("whatsapp" in s)));
+    process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED = "1";
+    const ig = await cenario(grafo("hist-ig", [fim], []), { cli: c.cli });
+    const igContact = await contato(ig);
+    const igRunId = `${f!.prefixo}-history-ig-run`;
+    await p.$executeRaw`INSERT INTO automation_runs (id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id, mode, status, created_at, updated_at)
+      VALUES (${igRunId}, ${ig.cli.id}, ${ig.cli.organizationId}, ${ig.flow}, ${ig.versao}, ${ig.conta}, ${igContact}, 'real', 'concluida', ${T0}, ${T0})`;
+    await p.$executeRaw`INSERT INTO automation_run_steps (run_id, client_id, organization_id, node_id, passagem, idempotency_key, state, effect, simulated, created_at, updated_at)
+      VALUES (${igRunId}, ${ig.cli.id}, ${ig.cli.organizationId}, 'wait', 1, ${`${igRunId}-step`}, 'feito', ${JSON.stringify({ tipo: "espera", segundos: 5 })}::jsonb, false, ${T0}, ${T0})`;
+    const igHistory = await historicoDoContato(p as never, { organizationId: ig.cli.organizationId, clientIds: [ig.cli.id] }, ig.cli.id, igContact);
+    assert.ok(igHistory?.itens[0]?.passos.every((s) => !("whatsapp" in s)));
+  } finally {
+    if (anterior === undefined) delete process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED;
+    else process.env.AUTOMATION_WHATSAPP_HISTORY_ENABLED = anterior;
+  }
+});
 async function relatar(key: string, outcome: "feito" | "falhou", agora = T0) {
   const p = await db();
   const { reportStepOutcome } = await motor();

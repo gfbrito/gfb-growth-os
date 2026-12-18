@@ -87,7 +87,7 @@ test("toda leitura de process.env em backend/src tem dono", () => {
   assert.deepEqual(problems(reads, known), []);
 });
 
-test("as 21 flags de hoje estão em FLAGS, cada uma com uma frase", () => {
+test("as flags de hoje estão em FLAGS, cada uma com uma frase", () => {
   const esperadas = [
     "CAPI_OUTBOX_DISABLED", "CHIP_STATUS_JOB_DISABLED", "DATA_RETENTION_DISABLED", "INBOUND_MEDIA_QUEUE_DISABLED", "LEADS_META_SENDER_DISABLED",
     "LEAD_NOTIFY_DISABLED", "MEDIA_CLEANUP_DISABLED", "OPS_MONITOR_DISABLED", "ORGANIC_SYNC_DISABLED",

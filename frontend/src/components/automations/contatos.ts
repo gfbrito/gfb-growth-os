@@ -28,6 +28,7 @@ export interface PassoHistorico {
   simulado: boolean;
   resultado: string | null;
   feitoEm: string | null;
+  whatsapp?: { janela: 'aberta' | 'fechada' | 'modelo' | 'nao_identificada'; modelo: string | null; idioma: string | null; motivo: string | null };
 }
 
 export interface ExecucaoHistorico {
@@ -166,6 +167,21 @@ export function rotuloEstadoPasso(p: Pick<PassoHistorico, 'estado' | 'simulado'>
   if (p.estado === 'cancelado') return 'Cancelado';
   if (p.estado === 'aguardando') return 'Aguardando o envio';
   return 'Na fila';
+}
+
+export function detalheWhatsApp(p: PassoHistorico | null | undefined): string | null {
+  if (!p?.whatsapp) return null;
+  const w = p.whatsapp;
+  const label = `Modelo${w.modelo ? ` “${w.modelo}”${w.idioma ? ` (${w.idioma})` : ''}` : ''}`;
+  if (p.simulado) return null;
+  if (p.estado === 'feito' && !p.simulado && !w.motivo && w.janela === 'modelo') return `Modelo usado${w.modelo ? ` “${w.modelo}”${w.idioma ? ` (${w.idioma})` : ''}` : ''}.`;
+  if (p.estado === 'falhou' && w.janela === 'modelo') return w.motivo ? `${label} não saiu: ${w.motivo}.` : `${label} não saiu.`;
+  if (p.estado === 'aguardando' && w.janela === 'modelo') return `${label} na fila.`;
+  if (w.janela === 'modelo' && w.motivo) return `${label} não saiu: ${w.motivo}.`;
+  if (p.estado !== 'feito') return null;
+  if (w.janela === 'aberta') return 'Enviado dentro da janela de 24 h.';
+  if (w.janela === 'fechada') return `Pulado: ${w.motivo || 'a janela de 24 h estava fechada'}.`;
+  return w.motivo ? `Pulado: ${w.motivo}.` : null;
 }
 
 /** Frase que responde "por que recebeu isso", só com o que a própria execução prova. */

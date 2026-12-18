@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   avisoDoCsv, chaveDesligadaNoServidor, criarSequencia, proximaParte, contadoresDaSemana, faixaDaPagina, temAnterior, temProxima, textoPeriodo, igContatosLigados, mensagemDoErroContatos, nomeDoArquivoCsv,
-  nomeDoContato, podeVerContatos, porQueRecebeu, resumoVazio, rotuloEstadoDisparo, rotuloEstadoPasso, rotuloModo,
+  detalheWhatsApp, nomeDoContato, podeVerContatos, porQueRecebeu, resumoVazio, rotuloEstadoDisparo, rotuloEstadoPasso, rotuloModo,
   textoCampos, textoDisparos, textoOrigem, textoUltimoContato, type ContatoLista,
 } from './contatos.ts';
 
@@ -116,6 +116,18 @@ test('por que recebeu: só com evidência da própria execução', () => {
   assert.match(porQueRecebeu({ ...real, modo: 'simulacao' }), /Foi um teste: nada foi enviado ao Instagram\./);
   assert.match(porQueRecebeu({ ...real, estado: 'parada', motivo: 'pediu para sair' }), /Motivo: pediu para sair\./);
   assert.doesNotMatch(porQueRecebeu({ ...real, motivo: 'x' }), /Motivo/);
+});
+
+test('histórico explica janela, modelo e motivo de passo pulado', () => {
+  const passo = (whatsapp, estado = 'feito', simulado = false) => ({ passo: 'n1', passagem: 1, estado, simulado, resultado: null, feitoEm: null, whatsapp });
+  assert.equal(detalheWhatsApp(passo({ janela: 'aberta', modelo: null, idioma: null, motivo: null })), 'Enviado dentro da janela de 24 h.');
+  assert.equal(detalheWhatsApp(passo({ janela: 'modelo', modelo: 'pedido_saiu', idioma: 'pt_BR', motivo: null })), 'Modelo usado “pedido_saiu” (pt_BR).');
+  assert.equal(detalheWhatsApp(passo({ janela: 'modelo', modelo: 'pedido_saiu', idioma: 'pt_BR', motivo: 'recusado' }, 'falhou')), 'Modelo “pedido_saiu” (pt_BR) não saiu: recusado.');
+  assert.equal(detalheWhatsApp(passo({ janela: 'modelo', modelo: null, idioma: null, motivo: null }, 'aguardando')), 'Modelo na fila.');
+  assert.equal(detalheWhatsApp(passo({ janela: 'aberta', modelo: null, idioma: null, motivo: null }, 'feito', true)), null);
+  assert.equal(detalheWhatsApp(passo({ janela: 'modelo', modelo: null, idioma: null, motivo: 'sem modelo' })), 'Modelo não saiu: sem modelo.');
+  assert.equal(detalheWhatsApp(passo({ janela: 'modelo', modelo: 'pedido', idioma: null, motivo: null })), 'Modelo usado “pedido”.');
+  assert.equal(detalheWhatsApp(passo({ janela: 'fechada', modelo: null, idioma: null, motivo: 'janela de 24 h fechada e o passo não tem modelo aprovado' })), 'Pulado: janela de 24 h fechada e o passo não tem modelo aprovado.');
 });
 
 test('contadores dos 7 dias e estado vazio', () => {
