@@ -74,3 +74,23 @@
   line-height: 1.5;
   color: var(--text-main);
 }
+
+/* 3.8/2: linha do "?" no topo de cada aba do cliente; vazia (ajuda desligada ou sem texto) não ocupa espaço */
+.gfb-ajuda-tela {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+  min-width: 0;
+}
+
+.gfb-ajuda-tela:empty {
+  display: none;
+}
+
+.gfb-ajuda-tela > .gfb-ajuda {
+  max-width: 100%;
+}
+
+.gfb-ajuda-tela > .gfb-ajuda[data-aberta="1"] {
+  width: min(100%, 40rem);
+}

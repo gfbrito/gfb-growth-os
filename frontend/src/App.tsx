@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ClientList } from './components/ClientList';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AjudaPapel } from './components/ui/AjudaPapel';
 import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
@@ -895,6 +896,8 @@ export function App({ user }: { user: AuthUser }) {
           {/* Client Main Workspace */}
           <main id="client-main" tabIndex={-1} className="app-main" style={{ flex: 1, minWidth: 0, padding: '24px 28px', overflowY: 'auto', background: 'var(--bg-canvas)', outline: 'none' }}>
             {/* key: o erro de uma aba não trava as outras; trocar de aba ou de cliente reinicia o boundary */}
+            {/* 3.8/2: "?" por papel da aba aberta (some sem VITE_HELP_BY_ROLE_ENABLED=1) */}
+            {shownTab && <div className="gfb-ajuda-tela"><AjudaPapel key={shownTab} tela={shownTab} /></div>}
             <ErrorBoundary key={`${activeClient.id}:${shownTab ?? 'none'}`}>
               {shownTab === 'organic' && (
                 <Suspense

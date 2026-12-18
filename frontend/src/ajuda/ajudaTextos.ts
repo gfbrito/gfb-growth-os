@@ -5,8 +5,13 @@
  * Cada tela tem três textos: "O que é isso", "O que fazer se não funciona" e "No seu papel".
  */
 
+import { TEXTOS_TELAS } from './ajudaTextosTelas.ts';
+
 export type Papel = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
-export type TelaAjuda = 'lista' | 'conversa' | 'lead';
+export type TelaAjuda =
+  | 'lista' | 'conversa' | 'lead'
+  // 3.8/2: abas do menu do cliente
+  | 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'reports' | 'crm' | 'automacoes' | 'whatsapp' | 'media';
 
 export interface TextosTela {
   titulo: string;
@@ -21,6 +26,7 @@ const AVISO_AGENCIA = 'Se uma mensagem não chega, confira a conexão do número
 const AVISO_CLIENTE = 'Se uma mensagem não chega, fale com a agência para conferir a conexão do número.';
 
 export const TEXTOS: Record<TelaAjuda, TextosTela> = {
+  ...TEXTOS_TELAS,
   lista: {
     titulo: 'Ajuda: lista de conversas',
     oQueE:
@@ -83,13 +89,19 @@ export const TEXTOS: Record<TelaAjuda, TextosTela> = {
   },
 };
 
-/** Telas de ajuda que cada papel pode abrir. Na caixa todos abrem as três; a 3.8/2 usa o mesmo mapa nas demais telas. */
+const CAIXA: readonly TelaAjuda[] = ['lista', 'conversa', 'lead'];
+const ABAS_COMUNS: readonly TelaAjuda[] = ['dashboard', 'organic', 'traffic', 'reports', 'crm', 'automacoes', 'whatsapp', 'media'];
+
+/**
+ * Telas de ajuda que cada papel pode abrir. Atendente não abre Tarefas (o backend nega a lista e o detalhe).
+ * A liberação por cliente continua valendo: a aba só aparece se o usuário a tem, então o "?" nunca aparece sem a tela.
+ */
 export const TELAS_POR_PAPEL: Record<Papel, readonly TelaAjuda[]> = {
-  OWNER: ['lista', 'conversa', 'lead'],
-  ADMIN: ['lista', 'conversa', 'lead'],
-  GESTOR: ['lista', 'conversa', 'lead'],
-  CLIENT: ['lista', 'conversa', 'lead'],
-  COLLABORATOR: ['lista', 'conversa', 'lead'],
+  OWNER: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
+  ADMIN: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
+  GESTOR: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
+  CLIENT: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
+  COLLABORATOR: [...CAIXA, ...ABAS_COMUNS],
 };
 
 export const ROTULO_BLOCO = {
