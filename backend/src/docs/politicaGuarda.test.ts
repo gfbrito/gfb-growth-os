@@ -69,7 +69,7 @@ test("a linha citada existe e a constante citada está nela", () => {
   const esperado: Array<[string, number, string]> = [
     [dr, 18, "WEBHOOK_DELIVERY_DAYS"],
     [dr, 19, "OUTBOX_FINAL_DAYS"],
-    ["backend/src/modules/crm/privacy.service.ts", 213, "tx.lead.delete"],
+    ["backend/src/modules/crm/privacy.service.ts", 217, "tx.lead.delete"],
   ];
   const citadas: Array<[string, string, string]> = [
     [dr, "77", "DATA_RETENTION_DELETE"],
@@ -81,11 +81,11 @@ test("a linha citada existe e a constante citada está nela", () => {
     ["backend/src/modules/media/media.cleanup.ts", "30", "CLOSED_UPLOAD_RETENTION_MS"],
     ["backend/src/modules/media/media.cleanup.ts", "210", "MEDIA_CLEANUP_DISABLED"],
     ["backend/src/modules/crm/privacy.service.ts", "33-39", "chatMessage.deleteMany"],
-    ["backend/src/modules/crm/privacy.service.ts", "179", "launchParticipant"],
-    ["backend/src/modules/crm/privacy.service.ts", "198", "adsLead"],
-    ["backend/src/modules/crm/privacy.service.ts", "219", "eraseSubject"],
-    ["backend/src/modules/crm/privacy.service.ts", "308", "eraseSubjectByKey"],
-    ["backend/src/modules/crm/privacy.service.ts", "375", "eraseClientData"],
+    ["backend/src/modules/crm/privacy.service.ts", "180", "launchParticipant"],
+    ["backend/src/modules/crm/privacy.service.ts", "199", "adsLead"],
+    ["backend/src/modules/crm/privacy.service.ts", "223", "eraseSubject"],
+    ["backend/src/modules/crm/privacy.service.ts", "312", "eraseSubjectByKey"],
+    ["backend/src/modules/crm/privacy.service.ts", "383", "eraseClientData"],
     ["backend/src/routes/api.routes.ts", "307", "deleteLead"],
     ["backend/src/routes/api.routes.ts", "343", "exportLeadData"],
     ["backend/src/routes/api.routes.ts", "344", "offboardClientData"],

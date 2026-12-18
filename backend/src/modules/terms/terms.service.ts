@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { hashIpKeyed } from "../../utils/ipHash.js";
 
 /** Igual à "Última atualização" de frontend/public/termos/index.html (um teste confere). */
-export const TERMS_VERSION = "2026-12-15";
+export const TERMS_VERSION = "2026-12-17";
 
 export interface TermsRow {
   accepted_at: Date;

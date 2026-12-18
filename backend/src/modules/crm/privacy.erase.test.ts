@@ -91,7 +91,7 @@ const MODELS = [
   "client", "lead", "launch", "order", "capiOutbox", "recoveryItem", "subscriptionItem", "chatConversation", "chatMessage",
   "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
   "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
-  "chatConversationNote",
+  "chatConversationNote", "aiSuggestion",
 ] as const;
 type Model = (typeof MODELS)[number];
 // privacyRequest fica fora de MODELS: os retratos de antes e depois comparam só os dados do titular.
@@ -345,21 +345,21 @@ test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => 
   assert.deepEqual(s, {
     orders: 1, capiOutbox: 0, recoveryItems: 1, subscriptions: 1, chatMessages: 4, chatNotes: 1, chats: 2, broadcastItems: 1, outboxItems: 3,
     launchParticipants: 1, launchInbox: 1, checkoutIntents: 0, reviewQueue: 1, auditLogs: 1, dispatchedRules: 1, notifications: 1,
-    adsLeads: 1, leads: 1, inboundMediaJobs: 0, inboundMedia: 0,
+    adsLeads: 1, leads: 1, inboundMediaJobs: 0, inboundMedia: 0, aiSuggestions: 0,
   });
   const c = await eraseClientData("cA", asDb(freshDb()));
   assert.deepEqual(c, {
     capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chatNotes: 2, chats: 3, broadcastItems: 1, outboxItems: 4,
     launchParticipants: 2, launchInbox: 2, adsLeads: 2, mediaAssets: 1, mediaUploads: 1, broadcasts: 1, reviewQueue: 1, auditLogs: 1,
-    notifications: 1, dispatchedRules: 1, leads: 2, inboundMediaJobs: 0, inboundMedia: 0,
+    notifications: 1, dispatchedRules: 1, leads: 2, inboundMediaJobs: 0, inboundMedia: 0, aiSuggestions: 0,
   });
 });
 
 test("0.1d caso 3b: Instagram sem módulo registrado devolve contagens vazias", async () => {
   const db = freshDb();
   const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
-  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "17841400000000000" }, asDb(db)), {});
-  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "@fulano" }, asDb(db)), {});
+  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "17841400000000000" }, asDb(db)), { aiSuggestions: 0 });
+  assert.deepEqual(await eraseSubjectByKey("cA", { channel: "instagram", key: "@fulano" }, asDb(db)), { aiSuggestions: 0 });
   assert.equal(JSON.stringify(MODELS.map((m) => [m, db[m].rows])), antes);
 });
 
@@ -540,7 +540,7 @@ test("0.1d caso 3: Instagram passa IGSID e @usuario normalizado para eraseContac
   const db = freshDb();
   const antes = JSON.stringify(MODELS.map((m) => [m, db[m].rows]));
   const c = await eraseSubjectByKey("cA", { channel: "instagram", key: " 17841400000000000 " }, asDb(db));
-  assert.deepEqual(c, { [MOD_A]: 2, [`${MOD_B}.contatos`]: 1 });
+  assert.deepEqual(c, { aiSuggestions: 0, [MOD_A]: 2, [`${MOD_B}.contatos`]: 1 });
   await eraseSubjectByKey("cA", { channel: "instagram", key: " @Fulano.Da_Silva " }, asDb(db));
   const ours = mod.calls.filter((x) => x.fn === "eraseContact");
   assert.deepEqual(ours.map((x) => [x.module, x.args[1], x.args[2]]), [
@@ -631,7 +631,7 @@ test("0.29-s: exportSubject grava exportar_titular com quantos itens em cada se�
   confere(pedidos(db)[0], "exportar_titular", "L-cA");
   assert.deepEqual(pedidos(db)[0].result, {
     pedidos: 1, recuperacao: 1, assinaturas: 1, conversasWhatsApp: 2, mensagens: 4,
-    participacoesEmLancamentos: 1, leadsDeAnuncio: 1, conversoesEnviadas: 1,
+    participacoesEmLancamentos: 1, leadsDeAnuncio: 1, conversoesEnviadas: 1, sugestoesDeIa: 0,
   });
 });
 

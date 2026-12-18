@@ -78,6 +78,8 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_SUGGESTIONS_REVIEW_ENABLED` | não | "1" (6.11) liga as rotas da tela de aprovação das sugestões de IA (listar pendentes, editar texto, aprovar, rejeitar); padrão desligado, tudo responde 404; só OWNER, ADMIN e GESTOR; aprovar não envia nada, só grava quem decidiu e quando |
 | `AI_CONTEXT_ENABLED` | não | "1" libera o montador de contexto da IA (6.4, D34: sem telefone); padrão desligado. Ligar só depois de a política de privacidade e o contrato dizerem que vão à IA só o texto e o primeiro nome, com o telefone trocado por um código |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
+| `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); falta a D34 respondida e o envio da 6.4 |
+| `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
 
@@ -412,3 +414,13 @@ Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 seg
   liberar o cliente (`resumeAiClient`). Sem subir o teto, a próxima chamada suspende de novo.
 - Também com a chave: Retry-After (segundos ou data) com espera exponencial variável e teto de 60 s (acima disso não repete) e teto de maxTokens (`AI_MAX_TOKENS_CAP`).
 - Fora desta tarefa: teto por lead por dia e por laço (plano 6.3) precisa do lead na chamada, que chega com a 6.5.
+
+## 6.10 IA na exclusão, na exportação e na política
+
+- Decisão: sem chave nova. O plano pede só que apagar o contato apague as sugestões (L1238), e uma cobertura maior de exclusão e exportação não expõe nada. Ela vale sempre, mesmo com `AI_SUGGESTIONS_ENABLED` desligada: linha gravada antes de desligar continua sendo dado do titular. O texto da política descreve o recurso como opcional e desligado até o cliente ligar.
+- Exclusão do titular (`eraseSubject`, `eraseSubjectByKey`): apaga a linha inteira de `ai_suggestions` (`inputSummary`, `output` e `editedOutput` guardam texto dele) por `leadId` e por contato de canal (ligado por `lead_ref` ou pela chave do canal), antes do lead e do contato (as duas FKs são RESTRICT). Só no `clientId` do pedido. Contagem `aiSuggestions`.
+- Offboarding (`eraseClientData`): apaga todas as `ai_suggestions` do cliente.
+- `ai_usage` fica: custo e tokens por cliente e mês, sem lead, contato nem texto (isenta, com o motivo na lista de cobertura). Por isso a exportação do titular não traz uso de IA: não há ligação com o lead.
+- Exportação (`exportSubject`): seção `sugestoesDeIa` com tipo, estado, datas, modelo, entrada, texto sugerido e texto editado. Sem id de quem revisou e sem custo.
+- Política: `privacidade`, `termos` e `exclusao-de-dados` ganham o texto da D34 (provedor, finalidade, só texto e primeiro nome, pessoa identificada por código interno sem o telefone). D34 respondida pelo dono em 16/12/2026 ("sim, sem telefone; texto + primeiro nome; telefone vira código; constar na política e no contrato"). A cláusula do contrato com os clientes (6.0) continua pendente. A 6.4 implementa o mascaramento de telefone, e-mail e CPF escritos na mensagem. Versão dos textos: provisória 3, 17/12/2026.
+- Código: `backend/src/modules/crm/privacyAi.ts`. Teste de banco: `privacy.ia.db.test.ts`.

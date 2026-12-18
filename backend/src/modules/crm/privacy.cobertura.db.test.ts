@@ -37,6 +37,7 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   automation_run_steps: "automations.steps",
   inbound_items: "channels.items",
   inbound_media_jobs: "inboundMediaJobs",
+  ai_suggestions: "aiSuggestions",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -53,6 +54,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   ads_markers: "anotação da equipe no gráfico de anúncios",
   ads_sync_log: "registro técnico da sincronização, só contagens",
   usage_tab_daily: "contagem por aba e papel, sem dado de pessoa (V0, L996)",
+  ai_usage: "6.10: custo e tokens por cliente e mês, só números; sem lead, contato nem texto; fica como prova de gasto",
   privacy_requests: "registro do pedido do titular: só ids e contagens, fica como prova de atendimento (L809, L441)",
   contact_suppressions: "hash do contato, sem dado legível; o descadastro sobrevive à exclusão (L1020)",
   automation_rules: "configuração da régua (modelo de texto), sem contato",
@@ -84,8 +86,6 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
 
 /** Tem dado de pessoa e eraseClientData não apaga. Não reprova; vai para o dono no handoff. */
 export const ERASE_PENDENTE: Readonly<Record<string, string>> = {
-  ai_suggestions: "6.10: exclusão e exportação por lead, contato e cliente pendentes; FKs restringem exclusão do titular; pode conter texto pessoal; não gravar antes da cobertura LGPD",
-  ai_usage: "6.10: definir e implementar exclusão e exportação do consumo por cliente antes de gravar",
   automation_link_clicks: "IG.7a-l-e2: apagar no eraseContact e eraseClient antes de execuções e contatos",
   terms_acceptances: "1.23-c: definir retenção e tratamento dos registros de aceite antes de gravá-los",
   channel_accounts: "0.1d: eraseClientData apaga as linhas released do cliente, L572",
@@ -245,6 +245,9 @@ async function semearCliente(p: Prisma, cid: string) {
       await p.$executeRaw`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key)
         VALUES (${ev.id}, 'instagram', ${`${cid}-ca`}, ${`${cid}-ext`}, '17841400000009', ${cid}, ${ORG}, 'CLIENT', 'dm', ${`${cid}-d`})`;
     },
+    ai_suggestions: () => p.aiSuggestion.create({
+      data: { id: `${cid}-ais`, organizationId: ORG, clientId: cid, leadId: lead.id, type: "LEAD_QUALIFICATION", inputSummary: "Ana pediu preço", output: "sugestão para Ana", model: "m", inputTokens: 1, outputTokens: 1, costUsd: "0.0001", status: "EDITED", editedOutput: "texto editado de Ana" },
+    }),
     inbound_media_jobs: () => p.$executeRaw`INSERT INTO inbound_media_jobs (client_id, organization_id, channel_account_id, message_id, provider_message_id, provider, media_ref)
       VALUES (${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-msg`}, ${`${cid}-wamid`}, 'meta', '{"id":"1"}')`,
   };

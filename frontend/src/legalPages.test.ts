@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const file = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 
 const PAGES = ['privacidade', 'termos', 'exclusao-de-dados'];
-const AVISO = 'Versão provisória 2, de 15/12/2026. Este texto será revisado por advogado até 11/02/2027.';
+const AVISO = 'Versão provisória 3, de 17/12/2026. Este texto será revisado por advogado até 11/02/2027.';
 const PROIBIDAS = ['garantimos', '100%', 'nunca', 'certificad'];
 const MARCAS = [
   '[CONTATO DO ENCARREGADO: a definir, D67/D68]',
@@ -17,7 +17,7 @@ const MARCAS = [
   '[PRAZO DE GUARDA DAS CONVERSAS: a definir, D17]',
   '[PRAZO PARA APAGAR AO FIM DO CONTRATO: a definir, D17]',
 ];
-const FRASE_IA = 'Hoje o painel não manda dados de contatos para serviço de inteligência artificial.';
+const FRASE_IA = 'O painel tem um recurso opcional de sugestões escritas por inteligência artificial, que só funciona quando a empresa cliente liga.';
 
 const read = (p: string) => readFileSync(file(p), 'utf8');
 
@@ -31,9 +31,9 @@ for (const p of PAGES) {
     const html = read(`public/${p}/index.html`);
     assert.ok(html.includes(AVISO), 'sem o aviso de revisão');
     assert.ok(html.includes('11/02/2027'));
-    assert.ok(html.includes('Versão provisória 2'));
+    assert.ok(html.includes('Versão provisória 3'));
     assert.doesNotMatch(html, /\d+\s+dias úteis/i, 'prazo de incidente não conferido (N32)');
-    assert.match(html, /Última atualização: 15\/12\/2026/);
+    assert.match(html, /Última atualização: 17\/12\/2026/);
     assert.match(html, /<html lang="pt-BR">/);
     assert.match(html, /<link rel="stylesheet" href="\/legal\.css"/);
     assert.doesNotMatch(html, /<script/i);
@@ -69,9 +69,15 @@ test('/privacidade tem encarregado e guarda', () => {
   for (const h of ['Encarregado de dados', 'Por quanto tempo guardamos']) assert.ok(t.includes(h), `falta o título ${h}`);
 });
 
-test('frase sobre IA igual e sem Anthropic', () => {
+test('IA (D34, 6.10): frase igual, provedor, finalidade, o que é enviado e o que fica', () => {
   for (const p of ['termos', 'privacidade']) assert.ok(read(`public/${p}/index.html`).includes(FRASE_IA), `sem a frase em ${p}`);
-  for (const p of PAGES) assert.ok(!/anthropic/i.test(read(`public/${p}/index.html`)), `Anthropic em ${p}`);
+  const priv = read('public/privacidade/index.html');
+  for (const t of ['Anthropic', 'Estados Unidos', 'Finalidade', 'só o texto necessário', 'primeiro nome', 'O telefone do cadastro não é enviado, e números de telefone, e-mail e CPF escritos na mensagem são mascarados antes do envio', 'identificada por um código interno, sem o telefone', 'depois que uma pessoa da equipe aprova']) {
+    assert.ok(priv.includes(t), `privacidade sem "${t}"`);
+  }
+  assert.ok(read('public/termos/index.html').includes('<strong>Anthropic</strong>'), 'termos sem o provedor na lista');
+  assert.ok(read('public/exclusao-de-dados/index.html').includes('sugestões de inteligência artificial'), 'exclusão sem as sugestões de IA');
+  assert.ok(!/anthropic/i.test(read('public/exclusao-de-dados/index.html')), 'Anthropic na página de exclusão');
 });
 
 test('marcas do dono aparecem iguais nas páginas', () => {

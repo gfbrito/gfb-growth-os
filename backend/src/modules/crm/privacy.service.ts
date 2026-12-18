@@ -3,7 +3,7 @@
  * - eraseSubject: exclusão real do titular (LGPD-1) em todas as tabelas com cópia dos dados dele.
  * - eraseSubjectByKey: o mesmo pela chave do canal (telefone, IGSID ou @usuario), com ou sem Lead.
  *   Pedidos são anonimizados, não apagados (obrigação fiscal, art. 16, I).
- * - exportSubject: tudo o que temos do titular, em JSON (LGPD-10, art. 18, II e V).
+ * - exportSubject: tudo o que temos do titular (inclui as sugestões de IA, 6.10), em JSON (LGPD-10, art. 18, II e V).
  * - eraseClientData: offboarding do cliente da agência (LGPD-12).
  * - maskCpf / canMessageLead: CPF mascarado na listagem (LGPD-5) e opt-out aplicado (LGPD-4, AUTO-5).
  * Os logs levam ids e contagens, nunca PII. Cada pedido atendido grava em privacy_requests (0.29).
@@ -15,6 +15,7 @@ import { identityService } from "../../services/identityService.js";
 import { contactKey, normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
 import { getPrivacyHandlers, type ContactRef, type PrivacyHandler } from "../registry/index.js";
+import { eraseAiSuggestions, eraseAiSuggestionsClient, exportAiSuggestions } from "./privacyAi.js";
 import { linhaDoPedido, registrarPedido, type KindPedido, type PedidoOpts } from "./privacyRequests.js";
 // Nome gravado no lugar do titular excluído. A busca de leads (traffic.sync) não atualiza linha com esse nome.
 export const ERASED_NAME = "[removido]";
@@ -200,6 +201,9 @@ async function eraseLeadTx(tx: Tx, clientId: string, lead: Lead): Promise<Record
       data: { name: ERASED_NAME, email: null, phone: null, fieldData: [], crmLeadId: null },
     })
   ).count;
+  // 6.10: sugestões de IA do lead e dos contatos dele, antes dos módulos e do lead (FK RESTRICT nos dois)
+  const chaveIa = contactKey(lead.phone);
+  c.aiSuggestions = await eraseAiSuggestions(tx, clientId, [lead.id], [{ leadId: lead.id }, ...(chaveIa ? [{ channel: "whatsapp", key: chaveIa }] : [])]);
   await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, { leadId: lead.id }));
   // 1.21 (R3 da 1.21-e): contato do WhatsApp sem lead_ref, pela chave do telefone do titular (com a prova
   // de permissão dele). Mesmo caminho da exclusão pela chave; as contagens somam às de cima.
@@ -322,6 +326,7 @@ export async function eraseSubjectByKey(clientId: string, ref: ChannelKey, db: D
       Object.assign(c, await erasePhoneTx(tx, clientId, e164));
       c.leads = 0;
     }
+    c.aiSuggestions = await eraseAiSuggestions(tx, clientId, [], [key]); // 6.10: antes do contato (FK RESTRICT)
     await runModuleErase(c, (h) => h.eraseContact?.(tx, clientId, key));
     return gravarPedido(tx, clientId, "apagar_titular", null, c, pedido); // sem Lead: a chave do canal não vai para o registro
   }, ERASE_TX);
@@ -346,6 +351,8 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
     db.conversionAuditLog.findMany({ where: { clientId, leadId: lead.id } }),
   ]);
   const chatIds = chats.map((x) => x.id);
+  const chaveIa = contactKey(lead.phone);
+  const sugestoesDeIa = await exportAiSuggestions(db as unknown as Tx, clientId, lead.id, [{ leadId: lead.id }, ...(chaveIa ? [{ channel: "whatsapp", key: chaveIa }] : [])]);
   const messages = chatIds.length
     ? await db.chatMessage.findMany({
         where: { conversationId: { in: chatIds } },
@@ -363,6 +370,7 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
     participacoesEmLancamentos: launchParticipants,
     leadsDeAnuncio: adsLeads,
     conversoesEnviadas: conversionLogs,
+    sugestoesDeIa,
   });
 }
 
@@ -398,6 +406,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;
     c.auditLogs = (await tx.conversionAuditLog.deleteMany({ where: { clientId } })).count;
     c.notifications = (await tx.operationalNotification.deleteMany({ where: { clientId } })).count;
+    c.aiSuggestions = await eraseAiSuggestionsClient(tx, clientId); // 6.10: antes dos contatos e dos leads (FK RESTRICT); ai_usage fica, sem pessoa
     await runModuleErase(c, (h) => h.eraseClient?.(tx, clientId));
     const leadIds = (await tx.lead.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);
     c.dispatchedRules = (await tx.dispatchedRule.deleteMany({ where: { leadId: { in: leadIds } } })).count;
@@ -430,7 +439,7 @@ async function gravarPedido<T extends Record<string, unknown>>(
   return result;
 }
 
-const SECOES_EXPORT = ["pedidos", "recuperacao", "assinaturas", "conversasWhatsApp", "participacoesEmLancamentos", "leadsDeAnuncio", "conversoesEnviadas"] as const;
+const SECOES_EXPORT = ["pedidos", "recuperacao", "assinaturas", "conversasWhatsApp", "participacoesEmLancamentos", "leadsDeAnuncio", "conversoesEnviadas", "sugestoesDeIa"] as const;
 
 /** Registra a exportação com quantos itens saíram em cada seção e devolve o JSON sem mudança. */
 async function exportado(db: Db, clientId: string, leadId: string, pedido: PedidoOpts | undefined, out: Record<string, unknown>): Promise<Record<string, unknown>> {

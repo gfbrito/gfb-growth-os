@@ -10,7 +10,7 @@ Este documento diz quanto tempo cada dado fica guardado, o que acontece no fim d
 |---|---|---|---|
 | Texto das conversas (`chat_messages`) | PROPOSTA: enquanto o cliente existir | PROPOSTA: nada some por prazo. Sai só no pedido LGPD ou quando o cliente é desligado. FATO: hoje nenhum job apaga mensagem por idade (`backend/src/modules/crm/privacy.service.ts:33-39` só apaga por titular) | A exclusão por pedido já existe. 2.5: `backend/src/modules/ops/guardaAutomatica.ts` apaga, em lotes, as conversas de cliente que não existe mais e sem mensagem há 30 dias ou mais (notas e mensagens antes da conversa; aborta com a tabela de clientes vazia ou com mais de 5 clientes sumidos), só com `GUARDA_AUTOMATICA_ENABLED=1`; com `simular`, só conta. Nasce desligada |
 | Notas internas (`chat_conversation_notes`) | PROPOSTA: enquanto o cliente existir | Podem conter dados do titular. Saem no pedido LGPD do titular (junto da conversa dele) e quando o cliente é desligado, antes da conversa (a FK restringe a exclusão da conversa com notas). FATO: `backend/src/modules/crm/privacy.service.ts` (`deleteChatNotes`). Sem editar nem apagar pela tela | 2.1c (feito) |
-| Sugestões e consumo de IA (`ai_suggestions`, `ai_usage`) | Prazo ainda não definido | Exclusão e exportação por titular e cliente pendentes; sugestões podem conter dados pessoais. Não gravar até a 6.10 implementar a cobertura LGPD | 6.10 |
+| Sugestões e consumo de IA (`ai_suggestions`, `ai_usage`) | Prazo ainda não definido (D17) | Exclusão e exportação por titular e cliente feitas na 6.10 (`ai_suggestions` apagada; `ai_usage` só custo, fica). Falta o prazo de guarda | 6.10 |
 | Notas internas (`chat_conversation_notes`) | PROPOSTA: enquanto o cliente existir | Podem conter dados do titular; exclusão por titular e cliente ainda pendente, antes de permitir gravação. A FK da conversa restringe sua exclusão enquanto houver notas | 2.1c: implementar exclusão LGPD antes de gravar notas |
 | Mídia das conversas | PROPOSTA: 90 dias (D17 provisória) | PROPOSTA: o arquivo é apagado e o texto da mensagem fica. FATO: hoje o modelo `ChatMessage` em `backend/prisma/schema.prisma` não tem coluna de mídia (os campos são `text`, `status`, `outboxId` e outros) e nenhum job apaga mídia por idade | 2.5 (apagador em lotes, ainda não existe e nasce desligado) |
 | Mídia das conversas | PROPOSTA: 90 dias (D17 provisória) | PROPOSTA: o arquivo é apagado e o texto da mensagem fica. FATO: hoje o modelo `ChatMessage` em `backend/prisma/schema.prisma` não tem coluna de mídia (os campos são `text`, `status`, `outboxId` e outros) e nenhum job apaga mídia por idade | 2.5: nada a apagar por enquanto. FATO: a entrada grava a mensagem do contato com texto vazio e sem mídia (D17 provisória); quando a mídia passar a ser gravada, a guarda ganha o prazo de 90 dias |
@@ -45,11 +45,11 @@ Existe hoje (FATO):
 - Exportar tudo do titular em JSON: `GET /api/crm/leads/:id/export`. Só dono ou administrador. Na tela: botão no perfil do lead (`frontend/src/components/crm/LeadProfileDrawer.tsx:87`).
 - Apagar o titular que é um lead: `DELETE /api/crm/leads/:id`, que chama `eraseSubject`. Atendente não pode. Na tela: botão "Excluir lead" (`frontend/src/components/crm/useLeads.ts:79`).
 - Apagar os dados de um cliente que saiu: `POST /api/crm/offboard`, com o cliente já CANCELADO e o nome dele digitado para confirmar.
-- Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:308`, mas nenhuma rota a chama hoje.
+- Apagar por telefone, IGSID ou @usuario, com ou sem lead: a função `eraseSubjectByKey` existe em `backend/src/modules/crm/privacy.service.ts:312`, mas nenhuma rota a chama hoje.
 
-O que é apagado: mensagens e conversas, fila de WhatsApp, recuperações, assinaturas, mensagens de lançamento, checkouts e fila de conversão do titular. O lead é apagado (`backend/src/modules/crm/privacy.service.ts:213`).
+O que é apagado: mensagens e conversas, fila de WhatsApp, recuperações, assinaturas, mensagens de lançamento, checkouts e fila de conversão do titular. O lead é apagado (`backend/src/modules/crm/privacy.service.ts:217`).
 
-O que vira anônimo em vez de sumir: pedidos (nome e e-mail trocados e vínculo com o lead desfeito); participantes de lançamento (nome e telefone trocados e sem vínculo com o lead, `backend/src/modules/crm/privacy.service.ts:179`); leads do formulário Meta (perdem nome, e-mail, telefone e respostas do formulário, `backend/src/modules/crm/privacy.service.ts:198`); e o registro de conversões enviadas à Meta (nome trocado).
+O que vira anônimo em vez de sumir: pedidos (nome e e-mail trocados e vínculo com o lead desfeito); participantes de lançamento (nome e telefone trocados e sem vínculo com o lead, `backend/src/modules/crm/privacy.service.ts:180`); leads do formulário Meta (perdem nome, e-mail, telefone e respostas do formulário, `backend/src/modules/crm/privacy.service.ts:199`); e o registro de conversões enviadas à Meta (nome trocado).
 
 Falta (PROPOSTA):
 
@@ -57,7 +57,7 @@ Falta (PROPOSTA):
 - Uma rota e uma tela para o pedido por telefone ou @usuario quando não há lead: nenhuma rota chama `eraseSubjectByKey`.
 - Um prazo interno para responder ao titular. Sem número aqui; o dono define.
 - `events_raw` (identificador externo, dados do usuário, `fbp`/`fbc` e user agent) não é apagado por pedido LGPD: nenhum módulo registra a exclusão dele. Fica até 90 dias, quando `backend/src/modules/tracking/tracking.retention.ts` apaga. Resíduo aceito por enquanto (PROPOSTA); o dono confirma.
-- `eraseClientData` (`backend/src/modules/crm/privacy.service.ts:375`) também não apaga `events_raw` nem `checkout_intents`. Os dois ficam até 90 dias pelo job de rastreamento (PROPOSTA: mesmo resíduo aceito).
+- `eraseClientData` (`backend/src/modules/crm/privacy.service.ts:383`) também não apaga `events_raw` nem `checkout_intents`. Os dois ficam até 90 dias pelo job de rastreamento (PROPOSTA: mesmo resíduo aceito).
 
 ## O que falta
 
