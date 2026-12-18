@@ -193,7 +193,9 @@ test("escrita em voo quando o leitor chega: o leitor espera o commit e não perd
       return r;
     }
   })();
-  await esperar(600);
+  // Espera o evento (1ª recusa), não um tempo fixo: sob carga uma leitura passa de 600 ms (18/12).
+  const limite = Date.now() + 15_000;
+  while (recusas < 1 && !leu && Date.now() < limite) await esperar(20);
   assert.equal(leu, false, "sem resposta 200 enquanto a escrita está em voo");
   assert.ok(recusas >= 1, "trava presa além de 250 ms dá 503 RETRY");
   soltar();
