@@ -5,6 +5,7 @@ import {
   aiBudgetEnabled, estimateMaxCostUsd, maxTokensCap, parseRetryAfter, retryDelayMs,
   type AiBudgetStore, type BudgetIdentity,
 } from "./budget.js";
+import { isBuiltContextRequest, type AiContextAudit } from "./context.js";
 
 export type AiUsage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
 export type AiRequest = {
@@ -13,6 +14,10 @@ export type AiRequest = {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   maxTokens: number;
   system?: string;
+  /** 6.4: auditoria do contexto montado (só nomes de campos); o cliente registra `ai=context` a cada chamada. Não vai ao provedor. */
+  contextAudit?: AiContextAudit;
+  /** 6.4 (R4): lead cujo dado vai na chamada. Com leadId ou contextAudit, o pedido tem de vir de `toAiRequest`. */
+  leadId?: string;
 };
 export interface AiDb {
   client: { findFirst(args: { where: { id: string; organizationId: string }; select: { id: true } }): Promise<{ id: string } | null> };
@@ -31,7 +36,7 @@ export class AiError extends Error {
   }
 }
 /** Log estruturado injetável (6.3); em produção vai para o logger. */
-export type AiLog = (level: "warn" | "error", fields: Record<string, unknown>, msg: string) => void;
+export type AiLog = (level: "info" | "warn" | "error", fields: Record<string, unknown>, msg: string) => void;
 
 /** Decimal evita erro de ponto flutuante antes do arredondamento da coluna (8 casas). */
 export function calculateAiCost(usage: AiUsage, prices: AiPrices): Prisma.Decimal {
@@ -82,6 +87,8 @@ export function createAiClient(deps: {
       || !request.messages.length || request.messages.some((m) => !["user", "assistant"].includes(m.role) || typeof m.content !== "string")) {
       throw new AiError("CLIENT");
     }
+    // R4 da 6.4: dado de lead só sai pelo montador de contexto (lista fechada e máscara).
+    if ((request.leadId !== undefined || request.contextAudit !== undefined) && !isBuiltContextRequest(request)) throw new AiError("CLIENT");
     if (!await deps.db.client.findFirst({ where: { id: request.clientId, organizationId: request.organizationId }, select: { id: true } })) {
       throw new AiError("CLIENT");
     }
@@ -93,6 +100,12 @@ export function createAiClient(deps: {
     }
     const payload = JSON.stringify({ model: config.model, max_tokens: request.maxTokens, messages: request.messages, system: request.system });
     const log: AiLog = deps.log ?? (() => undefined);
+    if (request.contextAudit) {
+      const a = request.contextAudit;
+      // Auditoria LGPD (6.4): só os nomes dos campos e contagens, nunca valores.
+      log("info", { ai: "context", clientId: request.clientId, organizationId: request.organizationId, leadRef: a.leadRef,
+        campos: a.campos, truncado: a.truncado, omitidas: a.omitidas, mascarados: a.mascarados }, "IA: campos enviados no contexto");
+    }
     for (let attempt = 0; ; attempt++) {
       if (!(deps.enabled ?? aiClientEnabled)()) throw new AiError("DISABLED");
       if (!await deps.allowed()) throw new AiError("PAUSED");
@@ -231,7 +244,11 @@ export async function runAi(request: AiRequest) {
   const [{ prisma }, { aiRunAllowed }] = await Promise.all([
     import("../../services/db.js"), import("../channels/sendAllowed.js"),
   ]);
-  if (!aiBudgetEnabled()) return createAiClient({ db: prisma, allowed: () => aiRunAllowed(prisma) })(request);
+  if (!aiBudgetEnabled()) {
+    if (!request.contextAudit) return createAiClient({ db: prisma, allowed: () => aiRunAllowed(prisma) })(request);
+    const { logger } = await import("../../utils/logger.js");
+    return createAiClient({ db: prisma, allowed: () => aiRunAllowed(prisma), log: (level, fields, msg) => logger[level](fields, msg) })(request);
+  }
   const [{ createPrismaBudgetStore }, { alertOps }, { logger }] = await Promise.all([
     import("./budget.store.js"), import("../ops/alertOps.js"), import("../../utils/logger.js"),
   ]);

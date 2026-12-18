@@ -76,6 +76,7 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_BUDGET_ENABLED` | não | "1" liga o teto mensal de IA (6.3) por cliente e global; padrão desligado. Ligar junto com AI_CLIENT_ENABLED e só depois de gravar os tetos |
 | `AI_MAX_TOKENS_CAP` | não | teto de maxTokens por chamada com AI_BUDGET_ENABLED=1; padrão 4096, entre 1 e 64000 |
 | `AI_SUGGESTIONS_REVIEW_ENABLED` | não | "1" (6.11) liga as rotas da tela de aprovação das sugestões de IA (listar pendentes, editar texto, aprovar, rejeitar); padrão desligado, tudo responde 404; só OWNER, ADMIN e GESTOR; aprovar não envia nada, só grava quem decidiu e quando |
+| `AI_CONTEXT_ENABLED` | não | "1" libera o montador de contexto da IA (6.4, D34: sem telefone); padrão desligado. Ligar só depois de a política de privacidade e o contrato dizerem que vão à IA só o texto e o primeiro nome, com o telefone trocado por um código |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. Não ligar antes da implementação e da cobertura LGPD da 6.10 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -354,7 +355,30 @@ O acumulado mensal usa mês UTC e incremento atômico por organização e client
 entrada comum, saída, leitura e escrita de cache têm tarifas próprias. Como o schema da 6.1 não tem colunas de cache,
 inputTokens acumula entrada comum mais leitura e escrita de cache; o resultado do cliente também devolve os quatro contadores separados.
 Erros sem usage válido não inventam tokens nem custo. Se a persistência falhar após resposta válida, o erro sobe sem repetir a chamada paga.
-Contexto da 6.4 e qualificação da 6.5 ainda dependem das respectivas tarefas.
+Contexto da 6.4: ver abaixo. Qualificação da 6.5 ainda depende da tarefa.
+
+Contexto da IA (6.4), atrás de `AI_CONTEXT_ENABLED=1` (ausente, `buildAiContext` recusa): `backend/src/modules/ai/context.ts`, função pura.
+- D34 (dono, 16/12): sim à IA, SEM telefone. Vão só o texto e o primeiro nome; o telefone vira um código. Precisa constar na
+  política de privacidade e no contrato antes de ligar a chave (hoje as páginas dizem que nada vai para IA, e isso segue verdade com a chave desligada).
+- Lista FECHADA (`AI_CONTEXT_FIELDS`): primeiro_nome (primeira palavra de `name`), temperatura, etapa, origem, tipo_origem,
+  titulo_anuncio, texto_anuncio e UTMs. Só esses campos são lidos do lead; campo novo no lead não sai até entrar na lista.
+  Telefone, e-mail, e-mails secundários, CPF, endereço, data de nascimento, sobrenome, campos personalizados, fbp/fbc e ids nunca saem.
+- Máscara em todo texto (campos, mensagens e o `system`), depois de normalizar NFKC (dígitos de largura total viram ASCII):
+  e-mail, inclusive com espaço em volta de @ e do ponto e escrito ("arroba", "(arroba)", "[at]", "at ... dot ...", "ponto") → `[email]`;
+  CPF com pontuação → `[cpf]`; qualquer sequência de 8+ dígitos com até 3 separadores entre eles (+, espaço, ponto, vírgula, barra,
+  parênteses, sublinhado, hífen, meia-risca, travessão: "+55", com e sem DDD, "11 98765 - 4321") → `[telefone]` (CEP e números
+  longos somem junto, de propósito); sobrenomes do próprio lead → `[sobrenome]`. Nome que é só número é descartado.
+  Datas comuns (dd/mm, dd/mm/aa, dd/mm/aaaa, aaaa-mm-dd) ficam, porque servem para qualificar.
+  Limites declarados: telefone por extenso, com letra no meio ou partido em duas mensagens não é pego; a máscara do texto livre é
+  um esforço razoável. O telefone do cadastro nunca sai.
+- Só pelo montador (R4): pedido ao cliente com `leadId` ou `contextAudit` tem de ser o objeto congelado devolvido por `toAiRequest`;
+  cópia, pedido montado à mão ou auditoria reaproveitada é recusado com `CLIENT` antes de qualquer chamada. Chamada sem dado de lead segue igual.
+- Código do lead: `lead_` + 20 hex de HMAC-SHA256(`ai-lead:<clientId>:<leadId>`) com chave HKDF de APP_ENCRYPTION_KEY
+  (info `growthos:ai-lead-ref`). Estável por lead, irreversível sem a chave; sem a chave, recusa. Trocar APP_ENCRYPTION_KEY muda os códigos.
+- Tamanho: `maxChars` (padrão 6000, entre 500 e 50000). Campos sempre entram (até 300 caracteres cada); da conversa entram as mensagens
+  mais recentes que couberem inteiras, a mais recente pode sair cortada com `…`, e as antigas saem com a linha `[N mensagens anteriores omitidas]`.
+- Auditoria: `toAiRequest` leva `contextAudit` ao cliente da 6.2, que registra o log `ai=context` com leadRef, nomes dos campos, corte e
+  contagem de máscaras, nunca valores. Nenhum chamador ainda (a 6.5 liga).
 
 Teto de IA (6.3), atrás de `AI_BUDGET_ENABLED=1` (ausente, o cliente da 6.2 segue igual): `backend/src/modules/ai/budget.ts` e `budget.store.ts`.
 - Teto em US$ (a Anthropic cobra em dólar, D81). Configuração em app_settings de `_system`, sem migração:
