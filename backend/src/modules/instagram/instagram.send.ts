@@ -536,6 +536,7 @@ async function alugarOutbox(
   minGapMs: number,
 ): Promise<OutboxDbRow[]> {
   const ate = new Date(agora.getTime() + LEASE_MS);
+  // RETURNING de UPDATE ... FROM não preserva a ordem do ORDER BY da CTE: o SELECT final reimpõe a ordem de envio.
   // Conta com envio dentro do intervalo mínimo não entra no aluguel (sem custo de adiar depois).
   const aposEnvio = new Date(agora.getTime() - Math.max(minGapMs, 0));
   const ritmoOn = minGapMs > 0;
@@ -551,7 +552,7 @@ async function alugarOutbox(
           SELECT 1 FROM instagram_outbox x
           WHERE x.channel_account_id = o.channel_account_id AND x.last_attempt_at > ${aposEnvio}))
     ), escolhidas AS (
-      SELECT o.id
+      SELECT o.id, e.rn
       FROM instagram_outbox o
       JOIN elegiveis e ON e.id = o.id
       WHERE e.rn <= ${porConta}
@@ -562,7 +563,7 @@ async function alugarOutbox(
       ORDER BY e.rn, e.next_attempt_at, o.id
       LIMIT ${lote}
       FOR UPDATE OF o SKIP LOCKED
-    )
+    ), alugadas AS (
     UPDATE instagram_outbox o
     SET status = 'SENDING',
         ambiguous = CASE WHEN o.status = 'SENDING' AND o.locked_until <= ${agora} AND o.attempts > 0 THEN true ELSE o.ambiguous END,
@@ -578,7 +579,13 @@ async function alugarOutbox(
       )
     RETURNING o.id, o.client_id, o.channel_account_id, o.channel_contact_id, o.source_type, o.source_id,
       o.comment_id, o.text, o.status, o.attempts, o.ambiguous, o.presumed, o.retry_reason,
-      o.next_attempt_at, o.expires_at`;
+      o.next_attempt_at, o.expires_at, c.rn AS ordem_rn
+    )
+    SELECT id, client_id, channel_account_id, channel_contact_id, source_type, source_id,
+      comment_id, text, status, attempts, ambiguous, presumed, retry_reason,
+      next_attempt_at, expires_at
+    FROM alugadas
+    ORDER BY ordem_rn, next_attempt_at, id`;
 }
 
 async function liberarLinha(

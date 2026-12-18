@@ -135,6 +135,7 @@ const ZERO = (): Contagens => ({
 /**
  * Aluguel: transação curta, sem rede. Pega a linha antes de qualquer vaga (D93 ainda não existe
  * para o Instagram; quando existir, a vaga é reservada depois deste aluguel).
+ * RETURNING de UPDATE ... FROM não preserva o ORDER BY da CTE; o SELECT final reimpõe a ordem de execução.
  */
 export async function alugar(db: Db, agora: Date, dono: string, lote = LOTE): Promise<Array<{ id: string; attempts: number }>> {
   const ate = new Date(agora.getTime() + ALUGUEL_MS);
@@ -145,10 +146,12 @@ export async function alugar(db: Db, agora: Date, dono: string, lote = LOTE): Pr
         AND (locked_until IS NULL OR locked_until <= ${agora})
       ORDER BY next_run_at, id
       LIMIT ${lote}
-      FOR UPDATE SKIP LOCKED)
-    UPDATE automation_runs r SET locked_until = ${ate}, lock_owner = ${dono}, attempts = r.attempts + 1, updated_at = ${agora}
-    FROM c WHERE r.id = c.id
-    RETURNING r.id, r.attempts`;
+      FOR UPDATE SKIP LOCKED),
+    u AS (
+      UPDATE automation_runs r SET locked_until = ${ate}, lock_owner = ${dono}, attempts = r.attempts + 1, updated_at = ${agora}
+      FROM c WHERE r.id = c.id
+      RETURNING r.id, r.attempts, r.next_run_at)
+    SELECT id, attempts FROM u ORDER BY next_run_at, id`;
 }
 
 type RunRow = {
