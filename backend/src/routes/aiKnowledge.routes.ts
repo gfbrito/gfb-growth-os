@@ -66,8 +66,16 @@ export function listarHandler() {
     const teto = readKnowledgeMaxChars();
     // Prévia do que o montador mandaria hoje (sem a máscara do sobrenome, que depende do lead): ids e corte.
     const { usage } = montarBase(ativos, teto);
+    // Nomes de quem criou ou editou (só membros da mesma organização); a tela mostra "quem editou" com o nome.
+    const ids = [...new Set(itens.flatMap((i) => [i.createdBy, i.updatedBy]).filter((x): x is string => !!x))];
+    const membros = ids.length
+      ? await prisma.organizationMember.findMany({ where: { organizationId: e.organizationId, userId: { in: ids } }, select: { user: { select: { id: true, name: true } } } })
+      : [];
+    const pessoas: Record<string, string> = {};
+    for (const m of membros) pessoas[m.user.id] = m.user.name;
     res.json({
       itens,
+      pessoas,
       resumo: {
         total: itens.length, ativos: ativos.length, semBase: ativos.length === 0, teto, usoNaIa: knowledgeContextEnabled(),
         previa: { enviados: usage.itens.map((i) => i.id), cortado: usage.cortado, omitidos: usage.omitidos },

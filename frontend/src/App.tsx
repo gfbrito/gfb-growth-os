@@ -23,6 +23,7 @@ import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
 import { ROTAS, abasVisiveis, urlDaAba } from './routes';
+import { abaConhecimentoVisivel, conhecimentoUiLigada } from './components/conhecimento/conhecimento';
 import { type EstadoNav, lerNav, montarNav, aplicarNav, lerEntrada } from './nav';
 import { chaveDaAbertura, deveContar, contarAbertura, type ChaveAbertura } from './usoAba';
 import { readStored, writeStored } from './storage';
@@ -68,6 +69,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 }
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+const ConhecimentoPanel = lazyWithReload(() => import('./components/conhecimento/ConhecimentoPanel').then(m => ({ default: m.ConhecimentoPanel })));
 const SugestoesPanel = lazyWithReload(() => import('./components/automations/SugestoesPanel').then(m => ({ default: m.SugestoesPanel })));
 const AutomationsPanel = lazyWithReload(() => import('./components/automations/AutomationsPanel').then(m => ({ default: m.AutomationsPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
@@ -172,7 +174,8 @@ function useMediaQuery(query: string): boolean {
 }
 
 /** Abas liberadas neste build (VITE_ENABLED_TABS; default organic, traffic, tasks). */
-const ALL_CLIENT_TABS: ClientNavTab[] = [...ENABLED_TABS];
+// 6.6/2: a Base da IA só entra com VITE_AI_KNOWLEDGE_UI_ENABLED=1; papel e módulo são checados em abaConhecimentoVisivel.
+const ALL_CLIENT_TABS: ClientNavTab[] = [...ENABLED_TABS, ...(conhecimentoUiLigada() ? (['conhecimento'] as ClientNavTab[]) : [])];
 
 /** Aba inicial: a preferida (default Tráfego) se liberada, senão Orgânico, senão a primeira liberada. */
 function pickTab(allowed: ClientNavTab[], preferred: ClientNavTab = 'traffic'): ClientNavTab | null {
@@ -251,7 +254,10 @@ export function App({ user }: { user: AuthUser }) {
   // Abas liberadas para o cliente aberto (null = todas)
   const allowedTabs: ClientNavTab[] | null = activeClient ? allowedModules(user, activeClient.id) : null;
   // O que o usuário vê: abas do build, com tela em routes.ts e liberadas para ele
-  const visibleTabs: ClientNavTab[] = abasVisiveis(ALL_CLIENT_TABS, allowedTabs, ROTAS);
+  const visibleTabs: ClientNavTab[] = [
+    ...abasVisiveis(ALL_CLIENT_TABS.filter((t) => t !== 'conhecimento'), allowedTabs, ROTAS),
+    ...(abaConhecimentoVisivel(conhecimentoUiLigada(), user.role, allowedTabs) ? (['conhecimento'] as ClientNavTab[]) : []),
+  ];
   const visibleTabsKey = visibleTabs.join(',');
   // Nunca renderiza (nem dispara chamadas de) uma aba não liberada, nem por um quadro
   const shownTab: ClientNavTab | null = visibleTabs.includes(clientTab) ? clientTab : null;
@@ -963,6 +969,9 @@ export function App({ user }: { user: AuthUser }) {
               )}
               {shownTab === 'automacoes' && sugestoesIaLigada() && (
                 <SugestoesPanel key={`sug-${activeClient.id}`} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
+              )}
+              {shownTab === 'conhecimento' && (
+                <ConhecimentoPanel key={`kb-${activeClient.id}`} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} userId={user.id} organizationId={user.organization?.id ?? null} />
               )}
               {shownTab === 'whatsapp' && (
                 <ClientWhatsApp

@@ -126,6 +126,21 @@ export const TEXTOS_TELAS: Record<Exclude<TelaAjuda, 'lista' | 'conversa' | 'lea
       COLLABORATOR: 'Você vê e atualiza leads e vendas. Excluir, importar, exportar, configurar e mandar mensagens em massa ficam com o dono da conta ou com a agência.',
     },
   },
+  conhecimento: {
+    titulo: 'Ajuda: base da IA',
+    oQueE:
+      'Aqui a agência escreve o que a IA pode saber sobre o negócio do cliente: serviços, preços, horários, tom de voz e o que nunca prometer. Não coloque dados de clientes finais. Telefone e e-mail escritos aqui são escondidos da IA.',
+    seNaoFunciona:
+      'Se o salvamento disser que outra pessoa alterou o item, seu texto fica na tela para copiar. Recarregue, veja a versão atual e refaça a alteração. Sem item ativo, os fluxos que exigirem a base recusam sugerir resposta; a nota de qualificação de lead segue sem ela.',
+    seNaoFuncionaPorPapel: {},
+    noSeuPapel: {
+      OWNER: 'Você cria, edita, desativa, reativa e apaga itens da base de qualquer cliente.',
+      ADMIN: 'Você cria, edita, desativa, reativa e apaga itens da base de qualquer cliente.',
+      GESTOR: 'Nos clientes liberados para você, e se a área de Automações ou de CRM estiver liberada, você cria, edita, desativa, reativa e apaga itens da base.',
+      CLIENT: 'Esta tela é só da agência. Você não a vê.',
+      COLLABORATOR: 'Esta tela é só da agência. Você não a vê.',
+    },
+  },
   automacoes: {
     titulo: 'Ajuda: automações',
     oQueE:

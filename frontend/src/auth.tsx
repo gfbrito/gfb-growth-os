@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { limparArmazemKb } from './components/conhecimento/conhecimento';
 import { TrendingUp, LogIn, Loader2 } from 'lucide-react';
 import { Button } from './components/ui/Button';
 
@@ -173,6 +174,7 @@ async function fetchMe(): Promise<AuthUser | null> {
 }
 
 export async function logout() {
+  limparArmazemKb(typeof sessionStorage === 'undefined' ? null : sessionStorage); // 6.6/2: rascunhos da Base da IA não ficam no navegador
   await nativeFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   window.location.reload();
 }

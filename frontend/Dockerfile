@@ -37,6 +37,9 @@ ARG VITE_HELP_BY_ROLE_ENABLED=1
 ENV VITE_HELP_BY_ROLE_ENABLED=$VITE_HELP_BY_ROLE_ENABLED
 ARG VITE_WA_FLOW_EDITOR_ENABLED=1
 ENV VITE_WA_FLOW_EDITOR_ENABLED=$VITE_WA_FLOW_EDITOR_ENABLED
+# 6.6/2: tela Base da IA (base de conhecimento do cliente, só agência). Padrão 1 como as outras; precisa de AI_KNOWLEDGE_ENABLED no backend, que por padrão está desligada (a tela avisa e não grava nada).
+ARG VITE_AI_KNOWLEDGE_UI_ENABLED=1
+ENV VITE_AI_KNOWLEDGE_UI_ENABLED=$VITE_AI_KNOWLEDGE_UI_ENABLED
 RUN npm run build
 
 # ==============================================================================

@@ -155,6 +155,25 @@ test("6.6/1 base: chave, login, papéis, isolamento, CRUD com versão e updated_
     assert.deepEqual([e1.json.item.version, e1.json.item.createdBy, e1.json.item.updatedBy, e1.json.item.content], [2, dono.id, gestorA.id, "Seg a sáb, 9h às 18h."]);
     const e2 = await editar(cA, a1.json.item.id, { clientId: cliA.id, version: "2", isActive: false });
     assert.deepEqual([e2.status, e2.json.item.version, e2.json.item.updatedBy, e2.json.item.isActive], [200, 3, admin.id, false]);
+    // a lista traz o nome de quem criou e de quem editou (só de membros da organização do cliente)
+    const comNomes = await lista(cD, cliA.id);
+    const nomeDe = async (id: string) => (await p.user.findUniqueOrThrow({ where: { id } })).name;
+    assert.equal(comNomes.json.pessoas[dono.id], await nomeDe(dono.id as string));
+    assert.equal(comNomes.json.pessoas[admin.id], await nomeDe(admin.id as string));
+    // negativos de `pessoas`: só autores dos itens listados, só membros da organização do cliente
+    const autores = new Set<string>(comNomes.json.itens.flatMap((i: any) => [i.createdBy, i.updatedBy]).filter(Boolean));
+    assert.deepEqual(Object.keys(comNomes.json.pessoas).sort(), [...autores].sort(), "só autores aparecem");
+    for (const naoAutor of [dono, admin, gestorA, gestorCrm, gestorSoRelatorio, colab, clienteUser, donoB].filter((u) => !autores.has(u.id as string))) assert.equal(comNomes.json.pessoas[naoAutor.id], undefined, "membro que não é autor ou de outra organização está ausente");
+    const forasteiro = await p.knowledgeItem.create({ data: { id: `${f!.prefixo}-kn-forasteiro`, organizationId: cliA.organizationId, clientId: cliA.id, title: "f", content: "c", createdBy: donoB.id, updatedBy: donoB.id } });
+    const comForasteiro = await lista(cD, cliA.id);
+    assert.equal(comForasteiro.json.itens.some((i: any) => i.id === forasteiro.id), true);
+    assert.equal(comForasteiro.json.pessoas[donoB.id], undefined, "autor de outra organização não vaza nome");
+    await p.knowledgeItem.delete({ where: { id: forasteiro.id } });
+    assert.deepEqual((await lista(cD, cliA2.id)).json.pessoas, {}, "lista vazia: sem pessoas");
+    const doGestor = await lista(cG, cliA.id);
+    assert.equal(doGestor.status, 200);
+    assert.deepEqual(Object.keys(doGestor.json.pessoas).sort(), [...autores].sort(), "GESTOR restrito ao cliente vê os mesmos autores, nada além");
+    assert.equal((await lista(cG, cliB.id)).status, 403, "GESTOR sem acesso ao cliente");
     // versão velha: 409, nada muda
     const velho = await editar(cD, a1.json.item.id, { clientId: cliA.id, version: 2, title: "Sobrescrito" });
     assert.deepEqual([velho.status, velho.json.code, velho.json.versaoAtual], [409, "VERSION_CONFLICT", 3]);

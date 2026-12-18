@@ -11,7 +11,9 @@ export type Papel = 'OWNER' | 'ADMIN' | 'GESTOR' | 'CLIENT' | 'COLLABORATOR';
 export type TelaAjuda =
   | 'lista' | 'conversa' | 'lead'
   // 3.8/2: abas do menu do cliente
-  | 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'reports' | 'crm' | 'automacoes' | 'whatsapp' | 'media';
+  | 'dashboard' | 'organic' | 'traffic' | 'tasks' | 'reports' | 'crm' | 'automacoes' | 'whatsapp' | 'media'
+  // 6.6/2: base de conhecimento da IA (só agência)
+  | 'conhecimento';
 
 export interface TextosTela {
   titulo: string;
@@ -97,9 +99,9 @@ const ABAS_COMUNS: readonly TelaAjuda[] = ['dashboard', 'organic', 'traffic', 'r
  * A liberação por cliente continua valendo: a aba só aparece se o usuário a tem, então o "?" nunca aparece sem a tela.
  */
 export const TELAS_POR_PAPEL: Record<Papel, readonly TelaAjuda[]> = {
-  OWNER: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
-  ADMIN: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
-  GESTOR: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
+  OWNER: [...CAIXA, ...ABAS_COMUNS, 'tasks', 'conhecimento'],
+  ADMIN: [...CAIXA, ...ABAS_COMUNS, 'tasks', 'conhecimento'],
+  GESTOR: [...CAIXA, ...ABAS_COMUNS, 'tasks', 'conhecimento'],
   CLIENT: [...CAIXA, ...ABAS_COMUNS, 'tasks'],
   COLLABORATOR: [...CAIXA, ...ABAS_COMUNS],
 };

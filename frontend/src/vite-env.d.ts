@@ -29,4 +29,6 @@ interface ImportMetaEnv {
   readonly VITE_IG_CONTACTS_ENABLED?: string;
   /** "1" mostra o "?" de ajuda por papel nas telas da caixa de entrada (3.8/1, ver src/ajuda). */
   readonly VITE_HELP_BY_ROLE_ENABLED?: string;
+  /** 6.6/2: só "1" mostra a tela Base da IA. */
+  readonly VITE_AI_KNOWLEDGE_UI_ENABLED?: string;
 }

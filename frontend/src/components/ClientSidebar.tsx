@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ROTAS, abasVisiveis } from '../routes';
 import {
+  BookOpen,
   LayoutDashboard,
   BarChart3,
   Users2,
@@ -39,7 +40,7 @@ function InstagramIcon({ size = 16, color = '#E1306C' }: { size?: number; color?
   );
 }
 
-export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'automacoes' | 'whatsapp' | 'media' | 'tasks';
+export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'automacoes' | 'whatsapp' | 'media' | 'tasks' | 'conhecimento';
 
 interface ClientSidebarProps {
   activeTab: ClientNavTab;
@@ -213,6 +214,13 @@ export function ClientSidebar({
       badge: null,
     },
     {
+      id: 'conhecimento' as ClientNavTab,
+      label: 'BASE DA IA',
+      desc: 'O que a IA sabe do negócio',
+      icon: BookOpen,
+      badge: null,
+    },
+    {
       id: 'whatsapp' as ClientNavTab,
       label: 'WHATSAPP',
       desc: 'Grupos, Chat & Chips',
@@ -232,7 +240,7 @@ export function ClientSidebar({
     : userRole === 'CLIENT_ATTENDANT'
       ? allMenuItems.filter((i) => i.id === 'whatsapp')
       : allMenuItems
-  ).filter((i) => abasVisiveis([i.id], null, ROTAS).length > 0); // aba sem tela não vira item
+  ).filter((i) => i.id === 'conhecimento' ? !!allowedTabs?.includes('conhecimento') : abasVisiveis([i.id], null, ROTAS).length > 0); // aba sem tela não vira item; a Base da IA é decidida em App (chave, papel e módulo)
 
   const handleMainMenuClick = (itemId: ClientNavTab) => {
     if (itemId === 'crm') {
