@@ -21,4 +21,6 @@ interface ImportMetaEnv {
   readonly VITE_IG_AUTOMATIONS_UI_ENABLED?: string;
   readonly VITE_IG_FLOW_EDITOR_ENABLED?: string;
   readonly VITE_IG_SENDS_CONTROL_UI_ENABLED?: string;
+  /** "1" mostra a seção Sugestões da IA na aba Automações (6.11): lista, editar, aprovar e rejeitar. */
+  readonly VITE_AI_SUGGESTIONS_REVIEW_ENABLED?: string;
 }

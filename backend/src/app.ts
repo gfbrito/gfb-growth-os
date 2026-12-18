@@ -47,6 +47,12 @@ export function buildApp(): express.Express {
   app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
   // Rotas case-sensitive: "/API/..." não pode casar com "/api/..." por fora do portão de auth
   app.set("case sensitive routing", true);
+  // 6.11: porta da aprovação de sugestões de IA, antes de helmet, CORS, parsers e login. Chave desligada: 404 para tudo
+  // (inclusive preflight e corpo inválido). Só o requestId vem antes, para o 404 sair correlacionável no log.
+  app.use("/api/ai/suggestions", (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.AI_SUGGESTIONS_REVIEW_ENABLED === "1") return next();
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+  });
   // Middleware stack
   app.use(
     helmet({

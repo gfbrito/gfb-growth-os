@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, apiFetch } from '../../api';
+import { Button } from '../ui/Button';
+import { confirmDialog } from '../ui/ConfirmDialog';
+import { Field } from '../ui/Field';
+import { toast } from '../ui/Toast';
+import {
+  TEXTOS, TEXTO_MAX, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, textoAtual, trocarSugestao, validarEdicao, type Sugestao,
+} from './sugestoes';
+
+const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
+const mudo = { margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', lineHeight: 1.5 } as const;
+
+/**
+ * Tela de aprovação das sugestões de IA (6.11): lista das pendentes, editar o texto, aprovar e rejeitar com confirmação.
+ * Aprovar só registra a decisão; nada é enviado daqui. Quem monta já checou a chave VITE_AI_SUGGESTIONS_REVIEW_ENABLED.
+ */
+export function SugestoesPanel({ clientId, clientName, role }: { clientId: string; clientName: string; role: string | null | undefined }) {
+  const [lista, setLista] = useState<Sugestao[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null);
+  const [tentou, setTentou] = useState(false);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const pode = podeDecidirSugestao(role);
+
+  const carregar = useCallback(async () => {
+    setErro(null);
+    try {
+      const r = await apiFetch<{ sugestoes: Sugestao[] }>(`/api/ai/suggestions?clientId=${encodeURIComponent(clientId)}`);
+      setLista(r.sugestoes);
+    } catch (e) {
+      setLista(null);
+      setErro(mensagemDaLista(e instanceof ApiError ? e.status : 0));
+    }
+  }, [clientId]);
+
+  useEffect(() => { setLista(null); setEditando(null); setTentou(false); if (pode) void carregar(); }, [carregar, pode]);
+
+  const rodar = async (chave: string, fn: () => Promise<void>) => {
+    setOcupado(chave);
+    try {
+      await fn();
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      const code = e instanceof ApiError ? e.code : null;
+      toast.error(mensagemDoServidor(status, code, e instanceof Error ? e.message : ''));
+      const atual = e instanceof ApiError && code === 'CHANGED' ? (e.data as { atual?: Sugestao } | undefined)?.atual : undefined;
+      if (atual) { setEditando(null); setLista((l) => trocarSugestao(l ?? [], atual)); }
+      else if (pedeRecarregar(status, code) || code === 'CHANGED') { setEditando(null); await carregar(); }
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  const salvarEdicao = () => {
+    if (!editando) return;
+    setTentou(true);
+    if (validarEdicao(editando.texto)) return;
+    const { id, texto } = editando;
+    const versao = (lista ?? []).find((s) => s.id === id)?.versao;
+    void rodar(`ed:${id}`, async () => {
+      const r = await apiFetch<{ textoEditado: string; versao: string }>(`/api/ai/suggestions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { texto, versao } });
+      setLista((l) => (l ?? []).map((s) => (s.id === id ? { ...s, textoEditado: r.textoEditado, versao: r.versao } : s)));
+      setEditando(null);
+      setTentou(false);
+      toast.success('Edição salva. Ainda falta aprovar.');
+    });
+  };
+
+  const decidir = async (s: Sugestao, acao: 'approve' | 'reject') => {
+    const aprovar = acao === 'approve';
+    const ok = await confirmDialog({
+      title: aprovar ? TEXTOS.aprovarTitulo : TEXTOS.rejeitarTitulo,
+      message: aprovar ? `${TEXTOS.aprovarMensagem}\n\n"${textoAtual(s)}"` : TEXTOS.rejeitarMensagem,
+      confirmLabel: aprovar ? 'Aprovar' : 'Rejeitar',
+      tone: aprovar ? 'default' : 'danger',
+    });
+    if (!ok) return;
+    await rodar(`${acao}:${s.id}`, async () => {
+      await apiFetch(`/api/ai/suggestions/${encodeURIComponent(s.id)}/${acao}`, { method: 'POST', body: aprovar ? { versao: s.versao } : {} });
+      setLista((l) => (l ?? []).filter((x) => x.id !== s.id));
+      toast.success(aprovar ? 'Sugestão aprovada.' : 'Sugestão rejeitada.');
+    });
+  };
+
+  const erroEdicao = editando && tentou ? validarEdicao(editando.texto) : undefined;
+
+  return (
+    <section aria-labelledby="ia-sug-titulo" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', padding: 'var(--space-4)' }}>
+      <header>
+        <h2 id="ia-sug-titulo" style={{ margin: 0, fontSize: 'var(--fs-lg)' }}>{TEXTOS.titulo}</h2>
+        <p style={mudo}>{clientName}: revise, edite e aprove antes de qualquer uso.</p>
+      </header>
+
+      {!pode && <p style={mudo}>{TEXTOS.semPermissao}</p>}
+      {pode && erro && (
+        <div role="alert" style={{ ...cartao, borderColor: 'var(--accent-rose-border)' }}>
+          <p style={{ margin: 0 }}>{erro}</p>
+          <div><Button type="button" onClick={() => void carregar()}>Tentar de novo</Button></div>
+        </div>
+      )}
+      {pode && !erro && lista === null && <p role="status" aria-live="polite" style={mudo}>{TEXTOS.carregando}</p>}
+      {pode && lista !== null && lista.length === 0 && (
+        <div style={cartao}>
+          <strong>{TEXTOS.vazio}</strong>
+          <p style={mudo}>{TEXTOS.vazioProximoPasso}</p>
+        </div>
+      )}
+
+      {pode && lista !== null && lista.length > 0 && (
+        <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {lista.map((s) => {
+            const emEdicao = editando?.id === s.id;
+            const trabalhando = ocupado !== null && ocupado.endsWith(`:${s.id}`);
+            return (
+              <li key={s.id} style={cartao}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                  <strong>{rotuloTipo(s.tipo)}</strong>
+                  <span style={mudo}>{new Date(s.criadaEm).toLocaleString('pt-BR')}</span>
+                </div>
+                {s.contexto && <p style={mudo}>Contexto: {s.contexto}</p>}
+                {emEdicao ? (
+                  <form onSubmit={(e) => { e.preventDefault(); salvarEdicao(); }} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                    <Field label="Texto da resposta" hint={`Até ${TEXTO_MAX} caracteres.`} error={erroEdicao}>
+                      <textarea className="gfb-input" rows={5} value={editando.texto} onChange={(e) => setEditando({ id: s.id, texto: e.target.value })} />
+                    </Field>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                      <Button type="submit" variant="primary" loading={ocupado === `ed:${s.id}`}>Salvar edição</Button>
+                      <Button type="button" onClick={() => { setEditando(null); setTentou(false); }}>Cancelar</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoAtual(s)}</p>
+                    {s.textoEditado !== null && <p style={mudo}>Texto editado. O da IA era: {s.texto}</p>}
+                  </>
+                )}
+                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                  {!emEdicao && <Button type="button" disabled={trabalhando} onClick={() => { setEditando({ id: s.id, texto: textoAtual(s) }); setTentou(false); }}>Editar</Button>}
+                  <Button type="button" variant="primary" disabled={emEdicao || trabalhando} loading={ocupado === `approve:${s.id}`} onClick={() => void decidir(s, 'approve')}>Aprovar</Button>
+                  <Button type="button" variant="danger" disabled={emEdicao || trabalhando} loading={ocupado === `reject:${s.id}`} onClick={() => void decidir(s, 'reject')}>Rejeitar</Button>
+                </div>
+                {emEdicao && <p style={mudo}>{TEXTOS.salvarAntes}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

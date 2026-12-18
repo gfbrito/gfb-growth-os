@@ -1,0 +1,88 @@
+/**
+ * Regras puras da tela de aprovação das sugestões de IA (6.11): chave, papéis, textos de estado e de erro.
+ * O servidor repete a chave, o papel e as transições; aqui só evitamos o ida e volta.
+ */
+
+/** VITE_AI_SUGGESTIONS_REVIEW_ENABLED: só "1" mostra a seção Sugestões da IA. */
+export function sugestoesIaLigada(env: string | undefined | null = import.meta.env?.VITE_AI_SUGGESTIONS_REVIEW_ENABLED): boolean {
+  return env === '1';
+}
+
+export interface Sugestao {
+  id: string;
+  tipo: string;
+  contexto: string;
+  texto: string;
+  textoEditado: string | null;
+  modelo: string;
+  criadaEm: string;
+  /** Versão do texto que a tela viu; volta na edição e na aprovação. */
+  versao: string;
+}
+
+export const TEXTO_MAX = 4000;
+
+/** Mesmos papéis do servidor: só a agência decide (D35 ainda sem resposta). */
+export function podeDecidirSugestao(role: string | null | undefined): boolean {
+  return role === 'SUPER_ADMIN' || role === 'OWNER' || role === 'ADMIN' || role === 'GESTOR';
+}
+
+export const TEXTOS = {
+  titulo: 'Sugestões da IA',
+  vazio: 'Nenhuma sugestão esperando aprovação',
+  vazioProximoPasso: 'Quando a IA sugerir uma resposta, ela aparece aqui para você revisar. Nada é enviado sem a sua aprovação.',
+  carregando: 'Carregando sugestões.',
+  semPermissao: 'Você pode ver este cliente, mas só a agência aprova sugestões. Peça ao responsável da agência.',
+  aprovarTitulo: 'Aprovar esta sugestão?',
+  aprovarMensagem: 'A resposta fica marcada como aprovada com o seu nome. Esta tela não envia a mensagem.',
+  rejeitarTitulo: 'Rejeitar esta sugestão?',
+  rejeitarMensagem: 'A sugestão sai da lista e não pode ser aprovada depois.',
+  salvarAntes: 'Salve ou cancele a edição antes de aprovar.',
+} as const;
+
+const ROTULO_TIPO: Record<string, string> = {
+  LEAD_QUALIFICATION: 'Nota do lead',
+  INSTAGRAM_COMMENT_REPLY: 'Resposta a comentário do Instagram',
+  WHATSAPP_REPLY: 'Resposta no WhatsApp',
+  CONVERSATION_SUMMARY: 'Resumo da conversa',
+};
+export const rotuloTipo = (tipo: string): string => ROTULO_TIPO[tipo] ?? 'Sugestão';
+
+/** Texto que vale se for aprovada agora: a edição, senão o da IA. */
+export const textoAtual = (s: Pick<Sugestao, 'texto' | 'textoEditado'>): string => s.textoEditado ?? s.texto;
+
+export function validarEdicao(texto: string): string | undefined {
+  const t = texto.trim();
+  if (!t) return 'Escreva o texto da resposta.';
+  if (t.length > TEXTO_MAX) return `O texto passa de ${TEXTO_MAX} caracteres.`;
+  return undefined;
+}
+
+export function mensagemDoErro(status: number, code?: string | null): string {
+  // NOT_PENDING e CHANGED trazem do servidor a mensagem exata (quem decidiu e quando, ou que o texto mudou).
+  if (code === 'NOT_PENDING') return 'Esta sugestão já foi decidida por outra pessoa. A lista foi atualizada.';
+  if (code === 'CHANGED') return 'O texto desta sugestão mudou depois que você abriu a lista. Confira o texto novo e decida de novo.';
+  if (code === 'MISSING_VERSION') return 'Recarregue a lista e tente de novo.';
+  if (status === 403) return 'Seu usuário não pode aprovar sugestões. Peça à agência.';
+  if (status === 404) return 'Esta sugestão não está mais disponível. A lista foi atualizada.';
+  if (status === 0) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+  return 'Não foi possível concluir. Tente de novo.';
+}
+
+/** Erros que pedem recarregar a lista: a sugestão mudou ou sumiu. */
+export const pedeRecarregar = (status: number, code?: string | null): boolean => code === 'NOT_PENDING' || code === 'MISSING_VERSION' || status === 404;
+
+/** Mensagem do servidor quando ela é específica (decisão ou mudança no meio); senão a padrão. */
+export const mensagemDoServidor = (status: number, code: string | null | undefined, doServidor: string): string =>
+  code === 'NOT_PENDING' || code === 'CHANGED' ? doServidor : mensagemDoErro(status, code);
+
+/** Troca na lista a sugestão que mudou pelo estado atual que o servidor devolveu. */
+export const trocarSugestao = (lista: Sugestao[], atual: Sugestao): Sugestao[] => lista.map((s) => (s.id === atual.id ? atual : s));
+
+/** Erro ao carregar a lista: 404 aqui é chave desligada ou cliente fora do escopo, não sugestão sumida. */
+export function mensagemDaLista(status: number): string {
+  if (status === 404) return 'As sugestões da IA ainda não estão disponíveis para este cliente.';
+  if (status === 403) return mensagemDoErro(403);
+  if (status === 0) return mensagemDoErro(0);
+  return 'Não foi possível carregar as sugestões. Tente de novo.';
+}

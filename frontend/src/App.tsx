@@ -41,6 +41,8 @@ import { activateOnKey } from './components/ui/clickable';
 import { Button } from './components/ui/Button';
 import { InstallBanner } from './pwa/InstallBanner';
 import { apiFetch } from './api';
+import { igAutomacoesUiLigada } from './components/automations/automacoes';
+import { sugestoesIaLigada } from './components/automations/sugestoes';
 import { janelaLigada, precisaAceitar, type TermsStatus } from './legal/termsAccept';
 import { TermsAcceptModal } from './components/legal/TermsAcceptModal';
 
@@ -65,6 +67,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 }
 
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
+const SugestoesPanel = lazyWithReload(() => import('./components/automations/SugestoesPanel').then(m => ({ default: m.SugestoesPanel })));
 const AutomationsPanel = lazyWithReload(() => import('./components/automations/AutomationsPanel').then(m => ({ default: m.AutomationsPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
@@ -952,8 +955,11 @@ export function App({ user }: { user: AuthUser }) {
                   onOpenChat={handleOpenChat}
                 />
               )}
-              {shownTab === 'automacoes' && (
+              {shownTab === 'automacoes' && igAutomacoesUiLigada() && (
                 <AutomationsPanel key={activeClient.id} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
+              )}
+              {shownTab === 'automacoes' && sugestoesIaLigada() && (
+                <SugestoesPanel key={`sug-${activeClient.id}`} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
               )}
               {shownTab === 'whatsapp' && (
                 <ClientWhatsApp

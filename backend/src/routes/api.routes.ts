@@ -399,6 +399,8 @@ router.use(automationsUiRoutes);
 // IG.9d: controle de envios (AUTOMATIONS_SENDS_UI_ENABLED=1)
 import { automationsSendsRoutes } from "./automationsSends.routes.js";
 router.use(automationsSendsRoutes);
+import { aiSuggestionsRoutes } from "./aiSuggestions.routes.js";
+router.use(aiSuggestionsRoutes);
 // V3.14b (C3): teto diário do número mestre (WHATSAPP_MASTER_CAP_ENABLED=1; desligada responde 404).
 import { getMasterDailyCap, putMasterDailyCap } from "../modules/channels/masterCap.controller.js";
 router.get("/api/admin/whatsapp/master/:id/cap", getMasterDailyCap);
