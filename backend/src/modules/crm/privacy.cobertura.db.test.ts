@@ -74,7 +74,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   conversion_rules: "configuração de regra de conversão",
   crm_settings: "configuração do CRM do cliente",
   governance_events: "prova de quem mudou teto, chave e fluxo; sem dado do titular (L384)",
-  knowledge_items: "6.6-e: conhecimento institucional, sem dado de titular; autoria por IDs internos; fica enquanto o cliente existir, FK RESTRICT barra o DELETE físico do cliente",
+  knowledge_items: "6.6-e: conhecimento institucional, sem dado de titular; autoria por IDs internos; fica enquanto o cliente existir, FK RESTRICT barra o DELETE físico do cliente; 6.6/1: escrita só pela agência, mascarada antes da IA, ai_suggestions guarda só ids e versões",
   launches: "configuração do lançamento; participantes e mensagens saem pelo launch_id",
   lead_notify_forms: "configuração de aviso por formulário, sem respostas",
   organic_daily_metrics: "métrica diária do Instagram do cliente, só números",

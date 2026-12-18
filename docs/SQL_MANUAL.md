@@ -22,6 +22,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | knowledge_items | knowledge_items_title_chk | CHECK | título de 1 a 200 caracteres, não só espaços | 20261221161200_6_6_e_knowledge_items |
 | knowledge_items | knowledge_items_content_chk | CHECK | conteúdo texto de 1 a 50.000 caracteres (char_length, não bytes) | 20261221161200_6_6_e_knowledge_items |
 | knowledge_items | knowledge_items_version_chk | CHECK | versão inteira maior ou igual a 1 | 20261221161200_6_6_e_knowledge_items |
+| knowledge_items | knowledge_items_kind_chk | CHECK | `kind` só NUNCA_PROMETER, TOM, SERVICOS, PRECOS, HORARIOS ou OUTROS | 20261222100000_6_6_1_knowledge_kind |
 | chat_messages | chat_messages_number_provider_message_uq | índice único parcial | uma mensagem do provedor por número, quando ambos existem | 20261221160100_1_9_1_e_chat_provider_idx |
 | tasks | tasks_one_open_per_series_uq | índice único parcial | no máximo uma ocorrência aberta por série de rotina | 20261119190340_tasks_integrity |
 | tasks | tasks_one_open_system_per_ref_uq | índice único parcial | uma tarefa de sistema aberta por `source_ref` | 20261119190340_tasks_integrity |
@@ -173,6 +174,24 @@ COMMIT;
 ```
 
 O DROP não usa CASCADE: se outra migração passar a depender do índice, a volta falha e a transação preserva os objetos. Em ambiente gerenciado pelo Prisma, reconciliar também o histórico de migrações no procedimento de rollback; executar o SQL acima não altera `_prisma_migrations`. Para ensaiar sem alterar o histórico, executar down e up dentro de uma transação externa e terminar com ROLLBACK, omitindo BEGIN/COMMIT dos trechos internos.
+
+## 6.6/1: tipo do item da base e volta
+
+A migração `20261222100000_6_6_1_knowledge_kind` acrescenta `kind TEXT NOT NULL DEFAULT 'OUTROS'` (default constante: só metadado) e o CHECK
+`knowledge_items_kind_chk`. O CHECK entra validado, e não `NOT VALID` como pede a regra N-1 de `docs/MIGRACOES.md`: a regra protege contra o
+código antigo gravando valor fora do CHECK, e nenhum código no ar grava `knowledge_items` (a 6.6-e não tem escritor); toda linha existente
+recebe o default, que cumpre o CHECK. A validação percorre a tabela, vazia ou mínima, sob `lock_timeout` de 3 s.
+
+Down manual. Antes, parar quem lê ou grava a coluna: desligar `AI_KNOWLEDGE_ENABLED` e `AI_KNOWLEDGE_CONTEXT_ENABLED` e esperar as
+chamadas de IA em voo terminarem, ou já voltar o app para a versão anterior à 6.6/1 (a leitura do montador consulta `kind`):
+
+```sql
+SET lock_timeout = '3s';
+BEGIN;
+ALTER TABLE "knowledge_items" DROP CONSTRAINT "knowledge_items_kind_chk";
+ALTER TABLE "knowledge_items" DROP COLUMN "kind";
+COMMIT;
+```
 
 ## Varredura
 

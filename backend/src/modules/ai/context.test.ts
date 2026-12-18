@@ -210,3 +210,91 @@ test("R4: pedido com dado de lead só pelo montador; system mascarado; pedido co
   // Contexto que não veio do montador não vira pedido.
   assert.throws(() => toAiRequest({ ...ctx }, { organizationId: "o1", clientId: "c1", system: "s", maxTokens: 10 }), /INPUT/);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 6.6/1 (R2 da revisão): máscara de e-mail em tempo linear, com o mesmo resultado do replace global de antes.
+// ---------------------------------------------------------------------------------------------------------------------
+const TLD_REF = "(?:com|net|org|edu|gov|info|biz|io|me|co|app|dev|br|pt|us|uk|ar|mx|es)";
+const EMAIL_REF = new RegExp(
+  `[\\p{L}\\p{N}_%+-]+(?:\\s*\\.\\s*[\\p{L}\\p{N}_%+-]+)*\\s*@\\s*[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+|\\s*\\.\\s*${TLD_REF}(?![\\p{L}\\p{N}]))+`, "giu");
+const AT_REF = String.raw`(?:\(\s*(?:at|arroba)\s*\)|\[\s*(?:at|arroba)\s*\]|\barroba\b|\bat\b)`;
+const DOT_REF = String.raw`(?:\(\s*(?:dot|ponto)\s*\)|\[\s*(?:dot|ponto)\s*\]|\bdot\b|\bponto\b|\.)`;
+const FALADO_REF = new RegExp(`[\\p{L}\\p{N}._%+-]+\\s*${AT_REF}\\s*[\\p{L}\\p{N}-]+(?:\\s*${DOT_REF}\\s*[\\p{L}\\p{N}-]+)+`, "giu");
+/** A implementação de antes (replace global), referência para textos curtos. */
+function emailsAntes(s: string): { s: string; n: number } {
+  let n = 0;
+  const out = s.replace(EMAIL_REF, () => { n++; return "[email]"; }).replace(FALADO_REF, () => { n++; return "[email]"; });
+  return { s: out, n };
+}
+
+test("R2: o passo de e-mail ancorado dá o mesmo resultado do replace global (casos fixos e 50 mil textos aleatórios)", async () => {
+  const { maskEmails } = await import("./context.js");
+  const fixos = [
+    "ana @ gmail.com", "ana . silva @ gmail.com", "ana@gmail. com", "ana(arroba)gmail.com", "ana at gmail dot com", "ana [at] gmail [dot] com",
+    "fulano arroba gmail ponto com", "x.ana@gmail.com", "..ana@gmail.com", "a@b.com . x@y.com", "a@b.com_x.y@z.com", "foo. bar baz@x.com",
+    "a@b.com.x@y.com", "@loja sem domínio", "contato+loja@exemplo.com.br e outro@x.io", "at at at", "x at y ponto z", "😀ana@gmail.com",
+    "ána.ção@domínio.com.br", "a.a.a.a.a@b.com", "texto. ana @ x . com fim", "AT gmail DOT com", "e-mail: ANA@GMAIL.COM.",
+    // rev2: caracteres que só entram na classe pelo case folding do `iu` (U+0345, sinal Kelvin, s longo, Ω).
+    "\u0345@x.com", "\u0345 at x dot com", "\u0345 . a@x.com", "a\u0345b@x.com", "\u212A@x.com", "\u017F . \u0345 @ x . com", "\u2126x at y ponto br",
+  ];
+  // xorshift32 com inteiros de 32 bits: todas as peças saem (o LCG anterior repetia textos e pulava metade das peças).
+  const pecas = ["a", "b", "x", ".", ". ", " ", "  ", "@", " @ ", "_", "-", "+", "%", "(at)", "[dot]", " at ", " arroba ", " ponto ", " dot ",
+    "com", "br", "io", "gmail", "1", "é", "😀", "\n", "(", ")", "[", "]", "at", "ponto", ".com", "@x", "ana",
+    "\u0345", "\u212A", "\u017F", "\u2126", "ß", "İ", "\uD800", "\uDC00", "²"];
+  let st = 0x9e3779b9 | 0;
+  const rnd = (n: number) => { st ^= st << 13; st ^= st >>> 17; st ^= st << 5; return (st >>> 0) % n; };
+  const usadas = new Set<number>();
+  const casos = [...fixos];
+  for (let i = 0; i < 50_000; i++) {
+    let t = "";
+    const k = 1 + rnd(30);
+    for (let j = 0; j < k; j++) { const q = rnd(pecas.length); usadas.add(q); t += pecas[q]; }
+    casos.push(t);
+  }
+  assert.equal(usadas.size, pecas.length, "o gerador não sorteou todas as peças");
+  assert.ok(new Set(casos).size > 45_000, "poucos textos distintos");
+  for (const t of casos) {
+    const c = { email: 0 };
+    const novo = maskEmails(t, c);
+    const ref = emailsAntes(t);
+    assert.equal(novo, ref.s, `diferente em ${JSON.stringify(t)}`);
+    assert.equal(c.email, ref.n, `contagem diferente em ${JSON.stringify(t)}`);
+  }
+});
+
+test("rev2: U+0345 (case folding) não escapa da máscara, inclusive depois do NFKC e no montador", () => {
+  for (const [t, esperado] of [["\u0345@x.com", "[email]"], ["\u0345 at x dot com", "[email]"], ["\u0345 . a@x.com", "[email]"]] as const) {
+    const c = { telefone: 0, email: 0, cpf: 0, sobrenome: 0 };
+    assert.equal(maskFreeText(t, [], c), esperado, JSON.stringify(t));
+    assert.equal(c.email, 1, JSON.stringify(t));
+  }
+  const ctx = buildAiContext({ clientId: "c1", lead: { id: "l1" }, knowledge: { items: [{ id: "k", version: 1, kind: "OUTROS", title: "t", content: "\u0345@x.com", createdAt: new Date(0) }], maxChars: 1000 } }, on);
+  assert.ok(!ctx.text.includes("@x.com"));
+  assert.equal(ctx.knowledge!.mascarados.email, 1);
+});
+
+test("R2 (estrutural, sem relógio): tentativas do regex crescem linearmente; uma sequência longa é tentada uma vez", async () => {
+  const { maskEmails } = await import("./context.js");
+  const tentativas = (t: string) => { const st = { tentativas: 0 }; maskEmails(t, { email: 0 }, st); return st.tentativas; };
+  // Uma sequência sem @ só pode começar e-mail no início: 1 tentativa por regex, qualquer que seja o tamanho.
+  assert.equal(tentativas("a".repeat(50_000)), 2);
+  assert.equal(tentativas("a".repeat(20_000)), 2);
+  assert.equal(tentativas("a_b-c+d%".repeat(6_000)), 2);
+  // Cadeia "a.a.a": o e-mail escrito tenta só no começo; o falado (que tem o ponto na classe) também.
+  assert.equal(tentativas("a.".repeat(25_000)), 2);
+  // Formas com muitos começos legítimos (palavras): no máximo o dobro de tentativas para o dobro de texto.
+  for (const gerar of [(n: number) => "ana at ".repeat(n / 7), (n: number) => "a . ".repeat(n / 4), (n: number) => "x@ ".repeat(n / 3), (n: number) => "1234567x".repeat(n / 8)]) {
+    const a = tentativas(gerar(14_000));
+    const b = tentativas(gerar(28_000));
+    assert.ok(b <= 2 * a + 2, `${a} -> ${b}`);
+  }
+  // Nenhuma tentativa começa no meio de uma sequência: no máximo uma por palavra, por regex.
+  const palavras = "ana at ".repeat(1000);
+  assert.ok(tentativas(palavras) <= 2 * 2000, String(tentativas(palavras)));
+  // O resultado continua certo num texto grande com e-mails no meio.
+  const grandeTxt = `${"x".repeat(30_000)} ana@gmail.com ${"y".repeat(19_000)}`;
+  const c = { telefone: 0, email: 0, cpf: 0, sobrenome: 0 };
+  const out = maskFreeText(grandeTxt, [], c);
+  assert.equal(c.email, 1);
+  assert.ok(out.includes(" [email] ") && !out.includes("gmail"));
+});

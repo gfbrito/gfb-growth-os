@@ -40,6 +40,8 @@ Deixe todas as chaves de envio do WhatsApp desligadas até o dono liberar (veja 
 
 Aplicar `20261221161200_6_6_e_knowledge_items` pelo `npx prisma migrate deploy` junto das demais migrações e gerar o cliente com `npx prisma generate`, a partir de `backend/`. A migração cria `knowledge_items` vazia; não há importação, backfill, variável nova, rota ou tela nesta pista. O dump deve incluir essa tabela e o índice único `clients_id_organization_id_key`.
 
+6.6/1: aplicar também `20261222100000_6_6_1_knowledge_kind` (coluna `kind` com default `OUTROS` e o CHECK `knowledge_items_kind_chk`). Rotas, montador e chaves na seção "6.6/1 Base de conhecimento: rotas e montador".
+
 Conferir os CHECKs de título (1 a 200 caracteres), conteúdo (1 a 50.000 caracteres) e versão (>= 1), o índice `(organization_id, client_id)` e a FK composta para o cliente da mesma organização. Os campos de autoria são IDs internos anuláveis; excluir um usuário os torna nulos. A FK do cliente usa ON DELETE RESTRICT: o DELETE físico do cliente é barrado enquanto houver itens. Cancelamento ou anonimização do cadastro não é afetado. Não incluir dados pessoais de leads ou contatos no título ou conteúdo. O down manual está em `docs/SQL_MANUAL.md`; a retenção está em `docs/POLITICA_GUARDA.md`. O teste `backend/src/test/knowledgeItems.db.test.ts` confere criação, limites, isolamento e o bloqueio do DELETE do cliente.
 
 ## Variáveis por serviço
@@ -90,6 +92,9 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_QUALIFY_BATCH_MAX_LEADS` | não | teto de leads por lote; padrão 50, entre 1 e 500 |
 | `AI_QUALIFY_BATCH_MAX_CALLS` | não | teto de chamadas somadas num lote (laço); padrão 60, entre 1 e 1000 |
 | `AI_QUALIFY_WINDOW_HOURS` | não | janela de idempotência em horas; padrão 24, entre 1 e 720 |
+| `AI_KNOWLEDGE_ENABLED` | não | "1" (6.6/1) liga as rotas da base de conhecimento por cliente (GET/POST `/api/ai/knowledge`, PATCH/DELETE `/api/ai/knowledge/:id`); padrão desligado, tudo responde 404; só OWNER, ADMIN, GESTOR (com o cliente e o módulo automacoes ou crm liberados) e SUPER_ADMIN; edição e exclusão com a versão vista (409 se mudou) |
+| `AI_KNOWLEDGE_CONTEXT_ENABLED` | não | "1" (6.6/1) faz o montador da 6.4 receber a base do cliente (só itens ativos) e a qualificação (6.5) enviá-la; o `input_summary` guarda ids e versões dos itens usados; padrão desligado, nada da base vai à IA. Ligar só com `AI_CONTEXT_ENABLED` e a base revisada pela agência |
+| `AI_KNOWLEDGE_MAX_CHARS` | não | teto da seção da base no contexto da IA, em caracteres por chamada; padrão 4000, entre 500 e 20000 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -468,6 +473,36 @@ Qualificação de lead em lote (6.5/1), atrás de `AI_LEAD_QUALIFY_ENABLED=1` (d
   `falhou`/`resultado_incerto`; se a resposta chegar depois, ainda grava. Sugestão e fim do job na mesma transação: uma sugestão por job.
 - Reprocessar: novo lote numa janela nova ou com nova versão do prompt (`PROMPT_VERSION` em qualify.ts).
 - Log só com ids, códigos e contagens (`ai=qualify_*`); nunca dado do lead, contexto ou saída.
+
+## 6.6/1 Base de conhecimento: rotas e montador
+
+Base de conhecimento por cliente (`knowledge_items`), escrita pela agência (D36). Código: `backend/src/modules/ai/knowledge.ts` (puro),
+`backend/src/modules/ai/knowledge.store.ts` (banco), `backend/src/routes/aiKnowledge.routes.ts` (rotas) e a seção da base em `montarBase`
+(`backend/src/modules/ai/context.ts`). Duas chaves, desligadas por padrão: `AI_KNOWLEDGE_ENABLED` (rotas) e `AI_KNOWLEDGE_CONTEXT_ENABLED`
+(a base vai à IA). A agência pode escrever e revisar a base antes de ligar a segunda.
+- Rotas: GET `/api/ai/knowledge?clientId=` (itens ativos e inativos na ordem do montador, com a contagem do que a máscara vai esconder, e
+  resumo com `semBase` para a tela avisar e a prévia do corte), POST `/api/ai/knowledge`, PATCH e DELETE `/api/ai/knowledge/:id`. Papéis
+  OWNER, ADMIN e GESTOR (cliente e módulo automacoes ou crm liberados) e SUPER_ADMIN; CLIENT e COLLABORATOR não. Organização e cliente em
+  toda consulta; item fora do escopo responde 404. Exceção: o `clientResourceGuard` acha o dono do item só pelo id (lê apenas o `clientId`, sem
+  conteúdo), como faz com os outros recursos; a rota filtra organização e cliente em seguida. Edição e exclusão levam a versão vista (409 `VERSION_CONFLICT` se mudou). Cada edição soma 1
+  à versão e grava `updated_by`. Até 100 itens por cliente (trava consultiva por cliente na criação). Cliente CANCELADO não ganha item nem
+  edição; apagar continua. Travas: cliente FOR KEY SHARE primeiro (espera o offboarding), depois a trava da base, depois o item.
+- Tipo (`kind`): NUNCA_PROMETER, TOM, SERVICOS, PRECOS, HORARIOS ou OUTROS (padrão). O montador usa o tipo para ordenar e rotular.
+- Montador: lê só itens ativos da organização e do cliente (até 100, conteúdo inteiro: a máscara vê o texto todo antes de qualquer corte, e o
+  corte registrado é o real). A máscara de e-mail roda em tempo linear (casamento ancorado no começo da sequência, mesmo resultado da 6.4; o
+  benchmark com relógio fica fora do `npm test`: `cd backend && npm run test:perf`, arquivo `backend/src/modules/ai/context.bench.ts`). Ordem fixa: tipo na ordem
+  acima, `created_at`, `id` em ordem de bytes. A seção `base_do_cliente` fica entre os campos do lead e a conversa, com teto próprio
+  `AI_KNOWLEDGE_MAX_CHARS` (não tira espaço da conversa). Itens entram inteiros, em ordem; o primeiro que não cabe entra cortado com "…"
+  se sobrarem 200 caracteres, senão sai; dali em diante nenhum entra (um item de prioridade menor nunca passa na frente). Os de fora viram
+  a linha "[N itens da base omitidos pelo teto]". Título e conteúdo passam pela máscara da 6.4 (telefone, e-mail, CPF e sobrenome do lead)
+  antes do corte. Chamada que exige base (`required`) e não tem item ativo recusa com `NO_KNOWLEDGE`: sem base, a IA não sugere (6.7, 6.8, IG.13).
+- Auditoria: a qualificação grava em `ai_suggestions.input_summary` a chave `base` com ids e versões dos itens enviados (na ordem B1, B2...),
+  o item cortado, quantos ficaram fora e a contagem da máscara; nunca título nem conteúdo. Sem histórico de versões: o texto de uma versão
+  antiga não fica guardado (id e versão dizem se o item mudou depois). O log `ai=context` leva `baseItens` (só a contagem).
+- Qualificação: com a base, usa a instrução `SYSTEM_QUALIFICACAO_COM_BASE`; não exige base (nota interna, não texto ao lead).
+- Exclusão: a base é dado do cliente, não de titular (ERASE_EXEMPT). O offboarding (`eraseClientData`) não a apaga; o DELETE físico do
+  cliente segue barrado pela FK RESTRICT. Testes: `backend/src/modules/ai/knowledge.test.ts`, `backend/src/modules/ai/knowledge.db.test.ts`,
+  `backend/src/routes/aiKnowledge.routes.db.test.ts` e `backend/src/routes/aiKnowledge.gate.test.ts`.
 - Exclusão LGPD vence. Ordem canônica das travas (rev3): cliente, lead, demais linhas.
   - O titular (`eraseSubject`, `eraseSubjectByKey`) trava o cliente `FOR KEY SHARE` e o(s) lead(s) `FOR UPDATE` antes de
     qualquer outra linha. Vários leads do mesmo telefone são travados juntos, em ordem de id.

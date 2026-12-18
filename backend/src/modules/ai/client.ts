@@ -116,7 +116,8 @@ export function createAiClient(deps: {
       const a = request.contextAudit;
       // Auditoria LGPD (6.4): só os nomes dos campos e contagens, nunca valores.
       log("info", { ai: "context", clientId: request.clientId, organizationId: request.organizationId, leadRef: a.leadRef,
-        campos: a.campos, truncado: a.truncado, omitidas: a.omitidas, mascarados: a.mascarados }, "IA: campos enviados no contexto");
+        campos: a.campos, truncado: a.truncado, omitidas: a.omitidas, mascarados: a.mascarados,
+        ...(a.baseItens !== undefined ? { baseItens: a.baseItens } : {}) }, "IA: campos enviados no contexto");
     }
     for (let attempt = 0; ; attempt++) {
       if (!(deps.enabled ?? aiClientEnabled)()) throw new AiError("DISABLED");

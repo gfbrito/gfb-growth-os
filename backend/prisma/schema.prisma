@@ -2810,6 +2810,9 @@ model KnowledgeItem {
   title          String   @db.Text
   /// 1 a 50.000 caracteres; não incluir dados pessoais de titulares.
   content        String   @db.Text
+  /// 6.6/1: NUNCA_PROMETER | TOM | SERVICOS | PRECOS | HORARIOS | OUTROS (CHECK knowledge_items_kind_chk, ver SQL_MANUAL).
+  /// Ordem do montador da IA (ai/knowledge.ts): nessa ordem, depois created_at e id.
+  kind           String   @default("OUTROS")
   isActive       Boolean  @default(true) @map("is_active")
   /// IDs de usuários internos; a saída do usuário não apaga o conhecimento.
   createdBy      String?  @map("created_by")

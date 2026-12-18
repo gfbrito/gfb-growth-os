@@ -150,6 +150,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/ai\/suggestions(\/|$)/i, modules: ["automacoes"] },
   // 6.5/2: disparo da qualificação por IA fica no CRM
   { pattern: /^\/api\/ai\/qualification(\/|$)/i, modules: ["crm"] },
+  // 6.6/1: base de conhecimento do cliente; serve à IA das duas telas acima (aprovação em Automações, qualificação no CRM)
+  { pattern: /^\/api\/ai\/knowledge(\/|$)/i, modules: ["automacoes", "crm"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },

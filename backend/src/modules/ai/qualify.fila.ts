@@ -26,9 +26,11 @@ import { hostname } from "node:os";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { AiRequest, AiUsage } from "./client.js";
 import { buildAiContext, toAiRequest, AiContextError, type AiContext } from "./context.js";
+import { knowledgeContextEnabled, readKnowledgeMaxChars, type KnowledgeForContext } from "./knowledge.js";
+import { carregarBaseParaContexto } from "./knowledge.store.js";
 import {
   CAMPOS_QUALIFICACAO, CONCORRENCIA, JOBS_POR_CICLO, MAX_CHARS_CONTEXTO, MAX_TENTATIVAS, MAX_TOKENS_SAIDA, PROMPT_VERSION,
-  SYSTEM_QUALIFICACAO, TIPO_SUGESTAO, destinoDoErro, esperaRepetirMs, inicioJanela, parseQualificacao, qualifyEnabled,
+  SYSTEM_QUALIFICACAO, SYSTEM_QUALIFICACAO_COM_BASE, TIPO_SUGESTAO, destinoDoErro, esperaRepetirMs, inicioJanela, parseQualificacao, qualifyEnabled,
   resumoEntrada, type QualifyConfig,
 } from "./qualify.js";
 
@@ -327,6 +329,9 @@ export type DepsQualificacao = {
   enabled?: () => boolean;
   /** Montador da 6.4 (AI_CONTEXT_ENABLED); injetável no teste. */
   contextEnabled?: () => boolean;
+  /** 6.6/1: base do cliente no contexto (AI_KNOWLEDGE_CONTEXT_ENABLED) e o teto da seção (AI_KNOWLEDGE_MAX_CHARS). */
+  knowledgeEnabled?: () => boolean;
+  knowledgeMaxChars?: number;
   /** Para de alugar (desligamento do processo). */
   parar?: () => boolean;
 };
@@ -357,9 +362,17 @@ export async function processarJob(d: DepsQualificacao, job: JobQualificacao, do
   const lead = await d.db.lead.findFirst({ where: { id: job.lead_id, clientId: job.client_id }, select: SELECT_LEAD });
   if (!lead) return { desfecho: (await fim("pulado", "lead_sumiu")) ?? "pulado" };
 
+  // 6.6/1: base do cliente (só ativos, organização e cliente do job), lida antes do contexto. Os ids e versões que saem
+  // aqui são os que vão no input_summary: o mesmo `ctx` monta o pedido e o resumo.
+  let base: { items: KnowledgeForContext[]; maxChars: number } | null = null;
+  if ((d.knowledgeEnabled ?? knowledgeContextEnabled)()) {
+    const maxChars = d.knowledgeMaxChars ?? readKnowledgeMaxChars();
+    base = { items: await carregarBaseParaContexto(d.db, { organizationId: job.organization_id, clientId: job.client_id }), maxChars };
+  }
+
   let ctx: AiContext;
   try {
-    ctx = buildAiContext({ clientId: job.client_id, lead, fields: CAMPOS_QUALIFICACAO, maxChars: MAX_CHARS_CONTEXTO },
+    ctx = buildAiContext({ clientId: job.client_id, lead, fields: CAMPOS_QUALIFICACAO, maxChars: MAX_CHARS_CONTEXTO, ...(base ? { knowledge: base } : {}) },
       { key: d.key, enabled: d.contextEnabled });
   } catch (e) {
     const codigo = e instanceof AiContextError ? `contexto_${e.code.toLowerCase()}` : "contexto";
@@ -379,7 +392,8 @@ export async function processarJob(d: DepsQualificacao, job: JobQualificacao, do
   }
 
   const req = toAiRequest(ctx, {
-    organizationId: job.organization_id, clientId: job.client_id, system: SYSTEM_QUALIFICACAO,
+    organizationId: job.organization_id, clientId: job.client_id,
+    system: ctx.knowledge?.itens.length ? SYSTEM_QUALIFICACAO_COM_BASE : SYSTEM_QUALIFICACAO,
     maxTokens: MAX_TOKENS_SAIDA, ...(d.config.model ? { model: d.config.model } : {}),
     // R1 da revisão: uma tentativa HTTP por reserva no teto; 429/5xx voltam para a fila e passam pelo teto de novo.
     maxRetries: 0,

@@ -59,6 +59,12 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     resolve: async (id, db) => (await db.$queryRaw<Array<{ client_id: string }>>`SELECT client_id FROM ai_qualification_jobs WHERE batch_id = ${id} LIMIT 1`)[0]?.client_id,
   },
   {
+    // 6.6/1: item da base de conhecimento. Só acha o dono pelo id (lê o clientId, nunca o conteúdo); a rota filtra
+    // organização e cliente em toda consulta depois disso.
+    pattern: /^\/api\/ai\/knowledge\/([^/]+)/i,
+    resolve: async (id, db) => (await db.knowledgeItem.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
+  },
+  {
     pattern: /^\/api\/crm\/notifications\/([^/]+)/i,
     resolve: async (id, db) =>
       (await db.operationalNotification.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
