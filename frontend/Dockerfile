@@ -30,6 +30,8 @@ ENV VITE_AI_SUGGESTIONS_REVIEW_ENABLED=$VITE_AI_SUGGESTIONS_REVIEW_ENABLED
 # IG.9c: contatos e contadores da aba Automações. Padrão 1; para desligar, build arg =0.
 ARG VITE_IG_CONTACTS_ENABLED=1
 ENV VITE_IG_CONTACTS_ENABLED=$VITE_IG_CONTACTS_ENABLED
+ARG VITE_HELP_BY_ROLE_ENABLED=1
+ENV VITE_HELP_BY_ROLE_ENABLED=$VITE_HELP_BY_ROLE_ENABLED
 RUN npm run build
 
 # ==============================================================================

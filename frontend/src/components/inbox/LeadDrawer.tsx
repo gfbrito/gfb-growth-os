@@ -1,3 +1,4 @@
+import { AjudaPapel } from '../ui/AjudaPapel';
 import { useState } from 'react';
 import { AlertTriangle, ExternalLink, Flame, Snowflake, X, Zap } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -54,6 +55,9 @@ export function LeadDrawer({
           <Button type="button" variant="ghost" onClick={onClose} aria-label="Fechar dados do lead">
             <X size={16} aria-hidden="true" /> Fechar
           </Button>
+        </div>
+        <div className="gfb-inbox__ajuda-linha">
+          <AjudaPapel tela="lead" />
         </div>
 
         {linkedLead ? (

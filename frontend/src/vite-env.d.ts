@@ -25,4 +25,6 @@ interface ImportMetaEnv {
   readonly VITE_AI_SUGGESTIONS_REVIEW_ENABLED?: string;
   /** "1" mostra na aba Automações os contatos (etiquetas, campos, histórico por contato, CSV) e os contadores de 7 dias (IG.9c). */
   readonly VITE_IG_CONTACTS_ENABLED?: string;
+  /** "1" mostra o "?" de ajuda por papel nas telas da caixa de entrada (3.8/1, ver src/ajuda). */
+  readonly VITE_HELP_BY_ROLE_ENABLED?: string;
 }

@@ -14,6 +14,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { AuthUserContext } from '../../auth';
+import { AjudaPapel } from '../ui/AjudaPapel';
 import { Button } from '../ui/Button';
 import { AGENT_BUBBLE_BG, AGENT_BUBBLE_TEXT } from '../whatsapp/chatBubble';
 import { findLinkedLead } from '../whatsapp/helpers';
@@ -777,6 +778,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
       <div className="gfb-inbox__shell" data-mode={mode}>
         <section className="gfb-inbox__list" aria-label="Lista de conversas">
           <div className="gfb-inbox__list-head">
+            <div className="gfb-inbox__ajuda-linha">
+              <AjudaPapel tela="lista" />
+            </div>
             <div className="gfb-inbox__search-wrap">
               <Search size={16} aria-hidden="true" className="gfb-inbox__search-icon" />
               <label htmlFor="inbox-search" className="sr-only">
@@ -1085,6 +1089,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                     </Button>
                   </div>
                 )}
+                <div className="gfb-inbox__ajuda-linha">
+                  <AjudaPapel tela="conversa" />
+                </div>
               </header>
 
               {activeNotice && (

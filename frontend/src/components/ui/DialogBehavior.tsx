@@ -26,6 +26,8 @@ export function DialogBehavior({ targetId, onClose }: { targetId: string; onClos
       if (e.key === 'Escape') {
         // não fecha por cima de um diálogo/confirmação mais novo
         if (document.querySelector('.o-modal-root')) return;
+        // o Esc da ajuda "?" (AjudaPapel) fecha só a ajuda, não a gaveta
+        if (document.querySelector('.gfb-ajuda[data-aberta="1"]')) return;
         e.stopPropagation();
         onCloseRef.current();
         return;

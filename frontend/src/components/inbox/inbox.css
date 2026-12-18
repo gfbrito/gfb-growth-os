@@ -632,6 +632,15 @@
   min-height: 44px;
 }
 
+/* 3.8/1: linha do "?" de ajuda. Vazia (chave desligada) não ocupa espaço. */
+.gfb-inbox__ajuda-linha {
+  min-width: 0;
+}
+
+.gfb-inbox__ajuda-linha:empty {
+  display: none;
+}
+
 /* 3.1b: celular. Só vale com data-celular="1" (VITE_INBOX_31B_ENABLED=1); sem a chave nada abaixo se aplica. */
 .gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="lista"],
 .gfb-inbox[data-celular="1"] .gfb-inbox__shell[data-mode="conversa"] {
