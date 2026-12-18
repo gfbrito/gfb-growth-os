@@ -1,0 +1,12 @@
+-- 6.7: sugestões de um comentário (teto por dia, estado na tela e o ON DELETE CASCADE de organic_comments), sem travar a escrita.
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"ai_suggestions_comentario_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261222110100_6_7_comentario_idx
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_idx";
+CREATE INDEX CONCURRENTLY "ai_suggestions_comentario_idx" ON "ai_suggestions"("client_id", "ig_user_id", "comment_id", "created_at") WHERE "comment_id" IS NOT NULL;

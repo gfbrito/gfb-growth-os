@@ -95,6 +95,9 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_KNOWLEDGE_ENABLED` | não | "1" (6.6/1) liga as rotas da base de conhecimento por cliente (GET/POST `/api/ai/knowledge`, PATCH/DELETE `/api/ai/knowledge/:id`); padrão desligado, tudo responde 404; só OWNER, ADMIN, GESTOR (com o cliente e o módulo automacoes ou crm liberados) e SUPER_ADMIN; edição e exclusão com a versão vista (409 se mudou) |
 | `AI_KNOWLEDGE_CONTEXT_ENABLED` | não | "1" (6.6/1) faz o montador da 6.4 receber a base do cliente (só itens ativos) e a qualificação (6.5) enviá-la; o `input_summary` guarda ids e versões dos itens usados; padrão desligado, nada da base vai à IA. Ligar só com `AI_CONTEXT_ENABLED` e a base revisada pela agência |
 | `AI_KNOWLEDGE_MAX_CHARS` | não | teto da seção da base no contexto da IA, em caracteres por chamada; padrão 4000, entre 500 e 20000 |
+| `AI_COMMENT_REPLY_ENABLED` | não | "1" (6.7) liga a sugestão de resposta a comentário do Instagram: POST/GET `/api/ai/comment-replies` (OWNER, ADMIN, GESTOR com o cliente e o módulo organic, SUPER_ADMIN), o tipo na tela de aprovação (6.11) e a publicação ao aprovar (uma vez só; `sent` só com a confirmação da Graph; erro vira `FAILED`, sem reenvio). Gerar exige também `AI_CLIENT_ENABLED`, `AI_CONTEXT_ENABLED`, `AI_BUDGET_ENABLED`, `AI_KNOWLEDGE_CONTEXT_ENABLED`, `AI_SUGGESTIONS_REVIEW_ENABLED` e base ativa do cliente; padrão desligado, rotas 404 e o tipo some da lista |
+| `AI_COMMENT_REPLY_MODEL` | não | modelo da sugestão de resposta a comentário (6.7); ausente vale `AI_MODEL`; precisa de tarifa em `AI_MODEL_PRICES_JSON` |
+| `AI_COMMENT_REPLY_MAX_PER_COMMENT_DAY` | não | teto de sugestões geradas por comentário em 24 h (6.7); padrão 3, entre 1 e 10 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -273,6 +276,7 @@ FATO (`frontend/Dockerfile:14-28`):
 | `VITE_IG_CONNECTION_DIAGNOSTIC_ENABLED` | não | "1" libera a tela de diagnóstico e pré-requisitos da conexão Instagram (IG.1b, só agência); argumento de build |
 | `VITE_IG_AUTOMATIONS_UI_ENABLED` | não | "1" (IG.9a) mostra a aba Automações com a lista, o formulário e a ativação só depois de simular; argumento de build; precisa de AUTOMATIONS_UI_ENABLED e AUTOMATIONS_SIMULATOR_ENABLED no backend |
 | `VITE_AI_SUGGESTIONS_REVIEW_ENABLED` | não | "1" (6.11) mostra na aba Automações a seção "Sugestões da IA" (lista, editar, aprovar e rejeitar com confirmação); argumento de build (padrão 1 no Dockerfile); precisa de AI_SUGGESTIONS_REVIEW_ENABLED no backend, que por padrão está desligada |
+| `VITE_AI_COMMENT_REPLY_ENABLED` | não | "1" (6.7) mostra no Orgânico o botão "Sugerir resposta com IA" em comentário pendente (só agência) e a resposta a comentário na tela de aprovação, com a situação do comentário e o aviso de já respondido; argumento de build, padrão 0 (desligada) no Dockerfile; precisa de AI_COMMENT_REPLY_ENABLED no backend |
 | `VITE_AI_QUALIFY_UI_ENABLED` | não | "1" (6.5/2) mostra a nota de qualificação aprovada na lista e na ficha do lead (CRM), o botão "Qualificar com IA" e a sugestão de qualificação formatada (nota, motivo, próxima ação) na tela de aprovação; argumento de build (padrão 1 no Dockerfile); precisa de AI_LEAD_QUALIFY_UI_ENABLED no backend, que por padrão está desligada |
 | `VITE_AI_KNOWLEDGE_UI_ENABLED` | não | "1" (6.6/2) mostra a entrada "Base da IA" no menu do cliente: a agência lista, cria, edita, desativa, reativa e apaga os itens da base de conhecimento, vê o aviso de que a base é só informação do negócio, a contagem de itens (até 100) e de caracteres, quem editou e quando, o que a máscara esconde em cada item e como o teto corta. Só OWNER, ADMIN e GESTOR (GESTOR com o módulo Automações ou CRM liberado); os outros papéis não veem a entrada. Argumento de build (padrão 1 no Dockerfile); precisa de AI_KNOWLEDGE_ENABLED no backend, que por padrão está desligada (a tela avisa e não grava nada) |
 | `VITE_IG_FLOW_EDITOR_ENABLED` | não | "1" (IG.9b) mostra na aba Automações o editor em lista (botão "Editar passos"): passos numerados com adicionar, editar, remover e reordenar, desvio por botão e por condição num seletor ("Se clicar em X, ir para: Passo 3"), "Termina aqui", confirmação ao excluir passo que é destino, erro do servidor junto ao passo; salvar publica versão nova (POST /flows/:id/publish) e ligar continua só depois de simular, agora caminho a caminho (um cenário por botão, condição e dado) para cobrir todos os passos; argumento de build (padrão 1 no Dockerfile); precisa de VITE_IG_AUTOMATIONS_UI_ENABLED e das chaves AUTOMATIONS_UI_ENABLED e AUTOMATIONS_SIMULATOR_ENABLED no backend; sem rota nova nem chave de backend (a lista passou a devolver o campo `grafo`). Tipos de passo: os de TIPOS_NO do motor (graph.ts); `mover_etapa` e `criar_tarefa` exigem AUTOMATIONS_WHATSAPP_ENABLED e `resposta_publica` exige IG_PUBLIC_REPLY_ENABLED, e sem elas o servidor recusa e o editor mostra a frase junto ao passo. Os passos da IG.7b/1 (IG_FLOW_STEPS_V1_ENABLED) entram com uma linha em CATALOGO e um ramo em montarNo, lerNo e errosDoPasso de passos.ts; grafo com tipo fora do catálogo não abre no editor |
@@ -532,3 +536,37 @@ Base de conhecimento por cliente (`knowledge_items`), escrita pela agência (D36
   - Não cancela um HTTP já autorizado: a exclusão no meio da chamada só impede a gravação.
 - R5 da 6.10: CHECK `ai_suggestions_alvo_chk` (lead_id ou channel_contact_id) entrou `NOT VALID`; validar depois de 7 dias com
   `scripts/precheck/6_5_1_validar.sql` sem linha (roteiro no arquivo).
+
+## 6.7 Resposta a comentário do Instagram
+
+Sugestão de resposta a comentário do Orgânico, com aprovação e envio pela rota que já existe (`replyToComment`, `organic.graph.ts`).
+Código: `backend/src/modules/ai/commentReply.ts` (puro: chaves, prompt, validação, resumo), `backend/src/modules/ai/commentReply.store.ts`
+(geração, conferência na aprovação, envio), `buildCommentAiContext` em `backend/src/modules/ai/context.ts`, a aprovação em
+`backend/src/modules/ai/review.ts` e as rotas em `backend/src/routes/aiCommentReply.routes.ts`. Chave `AI_COMMENT_REPLY_ENABLED`, desligada.
+- Gerar: `POST /api/ai/comment-replies` `{ clientId, ig, commentId }`, só pela agência (sem geração automática nesta tarefa). Recusa: conta não
+  vinculada (404), comentário apagado ou oculto (`COMMENT_GONE`), resposta, comentário do próprio perfil (`NAO_ELEGIVEL`), sugestão pendente
+  (`PENDING_EXISTS`) ou envio sem desfecho (`SENDING`) do mesmo comentário, teto por comentário em 24 h (`LIMITE`, 429), cliente sem base ativa
+  (`NO_KNOWLEDGE`), chaves faltando (`NOT_READY` com a lista). `GET` com `clientId`, `ig` e `commentId` devolve `semBase`, as chaves que faltam e
+  as sugestões do comentário com o estado do envio.
+- Contexto: código do comentário (`com_<hex>`), legenda e comentário mascarados (6.4), `@perfil` vira `@[perfil]`, o nome do autor vira
+  `[autor]` e nunca sai; os dois blocos são escapados e vão entre `<legenda>` e `<comentario>`; o prompt manda ignorar ordens dentro deles. A
+  base vai com `required` (sem item ativo, `NO_KNOWLEDGE` antes de qualquer chamada). Uma tentativa HTTP; custo e teto pela 6.3.
+- Saída: só texto. Recusada (nada gravado, o custo fica em `ai_usage`) se vazia, `SEM_SUGESTAO` (a base não responde), acima de 2.200
+  caracteres, com marca da máscara (`[telefone]`...), com @ de perfil que não está no comentário ou com link que não está na base. Travessão
+  da IA vira vírgula; na edição de uma pessoa, recusa.
+- `input_summary`: tarefa, versão do prompt, ids do comentário, da conta e da publicação, código do comentário, campos, contagens da máscara e
+  ids e versões da base. Nunca o texto do comentário. A tela da 6.11 lê o comentário de `organic_comments` só para exibir.
+- Aprovar (`POST /api/ai/suggestions/:id/approve` com `versao` e, se preciso, `confirmarJaRespondido: true`): transação com as travas na ordem
+  cliente (FOR KEY SHARE), sugestão (FOR UPDATE), comentário (FOR SHARE); confere comentário (apagado ou oculto recusa; já respondido pela
+  página recusa com `ALREADY_ANSWERED` até a confirmação; outra resposta em `SENDING` recusa), valida o texto de novo e grava a decisão com
+  `send_status = SENDING`. Depois do COMMIT publica uma vez (`singleAttempt`). Graph confirmou: `SENT`, `sent_at`, `sent_reply_id` e o
+  comentário vira respondido pelo painel. Graph recusou: `FAILED` com `send_error` e o erro na resposta (502 `META_ERRO`, 409 `TOKEN_INVALIDO`,
+  `SEM_PERMISSAO_RESPOSTA` ou `COMMENT_GONE`). Tempo esgotado, rede ou 5xx: fica `SENDING` (504 `ENVIO_INCERTO`, conferir no Instagram). Nunca
+  há reenvio automático. Clique duplo ou dois aprovadores: o segundo encontra `NOT_PENDING` e não envia.
+- Banco (migrações `20261222110000_6_7_resposta_comentario`, `20261222110100_6_7_comentario_idx`, `20261222110200_6_7_comentario_pendente_uq`):
+  colunas `ig_user_id`, `comment_id`, `send_status`, `sent_at`, `sent_reply_id`, `send_error`; CHECKs e FK `NOT VALID`; índice único parcial de uma
+  pendente por comentário. Down em `docs/SQL_MANUAL.md`.
+- Exclusão: o offboarding apaga todas as sugestões do cliente (6.10); a FK para `organic_comments` é CASCADE (o comentário saindo leva a
+  sugestão). A sugestão não guarda texto do comentário.
+- Testes: `backend/src/modules/ai/commentReply.test.ts`, `backend/src/modules/ai/commentReply.db.test.ts`,
+  `backend/src/routes/aiCommentReply.routes.db.test.ts` e `backend/src/routes/aiCommentReply.gate.test.ts`.

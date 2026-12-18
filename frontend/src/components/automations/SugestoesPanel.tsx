@@ -8,7 +8,8 @@ import {
 } from '../crm/qualificacao';
 import { toast } from '../ui/Toast';
 import {
-  TEXTOS, TEXTO_MAX, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
+  TEXTOS, TEXTO_MAX, TIPO_COMENTARIO, comentarioIaLigada, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, situacaoComentario,
+  textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
 } from './sugestoes';
 
 const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
@@ -16,7 +17,8 @@ const mudo = { margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', 
 
 /**
  * Tela de aprovação das sugestões de IA (6.11): lista das pendentes, editar o texto, aprovar e rejeitar com confirmação.
- * Aprovar só registra a decisão; nada é enviado daqui. Quem monta já checou a chave VITE_AI_SUGGESTIONS_REVIEW_ENABLED.
+ * Aprovar só registra a decisão; nada é enviado daqui, exceto a resposta a comentário do Instagram (6.7), que é publicada
+ * ao aprovar, uma vez só. Quem monta já checou a chave VITE_AI_SUGGESTIONS_REVIEW_ENABLED.
  */
 export function SugestoesPanel({ clientId, clientName, role }: { clientId: string; clientName: string; role: string | null | undefined }) {
   const [lista, setLista] = useState<Sugestao[] | null>(null);
@@ -31,7 +33,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
     setErro(null);
     try {
       const r = await apiFetch<{ sugestoes: Sugestao[] }>(`/api/ai/suggestions?clientId=${encodeURIComponent(clientId)}`);
-      setLista(sugestoesVisiveis(r.sugestoes, qualificacaoUiLigada()));
+      setLista(sugestoesVisiveis(r.sugestoes, qualificacaoUiLigada(), comentarioIaLigada()));
     } catch (e) {
       setLista(null);
       setErro(mensagemDaLista(e instanceof ApiError ? e.status : 0));
@@ -76,17 +78,27 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
 
   const decidir = async (s: Sugestao, acao: 'approve' | 'reject') => {
     const aprovar = acao === 'approve';
+    const comentario = s.tipo === TIPO_COMENTARIO;
     const ok = await confirmDialog({
-      title: aprovar ? TEXTOS.aprovarTitulo : TEXTOS.rejeitarTitulo,
-      message: aprovar ? `${TEXTOS.aprovarMensagem}\n\n"${textoAtual(s)}"` : TEXTOS.rejeitarMensagem,
-      confirmLabel: aprovar ? 'Aprovar' : 'Rejeitar',
+      title: aprovar ? (comentario ? TEXTOS.aprovarComentarioTitulo : TEXTOS.aprovarTitulo) : TEXTOS.rejeitarTitulo,
+      message: aprovar ? `${comentario ? TEXTOS.aprovarComentarioMensagem : TEXTOS.aprovarMensagem}\n\n"${textoAtual(s)}"` : TEXTOS.rejeitarMensagem,
+      confirmLabel: aprovar ? (comentario ? 'Aprovar e publicar' : 'Aprovar') : 'Rejeitar',
       tone: aprovar ? 'default' : 'danger',
     });
     if (!ok) return;
+    const url = `/api/ai/suggestions/${encodeURIComponent(s.id)}/${acao}`;
     await rodar(`${acao}:${s.id}`, async () => {
-      await apiFetch(`/api/ai/suggestions/${encodeURIComponent(s.id)}/${acao}`, { method: 'POST', body: aprovar ? { versao: s.versao } : {} });
+      try {
+        await apiFetch(url, { method: 'POST', body: aprovar ? { versao: s.versao } : {} });
+      } catch (e) {
+        // 6.7: comentário já respondido pela página; o servidor só publica outra resposta com a confirmação.
+        if (!(e instanceof ApiError && e.code === 'ALREADY_ANSWERED')) throw e;
+        const mesmoAssim = await confirmDialog({ title: TEXTOS.jaRespondidoTitulo, message: e.message, confirmLabel: TEXTOS.jaRespondidoConfirmar, tone: 'danger' });
+        if (!mesmoAssim) return;
+        await apiFetch(url, { method: 'POST', body: { versao: s.versao, confirmarJaRespondido: true } });
+      }
       setLista((l) => (l ?? []).filter((x) => x.id !== s.id));
-      toast.success(aprovar ? 'Sugestão aprovada.' : 'Sugestão rejeitada.');
+      toast.success(aprovar ? (comentario ? TEXTOS.publicada : 'Sugestão aprovada.') : 'Sugestão rejeitada.');
     });
   };
 
@@ -128,7 +140,12 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
                   <strong>{rotuloTipo(s.tipo)}</strong>
                   <span style={mudo}>{new Date(s.criadaEm).toLocaleString('pt-BR')}</span>
                 </div>
-                {s.contexto && <p style={mudo}>Contexto: {s.contexto}</p>}
+                {s.tipo === TIPO_COMENTARIO ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                    <p style={{ margin: 0, lineHeight: 1.5 }}>Comentário{s.comentario ? ` de @${s.comentario.autor}` : ''}: {s.comentario?.texto ?? ''}</p>
+                    <p style={mudo}>{situacaoComentario(s.comentario)}</p>
+                  </div>
+                ) : s.contexto && <p style={mudo}>Contexto: {s.contexto}</p>}
                 {editandoQ?.id === s.id ? (
                   <FormQualificacao campos={editandoQ.campos} mostrarErros={tentou} ocupado={ocupado === `ed:${s.id}`} onChange={(campos) => setEditandoQ({ id: s.id, campos })} onSalvar={salvarEdicao} onCancelar={() => { setEditandoQ(null); setTentou(false); }} />
                 ) : emEdicao ? (

@@ -63,6 +63,11 @@ export function buildApp(): express.Express {
     if (process.env.AI_KNOWLEDGE_ENABLED === "1") return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
+  // 6.7: mesma porta para a sugestão de resposta a comentário do Instagram (AI_COMMENT_REPLY_ENABLED desligada: 404).
+  app.use("/api/ai/comment-replies", (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.AI_COMMENT_REPLY_ENABLED === "1") return next();
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+  });
   // Middleware stack
   app.use(
     helmet({

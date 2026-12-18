@@ -38,7 +38,11 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
-| ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem titular: `lead_id` ou `channel_contact_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha) | 20261221165100_6_5_1_qualificacao_fila |
+| ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem alvo: `lead_id`, `channel_contact_id` ou (6.7) `comment_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1 e da 6.7 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha); recriado na 6.7 com o mesmo nome | 20261222110000_6_7_resposta_comentario |
+| ai_suggestions | ai_suggestions_comentario_chk | CHECK | `ig_user_id` e `comment_id` juntos, e só no tipo INSTAGRAM_COMMENT_REPLY (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
+| ai_suggestions | ai_suggestions_envio_chk | CHECK | `send_status` só SENDING, SENT ou FAILED, em sugestão aprovada; SENT exige `sent_reply_id` e `sent_at` (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
+| ai_suggestions | ai_suggestions_comentario_idx | índice parcial | sugestões de um comentário por `(client_id, ig_user_id, comment_id, created_at)` com `comment_id` preenchido (teto por dia, estado e CASCADE de organic_comments) | 20261222110100_6_7_comentario_idx |
+| ai_suggestions | ai_suggestions_comentario_pendente_uq | índice único parcial | no máximo uma sugestão PENDING por comentário | 20261222110200_6_7_comentario_pendente_uq |
 | ai_qualification_jobs | ai_qualification_jobs_state_chk | CHECK | `state` só na_fila, processando, feito, falhou ou pulado | 20261221165100_6_5_1_qualificacao_fila |
 | ai_qualification_jobs | ai_qualification_jobs_contadores_chk | CHECK | `attempts` e `calls` não negativos | 20261221165100_6_5_1_qualificacao_fila |
 | ai_qualification_jobs | ai_qualification_jobs_janela_uq | índice único parcial | um job por lead, versão do prompt e janela fora de `pulado` (idempotência da 6.5/1) | 20261221165100_6_5_1_qualificacao_fila |
@@ -192,6 +196,49 @@ ALTER TABLE "knowledge_items" DROP CONSTRAINT "knowledge_items_kind_chk";
 ALTER TABLE "knowledge_items" DROP COLUMN "kind";
 COMMIT;
 ```
+
+## 6.7: resposta a comentário e volta
+
+A migração `20261222110000_6_7_resposta_comentario` acrescenta a `ai_suggestions` seis colunas nulas (`ig_user_id`, `comment_id`, `send_status`,
+`sent_at`, `sent_reply_id`, `send_error`), os CHECKs `ai_suggestions_comentario_chk` e `ai_suggestions_envio_chk` e a FK composta
+`ai_suggestions_comentario_fkey` para `organic_comments(client_id, ig_user_id, id)` com ON DELETE CASCADE, todos `NOT VALID` (N-1). Também troca
+`ai_suggestions_alvo_chk` pela versão que aceita `comment_id`, com o mesmo nome e ainda `NOT VALID`. Isso afrouxa a regra (o código no ar continua
+a cumpri-la); o `DROP CONSTRAINT` leva a marca `segunda-versao` que o CI exige. As pastas `20261222110100_6_7_comentario_idx` e
+`20261222110200_6_7_comentario_pendente_uq` criam os dois índices com `CONCURRENTLY`, um por arquivo. O índice único não tem precheck:
+`comment_id` nasce nulo e só o código da 6.7 o grava.
+
+Validar depois de 7 dias com o escritor da 6.7 no ar (migração nova, sem linha em `scripts/precheck/6_5_1_validar.sql`, que já confere o alvo novo):
+`ALTER TABLE "ai_suggestions" VALIDATE CONSTRAINT` para `ai_suggestions_alvo_chk`, `ai_suggestions_comentario_chk`, `ai_suggestions_envio_chk`
+e `ai_suggestions_comentario_fkey`.
+
+Down manual, nesta ordem (R6 da revisão): desligar a chave não basta, porque o backend da 6.7 lê `ig_user_id` e `comment_id` em toda
+listagem e decisão da 6.11, de qualquer tipo, mesmo com a chave desligada.
+
+1. Desligar `AI_COMMENT_REPLY_ENABLED` e esperar os envios em curso (nenhuma linha com `send_status = 'SENDING'` recente; as antigas são
+   envio incerto, conferir no Instagram e anotar antes de apagar).
+2. Fazer backup das sugestões de comentário, se houver, e apagá-las (`DELETE FROM "ai_suggestions" WHERE "comment_id" IS NOT NULL;`):
+   elas não cumprem o CHECK antigo, e a versão anterior mostraria as pendentes como uma aprovação comum, sem publicar.
+3. Voltar **todas** as instâncias do backend para a versão anterior à 6.7 (cliente Prisma N-1) e esperar drenar as requisições da versão
+   nova. Só então mexer no banco: com qualquer instância da 6.7 no ar, o `DROP COLUMN` derruba a tela de aprovação de todos os tipos.
+4. Rodar (o `DELETE` repete o passo 2 para o que entrou no meio tempo):
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_pendente_uq";
+DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_idx";
+SET lock_timeout = '3s';
+BEGIN;
+DELETE FROM "ai_suggestions" WHERE "comment_id" IS NOT NULL;
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_alvo_chk";
+ALTER TABLE "ai_suggestions" ADD CONSTRAINT "ai_suggestions_alvo_chk" CHECK (num_nonnulls("lead_id", "channel_contact_id") >= 1) NOT VALID;
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_comentario_fkey";
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_comentario_chk";
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_envio_chk";
+ALTER TABLE "ai_suggestions" DROP COLUMN "ig_user_id", DROP COLUMN "comment_id", DROP COLUMN "send_status",
+  DROP COLUMN "sent_at", DROP COLUMN "sent_reply_id", DROP COLUMN "send_error";
+COMMIT;
+```
+
+Os dois `DROP INDEX CONCURRENTLY` rodam fora da transação, cada um sozinho. Reconciliar `_prisma_migrations` como nas seções acima.
 
 ## Varredura
 

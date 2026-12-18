@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
-import { Check, EyeOff, ExternalLink, Send, Undo2 } from 'lucide-react';
+import { Check, EyeOff, ExternalLink, Send, Sparkles, Undo2 } from 'lucide-react';
+import { ApiError, apiFetch } from '../../../api';
+import { comentarioIaLigada } from '../../automations/sugestoes';
 import type { ComentarioDTO, ComentarioStatus, ResponderResponse, StatusComentarioResponse } from '../organic.types';
 import { organicRequest, useOrganic } from './api';
 import type { ApiFailure } from './api';
@@ -22,7 +24,7 @@ export function CommentActions(p: {
   const ctx = useOrganic();
   const c = p.comentario;
   const [texto, setTexto] = useState('');
-  const [busy, setBusy] = useState<null | 'publicar' | 'marcar' | 'status'>(null);
+  const [busy, setBusy] = useState<null | 'publicar' | 'marcar' | 'status' | 'ia'>(null);
   const [error, setError] = useState<ApiFailure | null>(null);
   const [showReply, setShowReply] = useState(!p.compact);
   const [ok, setOk] = useState<string | null>(null);
@@ -59,7 +61,25 @@ export function CommentActions(p: {
     done(r.data.comentario, status === 'IGNORADO' ? 'Comentário ignorado.' : 'Comentário voltou para pendentes.');
   };
 
+  // 6.7: a IA sugere; a resposta só sai depois da aprovação na tela de Sugestões da IA (aba Automações).
+  const pedirSugestao = async () => {
+    setBusy('ia');
+    setError(null);
+    setOk(null);
+    try {
+      // A IA pode levar até o tempo limite dela (30 s); a tela espera um pouco mais.
+      await apiFetch('/api/ai/comment-replies', { method: 'POST', body: { clientId: ctx.clientId, ig: ctx.igUserId, commentId: c.id }, timeoutMs: 45_000 });
+      setOk('Sugestão criada. Revise e aprove em Automações, Sugestões da IA. Nada foi publicado.');
+    } catch (e) {
+      const ae = e instanceof ApiError ? e : null;
+      setError({ status: ae?.status ?? 0, code: ae?.code ?? 'NETWORK', message: ae && ae.status > 0 && ae.message ? ae.message : 'Não foi possível pedir a sugestão. Tente de novo.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const pendente = c.status === 'PENDENTE';
+  const podePedirIa = pendente && ctx.userRole === 'MASTER_AGENCY' && comentarioIaLigada();
   const podeDesfazer = !pendente && c.fonteResposta !== 'meta';
   const trimmed = texto.trim();
   const btnCls = p.compact ? 'o-btn' : 'o-btn';
@@ -112,6 +132,11 @@ export function CommentActions(p: {
             <ExternalLink size={14} aria-hidden="true" /> Responder no Instagram
             <span className="o-sr-only"> (abre em nova aba)</span>
           </a>
+        )}
+        {podePedirIa && (
+          <button type="button" className={btnCls} disabled={busy !== null} onClick={() => void pedirSugestao()}>
+            <Sparkles size={14} aria-hidden="true" /> {busy === 'ia' ? 'Pedindo sugestão…' : 'Sugerir resposta com IA'}
+          </button>
         )}
         {pendente && (
           <button type="button" className={btnCls} disabled={busy !== null} onClick={() => void responder(false)}>

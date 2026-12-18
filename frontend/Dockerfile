@@ -30,6 +30,10 @@ ENV VITE_AI_SUGGESTIONS_REVIEW_ENABLED=$VITE_AI_SUGGESTIONS_REVIEW_ENABLED
 # 6.5/2: nota de qualificação por IA no CRM e na tela de aprovação. Padrão 1; precisa de AI_LEAD_QUALIFY_UI_ENABLED no backend.
 ARG VITE_AI_QUALIFY_UI_ENABLED=1
 ENV VITE_AI_QUALIFY_UI_ENABLED=$VITE_AI_QUALIFY_UI_ENABLED
+# 6.7: resposta a comentário do Instagram por IA (botão no Orgânico e o tipo na tela de aprovação). Padrão 0, desligada;
+# ligar com build arg =1 junto com AI_COMMENT_REPLY_ENABLED no backend.
+ARG VITE_AI_COMMENT_REPLY_ENABLED=0
+ENV VITE_AI_COMMENT_REPLY_ENABLED=$VITE_AI_COMMENT_REPLY_ENABLED
 # IG.9c: contatos e contadores da aba Automações. Padrão 1; para desligar, build arg =0.
 ARG VITE_IG_CONTACTS_ENABLED=1
 ENV VITE_IG_CONTACTS_ENABLED=$VITE_IG_CONTACTS_ENABLED

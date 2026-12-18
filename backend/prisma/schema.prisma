@@ -1296,6 +1296,7 @@ model OrganicComment {
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   store OrganicStore @relation(fields: [clientId, igUserId], references: [clientId, igUserId], onDelete: Cascade)
+  aiSuggestions AiSuggestion[]
 
   @@id([clientId, igUserId, id])
   @@index([clientId, igUserId, replyStatus, postedAt(sort: Desc)])
@@ -2852,6 +2853,14 @@ model AiSuggestion {
   editedOutput   String?  @map("edited_output")
   reviewedById   String?  @map("reviewed_by_id")
   reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  /// 6.7: alvo comentário do Instagram (chave de organic_comments). Só o id; o texto do comentário não é guardado aqui.
+  igUserId       String?  @map("ig_user_id")
+  commentId      String?  @map("comment_id")
+  /// 6.7: SENDING | SENT | FAILED (CHECK no banco). SENT só com a confirmação da Graph; FAILED não é reenviado sozinho.
+  sendStatus     String?  @map("send_status")
+  sentAt         DateTime? @map("sent_at") @db.Timestamptz(3)
+  sentReplyId    String?  @map("sent_reply_id")
+  sendError      String?  @map("send_error")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2859,6 +2868,7 @@ model AiSuggestion {
   reviewedBy     User? @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
   lead           Lead? @relation(fields: [leadId, clientId], references: [id, clientId], onDelete: Restrict)
   channelContact ChannelContact? @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
+  organicComment OrganicComment? @relation(fields: [clientId, igUserId, commentId], references: [clientId, igUserId, id], onDelete: Cascade, map: "ai_suggestions_comentario_fkey")
   qualificationJobs AiQualificationJob[]
 
   @@index([organizationId, clientId, status, createdAt], map: "ai_suggestions_organization_id_client_id_status_created_at_idx")

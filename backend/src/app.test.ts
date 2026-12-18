@@ -62,6 +62,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["<anonymous>", "/^\\/api\\/ai\\/suggestions\\/?(?=\\/|$)/i"], // 6.11: porta da aprovação de sugestões, antes de helmet, CORS e parsers
   ["<anonymous>", "/^\\/api\\/ai\\/qualification\\/?(?=\\/|$)/i"], // 6.5/2: porta do disparo da qualificação por IA
   ["<anonymous>", "/^\\/api\\/ai\\/knowledge\\/?(?=\\/|$)/i"], // 6.6/1: porta da base de conhecimento por cliente
+  ["<anonymous>", "/^\\/api\\/ai\\/comment-replies\\/?(?=\\/|$)/i"], // 6.7: porta da sugestão de resposta a comentário
   ["helmetMiddleware", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/s\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],

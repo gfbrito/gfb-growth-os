@@ -1,0 +1,13 @@
+-- 6.7: no máximo uma sugestão PENDING por comentário. Sem dado existente que colida: comment_id nasce nulo na
+-- 20261222110000 e só o código da 6.7 o grava (precheck dispensado: o índice só cobre linhas com comment_id).
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"ai_suggestions_comentario_pendente_uq"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_pendente_uq";
+--   2. npx prisma migrate resolve --rolled-back 20261222110200_6_7_comentario_pendente_uq
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_comentario_pendente_uq";
+CREATE UNIQUE INDEX CONCURRENTLY "ai_suggestions_comentario_pendente_uq" ON "ai_suggestions"("client_id", "ig_user_id", "comment_id") WHERE "status" = 'PENDING' AND "comment_id" IS NOT NULL;

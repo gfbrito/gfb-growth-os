@@ -152,6 +152,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/ai\/qualification(\/|$)/i, modules: ["crm"] },
   // 6.6/1: base de conhecimento do cliente; serve à IA das duas telas acima (aprovação em Automações, qualificação no CRM)
   { pattern: /^\/api\/ai\/knowledge(\/|$)/i, modules: ["automacoes", "crm"] },
+  // 6.7: pedir sugestão de resposta a comentário fica no Orgânico (a aprovação, em Automações, pela rota acima)
+  { pattern: /^\/api\/ai\/comment-replies(\/|$)/i, modules: ["organic"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },
@@ -266,6 +268,18 @@ export function hasTabAccess(
   if (tabs.length === 0) return false;
   if (need.tabs === "*") return true;
   return need.tabs.some((t) => tabs.includes(t));
+}
+
+/**
+ * 6.7 (R2 da revisão): comentários do Orgânico no cliente (módulo inteiro ou a aba Comentários). Serve às rotas de IA
+ * que leem ou publicam resposta a comentário sem o caminho /api/organic/:clientId (o corte por aba não se aplica a elas).
+ */
+export function hasOrganicCommentsAccess(user: { access?: AccessMap | null } | undefined, clientId: string | null | undefined): boolean {
+  if (!user) return false;
+  if (!isScopedUser(user)) return true;
+  if (!clientId || !Object.hasOwn(user.access!, clientId)) return false;
+  const tabs = tabsGranted(user.access![clientId], "organic");
+  return tabs === null || tabs.includes("comentarios");
 }
 
 /**

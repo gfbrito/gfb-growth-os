@@ -343,14 +343,17 @@ export async function markTokenInvalid(
   }
 }
 
-/** Reads Client.metaToken, POST /{commentId}/replies?message=. Throws GraphError. */
-export async function replyToComment(clientId: string, commentId: string, message: string): Promise<{ id: string }> {
+/**
+ * Reads Client.metaToken, POST /{commentId}/replies?message=. Throws GraphError.
+ * 6.7: `singleAttempt` faz uma tentativa só, sem nova tentativa nem no limite de chamadas (resposta aprovada por IA).
+ */
+export async function replyToComment(clientId: string, commentId: string, message: string, opts?: { singleAttempt?: boolean }): Promise<{ id: string }> {
   const client = await prisma.client.findUnique({ where: { id: clientId }, select: { metaToken: true } });
   const token = client?.metaToken?.trim();
   if (!token) throw new GraphError("Cliente sem token da Meta cadastrado", "token");
   if (!/^\d{5,30}$/.test(commentId)) throw new GraphError("Comentário inválido", "not_found");
   try {
-    const r = await graphWrite<{ id?: string }>("reply_human", `${commentId}/replies`, token, { message });
+    const r = await graphWrite<{ id?: string }>("reply_human", `${commentId}/replies`, token, { message }, opts?.singleAttempt ? { singleAttempt: true } : undefined);
     if (!r?.id) throw new GraphError("A Meta não confirmou a resposta", "other");
     return { id: String(r.id) };
   } catch (err) {

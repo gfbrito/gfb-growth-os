@@ -8,6 +8,24 @@ export function sugestoesIaLigada(env: string | undefined | null = import.meta.e
   return env === '1';
 }
 
+/** VITE_AI_COMMENT_REPLY_ENABLED (6.7): só "1" mostra a resposta a comentário do Instagram e o botão no Orgânico. */
+export function comentarioIaLigada(env: string | undefined | null = import.meta.env?.VITE_AI_COMMENT_REPLY_ENABLED): boolean {
+  return env === '1';
+}
+
+export const TIPO_COMENTARIO = 'INSTAGRAM_COMMENT_REPLY';
+
+/** 6.7: o comentário de agora, para a resposta a comentário do Instagram. */
+export interface ComentarioDaSugestao {
+  id: string;
+  texto: string;
+  autor: string;
+  apagado: boolean;
+  oculto: boolean;
+  jaRespondido: boolean;
+  respondidoPor: string | null;
+}
+
 export interface Sugestao {
   id: string;
   tipo: string;
@@ -18,6 +36,7 @@ export interface Sugestao {
   criadaEm: string;
   /** Versão do texto que a tela viu; volta na edição e na aprovação. */
   versao: string;
+  comentario?: ComentarioDaSugestao | null;
 }
 
 export const TEXTO_MAX = 4000;
@@ -38,7 +57,23 @@ export const TEXTOS = {
   rejeitarTitulo: 'Rejeitar esta sugestão?',
   rejeitarMensagem: 'A sugestão sai da lista e não pode ser aprovada depois.',
   salvarAntes: 'Salve ou cancele a edição antes de aprovar.',
+  aprovarComentarioTitulo: 'Aprovar e publicar no Instagram?',
+  aprovarComentarioMensagem: 'Ao aprovar, esta resposta é publicada no Instagram, abaixo do comentário, uma vez só. Seu nome fica no registro.',
+  jaRespondidoTitulo: 'Este comentário já tem resposta da página',
+  jaRespondidoConfirmar: 'Publicar mesmo assim',
+  publicada: 'Resposta publicada no Instagram.',
 } as const;
+
+const RESPONDIDO_POR: Record<string, string> = { meta: 'no Instagram', painel: 'pelo painel', manual: 'marcado como respondido', legado: 'marcado como respondido' };
+
+/** Situação do comentário em texto (não só cor), na ordem do que impede publicar. */
+export function situacaoComentario(c: ComentarioDaSugestao | null | undefined): string {
+  if (!c) return 'O comentário não existe mais. Rejeite esta sugestão.';
+  if (c.apagado) return 'Comentário apagado no Instagram. Rejeite esta sugestão.';
+  if (c.oculto) return 'Comentário oculto no Instagram. Rejeite esta sugestão.';
+  if (c.jaRespondido) return `Já respondido pela página (${RESPONDIDO_POR[c.respondidoPor ?? ''] ?? 'marcado como respondido'}).`;
+  return 'Sem resposta da página.';
+}
 
 const ROTULO_TIPO: Record<string, string> = {
   LEAD_QUALIFICATION: 'Nota do lead',
@@ -70,11 +105,16 @@ export function mensagemDoErro(status: number, code?: string | null): string {
 }
 
 /** Erros que pedem recarregar a lista: a sugestão mudou ou sumiu. */
-export const pedeRecarregar = (status: number, code?: string | null): boolean => code === 'NOT_PENDING' || code === 'MISSING_VERSION' || status === 404;
+export const pedeRecarregar = (status: number, code?: string | null): boolean => code === 'NOT_PENDING' || code === 'MISSING_VERSION' || status === 404
+  // 6.7: aprovada, mas a publicação falhou ou ficou sem confirmação; o comentário mudou.
+  || ['META_ERRO', 'TOKEN_INVALIDO', 'SEM_PERMISSAO_RESPOSTA', 'ENVIO_INCERTO', 'ENVIO_FALHOU', 'COMMENT_GONE', 'SENDING'].includes(code ?? '');
 
 /** Mensagem do servidor quando ela é específica (decisão ou mudança no meio); senão a padrão. */
+/** 6.7: erros da resposta a comentário que trazem do servidor o motivo exato (publicação, comentário, chave). */
+const DO_SERVIDOR = new Set(['NOT_PENDING', 'CHANGED', 'INVALID_FORMAT', 'ALREADY_ANSWERED', 'COMMENT_GONE', 'SENDING', 'DISABLED',
+  'META_ERRO', 'TOKEN_INVALIDO', 'SEM_PERMISSAO_RESPOSTA', 'ENVIO_INCERTO', 'ENVIO_FALHOU', 'CANCELADO']);
 export const mensagemDoServidor = (status: number, code: string | null | undefined, doServidor: string): string =>
-  code === 'NOT_PENDING' || code === 'CHANGED' || code === 'INVALID_FORMAT' ? doServidor : mensagemDoErro(status, code);
+  code && DO_SERVIDOR.has(code) && doServidor ? doServidor : mensagemDoErro(status, code);
 
 /** Troca na lista a sugestão que mudou pelo estado atual que o servidor devolveu. */
 export const trocarSugestao = (lista: Sugestao[], atual: Sugestao): Sugestao[] => lista.map((s) => (s.id === atual.id ? atual : s));
@@ -87,6 +127,9 @@ export function mensagemDaLista(status: number): string {
   return 'Não foi possível carregar as sugestões. Tente de novo.';
 }
 
-/** 6.5/2: com VITE_AI_QUALIFY_UI_ENABLED desligada, nota de lead não aparece na tela (nem na contagem nem no estado vazio). */
-export const sugestoesVisiveis = (lista: Sugestao[], qualificacaoLigada: boolean): Sugestao[] =>
-  qualificacaoLigada ? lista : lista.filter((s) => s.tipo !== 'LEAD_QUALIFICATION');
+/**
+ * 6.5/2: com VITE_AI_QUALIFY_UI_ENABLED desligada, nota de lead não aparece na tela (nem na contagem nem no estado vazio).
+ * 6.7: o mesmo para a resposta a comentário com VITE_AI_COMMENT_REPLY_ENABLED desligada.
+ */
+export const sugestoesVisiveis = <T extends Pick<Sugestao, 'tipo'>>(lista: T[], qualificacaoLigada: boolean, comentarioLigada = false): T[] =>
+  lista.filter((s) => (qualificacaoLigada || s.tipo !== 'LEAD_QUALIFICATION') && (comentarioLigada || s.tipo !== TIPO_COMENTARIO));
