@@ -19,6 +19,9 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 
 | tabela | nome | tipo | motivo | migração |
 |---|---|---|---|---|
+| knowledge_items | knowledge_items_title_chk | CHECK | título de 1 a 200 caracteres, não só espaços | 20261221161200_6_6_e_knowledge_items |
+| knowledge_items | knowledge_items_content_chk | CHECK | conteúdo texto de 1 a 50.000 caracteres (char_length, não bytes) | 20261221161200_6_6_e_knowledge_items |
+| knowledge_items | knowledge_items_version_chk | CHECK | versão inteira maior ou igual a 1 | 20261221161200_6_6_e_knowledge_items |
 | chat_messages | chat_messages_number_provider_message_uq | índice único parcial | uma mensagem do provedor por número, quando ambos existem | 20261221160100_1_9_1_e_chat_provider_idx |
 | tasks | tasks_one_open_per_series_uq | índice único parcial | no máximo uma ocorrência aberta por série de rotina | 20261119190340_tasks_integrity |
 | tasks | tasks_one_open_system_per_ref_uq | índice único parcial | uma tarefa de sistema aberta por `source_ref` | 20261119190340_tasks_integrity |
@@ -144,6 +147,26 @@ Depois dela, os inventários de CHECK em `backend/src/test/automationTables.db.t
 ## contact_suppressions: chave do hash
 
 `contact_hash` é HMAC-SHA256 com chave do ambiente (L385, L392 b; INFERÊNCIA: derivada de `APP_ENCRYPTION_KEY`, como `utils/ipHash.ts`, decisão da IG.4a-c). Trocar a chave invalida todos os hashes: o descadastro antigo deixa de bater com o contato. Troca de chave exige plano de recálculo antes.
+
+## 6.6-e: conhecimento por cliente e volta
+
+A migração `20261221161200_6_6_e_knowledge_items` é aditiva e cria a tabela vazia `knowledge_items`. Sem backfill, rotas ou telas. O índice `(organization_id, client_id)` e as FKs estão no Prisma; os três CHECKs acima são mantidos só no SQL.
+
+A FK composta `(client_id, organization_id)` aponta para `clients(id, organization_id)` e impede vínculo com cliente de outra organização, também no UPDATE. O novo índice único `clients_id_organization_id_key` não pode encontrar duplicatas porque `clients.id` já é PK. A FK da organização usa RESTRICT, como `ai_suggestions`; a do cliente também usa RESTRICT (padrão de `docs/MIGRACOES.md`): o DELETE físico do cliente é barrado enquanto houver itens. Anonimizar ou cancelar o cadastro não é afetado. As FKs dos autores internos usam SET NULL.
+
+Limites escolhidos nesta pista: título de 1 a 200 caracteres, conteúdo de 1 a 50.000 caracteres e versão positiva com padrão 1. `updated_at` tem default no banco e `@updatedAt` no Prisma; quem escrever SQL direto deve atualizá-lo e incrementar a versão ao editar. Não há histórico automático nem gatilho de edição.
+
+Down manual (destrutivo apenas para os itens desta funcionalidade; fazer backup antes se já houver conteúdo e interromper os escritores da base):
+
+```sql
+SET lock_timeout = '3s';
+BEGIN;
+DROP TABLE "knowledge_items";
+DROP INDEX "clients_id_organization_id_key";
+COMMIT;
+```
+
+O DROP não usa CASCADE: se outra migração passar a depender do índice, a volta falha e a transação preserva os objetos. Em ambiente gerenciado pelo Prisma, reconciliar também o histórico de migrações no procedimento de rollback; executar o SQL acima não altera `_prisma_migrations`. Para ensaiar sem alterar o histórico, executar down e up dentro de uma transação externa e terminar com ROLLBACK, omitindo BEGIN/COMMIT dos trechos internos.
 
 ## Varredura
 

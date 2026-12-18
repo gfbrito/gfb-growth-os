@@ -36,6 +36,12 @@ Ordem de subida:
 
 Deixe todas as chaves de envio do WhatsApp desligadas até o dono liberar (veja a Conferência).
 
+## Base de conhecimento por cliente (6.6-e)
+
+Aplicar `20261221161200_6_6_e_knowledge_items` pelo `npx prisma migrate deploy` junto das demais migrações e gerar o cliente com `npx prisma generate`, a partir de `backend/`. A migração cria `knowledge_items` vazia; não há importação, backfill, variável nova, rota ou tela nesta pista. O dump deve incluir essa tabela e o índice único `clients_id_organization_id_key`.
+
+Conferir os CHECKs de título (1 a 200 caracteres), conteúdo (1 a 50.000 caracteres) e versão (>= 1), o índice `(organization_id, client_id)` e a FK composta para o cliente da mesma organização. Os campos de autoria são IDs internos anuláveis; excluir um usuário os torna nulos. A FK do cliente usa ON DELETE RESTRICT: o DELETE físico do cliente é barrado enquanto houver itens. Cancelamento ou anonimização do cadastro não é afetado. Não incluir dados pessoais de leads ou contatos no título ou conteúdo. O down manual está em `docs/SQL_MANUAL.md`; a retenção está em `docs/POLITICA_GUARDA.md`. O teste `backend/src/test/knowledgeItems.db.test.ts` confere criação, limites, isolamento e o bloqueio do DELETE do cliente.
+
 ## Variáveis por serviço
 
 Só nomes. O valor de cada uma fica com o dono, fora deste repositório. O teste `backend/src/docs/reconstrucao.test.ts` reprova se o código passar a ler uma variável que não está aqui.

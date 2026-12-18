@@ -68,6 +68,8 @@ model User {
   pushPreference    PushPreference?
   costRates         CostRate[]
   aiReviewedSuggestions AiSuggestion[]
+  createdKnowledgeItems KnowledgeItem[] @relation("KnowledgeItemCreator")
+  updatedKnowledgeItems KnowledgeItem[] @relation("KnowledgeItemUpdater")
 
   @@map("users")
 }
@@ -84,6 +86,7 @@ model Organization {
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   aiSuggestions AiSuggestion[]
+  knowledgeItems KnowledgeItem[]
   aiUsage AiUsage[]
   inboundMediaJobs InboundMediaJob[]
   tasks Task[]
@@ -290,8 +293,10 @@ model Client {
 
   termsAcceptances TermsAcceptance[]
   aiSuggestions AiSuggestion[]
+  knowledgeItems KnowledgeItem[]
   aiUsage AiUsage[]
 
+  @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
   @@index([organizationId, status])
   conversationNotes ChatConversationNote[]
@@ -2758,6 +2763,36 @@ model InstagramOutbox {
   @@map("instagram_outbox")
 }
 
+
+/// 6.6-e: conhecimento institucional por cliente, sem dados de leads/contatos.
+/// CHECKs de tamanho e versão em docs/SQL_MANUAL.md. Ainda sem rotas de escrita.
+model KnowledgeItem {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  clientId       String   @map("client_id")
+  /// 1 a 200 caracteres, não só espaços.
+  title          String   @db.Text
+  /// 1 a 50.000 caracteres; não incluir dados pessoais de titulares.
+  content        String   @db.Text
+  isActive       Boolean  @default(true) @map("is_active")
+  /// IDs de usuários internos; a saída do usuário não apaga o conhecimento.
+  createdBy      String?  @map("created_by")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Começa em 1; o escritor deve incrementar ao editar (sem histórico nesta tabela).
+  version        Int      @default(1)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client       Client @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  creator      User? @relation("KnowledgeItemCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater      User? @relation("KnowledgeItemUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, clientId], map: "knowledge_items_organization_id_client_id_idx")
+  @@index([createdBy], map: "knowledge_items_created_by_idx")
+  @@index([updatedBy], map: "knowledge_items_updated_by_idx")
+  @@map("knowledge_items")
+}
 
 model AiSuggestion {
   id             String   @id @default(cuid())
