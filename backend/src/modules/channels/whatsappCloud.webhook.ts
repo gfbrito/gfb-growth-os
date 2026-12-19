@@ -24,12 +24,14 @@ import { lerChaveStatus } from "../whatsapp/statusEstado.js";
 import { gravarParDePreco } from "../whatsapp/statusMensagem.js";
 import { pricingMeterEnabled, precoDoStatus } from "./messagePricing.js";
 import { templatesEnabled } from "./templateParams.js";
-import { optoutDiretoEnabled } from "../whatsapp/optout.js";
+import { optoutDiretoEnabled, pediuSaidaWhatsapp, tipoDaMensagemWhatsapp } from "../whatsapp/optout.js";
+import { textFromMetaMessage } from "./masterReplies.js";
 import { cloudAccountKeys, defaultWebhookSemaphore, isWhatsAppWebhookLimitsEnabled, type WebhookSemaphore } from "./webhookLimits.js";
 
 export const WHATSAPP_CLOUD_PATH = "/api/webhooks/meta/whatsapp";
 const APP = "whatsapp_cloud";
-type Item = { waba: string; account: string; sender: string | null; kind: string; key: string; at: Date | null; optout?: boolean };
+/** `tipo`: SIM/ENTRAR (1.10b-1) só vale para conta CLIENT; no mestre o item continua `message` (masterReplies). */
+type Item = { waba: string; account: string; sender: string | null; kind: string; key: string; at: Date | null; optout?: boolean; tipo?: string };
 const obj = (x: any): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
 const id = (x: unknown): string | null => typeof x === "string" && /^[\x21-\x7e]{1,512}$/.test(x) ? x : null;
 /**
@@ -40,6 +42,12 @@ const id = (x: unknown): string | null => typeof x === "string" && /^[\x21-\x7e]
  *  - status "failed" com o erro 131050 (a pessoa parou o marketing desta empresa); chave optout_meta:131050:<id>;
  *  - user_preferences com category marketing_messages e value stop; chave optout_meta:pref:<hash de wa_id e hora>.
  * Com a chave desligada nada disso é lido.
+ *
+ * FIX-cloud-sair: o texto da mensagem do contato passa por pediuSaidaWhatsapp, como no chip (evogoInbound.ts).
+ * SAIR/PARAR/CANCELAR marca o próprio item `message` com optout_candidate = true (sem item extra, mesma chave
+ * `message:<id>`, então webhook repetido não duplica), sempre, com qualquer chave: quem decide o que fazer é a
+ * entrada (entradaMensagem.ts no chip do cliente; inbound.cycle.ts + masterReplies.ts no mestre). SIM e ENTRAR
+ * ganham kind próprio só em conta CLIENT e só com a chave da 1.10b-1 (tipoDaMensagemWhatsapp). Texto nunca vai a log.
  */
 const BOTOES_PARAR = new Set(["stop promotions", "parar promocoes"]);
 const normalizarBotao = (v: unknown): string | null => typeof v === "string"
@@ -81,7 +89,16 @@ export function splitWhatsAppBody(body: unknown, opts: { optoutMeta?: boolean } 
           const at = date && !Number.isNaN(date.getTime()) ? date : null;
           const key = dedupeKey({ kind, providerId, status, account: phone!, providerAt: at })!;
           const sender = id(kind === "message" ? event.from : event.recipient_id);
-          items.push({ waba, account: phone!, sender, kind, key, at });
+          const item: Item = { waba, account: phone!, sender, kind, key, at };
+          if (kind === "message" && sender && obj(event)) {
+            const texto = textFromMetaMessage(event);
+            if (pediuSaidaWhatsapp(texto)) item.optout = true;
+            else {
+              const tipo = tipoDaMensagemWhatsapp(texto);
+              if (tipo !== "message") item.tipo = tipo;
+            }
+          }
+          items.push(item);
           if (opts.optoutMeta && sender) {
             if (kind === "message" && botaoPararPromocoes(event)) {
               items.push({ waba, account: phone!, sender, kind: "optout_meta", key: `optout_meta:botao:${providerId}`, at, optout: true });
@@ -190,7 +207,7 @@ function createSave(opts: WhatsAppCloudSaveOptions = {}) {
         const valid = !!a;
         if (!valid) sem_dono++;
         const scope = a?.scope === "MASTER" ? "MASTER" : a?.scope === "CLIENT" ? "CLIENT" : "UNKNOWN";
-        return Prisma.sql`(${event.id}, 'whatsapp', ${a?.id ?? null}, ${i.account}, ${i.sender}, ${scope === "CLIENT" ? a?.client_id ?? null : null}, ${a?.organization_id ?? null}, ${scope}, ${i.kind}, ${i.key}, ${valid ? "recebido" : "ignorado"}, ${APP}, ${i.at}, ${valid && i.optout === true})`;
+        return Prisma.sql`(${event.id}, 'whatsapp', ${a?.id ?? null}, ${i.account}, ${i.sender}, ${scope === "CLIENT" ? a?.client_id ?? null : null}, ${a?.organization_id ?? null}, ${scope}, ${scope === "CLIENT" && i.tipo ? i.tipo : i.kind}, ${i.key}, ${valid ? "recebido" : "ignorado"}, ${APP}, ${i.at}, ${valid && i.optout === true})`;
       });
       const insertedRows = await tx.$queryRaw<Array<{ dedupe_key: string }>>`INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id, client_id, organization_id, scope, kind, dedupe_key, state, meta_app_key, provider_at, optout_candidate) VALUES ${Prisma.join(values)} ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING RETURNING dedupe_key`;
       inserted += insertedRows.length;

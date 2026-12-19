@@ -7,8 +7,8 @@
  *    direto (origin 'botao', source_item_id = o item), cancela a fila (descadastroFila.ts) e não manda nada: a
  *    própria Meta mostra a confirmação, e a Meta já recusa marketing para esse número.
  *    - Chip do cliente: escopo do cliente.
- *    - Número mestre: escopo da organização (D28, igual ao SAIR no mestre da V3.17), só com
- *      WHATSAPP_MASTER_REPLIES_ENABLED=1; sem ela o item fica 'ignorado' por "mestre", como hoje.
+ *    - Número mestre: escopo da organização (D28, igual ao SAIR no mestre da V3.17), com ou sem
+ *      WHATSAPP_MASTER_REPLIES_ENABLED (FIX-cloud-sair; antes, sem ela, o item ficava 'ignorado' por "mestre").
  *    O "resume" (a pessoa voltou a aceitar promoções na Meta) não revoga nada: revogar segue a regra da
  *    1.10b-1 (OWNER/ADMIN pela rota). A supressão 'botao' não é revogada pelo ENTRAR (que só revoga 'mensagem').
  * 2. Varredor do SAIR sem SIM (DECISÃO DO DONO 17/12: o pedido de SAIR nunca se perde): todo SAIR de chip do

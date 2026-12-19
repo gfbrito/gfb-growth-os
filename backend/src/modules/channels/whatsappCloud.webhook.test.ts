@@ -123,3 +123,41 @@ test("filtro de grupos não altera mensagens nem status da Cloud", () => {
     else process.env.WHATSAPP_FILTER_GROUPS_ENABLED = anterior;
   }
 });
+test("FIX-cloud-sair: SAIR/PARAR/CANCELAR no texto marca o item; texto comum não; SIM/ENTRAR só com a chave da 1.10b-1", () => {
+  const msg = (m: Record<string, unknown>) => ({ object: "whatsapp_business_account", entry: [{ id: "waba1", changes: [{ field: "messages", value: {
+    metadata: { phone_number_id: "pn1" }, messages: [{ id: "wamid.T", from: "5511999990000", timestamp: "1765000000", ...m }] } }] }] });
+  const um = (m: Record<string, unknown>) => {
+    const { items } = splitWhatsAppBody(msg(m));
+    assert.equal(items.length, 1);
+    return items[0];
+  };
+  for (const t of ["SAIR", "sair", "Parar", "CANCELAR.", " Sair! "]) {
+    const it = um({ type: "text", text: { body: t } });
+    assert.equal(it.optout, true, t);
+    assert.equal(it.kind, "message");
+    assert.equal(it.key, "message:wamid.T", "mesma chave: webhook repetido não duplica");
+  }
+  // resposta rápida de modelo com o texto SAIR também é pedido de saída (o mestre já lia assim)
+  assert.equal(um({ type: "button", button: { text: "SAIR", payload: "x" } }).optout, true);
+  assert.equal(um({ type: "interactive", interactive: { type: "button_reply", button_reply: { id: "b", title: "Parar" } } }).optout, true);
+  for (const t of ["quero sair", "Oi", "sair agora", "sairr", "Parar promoções", ""]) {
+    const it = um({ type: "text", text: { body: t } });
+    assert.equal(it.optout, undefined, t);
+    assert.equal(it.tipo, undefined, t);
+  }
+  assert.equal(um({ type: "image", image: { id: "m1" } }).optout, undefined);
+  const antes = { s: process.env.WHATSAPP_SUPPRESSIONS_ENABLED, r: process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED };
+  try {
+    delete process.env.WHATSAPP_SUPPRESSIONS_ENABLED;
+    assert.equal(um({ type: "text", text: { body: "SIM" } }).tipo, undefined);
+    process.env.WHATSAPP_SUPPRESSIONS_ENABLED = "1";
+    process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED = "1";
+    assert.equal(um({ type: "text", text: { body: "Sim" } }).tipo, "message_sim");
+    assert.equal(um({ type: "text", text: { body: "ENTRAR" } }).tipo, "message_entrar");
+    assert.equal(um({ type: "text", text: { body: "Sim" } }).kind, "message", "o tipo só vale em conta CLIENT, na gravação");
+    assert.equal(um({ type: "text", text: { body: "SAIR" } }).tipo, undefined);
+  } finally {
+    if (antes.s === undefined) delete process.env.WHATSAPP_SUPPRESSIONS_ENABLED; else process.env.WHATSAPP_SUPPRESSIONS_ENABLED = antes.s;
+    if (antes.r === undefined) delete process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED; else process.env.WHATSAPP_SUPPRESSION_REVOKE_ENABLED = antes.r;
+  }
+});

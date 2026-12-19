@@ -455,18 +455,19 @@ describe("1.10b-2 com banco: descadastro direto", { skip: enabled ? false : "sem
     const qb = await fila(cliB, contaA.id, fone, "CRM_BROADCAST");
     const { processarEntrada } = await import("./entradaMensagem.js");
 
-    // sem WHATSAPP_MASTER_REPLIES_ENABLED: como hoje, ignorado "mestre"
+    // FIX-cloud-sair: sem WHATSAPP_MASTER_REPLIES_ENABLED o botão no mestre também descadastra a organização
+    // (antes ficava ignorado "mestre" e o pedido se perdia)
     const i1 = await item(mestre, fone, { kind: "optout_meta", scope: "MASTER", c: null });
-    assert.equal((await processarEntrada({ id: i1 }, prisma)).motivo, "mestre");
-    assert.equal((await supressoes(fone, "organization")).length, 0);
-
-    process.env.WHATSAPP_MASTER_REPLIES_ENABLED = "1";
-    const i2 = await item(mestre, fone, { kind: "optout_meta", scope: "MASTER", c: null });
-    const r = await processarEntrada({ id: i2 }, prisma);
+    const r = await processarEntrada({ id: i1 }, prisma);
     assert.equal(r.optoutMeta?.acao, "descadastrou");
     assert.deepEqual((await supressoes(fone, "organization")).map((x) => x.origin), ["botao"]);
     assert.equal((await statusDe(qa)).status, "SKIPPED");
     assert.equal((await statusDe(qb)).status, "SKIPPED");
+
+    process.env.WHATSAPP_MASTER_REPLIES_ENABLED = "1";
+    const i2 = await item(mestre, fone, { kind: "optout_meta", scope: "MASTER", c: null });
+    assert.equal((await processarEntrada({ id: i2 }, prisma)).optoutMeta?.acao, "ja_descadastrado");
+    assert.equal((await supressoes(fone, "organization")).length, 1);
 
     // SAIR por texto no mestre: mesma organização, cancela a fila (chave nova)
     const f2 = "5511955550061";
@@ -577,7 +578,7 @@ describe("1.10b-2 com banco: descadastro direto", { skip: enabled ? false : "sem
       await prisma.$executeRaw`UPDATE inbound_items SET updated_at = ${new Date(agora.getTime() - H)} WHERE id = ${BigInt(id)}`;
     }
     const c = await contarEntrada(prisma, { organizationId: org.id, desde: new Date(agora.getTime() - 24 * H), ate: agora });
-    assert.deepEqual(c.descadastros, { pedido_antigo: 1, atrasado: 1, sem_resposta: 2, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0 });
+    assert.deepEqual(c.descadastros, { pedido_antigo: 1, atrasado: 1, sem_resposta: 2, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0, mestre_direto: 0 });
     assert.equal(c.entraram, 0, "os itens entraram antes da janela");
   });
 });

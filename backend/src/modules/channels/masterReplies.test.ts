@@ -195,10 +195,17 @@ test("chave ligada + SAIR no mestre: grava supressão organizacional (D28 provis
   };
   const sqlValues: unknown[][] = [];
   const tarefas: any[] = [];
-  const db = {
+  const travas: unknown[][] = [];
+  const db: any = {
     $queryRaw: async () => [{ body: bodySair }],
-    $executeRaw: async (_q: TemplateStringsArray, ...v: unknown[]) => (sqlValues.push(v), 1),
+    $executeRaw: async (q: TemplateStringsArray, ...v: unknown[]) => {
+      // FIX-cloud-sair: a trava org:<id> do contato vem antes, na mesma transação
+      if (q.join("?").includes("pg_advisory_xact_lock")) travas.push(v);
+      else sqlValues.push(v);
+      return 1;
+    },
   };
+  db.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(db);
 
   const res = await comChave("1", () =>
     handleMasterInboundReply(
@@ -221,6 +228,7 @@ test("chave ligada + SAIR no mestre: grava supressão organizacional (D28 provis
   assert.equal(res.optout, true);
   assert.equal(res.supressaoGravada, true);
   assert.equal(sqlValues.length, 1);
+  assert.deepEqual(travas, [[`optout_wa:org:org-d28:${contactHash("whatsapp", "5511977776666")}`]]);
   const vals = sqlValues[0];
   assert.ok(vals.includes("whatsapp"));
   assert.ok(vals.includes("organization"), "D28 provisória mais conservadora: escopo organization");

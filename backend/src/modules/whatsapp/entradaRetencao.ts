@@ -109,8 +109,8 @@ export async function purgarEntradaWhatsapp(o: RetencaoOpcoes = {}): Promise<Ret
 
 export const ESTADOS = ["recebido", "processando", "feito", "ignorado", "falhou"] as const;
 export const ADIADOS = ["echo", "status", "optout"] as const;
-/** 1.10b-2: marcas optout:<x> contadas em `descadastros`. */
-export const DESCADASTROS = ["pedido_antigo", "atrasado", "sem_resposta", "botao_meta", "desistiu", "falha_final", "direto"] as const;
+/** 1.10b-2: marcas optout:<x> contadas em `descadastros` (mestre_direto: FIX-cloud-sair, SAIR no mestre sem a V3.17). */
+export const DESCADASTROS = ["pedido_antigo", "atrasado", "sem_resposta", "botao_meta", "desistiu", "falha_final", "direto", "mestre_direto"] as const;
 export type Descadastros = Record<(typeof DESCADASTROS)[number], number>;
 /** Janela do contador em horas: padrão 24, até os 14 dias da retenção. */
 export const JANELA_PADRAO_H = 24;
@@ -138,7 +138,7 @@ type LinhaDescadastro = { last_error: string | null; n: bigint };
 
 /** Soma as marcas optout:<x> conhecidas. Pura. */
 export function montarDescadastros(linhas: LinhaDescadastro[]): Descadastros {
-  const d: Descadastros = { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0, direto: 0 };
+  const d: Descadastros = { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0, direto: 0, mestre_direto: 0 };
   for (const l of linhas) {
     const x = /^optout:(\w+)$/.exec(l.last_error ?? "")?.[1];
     if (x && (DESCADASTROS as readonly string[]).includes(x)) d[x as (typeof DESCADASTROS)[number]] += Number(l.n);

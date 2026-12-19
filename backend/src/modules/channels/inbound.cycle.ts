@@ -9,7 +9,7 @@ import { prisma } from "../../services/db.js";
 import { flag } from "../../config/flags.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
-import { handleMasterInboundReply, masterRepliesEnabled } from "./masterReplies.js";
+import { gravarSaidaMestre, handleMasterInboundReply, MARCA_SAIDA_MESTRE, masterRepliesEnabled } from "./masterReplies.js";
 import { optoutDiretoEnabled, saidaSemPerguntaAtiva, suppressionRevokeEnabled } from "../whatsapp/optout.js";
 import { horaDeVarrer, varrerPedidosSemResposta } from "../whatsapp/descadastroDireto.js";
 
@@ -373,9 +373,14 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
                 eventId: it.event_id,
               });
               outcome = r.outcome;
+            } else if (it.optout_candidate && optoutDiretoEnabled() && it.organization_id && it.sender_external_id) {
+              // FIX-cloud-sair: com o descadastro direto da 1.10b-2 (decisão do dono: o SAIR nunca se perde), o SAIR
+              // no mestre sem a V3.17 grava a supressão da organização (D28) e cancela a fila, sem tarefa nem resposta.
+              const r = await gravarSaidaMestre(db, { itemId: it.id, organizationId: it.organization_id, sender: it.sender_external_id }, now);
+              outcome = r ? { feito: MARCA_SAIDA_MESTRE } : { ignorado: "adiado:optout_mestre" };
             } else {
-              // 1.9-boot: SAIR no mestre sem a V3.17 não é tratado nem some; a retenção guarda o item com
-              // optout_candidate fora de 'feito' (entradaRetencao.ts) até a chave do mestre ligar.
+              // 1.9-boot: SAIR no mestre sem a V3.17 (e sem a 1.10b-2) não é tratado nem some; a retenção guarda o
+              // item com optout_candidate fora de 'feito' (entradaRetencao.ts) até a chave do mestre ligar.
               outcome = it.optout_candidate ? { ignorado: "adiado:optout_mestre" } : "ignorado";
             }
           } else {

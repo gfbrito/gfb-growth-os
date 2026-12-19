@@ -13,6 +13,8 @@ import { normalizar, pediuSaida } from "../automations/match.js";
 import { contactKey } from "../../utils/phone.js";
 import { recordSuppression, suppressedKeys } from "../channels/suppressions.js";
 import { cancelarFilaDoContato } from "./descadastroFila.js";
+import { contactHash } from "../channels/suppressions.js";
+import { travar } from "./descadastroConfirmacao.js";
 
 export const PALAVRAS_SAIDA_WHATSAPP = ["sair", "parar", "cancelar"];
 
@@ -136,6 +138,8 @@ export async function registrarSaidaDiretaWhatsapp(
 ): Promise<{ gravada: boolean; fila: number; execucoes: number }> {
   if (!saidaSemPerguntaAtiva()) throw new Error("descadastro direto fora da chave");
   return db.$transaction(async (tx: Db) => {
+    // FIX-cloud-sair: mesma trava consultiva do contato que SAIR/SIM/ENTRAR, botão da Meta e varredor usam.
+    await travar(tx, m.clientId, contactHash("whatsapp", m.chave));
     const { criada } = await recordSuppression(tx, {
       channel: "whatsapp",
       scope: "client",

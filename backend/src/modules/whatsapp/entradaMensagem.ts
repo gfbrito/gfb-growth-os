@@ -67,7 +67,6 @@ import { chatCursorEnabled, tocarConversas, travarEscrita } from "../inbox/chatC
 import { processarStatus, lerChaveStatus, type EstadoEntrega, type MotivoStatus } from "./statusMensagem.js";
 import { KIND_ENTRAR, KIND_SIM, MARCA_SAIDA_DIRETA, optoutDiretoEnabled, registrarSaidaDiretaWhatsapp, suppressionRevokeEnabled, suppressionsEnabled } from "./optout.js";
 import { KIND_OPTOUT_META, MARCA_BOTAO_META, tratarOptoutMeta } from "./descadastroDireto.js";
-import { masterRepliesEnabled } from "../channels/masterReplies.js";
 import { tratarPalavraDescadastro, type AcaoDescadastro, type Palavra } from "./descadastroConfirmacao.js";
 import { pricingMeterEnabled, precoDoStatus, type PrecoStatus } from "../channels/messagePricing.js";
 import { criarJobMidia, refDoItem } from "../media/inboundMedia.fila.js";
@@ -326,12 +325,12 @@ export async function processarEntrada(item: Pick<InboundItem, "id">, db: Db = p
 
 /**
  * 1.10b-2: botão "Parar promoções" da Meta (descadastroDireto.ts). Chave desligada depois de gravado o item:
- * fica 'adiado:optout' (não se perde; a retenção guarda). Mestre sem WHATSAPP_MASTER_REPLIES_ENABLED: "mestre",
- * como qualquer item do mestre hoje.
+ * fica 'adiado:optout' (não se perde; a retenção guarda). Mestre: escopo da organização (D28), com ou sem
+ * WHATSAPP_MASTER_REPLIES_ENABLED (FIX-cloud-sair: antes, sem ela, ficava 'ignorado' por "mestre", motivo que
+ * nada devolve, e o pedido se perdia; agora segue o SAIR digitado no mestre, ver inbound.cycle.ts).
  */
 async function processarOptoutMeta(db: Db, itemId: string, it: Linha, agora: Date, ig: (m: MotivoIgnorado) => ResultadoEntrada): Promise<ResultadoEntrada> {
   if (!optoutDiretoEnabled()) return ig("adiado:optout");
-  if (it.scope === "MASTER" && !masterRepliesEnabled()) return ig("mestre");
   if (!it.organization_id || !it.channel_account_id || (it.scope !== "CLIENT" && it.scope !== "MASTER")) return ig("sem_dono");
   if (it.scope === "CLIENT" && !it.client_id) return ig("sem_dono");
   if (!it.sender_external_id) return ig("sem_contato");

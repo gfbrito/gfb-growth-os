@@ -69,12 +69,13 @@ test("webhook: com a chave, item extra optout_meta; sem ela, igual ao main", () 
   } }] }] };
   const sem = splitWhatsAppBody(b).items;
   assert.deepEqual(sem.map((i) => i.kind), ["message", "message", "status"]);
-  assert.ok(sem.every((i) => i.optout === undefined));
+  // FIX-cloud-sair: o SAIR digitado marca o próprio item com qualquer chave (como o chip); o resto, igual ao main
+  assert.deepEqual(sem.map((i) => i.optout ?? false), [false, true, false]);
   const com = splitWhatsAppBody(b, { optoutMeta: true }).items;
   assert.deepEqual(com.map((i) => [i.kind, i.key, i.sender, i.optout ?? false]), [
     ["message", "message:wamid.1", "5511900000001", false],
     ["optout_meta", "optout_meta:botao:wamid.1", "5511900000001", true],
-    ["message", "message:wamid.2", "5511900000002", false],
+    ["message", "message:wamid.2", "5511900000002", true],
     ["status", sem[2].key, "5511900000003", false],
     ["optout_meta", "optout_meta:131050:wamid.3", "5511900000003", true],
   ]);
@@ -93,9 +94,10 @@ test("contador: descadastros só com as marcas conhecidas", () => {
     { last_error: "optout:sem_resposta", n: 3n },
     { last_error: "optout:resolvido", n: 9n },
     { last_error: "optout:botao_meta", n: 1n },
+    { last_error: "optout:mestre_direto", n: 5n },
     { last_error: null, n: 4n },
   ]);
-  assert.deepEqual(d, { pedido_antigo: 2, atrasado: 0, sem_resposta: 3, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0 });
+  assert.deepEqual(d, { pedido_antigo: 2, atrasado: 0, sem_resposta: 3, botao_meta: 1, desistiu: 0, falha_final: 0, direto: 0, mestre_direto: 5 });
   const vazio = montarContador([], new Date(0), new Date(1), false);
-  assert.deepEqual(vazio.descadastros, { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0, direto: 0 });
+  assert.deepEqual(vazio.descadastros, { pedido_antigo: 0, atrasado: 0, sem_resposta: 0, botao_meta: 0, desistiu: 0, falha_final: 0, direto: 0, mestre_direto: 0 });
 });

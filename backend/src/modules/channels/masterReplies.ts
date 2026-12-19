@@ -10,13 +10,19 @@
  *   organização, o envio em massa e a automação ainda na fila para o contato (whatsapp/descadastroFila.ts).
  *   Sem pergunta, como antes: o mestre não atende conversa (coerente com a 1.10b-1, que só pergunta nos chips
  *   do cliente). O botão "Parar promoções" da Meta no mestre segue o mesmo escopo (whatsapp/descadastroDireto.ts).
+ * - FIX-cloud-sair: o webhook do Cloud marca o SAIR digitado (optout_candidate). A gravação passa por
+ *   gravarSaidaMestre, numa transação com a trava `org:<id>` do contato (travar(), descadastroConfirmacao.ts).
+ *   Com WHATSAPP_MASTER_REPLIES_ENABLED desligada o ciclo (inbound.cycle.ts) chama gravarSaidaMestre direto
+ *   quando WHATSAPP_OPTOUT_DIRECT_ENABLED=1 (marca optout:mestre_direto, sem tarefa nem resposta); sem ela o
+ *   item fica 'adiado:optout_mestre', como na 1.9-boot.
  */
 import { logger } from "../../utils/logger.js";
 import { contactKey } from "../../utils/phone.js";
 import type { EnsureSystemTaskParams } from "../tasks/systemTasks.service.js";
 import { optoutDiretoEnabled, pediuSaidaWhatsapp } from "../whatsapp/optout.js";
 import { cancelarFilaDoContato } from "../whatsapp/descadastroFila.js";
-import { recordSuppression } from "./suppressions.js";
+import { travar } from "../whatsapp/descadastroConfirmacao.js";
+import { contactHash, recordSuppression } from "./suppressions.js";
 
 /** Rodapé aprovado em docs/MODELOS_MESTRE.md (15/12). Não alterar sem aprovação do dono. */
 export const MASTER_NO_REPLY_TEXT = "Este número não lê respostas. Fale com a agência.";
@@ -33,6 +39,43 @@ type RawDb = {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
   $executeRaw(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<number>;
 };
+type TxDb = RawDb & { $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Marca do item do mestre 'feito' pelo descadastro direto sem a V3.17 (FIX-cloud-sair). */
+export const MARCA_SAIDA_MESTRE = "optout:mestre_direto";
+
+/**
+ * Descadastro da organização pedido no número mestre (D28): numa transação, trava `org:<id>` do contato (a
+ * mesma travar() do SAIR/SIM/ENTRAR, do botão da Meta e do portão), grava a supressão no escopo da organização
+ * e, com WHATSAPP_OPTOUT_DIRECT_ENABLED=1, cancela a fila do contato em todos os clientes da organização.
+ * Idempotente: repetir não cria outra linha. Telefone que não vira contato: null (nada gravado).
+ */
+export async function gravarSaidaMestre(
+  db: TxDb,
+  m: { itemId: bigint | string; organizationId: string; sender: string },
+  agora: Date = new Date(),
+): Promise<{ gravada: boolean } | null> {
+  const key = contactKey(m.sender);
+  if (!key) return null;
+  return db.$transaction(async (tx: RawDb) => {
+    await travar(tx, `org:${m.organizationId}`, contactHash("whatsapp", key));
+    const { criada } = await recordSuppression(tx, {
+      channel: "whatsapp",
+      scope: "organization",
+      clientId: null,
+      organizationId: m.organizationId,
+      contactKey: key,
+      origin: "mensagem",
+      sourceItemId: BigInt(m.itemId),
+    });
+    if (optoutDiretoEnabled()) {
+      await cancelarFilaDoContato(tx, {
+        escopo: "organization", clientId: null, organizationId: m.organizationId, telefone: m.sender, chave: key,
+      }, agora);
+    }
+    return { gravada: criada };
+  });
+}
 
 export interface MasterInboundItem {
   id: bigint | string;
@@ -72,7 +115,8 @@ export function masterRepliesEnabled(): boolean {
 const isObj = (v: unknown): v is Record<string, any> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-function textFromMetaMessage(msg: Record<string, any>): string | null {
+/** Texto de uma mensagem da Meta (texto, botão, resposta rápida); também usado pelo webhook (FIX-cloud-sair). */
+export function textFromMetaMessage(msg: Record<string, any>): string | null {
   if (msg.type === "text" && typeof msg.text?.body === "string") return msg.text.body;
   if (msg.type === "button") {
     if (typeof msg.button?.text === "string") return msg.button.text;
@@ -127,7 +171,7 @@ export function classifyMasterReply(input: {
  *   e garante uma tarefa interna da agência com texto fixo. Nunca cria conversa de cliente.
  */
 export async function handleMasterInboundReply(
-  db: RawDb,
+  db: TxDb,
   item: MasterInboundItem,
   deps: MasterReplyDeps = {},
 ): Promise<MasterReplyOutcome> {
@@ -168,24 +212,8 @@ export async function handleMasterInboundReply(
 
   let supressaoGravada = false;
   if (isOptout && item.senderExternalId) {
-    const key = contactKey(item.senderExternalId);
-    if (key) {
-      const { criada } = await recordSuppression(db, {
-        channel: "whatsapp",
-        scope: "organization",
-        clientId: null,
-        organizationId: item.organizationId,
-        contactKey: key,
-        origin: "mensagem",
-        sourceItemId: BigInt(item.id),
-      });
-      supressaoGravada = criada;
-      if (optoutDiretoEnabled()) {
-        await cancelarFilaDoContato(db, {
-          escopo: "organization", clientId: null, organizationId: item.organizationId, telefone: item.senderExternalId, chave: key,
-        }, new Date());
-      }
-    }
+    const r = await gravarSaidaMestre(db, { itemId: item.id, organizationId: item.organizationId, sender: item.senderExternalId });
+    supressaoGravada = r?.gravada ?? false;
   }
 
   const ensure = deps.ensure ?? (await import("../tasks/systemTasks.service.js")).ensureSystemTask;
