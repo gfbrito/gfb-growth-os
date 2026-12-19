@@ -24,6 +24,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | knowledge_items | knowledge_items_version_chk | CHECK | versão inteira maior ou igual a 1 | 20261221161200_6_6_e_knowledge_items |
 | knowledge_items | knowledge_items_kind_chk | CHECK | `kind` só NUNCA_PROMETER, TOM, SERVICOS, PRECOS, HORARIOS ou OUTROS | 20261222100000_6_6_1_knowledge_kind |
 | chat_messages | chat_messages_number_provider_message_uq | índice único parcial | uma mensagem do provedor por número, quando ambos existem | 20261221160100_1_9_1_e_chat_provider_idx |
+| chat_messages | chat_messages_ia_aprovada_chk | CHECK | `sender` AI só com `ai_suggestion_id` e `approved_by_user_id` (mensagem da IA depois da aprovação humana; `NOT VALID`) | 20261222120000_6_8_1_mensagem_ia_aprovada |
 | tasks | tasks_one_open_per_series_uq | índice único parcial | no máximo uma ocorrência aberta por série de rotina | 20261119190340_tasks_integrity |
 | tasks | tasks_one_open_system_per_ref_uq | índice único parcial | uma tarefa de sistema aberta por `source_ref` | 20261119190340_tasks_integrity |
 | tasks | tasks_status_chk | CHECK | status só entre os valores do app | 20261119190340_tasks_integrity |
@@ -239,6 +240,29 @@ COMMIT;
 ```
 
 Os dois `DROP INDEX CONCURRENTLY` rodam fora da transação, cada um sozinho. Reconciliar `_prisma_migrations` como nas seções acima.
+
+## 6.8/1: mensagem da IA aprovada e volta
+
+A migração `20261222120000_6_8_1_mensagem_ia_aprovada` acrescenta a `chat_messages` as colunas nulas `ai_suggestion_id` e
+`approved_by_user_id` e o CHECK `chat_messages_ia_aprovada_chk` (`NOT VALID`): linha nova ou alterada com `sender = 'AI'` exige as duas.
+O único escritor é `gravarMensagemIa` (`backend/src/modules/ai/whatsappPortao.store.ts`), que confere na mesma transação que a sugestão foi
+aprovada por quem consta em `approved_by_user_id`. Sem FK para `ai_suggestions` (a exclusão do titular apaga a sugestão e a mensagem fica).
+
+Validar depois de 7 dias com o código da 6.8/1 no ar (antes, conferir que a consulta abaixo não devolve linha):
+
+```sql
+SELECT id FROM chat_messages WHERE sender = 'AI' AND (ai_suggestion_id IS NULL OR approved_by_user_id IS NULL) LIMIT 20;
+ALTER TABLE "chat_messages" VALIDATE CONSTRAINT "chat_messages_ia_aprovada_chk";
+```
+
+Down manual, nesta ordem: desligar `AI_WHATSAPP_SUGGEST_ENABLED`; voltar **todas** as instâncias do backend para a versão anterior à 6.8/1
+(o cliente Prisma novo lê as duas colunas em toda consulta de `chat_messages`) e esperar drenar; só então:
+
+```sql
+SET lock_timeout = '3s';
+ALTER TABLE "chat_messages" DROP CONSTRAINT "chat_messages_ia_aprovada_chk";
+ALTER TABLE "chat_messages" DROP COLUMN "ai_suggestion_id", DROP COLUMN "approved_by_user_id";
+```
 
 ## Varredura
 

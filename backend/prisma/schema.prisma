@@ -795,13 +795,17 @@ model ChatMessage {
   deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(3)
   readAt          DateTime? @map("read_at") @db.Timestamptz(3)
   deliveryError   String?  @map("delivery_error")
-  sender          String // CONTACT | AGENT | AI
+  /// CONTACT | AGENT | AI (AI só depois da aprovação humana, 6.8/1)
+  sender          String
   text            String
   /// RECEIVED | QUEUED | SENT | FAILED | NOT_SENT | SKIPPED (envio pelo outbox)
   status          String
   statusReason    String?  @map("status_reason")
   outboxId        String?  @map("outbox_id")
   createdByUserId String?  @map("created_by_user_id")
+  /// 6.8/1: sender AI só com a sugestão de origem e quem aprovou (CHECK chat_messages_ia_aprovada_chk em SQL_MANUAL.md).
+  aiSuggestionId   String? @map("ai_suggestion_id")
+  approvedByUserId String? @map("approved_by_user_id")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime? @map("updated_at") @db.Timestamptz(3)
 

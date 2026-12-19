@@ -98,6 +98,8 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_COMMENT_REPLY_ENABLED` | não | "1" (6.7) liga a sugestão de resposta a comentário do Instagram: POST/GET `/api/ai/comment-replies` (OWNER, ADMIN, GESTOR com o cliente e o módulo organic, SUPER_ADMIN), o tipo na tela de aprovação (6.11) e a publicação ao aprovar (uma vez só; `sent` só com a confirmação da Graph; erro vira `FAILED`, sem reenvio). Gerar exige também `AI_CLIENT_ENABLED`, `AI_CONTEXT_ENABLED`, `AI_BUDGET_ENABLED`, `AI_KNOWLEDGE_CONTEXT_ENABLED`, `AI_SUGGESTIONS_REVIEW_ENABLED` e base ativa do cliente; padrão desligado, rotas 404 e o tipo some da lista |
 | `AI_COMMENT_REPLY_MODEL` | não | modelo da sugestão de resposta a comentário (6.7); ausente vale `AI_MODEL`; precisa de tarifa em `AI_MODEL_PRICES_JSON` |
 | `AI_COMMENT_REPLY_MAX_PER_COMMENT_DAY` | não | teto de sugestões geradas por comentário em 24 h (6.7); padrão 3, entre 1 e 10 |
+| `AI_WHATSAPP_SUGGEST_ENABLED` | não | "1" (6.8) liga a sugestão de resposta da IA no WhatsApp; padrão desligado. Na 6.8/1 só o portão (`ai/whatsappPortao.ts`), sem rota: recusa com motivo para chave desligada ou chaves da IA faltando, cliente cancelado ou sem base, número protegido, contato descadastrado ou com SAIR pendente, freio (geral, `sends.all`, `ai.run`, cliente, número) e janela de 24 h fechada (só modelo aprovado). Exige a migração `20261222120000_6_8_1_mensagem_ia_aprovada` |
+| `WHATSAPP_NUMEROS_PROTEGIDOS` | não | números inteiros, separados por vírgula, que nunca recebem mensagem pela sugestão da IA (6.8/1); somam-se aos finais fixos 3763 e 8640 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -570,3 +572,21 @@ Código: `backend/src/modules/ai/commentReply.ts` (puro: chaves, prompt, valida�
   sugestão). A sugestão não guarda texto do comentário.
 - Testes: `backend/src/modules/ai/commentReply.test.ts`, `backend/src/modules/ai/commentReply.db.test.ts`,
   `backend/src/routes/aiCommentReply.routes.db.test.ts` e `backend/src/routes/aiCommentReply.gate.test.ts`.
+
+## 6.8/1 Portão da sugestão da IA no WhatsApp
+
+Só o portão; a geração, a aprovação na caixa (6.8/2) e o modelo fora da janela (6.8/3) vêm depois. Chave `AI_WHATSAPP_SUGGEST_ENABLED`, desligada.
+Código: `backend/src/modules/ai/whatsappPortao.ts` (puro: `podeSugerirWhatsapp`, `podeEnviarSugestaoWhatsapp`, número protegido, janela) e
+`backend/src/modules/ai/whatsappPortao.store.ts` (leitura dos fatos, conferência sob trava, gravação da mensagem da IA).
+- Recusas, todas com motivo em texto e a lista completa em `recusas`: `DISABLED` (chave), `NOT_READY` (chaves da IA faltando), `NOT_FOUND`,
+  `CANCELADO`, `SEM_CONTATO`, `NUMERO_PROTEGIDO` (`phone`, `contact_phone` ou chip terminando em 3763 ou 8640, ou em `WHATSAPP_NUMEROS_PROTEGIDOS`),
+  `DESCADASTRADO` (supressão ativa do cliente ou da organização, ou opt-out antigo do lead), `SAIR_PENDENTE` (SAIR ou botão da Meta sem
+  desfecho, no chip do cliente ou no número mestre da organização; só item `feito` sem marca de pendência expira por idade), `FREIO` (`WHATSAPP_SENDS_DISABLED`, `sends.all`, `ai.run`, pausa do cliente, chip em quarentena, conta liberada), `NO_KNOWLEDGE` e
+  `FORA_DA_JANELA` (24 h desde `last_inbound_at`, fechando 10 min antes; `soModelo` quando é a única recusa). No envio, também `NAO_APROVADA`.
+- Não há freio por conversa no código; valem os do geral, da IA, do cliente e do número.
+- Envio: `conferirEnvioSobTrava` na transação de quem envia, travas na ordem cliente, lead, sugestão, conversa e a trava consultiva do
+  descadastro do contato (a mesma do SAIR, SIM, ENTRAR, botão da Meta e varredor), e tudo é lido de novo.
+- `sender = 'AI'` só por `gravarMensagemIa`, que exige sugestão do tipo `WHATSAPP_REPLY` aprovada por quem grava; no banco, o CHECK
+  `chat_messages_ia_aprovada_chk` (`NOT VALID`) exige `ai_suggestion_id` e `approved_by_user_id`. Migração `20261222120000_6_8_1_mensagem_ia_aprovada`;
+  down em `docs/SQL_MANUAL.md`.
+- Testes: `backend/src/modules/ai/whatsappPortao.test.ts` e `backend/src/modules/ai/whatsappPortao.db.test.ts`.
