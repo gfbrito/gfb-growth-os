@@ -90,6 +90,7 @@ model Organization {
   aiUsage AiUsage[]
   aiQualificationJobs AiQualificationJob[]
   inboundMediaJobs InboundMediaJob[]
+  whatsappConnectionCodes WhatsAppConnectionCode[]
   tasks Task[]
   taskRoutines TaskRoutine[]
   conversationNotes ChatConversationNote[]
@@ -297,6 +298,7 @@ model Client {
   termsAcceptances TermsAcceptance[]
   aiSuggestions AiSuggestion[]
   knowledgeItems KnowledgeItem[]
+  whatsappConnectionCodes WhatsAppConnectionCode[]
   aiUsage AiUsage[]
   aiQualificationJobs AiQualificationJob[]
 
@@ -2936,4 +2938,28 @@ model AiUsage {
   @@unique([organizationId, clientId, month], map: "ai_usage_organization_id_client_id_month_key")
   @@index([month], map: "ai_usage_month_idx")
   @@map("ai_usage")
+}
+
+/// 1C.3: código de uso único da conexão do WhatsApp oficial (Embedded Signup). O banco guarda só o SHA-256 do código, nunca o
+/// texto. Liga o código a quem o gerou e ao cliente; a conclusão tira o cliente daqui, nunca do cookie nem do corpo.
+/// CHECKs só de SQL em docs/SQL_MANUAL.md. Autoria são IDs internos sem FK (a saída do usuário não apaga a trilha).
+model WhatsAppConnectionCode {
+  id              String    @id @default(cuid())
+  organizationId  String    @map("organization_id")
+  clientId        String    @map("client_id")
+  /// SHA-256 em hex (64 caracteres) do código entregue uma vez ao navegador
+  codeHash        String    @unique(map: "whatsapp_connection_codes_code_hash_key") @map("code_hash")
+  createdByUserId String    @map("created_by_user_id")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// 10 min depois de created_at, pela hora do banco
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// preenchido no consumo atômico (UPDATE ... WHERE used_at IS NULL); nunca volta a nulo
+  usedAt          DateTime? @map("used_at") @db.Timestamptz(3)
+  usedByUserId    String?   @map("used_by_user_id")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client       Client       @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, clientId], map: "whatsapp_connection_codes_org_client_idx")
+  @@map("whatsapp_connection_codes")
 }

@@ -1,0 +1,12 @@
+-- 1C.3: códigos por organização e cliente (atende as FKs para organizations e clients e o teto por cliente).
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"whatsapp_connection_codes_org_client_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_org_client_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261223100200_1c_3_codigo_cliente_idx
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_org_client_idx";
+CREATE INDEX CONCURRENTLY "whatsapp_connection_codes_org_client_idx" ON "whatsapp_connection_codes"("organization_id", "client_id");

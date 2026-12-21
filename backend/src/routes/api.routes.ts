@@ -410,6 +410,9 @@ import { aiKnowledgeRoutes } from "./aiKnowledge.routes.js";
 router.use(aiKnowledgeRoutes);
 import { aiCommentReplyRoutes } from "./aiCommentReply.routes.js";
 router.use(aiCommentReplyRoutes);
+// 1C.3: código de uso único da conexão do WhatsApp oficial (WHATSAPP_CONNECTION_START_ENABLED=1; desligada, 404 em app.ts).
+import { whatsappConnectionRoutes } from "./whatsappConnection.routes.js";
+router.use(whatsappConnectionRoutes);
 // V3.14b (C3): teto diário do número mestre (WHATSAPP_MASTER_CAP_ENABLED=1; desligada responde 404).
 import { getMasterDailyCap, putMasterDailyCap } from "../modules/channels/masterCap.controller.js";
 router.get("/api/admin/whatsapp/master/:id/cap", getMasterDailyCap);

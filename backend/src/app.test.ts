@@ -63,6 +63,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["<anonymous>", "/^\\/api\\/ai\\/qualification\\/?(?=\\/|$)/i"], // 6.5/2: porta do disparo da qualificação por IA
   ["<anonymous>", "/^\\/api\\/ai\\/knowledge\\/?(?=\\/|$)/i"], // 6.6/1: porta da base de conhecimento por cliente
   ["<anonymous>", "/^\\/api\\/ai\\/comment-replies\\/?(?=\\/|$)/i"], // 6.7: porta da sugestão de resposta a comentário
+  ["<anonymous>", "/^\\/api\\/whatsapp\\/connection\\/?(?=\\/|$)/i"], // 1C.3: porta do código de uso único da conexão do WhatsApp
   ["helmetMiddleware", "/^\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/s\\/?(?=\\/|$)/i"],
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],

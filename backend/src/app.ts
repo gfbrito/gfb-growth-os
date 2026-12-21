@@ -28,6 +28,7 @@ import { redactReportPath } from "./modules/reports/report.links.js";
 import { pushRoutes } from "./modules/push/push.routes.js";
 import { pushRulesRoutes } from "./modules/push/push.rules.routes.js";
 import { inboxEvents } from "./modules/inbox/sse.js";
+import { conexaoLigada } from "./modules/whatsapp/connectionStart.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, META_WEBHOOK_BODY_LIMIT, META_WEBHOOK_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
@@ -66,6 +67,11 @@ export function buildApp(): express.Express {
   // 6.7: mesma porta para a sugestão de resposta a comentário do Instagram (AI_COMMENT_REPLY_ENABLED desligada: 404).
   app.use("/api/ai/comment-replies", (req: Request, res: Response, next: NextFunction) => {
     if (process.env.AI_COMMENT_REPLY_ENABLED === "1") return next();
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+  });
+  // 1C.3: mesma porta para o código de uso único da conexão do WhatsApp oficial (WHATSAPP_CONNECTION_START_ENABLED desligada: 404).
+  app.use("/api/whatsapp/connection", (req: Request, res: Response, next: NextFunction) => {
+    if (conexaoLigada()) return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
   // Middleware stack
@@ -222,11 +228,13 @@ export function globalErrorHandler(err: any, req: Request, res: Response, next: 
   }
   // 4xx (validação, conflito) não é falha do servidor: warn, para não poluir os alertas de erro.
   const httpStatus = Number(err?.status || err?.statusCode || 500);
+  // JSON malformado: a mensagem do JSON.parse cita um trecho do corpo (código de uso único, senha); no log vai só o tipo.
+  const corpoMalformado = err?.type === "entity.parse.failed";
   req.log[httpStatus < 500 ? "warn" : "error"](
     {
       status: httpStatus,
-      err: err.message,
-      stack: env.NODE_ENV === "development" ? err.stack : undefined,
+      err: corpoMalformado ? "entity.parse.failed" : err.message,
+      stack: env.NODE_ENV === "development" && !corpoMalformado ? err.stack : undefined,
       path: redactReportPath(req.path),
       method: req.method,
     },

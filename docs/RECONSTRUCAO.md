@@ -229,6 +229,7 @@ Nomes que as tarefas em andamento criam (ainda podem não existir no código; en
 | `SUPPORT_EMAIL` | não | IG.1b | e-mail do suporte da agência exibido no diagnóstico da conexão Instagram (D74) |
 | `SUPPORT_SLA` | não | IG.1b | prazo de resposta do suporte da agência exibido no diagnóstico da conexão Instagram (D74) |
 | `LEAD_NOTIFY_EXPIRED_ALERT_ENABLED` | não | 0.11 | alerta (aviso) à agência do lead descartado depois de 6 h na fila; D25 provisória |
+| `WHATSAPP_CONNECTION_START_ENABLED` | não | 1C.3 | "1" liga `POST /api/whatsapp/connection/start` e `POST /api/whatsapp/connection/complete` (código de uso único da conexão do WhatsApp oficial, seção "1C.3 Código de uso único da conexão"); desligada, as duas respondem 404 antes do login e nada lê nem grava em `whatsapp_connection_codes`; ligar só com as migrações `20261223100000`, `20261223100100` e `20261223100200` aplicadas e os dois índices com `indisvalid = true`. Até a 1C.1 trocar o adaptador da Meta, o complete responde 503 `META_NAO_CONFIGURADA` |
 | `WHATSAPP_QR_RISK_GATE_ENABLED` | não | 1.24 | QR só depois do aceite de risco do OWNER |
 | `PUSH_DEDUPE_RELEASE_ON_FAIL` | não | 0.11 | push devolve a janela de dedupe na falha total; D25 provisória |
 | `HEALTH_READY_METAS_503` | não | 0.19b | `/health/ready` responde 503 quando as metas falham |
@@ -590,3 +591,30 @@ Código: `backend/src/modules/ai/whatsappPortao.ts` (puro: `podeSugerirWhatsapp`
   `chat_messages_ia_aprovada_chk` (`NOT VALID`) exige `ai_suggestion_id` e `approved_by_user_id`. Migração `20261222120000_6_8_1_mensagem_ia_aprovada`;
   down em `docs/SQL_MANUAL.md`.
 - Testes: `backend/src/modules/ai/whatsappPortao.test.ts` e `backend/src/modules/ai/whatsappPortao.db.test.ts`.
+
+## 1C.3 Código de uso único da conexão
+
+Chave `WHATSAPP_CONNECTION_START_ENABLED`, desligada. Sem tela (a tela é da 1C.9) e sem a troca real do código da Meta (1C.1).
+Código: `backend/src/modules/whatsapp/connectionStart.ts` (código, hash, consumo atômico, conferência da autorização, auditoria),
+`backend/src/modules/whatsapp/conexaoMeta.porta.ts` (porta da Meta: adaptador padrão que recusa e adaptador falso dos testes) e
+`backend/src/routes/whatsappConnection.routes.ts` (rotas e limites).
+- `POST /api/whatsapp/connection/start` `{ clientId }`: OWNER, ADMIN ou SUPER_ADMIN (D13 provisória; GESTOR, CLIENT e COLLABORATOR 403),
+  cliente da organização (senão 404), cliente cancelado 409. Devolve `201 { codigo, expiraEm, validadeMin: 10 }` com `Cache-Control: no-store`.
+  O código são 32 bytes aleatórios em base64url; o banco guarda só o SHA-256 em `whatsapp_connection_codes.code_hash`.
+- `POST /api/whatsapp/connection/complete` `{ codigo, codigoMeta, wabaId, phoneNumberId, clientId? }`: consome o código num
+  `UPDATE ... WHERE used_at IS NULL AND expires_at > now() AND created_by_user_id = <quem pede> ... RETURNING`; o cliente vem da linha.
+  `clientId` no corpo só recusa código de outro cliente (409 `CODIGO_OUTRO_CLIENTE`, sem gastar o código). Código desconhecido, de outra
+  organização ou de outro usuário: 404 `CODIGO_INVALIDO`; usado: 409 `CODIGO_USADO`; vencido: 410 `CODIGO_VENCIDO`. Depois do consumo:
+  troca pela porta (503 `META_NAO_CONFIGURADA` até a 1C.1; 502 `META_RECUSOU`), `debug_token` válido e do app da porta, `granular_scopes`
+  com a WABA em `whatsapp_business_management` e `whatsapp_business_messaging` (403 `AUTORIZACAO_SEM_WABA`; token inválido 403 `TOKEN_INVALIDO`, de outro app 403 `APP_DIFERENTE`), número da WABA
+  (403 `NUMERO_FORA_DA_WABA`) e de nenhum outro cliente em `channel_accounts` ativa (409 `NUMERO_DE_OUTRO_CLIENTE`). Qualquer recusa
+  depois do consumo pede começar de novo. Sucesso: `200 { ok, clientId, wabaId, phoneNumberId }`; a conta ainda não é gravada (1C.1).
+- Limites em memória do processo, por janela de 10 min, contados na ordem usuário, organização, IP (o pedido recusado pelo balde do usuário não gasta a cota da organização): start 10 por usuário, 30 por organização, 60 por IP; complete 20, 40 e 60. Com mais
+  de uma réplica, cada uma conta só os próprios pedidos.
+- Auditoria em `governance_events` (`kind` aprovacao, `target` `whatsapp_conexao:<clientId>`): código gerado, conexão conferida e conexão
+  recusada com o motivo, inclusive tentativa com código que existe mas é de outro usuário, organização ou cliente. Código desconhecido só vai
+  ao log (sem o texto). O código e o token nunca vão para resposta de erro, log ou banco.
+- Migrações `20261223100000_1c_3_codigo_conexao` (tabela, FKs e CHECKs `NOT VALID`), `20261223100100_1c_3_codigo_hash_uq` e
+  `20261223100200_1c_3_codigo_cliente_idx` (índices `CONCURRENTLY`). Down em `docs/SQL_MANUAL.md`.
+- Testes: `backend/src/modules/whatsapp/connectionStart.test.ts`, `backend/src/routes/whatsappConnection.gate.test.ts` e
+  `backend/src/routes/whatsappConnection.routes.db.test.ts`.

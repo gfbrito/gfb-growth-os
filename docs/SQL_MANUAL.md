@@ -57,6 +57,9 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | channel_accounts | channel_accounts_status_chk | CHECK | `status` só active ou released | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_released_chk | CHECK | `released_at` preenchido se e só se `status` = released | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | channel_accounts | channel_accounts_recusa_troca_de_dono | gatilho | recusa UPDATE de `client_id` (função `recusa_troca_de_dono`) | 20261214110000_ig_2_e_ig2e_inbound_tables |
+| whatsapp_connection_codes | whatsapp_connection_codes_hash_chk | CHECK | `code_hash` é SHA-256 em hex minúsculo (64 caracteres): o texto do código nunca cabe (`NOT VALID`) | 20261223100000_1c_3_codigo_conexao |
+| whatsapp_connection_codes | whatsapp_connection_codes_validade_chk | CHECK | `expires_at` depois de `created_at` e no máximo 15 min depois (`NOT VALID`) | 20261223100000_1c_3_codigo_conexao |
+| whatsapp_connection_codes | whatsapp_connection_codes_uso_chk | CHECK | `used_at` e `used_by_user_id` juntos (`NOT VALID`) | 20261223100000_1c_3_codigo_conexao |
 | inbound_events | inbound_events_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | inbound_items | inbound_items_channel_chk | CHECK | `channel` só instagram ou whatsapp | 20261214110000_ig_2_e_ig2e_inbound_tables |
 | inbound_items | inbound_items_scope_chk | CHECK | `scope` só CLIENT, MASTER ou UNKNOWN | 20261214110000_ig_2_e_ig2e_inbound_tables |
@@ -262,6 +265,27 @@ Down manual, nesta ordem: desligar `AI_WHATSAPP_SUGGEST_ENABLED`; voltar **todas
 SET lock_timeout = '3s';
 ALTER TABLE "chat_messages" DROP CONSTRAINT "chat_messages_ia_aprovada_chk";
 ALTER TABLE "chat_messages" DROP COLUMN "ai_suggestion_id", DROP COLUMN "approved_by_user_id";
+```
+
+## 1C.3: código de uso único da conexão e volta
+
+A migração `20261223100000_1c_3_codigo_conexao` cria `whatsapp_connection_codes` vazia, com as FKs `whatsapp_connection_codes_organization_id_fkey`
+(para `organizations`) e `whatsapp_connection_codes_client_id_organization_id_fkey` (composta, para `clients(id, organization_id)`), as duas com
+ON DELETE RESTRICT, e os três CHECKs da tabela acima, tudo `NOT VALID`. As pastas `20261223100100_1c_3_codigo_hash_uq` (único em `code_hash`) e
+`20261223100200_1c_3_codigo_cliente_idx` (`organization_id, client_id`) criam os índices com `CONCURRENTLY`, um por arquivo; sem precheck, a
+tabela nasce vazia. Os dois índices estão no `schema.prisma`; o que só o SQL sabe é o `NOT VALID`.
+
+Validar depois de 7 dias com o código da 1C.3 no ar:
+`ALTER TABLE "whatsapp_connection_codes" VALIDATE CONSTRAINT` para as duas FKs e os três CHECKs.
+
+Down manual, nesta ordem: desligar `WHATSAPP_CONNECTION_START_ENABLED`; voltar **todas** as instâncias do backend para a versão anterior à 1C.3
+(o cliente Prisma novo conhece o modelo, mas só a rota lê a tabela) e esperar drenar; só então (a trilha em `governance_events` fica):
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_org_client_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_code_hash_key";
+SET lock_timeout = '3s';
+DROP TABLE "whatsapp_connection_codes";
 ```
 
 ## Varredura

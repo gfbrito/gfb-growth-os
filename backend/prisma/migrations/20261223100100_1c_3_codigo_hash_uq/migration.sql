@@ -1,0 +1,13 @@
+-- 1C.3: um código por hash (busca do consumo atômico). Tabela nova e vazia (pasta 20261223100000_1c_3_codigo_conexao):
+-- precheck dispensado, não há linha para colidir.
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"whatsapp_connection_codes_code_hash_key"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_code_hash_key";
+--   2. npx prisma migrate resolve --rolled-back 20261223100100_1c_3_codigo_hash_uq
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_code_hash_key";
+CREATE UNIQUE INDEX CONCURRENTLY "whatsapp_connection_codes_code_hash_key" ON "whatsapp_connection_codes"("code_hash");
