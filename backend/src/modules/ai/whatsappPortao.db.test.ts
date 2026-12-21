@@ -116,9 +116,9 @@ describe("6.8/1 com banco: portão da sugestão no WhatsApp", { skip: enabled ? 
   async function sugestao(c = cena, status = "APPROVED", revisor: string | null = c.usuario): Promise<string> {
     const id = `${f.prefixo}-sug-${++seq}`;
     await prisma.$executeRaw`
-      INSERT INTO ai_suggestions (id, organization_id, client_id, lead_id, type, input_summary, output, model, input_tokens,
+      INSERT INTO ai_suggestions (id, organization_id, client_id, lead_id, conversation_id, type, input_summary, output, model, input_tokens,
         output_tokens, cost_usd, status, reviewed_by_id, reviewed_at, updated_at)
-      VALUES (${id}, ${c.cli.organizationId}, ${c.cli.id}, ${c.lead}, 'WHATSAPP_REPLY', '{}', 'Oi! Atendemos de seg a sex.', 'm', 1, 1, 0,
+      VALUES (${id}, ${c.cli.organizationId}, ${c.cli.id}, ${c.lead}, ${c.conv}, 'WHATSAPP_REPLY', '{}', 'Oi! Atendemos de seg a sex.', 'm', 1, 1, 0,
         ${status}, ${revisor}, ${revisor ? new Date() : null}, now())`;
     return id;
   }
@@ -140,7 +140,7 @@ describe("6.8/1 com banco: portão da sugestão no WhatsApp", { skip: enabled ? 
       if (!r.veredito.ok) return r.veredito.code;
       await P.gravarMensagemIa(tx, {
         id: `${f.prefixo}-ia-${++seq}`, conversationId: c.conv, clientId: c.cli.id, sugestaoId: sug, aprovadoPor: c.usuario,
-        texto: "Oi! Atendemos de seg a sex.", status: "QUEUED",
+        status: "QUEUED",
       });
       aoGravar?.();
       if (segurar) await segurar;
@@ -460,13 +460,13 @@ describe("6.8/1 com banco: portão da sugestão no WhatsApp", { skip: enabled ? 
     const aprovada = await sugestao();
     const outro = await f.usuario({ role: "OWNER", clientIds: [], organizationId: org.id });
     const gravar = (sug: string, por: string) => prisma.$transaction((tx) => P.gravarMensagemIa(tx, {
-      id: `${f.prefixo}-ia-${++seq}`, conversationId: cena.conv, clientId: cena.cli.id, sugestaoId: sug, aprovadoPor: por, texto: "oi", status: "QUEUED",
+      id: `${f.prefixo}-ia-${++seq}`, conversationId: cena.conv, clientId: cena.cli.id, sugestaoId: sug, aprovadoPor: por, status: "QUEUED",
     }));
     await assert.rejects(gravar(pendente, cena.usuario), P.MensagemIaRecusada);
     await assert.rejects(gravar(aprovada, outro.id), P.MensagemIaRecusada);
     const outroCliente = await montar();
     await assert.rejects(prisma.$transaction((tx) => P.gravarMensagemIa(tx, {
-      id: `${f.prefixo}-ia-${++seq}`, conversationId: cena.conv, clientId: outroCliente.cli.id, sugestaoId: aprovada, aprovadoPor: cena.usuario, texto: "oi", status: "QUEUED",
+      id: `${f.prefixo}-ia-${++seq}`, conversationId: cena.conv, clientId: outroCliente.cli.id, sugestaoId: aprovada, aprovadoPor: cena.usuario, status: "QUEUED",
     })), P.MensagemIaRecusada);
     assert.equal(await mensagensIa(), 0);
     await gravar(aprovada, cena.usuario);

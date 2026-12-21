@@ -5,6 +5,8 @@
  * 6.7: a resposta a comentário do Instagram (INSTAGRAM_COMMENT_REPLY, atrás de AI_COMMENT_REPLY_ENABLED) é a exceção:
  * aprovar grava a decisão com `send_status = SENDING` na mesma transação e, depois do COMMIT, publica pela rota do
  * Orgânico (commentReply.store.ts). Ordem das travas em toda decisão: cliente, depois a sugestão, depois o comentário.
+ * 6.8/2: a resposta no WhatsApp (WHATSAPP_REPLY, atrás de AI_WHATSAPP_SUGGEST_ENABLED) também envia ao aprovar: a
+ * decisão, o portão sob trava, a mensagem da IA e a linha da fila numa transação só (aprovarWhatsapp, abaixo).
  */
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -14,6 +16,10 @@ import {
   comentariosDasSugestoes, conferirComentarioParaAprovar, enviarRespostaAprovada, regrasDoComentario,
   type ComentarioDaSugestao, type Enviar, type Log,
 } from "./commentReply.store.js";
+import { TIPO_WHATSAPP, whatsappSuggestEnabled } from "./whatsappPortao.js";
+import { RecusaEnvioIa, baseDaConversa, enviarAprovadaSobTrava, validarRespostaWhatsapp } from "./whatsappReply.store.js";
+import { chatCursorEnabled, travarEscrita } from "../inbox/chatCursor.js";
+import { EnvioBloqueado, TEXTO_21B } from "../inbox/responsavel.js";
 
 export const TEXTO_MAX = 4000;
 export const LISTA_MAX = 100;
@@ -30,6 +36,8 @@ export interface SugestaoPendente {
   versao: string;
   /** 6.7: só na resposta a comentário; o comentário de agora (apagado, oculto, já respondido). */
   comentario?: ComentarioDaSugestao | null;
+  /** 6.8/2: só na resposta no WhatsApp; a conversa (id e nome do contato, para exibir). */
+  conversa?: { id: string; nome: string } | null;
 }
 
 export type Falha = { ok: false; status: number; code: string; error: string; atual?: SugestaoPendente; extra?: Record<string, unknown> };
@@ -51,8 +59,8 @@ const CANCELADO: Falha = { ok: false, status: 409, code: "CANCELADO", error: "Cl
 
 type Db = Pick<PrismaClient, "aiSuggestion" | "$transaction" | "organicComment" | "$queryRaw">;
 
-type Linha = { id: string; type: string; inputSummary: string; output: string; editedOutput: string | null; model: string; createdAt: Date; status?: string; igUserId?: string | null; commentId?: string | null };
-const SELECT = { id: true, type: true, inputSummary: true, output: true, editedOutput: true, model: true, createdAt: true, igUserId: true, commentId: true } as const;
+type Linha = { id: string; type: string; inputSummary: string; output: string; editedOutput: string | null; model: string; createdAt: Date; status?: string; igUserId?: string | null; commentId?: string | null; conversationId?: string | null };
+const SELECT = { id: true, type: true, inputSummary: true, output: true, editedOutput: true, model: true, createdAt: true, igUserId: true, commentId: true, conversationId: true } as const;
 
 /** Versão = conteúdo, não relógio: duas alterações no mesmo milissegundo continuam diferentes. */
 export const versaoDe = (status: string, output: string, editedOutput: string | null): string =>
@@ -73,6 +81,8 @@ export async function listarPendentes(db: Db, escopo: EscopoCliente, clientId: s
   const ocultos = [
     ...(qualifyUiEnabled() ? [] : [TIPO_SUGESTAO]),
     ...(commentReplyEnabled() && (!pode || pode(clientId, TIPO_COMENTARIO)) ? [] : [TIPO_COMENTARIO]),
+    // 6.8/2: resposta no WhatsApp só com a chave ligada e para quem tem o WhatsApp do cliente.
+    ...(whatsappSuggestEnabled() && (!pode || pode(clientId, TIPO_WHATSAPP)) ? [] : [TIPO_WHATSAPP]),
   ];
   const rows = await db.aiSuggestion.findMany({
     where: { clientId, status: "PENDING", client: escopo, ...(ocultos.length ? { type: { notIn: ocultos } } : {}) },
@@ -83,7 +93,16 @@ export async function listarPendentes(db: Db, escopo: EscopoCliente, clientId: s
   if (pode) rows.splice(0, rows.length, ...rows.filter((r) => pode(clientId, r.type)));
   const alvos = rows.filter((r) => r.type === TIPO_COMENTARIO && r.igUserId && r.commentId).map((r) => ({ igUserId: r.igUserId!, commentId: r.commentId! }));
   const comentarios = await comentariosDasSugestoes(db, clientId, alvos);
-  return rows.map((r) => (r.type === TIPO_COMENTARIO ? { ...linha(r), comentario: comentarios.get(`${r.igUserId}:${r.commentId}`) ?? null } : linha(r)));
+  const convIds = [...new Set(rows.filter((r) => r.type === TIPO_WHATSAPP && r.conversationId).map((r) => r.conversationId!))];
+  const conversas = convIds.length
+    ? new Map((await db.$queryRaw<Array<{ id: string; contact_name: string }>>`
+        SELECT id, contact_name FROM chat_conversations WHERE client_id = ${clientId} AND id = ANY(${convIds}::text[])`).map((c) => [c.id, { id: c.id, nome: c.contact_name }]))
+    : new Map<string, { id: string; nome: string }>();
+  return rows.map((r) => {
+    if (r.type === TIPO_COMENTARIO) return { ...linha(r), comentario: comentarios.get(`${r.igUserId}:${r.commentId}`) ?? null };
+    if (r.type === TIPO_WHATSAPP) return { ...linha(r), conversa: (r.conversationId && conversas.get(r.conversationId)) || null };
+    return linha(r);
+  });
 }
 
 export function validarTexto(v: unknown): Resultado<string> {
@@ -169,6 +188,13 @@ export async function editarTexto(db: Db, escopo: EscopoCliente, id: string, tex
       if (!v.ok) return v;
       gravado = v.valor;
     }
+    if (atual.type === TIPO_WHATSAPP) {
+      // 6.8/2: mesmas regras da saída da IA (validador da 6.7, canal whatsapp); a edição nunca é mudada em silêncio.
+      if (!whatsappSuggestEnabled()) return DESLIGADA_WA;
+      const v = validarRespostaWhatsapp(texto, "edicao", await baseDaConversa(tx, atual));
+      if (!v.ok) return { ok: false, status: 400, code: "INVALID_FORMAT", error: v.error };
+      gravado = v.texto;
+    }
     const r = await tx.aiSuggestion.updateMany({ where: { id, status: "PENDING", client: escopo }, data: { editedOutput: gravado } });
     if (r.count === 0) return semEfeito(tx, escopo, id);
     return { ok: true, valor: { id, textoEditado: gravado, versao: versaoDe("PENDING", atual.output, gravado) } };
@@ -176,6 +202,8 @@ export async function editarTexto(db: Db, escopo: EscopoCliente, id: string, tex
 }
 
 const DESLIGADA: Falha = { ok: false, status: 409, code: "DISABLED", error: "Resposta a comentário por IA está desligada. Nada foi decidido." };
+const DESLIGADA_WA: Falha = { ok: false, status: 409, code: "DISABLED", error: "A sugestão da IA no WhatsApp está desligada. Nada foi decidido." };
+const CONVERSA_SUMIU: Falha = { ok: false, status: 409, code: "CONVERSA_SUMIU", error: "A conversa desta sugestão não existe mais. Rejeite esta sugestão." };
 
 /** Regras da resposta a comentário (6.7) sobre o texto de uma pessoa: tamanho, link só da base, sem @ novo. */
 async function validarComentario(tx: Prisma.TransactionClient, atual: Atual, texto: string): Promise<Resultado<string>> {
@@ -195,10 +223,16 @@ export type OpcoesAprovar = {
   /** R2: permissão no cliente da sugestão (ver Pode). */
   pode?: Pode;
 };
-type Aprovada = { id: string; status: "APPROVED" | "EDITED"; envio?: { estado: "SENT"; respostaId: string; registrado: boolean } };
+type Aprovada = {
+  id: string; status: "APPROVED" | "EDITED"; envio?: { estado: "SENT"; respostaId: string; registrado: boolean };
+  /** 6.8/2: resposta no WhatsApp aprovada e já na fila (o envio acontece pelo executor). */
+  fila?: { estado: "enviando"; mensagemId: string };
+};
 
 /** Aprova exatamente a versão que a pessoa viu e confirmou; se o texto mudou, 409 CHANGED. */
 export async function aprovar(db: Db, escopo: EscopoCliente, id: string, usuarioId: string, agora: Date, versao: string, opts: OpcoesAprovar = {}): Promise<Resultado<Aprovada>> {
+  const tipo = await db.aiSuggestion.findFirst({ where: { id, client: escopo }, select: { type: true, clientId: true, conversationId: true } });
+  if (tipo?.type === TIPO_WHATSAPP) return aprovarWhatsapp(db, escopo, id, usuarioId, agora, versao, tipo, opts.pode);
   let envio: { clientId: string; igUserId: string; commentId: string; texto: string } | null = null;
   const r = await travadaNaVersao<Aprovada>(db, escopo, id, versao, async (tx, atual) => {
     // R4: cliente cancelado não tem sugestão aprovada (nem publicada), qualquer que seja o tipo.
@@ -235,6 +269,57 @@ export async function aprovar(db: Db, escopo: EscopoCliente, id: string, usuario
     return { ok: false, status: e.status, code: e.code, error: `${prefixo} ${e.error}`, extra: { ...e.extra, aprovada: r.valor } };
   }
   return { ok: true, valor: { ...r.valor, envio: { estado: e.estado, respostaId: e.respostaId, registrado: e.registrado } } };
+}
+
+/**
+ * 6.8/2: aprovar a resposta no WhatsApp grava a decisão, confere o portão de novo sob trava, grava a mensagem da IA e
+ * põe na fila, tudo numa transação. Ordem das travas (6.8/1): cursor da caixa (trava compartilhada, antes de qualquer
+ * trava de linha, como no envio da caixa), cliente FOR KEY SHARE, lead da conversa FOR KEY SHARE, a sugestão FOR UPDATE,
+ * depois o resto (conferirEnvioSobTrava: conversa e a trava do descadastro do contato). O segundo clique ou o segundo
+ * aprovador espera a trava da sugestão e recebe NOT_PENDING. Se o portão recusa, nada fica aprovado nem gravado.
+ */
+async function aprovarWhatsapp(
+  db: Db, escopo: EscopoCliente, id: string, usuarioId: string, agora: Date, versao: string,
+  vis: { clientId: string; conversationId: string | null }, pode?: Pode,
+): Promise<Resultado<Aprovada>> {
+  if (pode && !pode(vis.clientId, TIPO_WHATSAPP)) return SEM_ACESSO;
+  if (!whatsappSuggestEnabled()) return DESLIGADA_WA;
+  if (!vis.conversationId) return CONVERSA_SUMIU;
+  const conversationId = vis.conversationId;
+  try {
+    return await db.$transaction(async (tx) => {
+      if (chatCursorEnabled()) await travarEscrita(tx, vis.clientId);
+      const cli = await tx.$queryRaw<Array<{ status: string; organization_id: string }>>`
+        SELECT status::text AS status, organization_id FROM clients WHERE id = ${vis.clientId} FOR KEY SHARE`;
+      if (!cli.length) return NAO_ENCONTRADA;
+      if (cli[0].status === "CANCELADO") return CANCELADO;
+      const [conv] = await tx.$queryRaw<Array<{ lead_id: string | null }>>`
+        SELECT lead_id FROM chat_conversations WHERE id = ${conversationId} AND client_id = ${vis.clientId}`;
+      if (!conv) return CONVERSA_SUMIU;
+      if (conv.lead_id) await tx.$queryRaw`SELECT 1 FROM leads WHERE id = ${conv.lead_id} AND client_id = ${vis.clientId} FOR KEY SHARE`;
+      await tx.$queryRaw`SELECT id FROM ai_suggestions WHERE id = ${id} FOR UPDATE`;
+      const atual = await tx.aiSuggestion.findFirst({
+        where: { id, status: "PENDING", client: escopo, type: TIPO_WHATSAPP, conversationId },
+        select: { output: true, editedOutput: true, organizationId: true, clientId: true },
+      });
+      if (!atual || versaoDe("PENDING", atual.output, atual.editedOutput) !== versao) return semEfeito(tx, escopo, id);
+      const v = validarRespostaWhatsapp(atual.editedOutput ?? atual.output, "edicao", await baseDaConversa(tx, atual));
+      if (!v.ok) return { ok: false, status: 400, code: "INVALID_FORMAT", error: `${v.error} Edite antes de aprovar.` } as Falha;
+      const status = atual.editedOutput !== null && atual.editedOutput !== atual.output ? "EDITED" : "APPROVED";
+      const u = await tx.aiSuggestion.updateMany({ where: { id, status: "PENDING", client: escopo }, data: { status, reviewedById: usuarioId, reviewedAt: agora } });
+      if (u.count === 0) return semEfeito(tx, escopo, id);
+      const e = await enviarAprovadaSobTrava(tx, {
+        organizationId: atual.organizationId, clientId: atual.clientId, conversationId, sugestaoId: id, aprovadoPor: usuarioId, agora,
+      });
+      return { ok: true as const, valor: { id, status, fila: { estado: "enviando" as const, mensagemId: e.mensagemId } } };
+    }, { timeout: 20_000, maxWait: 20_000 });
+  } catch (e) {
+    if (e instanceof RecusaEnvioIa) {
+      return { ok: false, status: 409, code: e.code, error: `${e.motivo} Nada foi enviado e a sugestão continua pendente.`, extra: { recusas: e.recusas } };
+    }
+    if (e instanceof EnvioBloqueado) return { ok: false, status: 403, code: "ENVIO_BLOQUEADO_RESPONSAVEL", error: TEXTO_21B.envioBloqueado };
+    throw e;
+  }
 }
 
 export async function rejeitar(db: Db, escopo: EscopoCliente, id: string, usuarioId: string, agora: Date, pode?: Pode): Promise<Resultado<{ id: string; status: "REJECTED" }>> {

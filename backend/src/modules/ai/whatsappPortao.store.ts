@@ -213,28 +213,33 @@ export class MensagemIaRecusada extends Error {
 
 /**
  * Grava a mensagem da IA na conversa. Único caminho de `sender = 'AI'`: confere na mesma transação que a sugestão é
- * do mesmo cliente, do tipo WhatsApp, foi aprovada (APPROVED ou EDITED) e que quem aprovou é `aprovadoPor`.
- * Quem chama já passou por `conferirEnvioSobTrava` na mesma transação (a sugestão está travada).
+ * do mesmo cliente e da mesma conversa, do tipo WhatsApp, foi aprovada (APPROVED ou EDITED) e que quem aprovou é
+ * `aprovadoPor`. 6.8/2 (condição 5 da revisão): o texto vem da linha da sugestão, travada aqui (`edited_output`, senão
+ * `output`), nunca de quem chama. Quem chama já passou por `conferirEnvioSobTrava` na mesma transação.
  */
 export async function gravarMensagemIa(
   tx: Prisma.TransactionClient,
   m: {
-    id: string; conversationId: string; clientId: string; sugestaoId: string; aprovadoPor: string; texto: string;
+    id: string; conversationId: string; clientId: string; sugestaoId: string; aprovadoPor: string;
     status: string; outboxId?: string | null; colunas?: Record<string, unknown>;
   },
 ) {
-  const [s] = await tx.$queryRaw<Array<{ status: string; reviewed_by_id: string | null; type: string }>>`
-    SELECT status, reviewed_by_id, type FROM ai_suggestions WHERE id = ${m.sugestaoId} AND client_id = ${m.clientId}`;
+  const [s] = await tx.$queryRaw<Array<{ status: string; reviewed_by_id: string | null; type: string; output: string; edited_output: string | null; conversation_id: string | null }>>`
+    SELECT status, reviewed_by_id, type, output, edited_output, conversation_id FROM ai_suggestions
+    WHERE id = ${m.sugestaoId} AND client_id = ${m.clientId} FOR UPDATE`;
   if (!s || s.type !== TIPO_WHATSAPP || (s.status !== "APPROVED" && s.status !== "EDITED") || !s.reviewed_by_id || s.reviewed_by_id !== m.aprovadoPor) {
     throw new MensagemIaRecusada("mensagem da IA sem aprovação humana");
   }
+  if (s.conversation_id !== m.conversationId) throw new MensagemIaRecusada("sugestão de outra conversa");
+  const texto = s.edited_output ?? s.output;
+  if (!texto.trim()) throw new MensagemIaRecusada("sugestão sem texto");
   return tx.chatMessage.create({
     data: {
       ...(m.colunas ?? {}),
       id: m.id,
       conversationId: m.conversationId,
       sender: "AI",
-      text: m.texto,
+      text: texto,
       status: m.status,
       outboxId: m.outboxId ?? null,
       createdByUserId: m.aprovadoPor,

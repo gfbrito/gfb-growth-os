@@ -7,7 +7,8 @@
  * Chave AI_SUGGESTIONS_REVIEW_ENABLED (desligada por padrão): desligada, tudo responde 404 antes de qualquer checagem.
  * Papéis: OWNER, ADMIN e GESTOR (D35, quem aprova no dia a dia, ainda sem resposta: começa só na agência).
  * Aprovar não envia nada, exceto a resposta a comentário do Instagram (6.7, AI_COMMENT_REPLY_ENABLED): aprovar publica
- * pela rota do Orgânico, uma vez só ({ versao, confirmarJaRespondido? }). Escopo: organização e clientes liberados ao usuário.
+ * pela rota do Orgânico, uma vez só ({ versao, confirmarJaRespondido? }); e a resposta no WhatsApp (6.8/2,
+ * AI_WHATSAPP_SUGGEST_ENABLED): aprovar confere o portão de novo e põe a mensagem na fila, uma vez só. Escopo: organização e clientes liberados ao usuário.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { UserRole } from "@prisma/client";
@@ -15,6 +16,7 @@ import { clientWhere, requireOrganization, scopedClient } from "../middlewares/o
 import { requireRole } from "../middlewares/scope.js";
 import { aprovar, editarTexto, lerVersao, listarPendentes, rejeitar, validarTexto, type Falha, type Pode, type Resultado } from "../modules/ai/review.js";
 import { TIPO_COMENTARIO } from "../modules/ai/commentReply.js";
+import { TIPO_WHATSAPP } from "../modules/ai/whatsappPortao.js";
 import { hasModule, hasOrganicCommentsAccess } from "../middlewares/access.js";
 import { prisma } from "../services/db.js";
 import { wrapAsyncRouter } from "../utils/asyncHandler.js";
@@ -46,7 +48,9 @@ const idDe = (req: Request): string => String(req.params.id ?? "").trim();
  * também pede o Orgânico com a aba Comentários (ela mostra o comentário e publica no Instagram).
  */
 export const podeDe = (req: Request): Pode => (clientId, tipo) =>
-  hasModule(req.user, clientId, ["automacoes"]) && (tipo !== TIPO_COMENTARIO || hasOrganicCommentsAccess(req.user, clientId));
+  hasModule(req.user, clientId, ["automacoes"]) && (tipo !== TIPO_COMENTARIO || hasOrganicCommentsAccess(req.user, clientId))
+  // 6.8/2: a resposta no WhatsApp mostra a conversa e envia por ela: pede também o módulo whatsapp.
+  && (tipo !== TIPO_WHATSAPP || hasModule(req.user, clientId, ["whatsapp"]));
 
 export interface AiReviewDeps {
   now?: () => Date;

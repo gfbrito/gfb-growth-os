@@ -98,7 +98,9 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_COMMENT_REPLY_ENABLED` | não | "1" (6.7) liga a sugestão de resposta a comentário do Instagram: POST/GET `/api/ai/comment-replies` (OWNER, ADMIN, GESTOR com o cliente e o módulo organic, SUPER_ADMIN), o tipo na tela de aprovação (6.11) e a publicação ao aprovar (uma vez só; `sent` só com a confirmação da Graph; erro vira `FAILED`, sem reenvio). Gerar exige também `AI_CLIENT_ENABLED`, `AI_CONTEXT_ENABLED`, `AI_BUDGET_ENABLED`, `AI_KNOWLEDGE_CONTEXT_ENABLED`, `AI_SUGGESTIONS_REVIEW_ENABLED` e base ativa do cliente; padrão desligado, rotas 404 e o tipo some da lista |
 | `AI_COMMENT_REPLY_MODEL` | não | modelo da sugestão de resposta a comentário (6.7); ausente vale `AI_MODEL`; precisa de tarifa em `AI_MODEL_PRICES_JSON` |
 | `AI_COMMENT_REPLY_MAX_PER_COMMENT_DAY` | não | teto de sugestões geradas por comentário em 24 h (6.7); padrão 3, entre 1 e 10 |
-| `AI_WHATSAPP_SUGGEST_ENABLED` | não | "1" (6.8) liga a sugestão de resposta da IA no WhatsApp; padrão desligado. Na 6.8/1 só o portão (`ai/whatsappPortao.ts`), sem rota: recusa com motivo para chave desligada ou chaves da IA faltando, cliente cancelado ou sem base, número protegido, contato descadastrado ou com SAIR pendente, freio (geral, `sends.all`, `ai.run`, cliente, número) e janela de 24 h fechada (só modelo aprovado). Exige a migração `20261222120000_6_8_1_mensagem_ia_aprovada` |
+| `AI_WHATSAPP_SUGGEST_ENABLED` | não | "1" (6.8) liga a sugestão de resposta da IA no WhatsApp; padrão desligado. 6.8/1: o portão (`ai/whatsappPortao.ts`) recusa com motivo para chave desligada ou chaves da IA faltando, cliente cancelado ou sem base, número protegido, contato descadastrado ou com SAIR pendente, freio (geral, `sends.all`, `ai.run`, cliente, número) e janela de 24 h fechada (só modelo aprovado). 6.8/2: rotas `/api/ai/whatsapp-replies` (desligada: 404 antes do login), o tipo `WHATSAPP_REPLY` na tela de aprovação e no painel da conversa e o envio ao aprovar, pela fila (`AI_REPLY`). Conversa de número oficial passa pelo mesmo portão (FIX-cloud-sair já no ar). Exige as migrações `20261222120000_6_8_1_mensagem_ia_aprovada`, `20261223110000_6_8_2_resposta_whatsapp`, `20261223110100_6_8_2_conversa_idx` e `20261223110200_6_8_2_conversa_pendente_uq` |
+| `AI_WHATSAPP_SUGGEST_MODEL` | não | modelo da sugestão de resposta no WhatsApp (6.8/2); ausente vale `AI_MODEL`; precisa de tarifa em `AI_MODEL_PRICES_JSON` |
+| `AI_WHATSAPP_SUGGEST_MAX_PER_CONVERSATION_DAY` | não | teto de sugestões por conversa nas últimas 24 h (6.8/2); padrão 5, entre 1 e 20 |
 | `WHATSAPP_NUMEROS_PROTEGIDOS` | não | números inteiros, separados por vírgula, que nunca recebem mensagem pela sugestão da IA (6.8/1); somam-se aos finais fixos 3763 e 8640 |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
@@ -280,6 +282,7 @@ FATO (`frontend/Dockerfile:14-28`):
 | `VITE_IG_AUTOMATIONS_UI_ENABLED` | não | "1" (IG.9a) mostra a aba Automações com a lista, o formulário e a ativação só depois de simular; argumento de build; precisa de AUTOMATIONS_UI_ENABLED e AUTOMATIONS_SIMULATOR_ENABLED no backend |
 | `VITE_AI_SUGGESTIONS_REVIEW_ENABLED` | não | "1" (6.11) mostra na aba Automações a seção "Sugestões da IA" (lista, editar, aprovar e rejeitar com confirmação); argumento de build (padrão 1 no Dockerfile); precisa de AI_SUGGESTIONS_REVIEW_ENABLED no backend, que por padrão está desligada |
 | `VITE_AI_COMMENT_REPLY_ENABLED` | não | "1" (6.7) mostra no Orgânico o botão "Sugerir resposta com IA" em comentário pendente (só agência) e a resposta a comentário na tela de aprovação, com a situação do comentário e o aviso de já respondido; argumento de build, padrão 0 (desligada) no Dockerfile; precisa de AI_COMMENT_REPLY_ENABLED no backend |
+| `VITE_AI_WHATSAPP_SUGGEST_ENABLED` | não | "1" (6.8/2) mostra no painel da conversa da caixa, só para a agência, o botão "Sugerir resposta com IA", o motivo quando não pode sugerir, a sugestão pendente com Editar, Aprovar e enviar e Rejeitar, e o estado do envio (pendente, enviando, enviada, falhou, envio incerto); também a resposta no WhatsApp na tela de aprovação. Argumento de build em linha própria, padrão 0 (desligada) no Dockerfile; precisa de `AI_WHATSAPP_SUGGEST_ENABLED` no backend |
 | `VITE_AI_QUALIFY_UI_ENABLED` | não | "1" (6.5/2) mostra a nota de qualificação aprovada na lista e na ficha do lead (CRM), o botão "Qualificar com IA" e a sugestão de qualificação formatada (nota, motivo, próxima ação) na tela de aprovação; argumento de build (padrão 1 no Dockerfile); precisa de AI_LEAD_QUALIFY_UI_ENABLED no backend, que por padrão está desligada |
 | `VITE_AI_KNOWLEDGE_UI_ENABLED` | não | "1" (6.6/2) mostra a entrada "Base da IA" no menu do cliente: a agência lista, cria, edita, desativa, reativa e apaga os itens da base de conhecimento, vê o aviso de que a base é só informação do negócio, a contagem de itens (até 100) e de caracteres, quem editou e quando, o que a máscara esconde em cada item e como o teto corta. Só OWNER, ADMIN e GESTOR (GESTOR com o módulo Automações ou CRM liberado); os outros papéis não veem a entrada. Argumento de build (padrão 1 no Dockerfile); precisa de AI_KNOWLEDGE_ENABLED no backend, que por padrão está desligada (a tela avisa e não grava nada) |
 | `VITE_IG_FLOW_EDITOR_ENABLED` | não | "1" (IG.9b) mostra na aba Automações o editor em lista (botão "Editar passos"): passos numerados com adicionar, editar, remover e reordenar, desvio por botão e por condição num seletor ("Se clicar em X, ir para: Passo 3"), "Termina aqui", confirmação ao excluir passo que é destino, erro do servidor junto ao passo; salvar publica versão nova (POST /flows/:id/publish) e ligar continua só depois de simular, agora caminho a caminho (um cenário por botão, condição e dado) para cobrir todos os passos; argumento de build (padrão 1 no Dockerfile); precisa de VITE_IG_AUTOMATIONS_UI_ENABLED e das chaves AUTOMATIONS_UI_ENABLED e AUTOMATIONS_SIMULATOR_ENABLED no backend; sem rota nova nem chave de backend (a lista passou a devolver o campo `grafo`). Tipos de passo: os de TIPOS_NO do motor (graph.ts); `mover_etapa` e `criar_tarefa` exigem AUTOMATIONS_WHATSAPP_ENABLED e `resposta_publica` exige IG_PUBLIC_REPLY_ENABLED, e sem elas o servidor recusa e o editor mostra a frase junto ao passo. Os passos da IG.7b/1 (IG_FLOW_STEPS_V1_ENABLED) entram com uma linha em CATALOGO e um ramo em montarNo, lerNo e errosDoPasso de passos.ts; grafo com tipo fora do catálogo não abre no editor |
@@ -631,3 +634,39 @@ Código: `backend/src/modules/whatsapp/connectionStart.ts` (código, hash, consu
   `20261223100200_1c_3_codigo_cliente_idx` (índices `CONCURRENTLY`). Down em `docs/SQL_MANUAL.md`.
 - Testes: `backend/src/modules/whatsapp/connectionStart.test.ts`, `backend/src/routes/whatsappConnection.gate.test.ts` e
   `backend/src/routes/whatsappConnection.routes.db.test.ts`.
+## 6.8/2 Sugestão de resposta da IA no WhatsApp: gerar e aprovar
+
+Chaves: `AI_WHATSAPP_SUGGEST_ENABLED` (backend) e `VITE_AI_WHATSAPP_SUGGEST_ENABLED` (frontend, build arg em linha própria, padrão 0). Código:
+`backend/src/modules/ai/whatsappReply.ts` (puro), `backend/src/modules/ai/whatsappReply.store.ts` (gerar, enviar sob trava, reconferir no
+despacho, estado), `backend/src/routes/aiWhatsappReply.routes.ts`, a parte WhatsApp de `backend/src/modules/ai/review.ts` e, no front,
+`frontend/src/components/inbox/SugestaoIa.tsx` e `frontend/src/components/inbox/sugestaoIa.ts`.
+- Gerar (`POST /api/ai/whatsapp-replies` `{ clientId, conversationId }`, OWNER, ADMIN, GESTOR com o módulo whatsapp, SUPER_ADMIN): o portão da
+  6.8/1 decide antes de chamar a IA (recusa 409 com `code`, `error` e `recusas`); uma pendente por conversa (`PENDING_EXISTS`, índice único);
+  nada da IA em curso na fila da conversa (`SENDING`); teto por conversa por dia (`LIMITE`). As últimas 20 mensagens vão como dado entre
+  `<conversa>` e `<mensagem de="contato|empresa">`, mascaradas pela 6.4, escapadas, com a base obrigatória (`buildWhatsappAiContext`). Custo e
+  teto pela 6.3 (`runAi`, uma tentativa). Saída pelo validador da 6.7 (`validarResposta`, canal whatsapp): uma linha só, até 1.000
+  caracteres, link só da base, sem @.
+- Conversa de número oficial (conta em `whatsapp_cloud_accounts`) passa pelo mesmo portão, sem recusa própria: com a FIX-cloud-sair, o
+  SAIR digitado no número oficial vira descadastro como no chip.
+- Estado (`GET /api/ai/whatsapp-replies?clientId=&conversationId=`): `podeSugerir`, o motivo e as recusas, as chaves que faltam e as 5 últimas
+  sugestões com o estado do envio (enviando, enviada, falhou, incerto), lido da linha da fila.
+- Aprovar (`POST /api/ai/suggestions/:id/approve` com `versao`, no painel da conversa ou na tela da 6.11): uma transação com a trava do
+  cursor da caixa (se ligada), cliente, lead, sugestão (FOR UPDATE), validação do texto, a decisão, `conferirEnvioSobTrava`, a regra do
+  responsável (2.1b), `gravarMensagemIa` (texto lido da sugestão travada) e a linha da fila (`AI_REPLY`, `CONTACT`, `source_id = ia:<id>`,
+  validade 15 min). Portão recusou: 409 com o motivo, nada gravado, a sugestão segue pendente. Clique duplo ou dois aprovadores: o segundo
+  recebe `NOT_PENDING`.
+- Despacho (`outbox.executor.ts`): a linha `AI_REPLY` passa pelo portão da fila (opt-out, pausa, chip) e por `reconferirRespostaIa`
+  (supressão direta sem depender de `WHATSAPP_SUPPRESSIONS_ENABLED`, SAIR pendente, número protegido, janela, freio, chave, sugestão
+  aprovada e telefone da conversa); recusada vira `SKIPPED` com o motivo. Sai sem `renderText`. Uma vez só: erro sem recusa clara do provedor
+  e aluguel vencido em `SENDING` viram `FAILED` com "envio incerto:", sem reenvio.
+- Descadastro: `AI_REPLY` está em `FONTES_CANCELADAS` (1.10b-2); a linha aberta vira `SKIPPED` e a mensagem da IA mostra o mesmo motivo.
+- Descadastro pelo número mestre (`channels/masterReplies.ts`) grava a supressão da organização sem a trava `org:` do contato: a aprovação
+  pode não ver esse descadastro, e quem cobre é a reconferência no despacho (lê a supressão direto). Números protegidos (decisão do dono):
+  sem bloqueio geral de 3763 e 8640 no envio; os finais 3763 e 8640 e `WHATSAPP_NUMEROS_PROTEGIDOS` valem só no portão da IA.
+- Runbook antes de ligar: `SELECT count(*) FROM chat_messages WHERE sender = 'AI'` deve dar 0; com `WHATSAPP_CHAT_IDENTITY_ENABLED`
+  desligada, `last_inbound_at` não é gravado e a janela fica sempre fechada (falha fechada: nada é sugerido).
+- Banco: coluna `ai_suggestions.conversation_id`, CHECKs e FK `NOT VALID`, `ai_suggestions_alvo_chk` aceitando a conversa, índice e índice
+  único parcial. Down em `docs/SQL_MANUAL.md`, seção 6.8/2.
+- Testes: `backend/src/modules/ai/whatsappReply.test.ts`, `backend/src/modules/whatsapp/outbox.executor.test.ts` (linhas `AI_REPLY`),
+  `backend/src/routes/aiWhatsappReply.routes.db.test.ts`, `backend/src/routes/aiWhatsappReply.gate.test.ts` e
+  `frontend/src/components/inbox/sugestaoIa.test.ts`.

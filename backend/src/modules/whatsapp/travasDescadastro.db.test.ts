@@ -123,9 +123,9 @@ describe("FIX-travas-descadastro com banco: rotas de descadastro contra o envio 
   async function sugestao(c = cena): Promise<string> {
     const id = `${f.prefixo}-sug-${++seq}`;
     await prisma.$executeRaw`
-      INSERT INTO ai_suggestions (id, organization_id, client_id, lead_id, type, input_summary, output, model, input_tokens,
+      INSERT INTO ai_suggestions (id, organization_id, client_id, lead_id, conversation_id, type, input_summary, output, model, input_tokens,
         output_tokens, cost_usd, status, reviewed_by_id, reviewed_at, updated_at)
-      VALUES (${id}, ${c.cli.organizationId}, ${c.cli.id}, ${c.lead}, 'WHATSAPP_REPLY', '{}', 'Oi! Atendemos de seg a sex.', 'm', 1, 1, 0,
+      VALUES (${id}, ${c.cli.organizationId}, ${c.cli.id}, ${c.lead}, ${c.conv}, 'WHATSAPP_REPLY', '{}', 'Oi! Atendemos de seg a sex.', 'm', 1, 1, 0,
         'APPROVED', ${c.usuario}, now(), now())`;
     return id;
   }
@@ -141,8 +141,9 @@ describe("FIX-travas-descadastro com banco: rotas de descadastro contra o envio 
       const code: string = !r.conversa ? "SEM_CONVERSA" : r.veredito.ok ? "ENVIADA" : r.veredito.code;
       if (code === "ENVIADA") {
         await P.gravarMensagemIa(tx, {
+          // 6.8/2: o texto vem da sugestão travada (não do chamador)
           id: `${f.prefixo}-ia-${++seq}`, conversationId: c.conv, clientId: c.cli.id, sugestaoId: sug, aprovadoPor: c.usuario,
-          texto: "Oi! Atendemos de seg a sex.", status: "QUEUED",
+          status: "QUEUED",
         });
       }
       aoConferir?.(pid);

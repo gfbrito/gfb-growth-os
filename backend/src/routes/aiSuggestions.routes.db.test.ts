@@ -92,7 +92,7 @@ test("6.11 lista, edita, aprova e rejeita com chave, papel e isolamento", { skip
   const nova = async (cli: any, extra: Record<string, unknown> = {}) =>
     (await p.aiSuggestion.create({
       data: {
-        organizationId: cli.organizationId, clientId: cli.id, leadId: (await f!.lead(cli)).id, type: "WHATSAPP_REPLY",
+        organizationId: cli.organizationId, clientId: cli.id, leadId: (await f!.lead(cli)).id, type: "CONVERSATION_SUMMARY", // 6.8/2: WHATSAPP_REPLY agora envia ao aprovar; aqui vale um tipo sem efeito
         inputSummary: "Pergunta sobre preço", output: "Oi! Posso ajudar.", model: "teste", inputTokens: 1, outputTokens: 1, costUsd: "0.0001", ...extra,
       } as any,
     })).id;

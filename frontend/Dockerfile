@@ -34,6 +34,10 @@ ENV VITE_AI_QUALIFY_UI_ENABLED=$VITE_AI_QUALIFY_UI_ENABLED
 # ligar com build arg =1 junto com AI_COMMENT_REPLY_ENABLED no backend.
 ARG VITE_AI_COMMENT_REPLY_ENABLED=0
 ENV VITE_AI_COMMENT_REPLY_ENABLED=$VITE_AI_COMMENT_REPLY_ENABLED
+# 6.8/2: sugestão de resposta da IA no WhatsApp (botão na conversa da caixa e aprovação que envia pela fila). Padrão 0;
+# ligar com build arg =1 junto com AI_WHATSAPP_SUGGEST_ENABLED no backend.
+ARG VITE_AI_WHATSAPP_SUGGEST_ENABLED=0
+ENV VITE_AI_WHATSAPP_SUGGEST_ENABLED=$VITE_AI_WHATSAPP_SUGGEST_ENABLED
 # IG.9c: contatos e contadores da aba Automações. Padrão 1; para desligar, build arg =0.
 ARG VITE_IG_CONTACTS_ENABLED=1
 ENV VITE_IG_CONTACTS_ENABLED=$VITE_IG_CONTACTS_ENABLED

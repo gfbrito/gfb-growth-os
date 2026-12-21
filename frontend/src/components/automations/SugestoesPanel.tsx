@@ -8,7 +8,7 @@ import {
 } from '../crm/qualificacao';
 import { toast } from '../ui/Toast';
 import {
-  TEXTOS, TEXTO_MAX, TIPO_COMENTARIO, comentarioIaLigada, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, situacaoComentario,
+  TEXTOS, TEXTO_MAX, TIPO_COMENTARIO, TIPO_WHATSAPP, comentarioIaLigada, whatsappIaLigada, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, situacaoComentario,
   textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
 } from './sugestoes';
 
@@ -18,7 +18,7 @@ const mudo = { margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', 
 /**
  * Tela de aprovação das sugestões de IA (6.11): lista das pendentes, editar o texto, aprovar e rejeitar com confirmação.
  * Aprovar só registra a decisão; nada é enviado daqui, exceto a resposta a comentário do Instagram (6.7), que é publicada
- * ao aprovar, uma vez só. Quem monta já checou a chave VITE_AI_SUGGESTIONS_REVIEW_ENABLED.
+ * ao aprovar, uma vez só, e a resposta no WhatsApp (6.8/2), que vai para a fila da conversa ao aprovar, uma vez só. Quem monta já checou a chave VITE_AI_SUGGESTIONS_REVIEW_ENABLED.
  */
 export function SugestoesPanel({ clientId, clientName, role }: { clientId: string; clientName: string; role: string | null | undefined }) {
   const [lista, setLista] = useState<Sugestao[] | null>(null);
@@ -33,7 +33,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
     setErro(null);
     try {
       const r = await apiFetch<{ sugestoes: Sugestao[] }>(`/api/ai/suggestions?clientId=${encodeURIComponent(clientId)}`);
-      setLista(sugestoesVisiveis(r.sugestoes, qualificacaoUiLigada(), comentarioIaLigada()));
+      setLista(sugestoesVisiveis(r.sugestoes, qualificacaoUiLigada(), comentarioIaLigada(), whatsappIaLigada()));
     } catch (e) {
       setLista(null);
       setErro(mensagemDaLista(e instanceof ApiError ? e.status : 0));
@@ -79,10 +79,11 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
   const decidir = async (s: Sugestao, acao: 'approve' | 'reject') => {
     const aprovar = acao === 'approve';
     const comentario = s.tipo === TIPO_COMENTARIO;
+    const whatsapp = s.tipo === TIPO_WHATSAPP;
     const ok = await confirmDialog({
-      title: aprovar ? (comentario ? TEXTOS.aprovarComentarioTitulo : TEXTOS.aprovarTitulo) : TEXTOS.rejeitarTitulo,
-      message: aprovar ? `${comentario ? TEXTOS.aprovarComentarioMensagem : TEXTOS.aprovarMensagem}\n\n"${textoAtual(s)}"` : TEXTOS.rejeitarMensagem,
-      confirmLabel: aprovar ? (comentario ? 'Aprovar e publicar' : 'Aprovar') : 'Rejeitar',
+      title: aprovar ? (comentario ? TEXTOS.aprovarComentarioTitulo : whatsapp ? TEXTOS.aprovarWhatsappTitulo : TEXTOS.aprovarTitulo) : TEXTOS.rejeitarTitulo,
+      message: aprovar ? `${comentario ? TEXTOS.aprovarComentarioMensagem : whatsapp ? TEXTOS.aprovarWhatsappMensagem : TEXTOS.aprovarMensagem}\n\n"${textoAtual(s)}"` : TEXTOS.rejeitarMensagem,
+      confirmLabel: aprovar ? (comentario ? 'Aprovar e publicar' : whatsapp ? 'Aprovar e enviar' : 'Aprovar') : 'Rejeitar',
       tone: aprovar ? 'default' : 'danger',
     });
     if (!ok) return;
@@ -98,7 +99,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
         await apiFetch(url, { method: 'POST', body: { versao: s.versao, confirmarJaRespondido: true } });
       }
       setLista((l) => (l ?? []).filter((x) => x.id !== s.id));
-      toast.success(aprovar ? (comentario ? TEXTOS.publicada : 'Sugestão aprovada.') : 'Sugestão rejeitada.');
+      toast.success(aprovar ? (comentario ? TEXTOS.publicada : whatsapp ? TEXTOS.naFila : 'Sugestão aprovada.') : 'Sugestão rejeitada.');
     });
   };
 
@@ -145,6 +146,8 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
                     <p style={{ margin: 0, lineHeight: 1.5 }}>Comentário{s.comentario ? ` de @${s.comentario.autor}` : ''}: {s.comentario?.texto ?? ''}</p>
                     <p style={mudo}>{situacaoComentario(s.comentario)}</p>
                   </div>
+                ) : s.tipo === TIPO_WHATSAPP ? (
+                  <p style={mudo}>Conversa no WhatsApp com {s.conversa?.nome || 'contato sem nome'}. Ao aprovar, a resposta vai para a fila desta conversa.</p>
                 ) : s.contexto && <p style={mudo}>Contexto: {s.contexto}</p>}
                 {editandoQ?.id === s.id ? (
                   <FormQualificacao campos={editandoQ.campos} mostrarErros={tentou} ocupado={ocupado === `ed:${s.id}`} onChange={(campos) => setEditandoQ({ id: s.id, campos })} onSalvar={salvarEdicao} onCancelar={() => { setEditandoQ(null); setTentou(false); }} />

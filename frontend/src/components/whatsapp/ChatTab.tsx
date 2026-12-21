@@ -204,7 +204,7 @@ function ChatTabAntigo({ chat, allLeads, onNavigateToCrmLead, clientId = '' }: C
 
           <div style={{ flex: 1, padding: 'var(--space-4)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             {chatMessages.map((m: any) => {
-              const isAgent = m.sender === 'AGENT';
+              const isAgent = m.sender === 'AGENT' || m.sender === 'AI'; // 6.8/2: resposta da IA aprovada é nossa
               return (
                 <div
                   key={m.id}

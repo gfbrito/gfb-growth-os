@@ -942,3 +942,116 @@ test("1B.10 conta Cloud com janela fechada encerra fila sem reserva ou envio; ch
     if (key === undefined) delete process.env.APP_ENCRYPTION_KEY; else process.env.APP_ENCRYPTION_KEY = key;
   }
 });
+
+// 6.8/2: resposta da IA aprovada (AI_REPLY). Reconferida no despacho, sai como aprovada e nunca é reenviada.
+const iaRow = (o: Row = {}) => outboxRow({ sourceType: "AI_REPLY", sourceId: "ia:sug1", text: "Oi {nome}, atendemos de seg a sex.", ...o });
+
+test("6.8/2 AI_REPLY: reconferência no despacho recusa e a linha vira SKIPPED sem vaga nem envio", async () => {
+  const w = world(iaRow());
+  const s = setup(w);
+  const vistos: string[] = [];
+  s.deps.reconferirIa = async (row) => (vistos.push(row.sourceId), "o contato pediu para sair (descadastrado)");
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SKIPPED");
+  assert.deepEqual(vistos, ["ia:sug1"]);
+  assert.equal(w.outbox[0].status, "SKIPPED");
+  assert.equal(w.outbox[0].statusReason, "não enviado: o contato pediu para sair (descadastrado)");
+  assert.equal(w.chats[0].status, "SKIPPED");
+  assert.equal(s.reserves.length, 0);
+  assert.equal(s.sends.length, 0);
+});
+
+test("6.8/2 AI_REPLY: liberada, sai com o texto exato (sem {nome}) e passa pelo opt-out da fila", async () => {
+  const w = world(iaRow());
+  const s = setup(w);
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "SENT");
+  assert.deepEqual(s.sends.map((x) => x.text), ["Oi {nome}, atendemos de seg a sex."]);
+  assert.ok(w.calls.includes("isOptedOut"));
+  assert.equal(w.chats[0].status, "SENT");
+});
+
+test("6.8/2 AI_REPLY: opt-out da fila vence antes da reconferência", async () => {
+  const w = world(iaRow());
+  const s = setup(w, { optedOut: true });
+  let chamou = false;
+  s.deps.reconferirIa = async () => ((chamou = true), null);
+  const r = await processOutboxRow(input(w), s.ctx, NOW, s.deps);
+  assert.notEqual(r, "SENT");
+  assert.equal(s.sends.length, 0);
+  assert.equal(chamou, false);
+});
+
+test("6.8/2 AI_REPLY: erro do gateway vira envio incerto, sem nova tentativa", async () => {
+  const w = world(iaRow());
+  const s = setup(w, { gateway: new Error("timeout") });
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "FAILED");
+  const r = w.outbox[0];
+  assert.equal(r.status, "FAILED");
+  assert.match(String(r.statusReason), /^envio incerto: o WhatsApp não confirmou o envio \(timeout\)\. Nada foi reenviado\.$/);
+  assert.equal(r.attempts, 1);
+  assert.equal(w.chats[0].status, "FAILED");
+  assert.equal(s.sends.length, 1);
+});
+
+test("6.8/2 AI_REPLY: linha em SENDING (aluguel vencido) não manda de novo: envio incerto", async () => {
+  const w = world(iaRow({ status: "SENDING", attempts: 1 }));
+  const s = setup(w);
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "FAILED");
+  assert.match(String(w.outbox[0].statusReason), /^envio incerto: o envio foi interrompido/);
+  assert.deepEqual(w.calls, ["outbox.updateMany:FAILED", "chat.updateMany:FAILED"]);
+  assert.equal(s.sends.length, 0);
+});
+
+test("6.8/2 AI_REPLY: recusa clara do provedor (número recusado) fica como não enviado, não como envio incerto", async () => {
+  process.env.PROVIDER_ERROR_CLASSES_ENABLED = "1";
+  const w = world(iaRow());
+  const s = setup(w, { gateway: new ProviderSendError("número sem WhatsApp", 400, "RECIPIENT") });
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "NOT_SENT");
+  assert.match(String(w.outbox[0].statusReason), /^não enviado: o WhatsApp recusou o número/);
+  assert.equal(w.chats[0].status, "NOT_SENT");
+});
+
+test("6.8/2 B1: AI_REPLY com tentativa gasta (RETRY de um hold) não volta ao gateway: envio incerto", async () => {
+  const w = world(iaRow({ status: "RETRY", attempts: 1 }));
+  const s = setup(w);
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "FAILED");
+  assert.match(String(w.outbox[0].statusReason), /^envio incerto:/);
+  assert.equal(s.sends.length, 0);
+});
+
+test("6.8/2 N1: fronteira do despacho recusa depois da vaga: CANCELED, sem gateway, vaga devolvida", async () => {
+  const w = world(iaRow());
+  const s = setup(w);
+  const devolvidas: string[] = [];
+  s.deps.gate.releaseSlot = (async (k: string) => { devolvidas.push(k); w.calls.push("releaseSlot"); }) as never;
+  s.deps.reconferirIa = async () => null;
+  // registra no mesmo array do fake (w.calls): a ordem entre a vaga, o claim, a fronteira e a devolução fica provada
+  s.deps.despacharIa = async (_r, attempt) => { w.calls.push(`despachar:${attempt}`); return { acao: "cancelada", motivo: "não enviado: descadastrado" }; };
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, s.deps), "CANCELED");
+  assert.equal(s.sends.length, 0);
+  const iVaga = w.calls.indexOf("reserveSlot");
+  const iFronteira = w.calls.indexOf("despachar:1");
+  const iDevolve = w.calls.indexOf("releaseSlot");
+  assert.ok(iVaga >= 0 && iFronteira > iVaga, `a fronteira vem depois da vaga: ${w.calls.join(", ")}`);
+  assert.ok(iDevolve > iFronteira, "a vaga é devolvida depois da recusa");
+  assert.ok(!w.calls.includes("gateway.sendText"));
+  assert.deepEqual(devolvidas, ["chip1"]);
+  assert.equal(w.chats[0].status, "CANCELED");
+  // cancelada por outro (sumiu): também não envia
+  const w2 = world(iaRow());
+  const s2 = setup(w2);
+  s2.deps.gate.releaseSlot = (async () => undefined) as never;
+  s2.deps.reconferirIa = async () => null;
+  s2.deps.despacharIa = async () => ({ acao: "sumiu" });
+  assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "CANCELED");
+  assert.equal(s2.sends.length, 0);
+});

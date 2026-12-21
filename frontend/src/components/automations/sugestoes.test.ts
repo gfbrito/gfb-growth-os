@@ -74,19 +74,19 @@ test('tela manda a versão na edição e na aprovação e não diz "por você"',
 });
 
 test('chave de nota desligada: sugestão de qualificação sai da lista, da contagem e do vazio; ligada, fica', () => {
-  const l = [{ id: 'a', tipo: 'LEAD_QUALIFICATION' }, { id: 'b', tipo: 'WHATSAPP_REPLY' }];
+  const l = [{ id: 'a', tipo: 'LEAD_QUALIFICATION' }, { id: 'b', tipo: 'CONVERSATION_SUMMARY' }];
   assert.deepEqual(sugestoesVisiveis(l, false).map((s) => s.id), ['b']);
   assert.deepEqual(sugestoesVisiveis([l[0]], false), []);
   assert.deepEqual(sugestoesVisiveis(l, true).map((s) => s.id), ['a', 'b']);
   const tela = readFileSync(new URL('./SugestoesPanel.tsx', import.meta.url), 'utf8');
-  assert.match(tela, /setLista\(sugestoesVisiveis\(r\.sugestoes, qualificacaoUiLigada\(\), comentarioIaLigada\(\)\)\)/);
+  assert.match(tela, /setLista\(sugestoesVisiveis\(r\.sugestoes, qualificacaoUiLigada\(\), comentarioIaLigada\(\), whatsappIaLigada\(\)\)\)/);
 });
 
 test('6.7: chave da resposta a comentário desligada por padrão; tipo some da lista sem ela', () => {
   assert.equal(comentarioIaLigada(undefined), false);
   assert.equal(comentarioIaLigada('true'), false);
   assert.equal(comentarioIaLigada('1'), true);
-  const l = [{ id: 'a', tipo: 'INSTAGRAM_COMMENT_REPLY' }, { id: 'b', tipo: 'LEAD_QUALIFICATION' }, { id: 'c', tipo: 'WHATSAPP_REPLY' }];
+  const l = [{ id: 'a', tipo: 'INSTAGRAM_COMMENT_REPLY' }, { id: 'b', tipo: 'LEAD_QUALIFICATION' }, { id: 'c', tipo: 'CONVERSATION_SUMMARY' }];
   assert.deepEqual(sugestoesVisiveis(l, true).map((s) => s.id), ['b', 'c']);
   assert.deepEqual(sugestoesVisiveis(l, true, true).map((s) => s.id), ['a', 'b', 'c']);
   assert.deepEqual(sugestoesVisiveis(l, false, true).map((s) => s.id), ['a', 'c']);

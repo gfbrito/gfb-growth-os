@@ -39,11 +39,14 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
-| ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem alvo: `lead_id`, `channel_contact_id` ou (6.7) `comment_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1 e da 6.7 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha); recriado na 6.7 com o mesmo nome | 20261222110000_6_7_resposta_comentario |
+| ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem alvo: `lead_id`, `channel_contact_id`, (6.7) `comment_id` ou (6.8/2) `conversation_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1, da 6.7 e da 6.8/2 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha); recriado na 6.7 e na 6.8/2 com o mesmo nome | 20261223110000_6_8_2_resposta_whatsapp |
 | ai_suggestions | ai_suggestions_comentario_chk | CHECK | `ig_user_id` e `comment_id` juntos, e só no tipo INSTAGRAM_COMMENT_REPLY (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
 | ai_suggestions | ai_suggestions_envio_chk | CHECK | `send_status` só SENDING, SENT ou FAILED, em sugestão aprovada; SENT exige `sent_reply_id` e `sent_at` (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
 | ai_suggestions | ai_suggestions_comentario_idx | índice parcial | sugestões de um comentário por `(client_id, ig_user_id, comment_id, created_at)` com `comment_id` preenchido (teto por dia, estado e CASCADE de organic_comments) | 20261222110100_6_7_comentario_idx |
 | ai_suggestions | ai_suggestions_comentario_pendente_uq | índice único parcial | no máximo uma sugestão PENDING por comentário | 20261222110200_6_7_comentario_pendente_uq |
+| ai_suggestions | ai_suggestions_conversa_chk | CHECK | `conversation_id` só no tipo WHATSAPP_REPLY, e WHATSAPP_REPLY sempre com `conversation_id` (`NOT VALID`) | 20261223110000_6_8_2_resposta_whatsapp |
+| ai_suggestions | ai_suggestions_conversa_idx | índice parcial | sugestões de uma conversa por `(conversation_id, created_at)` com `conversation_id` preenchido (teto por dia, estado no painel e CASCADE de chat_conversations) | 20261223110100_6_8_2_conversa_idx |
+| ai_suggestions | ai_suggestions_conversa_pendente_uq | índice único parcial | no máximo uma sugestão PENDING por conversa | 20261223110200_6_8_2_conversa_pendente_uq |
 | ai_qualification_jobs | ai_qualification_jobs_state_chk | CHECK | `state` só na_fila, processando, feito, falhou ou pulado | 20261221165100_6_5_1_qualificacao_fila |
 | ai_qualification_jobs | ai_qualification_jobs_contadores_chk | CHECK | `attempts` e `calls` não negativos | 20261221165100_6_5_1_qualificacao_fila |
 | ai_qualification_jobs | ai_qualification_jobs_janela_uq | índice único parcial | um job por lead, versão do prompt e janela fora de `pulado` (idempotência da 6.5/1) | 20261221165100_6_5_1_qualificacao_fila |
@@ -287,6 +290,44 @@ DROP INDEX CONCURRENTLY IF EXISTS "whatsapp_connection_codes_code_hash_key";
 SET lock_timeout = '3s';
 DROP TABLE "whatsapp_connection_codes";
 ```
+
+## 6.8/2: resposta da IA no WhatsApp e volta
+
+A migração `20261223110000_6_8_2_resposta_whatsapp` acrescenta a `ai_suggestions` a coluna nula `conversation_id`, o CHECK
+`ai_suggestions_conversa_chk` e a FK `ai_suggestions_conversa_fkey` para `chat_conversations(id)` com ON DELETE CASCADE, ambos `NOT VALID` (N-1),
+e troca `ai_suggestions_alvo_chk` pela versão que aceita `conversation_id`, com o mesmo nome e ainda `NOT VALID`. É afrouxar (o código no ar
+continua cumprindo a regra); o `DROP CONSTRAINT` leva a marca `segunda-versao` exigida pelo CI. As pastas `20261223110100_6_8_2_conversa_idx` e
+`20261223110200_6_8_2_conversa_pendente_uq` criam os dois índices com `CONCURRENTLY`, um por arquivo. O índice único não tem precheck:
+`conversation_id` nasce nulo e só o código da 6.8/2 o grava. O roteiro `scripts/precheck/6_5_1_validar.sql` já conta `conversation_id`.
+
+Validar depois de 7 dias com o escritor da 6.8/2 no ar: `ALTER TABLE "ai_suggestions" VALIDATE CONSTRAINT` para `ai_suggestions_alvo_chk`
+(com o roteiro sem linha), `ai_suggestions_conversa_chk` e `ai_suggestions_conversa_fkey`.
+
+Down manual, nesta ordem: o backend da 6.8/2 lê `conversation_id` em toda listagem e decisão da 6.11, de qualquer tipo, mesmo com a chave
+desligada.
+
+1. Desligar `AI_WHATSAPP_SUGGEST_ENABLED` e esperar a fila esvaziar (nenhuma linha `AI_REPLY` em `PENDING`, `RETRY` ou `SENDING`; a validade é de
+   15 min).
+2. Fazer backup das sugestões de WhatsApp, se houver, e apagá-las (`DELETE FROM "ai_suggestions" WHERE "conversation_id" IS NOT NULL;`). As
+   mensagens da IA já gravadas ficam na conversa (`chat_messages` não tem FK para a sugestão).
+3. Voltar **todas** as instâncias do backend para a versão anterior à 6.8/2 e esperar drenar as requisições da versão nova.
+4. Rodar (o `DELETE` repete o passo 2 para o que entrou no meio tempo):
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_conversa_pendente_uq";
+DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_conversa_idx";
+SET lock_timeout = '3s';
+BEGIN;
+DELETE FROM "ai_suggestions" WHERE "conversation_id" IS NOT NULL;
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_alvo_chk";
+ALTER TABLE "ai_suggestions" ADD CONSTRAINT "ai_suggestions_alvo_chk" CHECK (num_nonnulls("lead_id", "channel_contact_id", "comment_id") >= 1) NOT VALID;
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_conversa_fkey";
+ALTER TABLE "ai_suggestions" DROP CONSTRAINT "ai_suggestions_conversa_chk";
+ALTER TABLE "ai_suggestions" DROP COLUMN "conversation_id";
+COMMIT;
+```
+
+Os dois `DROP INDEX CONCURRENTLY` rodam fora da transação, cada um sozinho. Reconciliar `_prisma_migrations` como nas seções acima.
 
 ## Varredura
 

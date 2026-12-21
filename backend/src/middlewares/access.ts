@@ -154,6 +154,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/ai\/knowledge(\/|$)/i, modules: ["automacoes", "crm"] },
   // 6.7: pedir sugestão de resposta a comentário fica no Orgânico (a aprovação, em Automações, pela rota acima)
   { pattern: /^\/api\/ai\/comment-replies(\/|$)/i, modules: ["organic"] },
+  // 6.8/2: pedir sugestão de resposta no WhatsApp fica na caixa (módulo whatsapp); aprovar, pela rota de sugestões
+  { pattern: /^\/api\/ai\/whatsapp-replies(\/|$)/i, modules: ["whatsapp"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },

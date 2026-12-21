@@ -131,7 +131,18 @@ async function travarCliente(tx: Tx, clientId: string, modo: "compartilhada" | "
   else await tx.$executeRaw`SELECT id FROM clients WHERE id = ${clientId} FOR KEY SHARE`;
 }
 
+/**
+ * 6.8/2 (R1b da 3ª revisão e rev5): o cancelamento pelo descadastro (descadastroFila.ts) trava as mensagens da IA em ordem
+ * de id; a exclusão tem de pegar as mesmas linhas na mesma ordem, senão duas mensagens do mesmo contato fecham ciclo.
+ * Vale para todos os chamadores, inclusive o offboarding: o descadastro de organização (número mestre, botão da Meta
+ * MASTER) não passa pela barreira do cliente, então o cliente FOR UPDATE não o segura.
+ * Um único SELECT ... ORDER BY id FOR UPDATE trava todas as mensagens das conversas (ordem global, sem trazer as
+ * linhas para o Node: $executeRaw) e depois o DELETE sai em lotes de MSG_BATCH conversas, como antes. As conversas já
+ * estão travadas FOR UPDATE (lockChats) por quem chama: não nasce mensagem nova entre a trava e o DELETE.
+ */
 async function deleteChatMessages(tx: Tx, conversationIds: string[]): Promise<number> {
+  if (!conversationIds.length) return 0;
+  await tx.$executeRaw`SELECT id FROM chat_messages WHERE conversation_id = ANY(${conversationIds}::text[]) ORDER BY id FOR UPDATE`;
   let n = 0;
   for (let i = 0; i < conversationIds.length; i += MSG_BATCH) {
     n += (await tx.chatMessage.deleteMany({ where: { conversationId: { in: conversationIds.slice(i, i + MSG_BATCH) } } })).count;

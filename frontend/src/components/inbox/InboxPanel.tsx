@@ -107,6 +107,8 @@ import {
   mensagemConflitoEnvio,
 } from './inboxRegras';
 import { InboxNotesPanel } from './InboxNotesPanel';
+import { SugestaoIa } from './SugestaoIa';
+import { podeDecidirSugestao, whatsappIaLigada } from '../automations/sugestoes';
 import { LeadDrawer } from './LeadDrawer';
 import './inbox.css';
 
@@ -373,6 +375,12 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
   }, [activeConvId, vis.mostrarNotas]);
 
   const displayedMessages = activeConvId ? messages : [];
+  // 6.8/2: sugestão de resposta da IA na conversa, só com a chave e só para a agência.
+  const iaLigada = whatsappIaLigada() && podeDecidirSugestao(currentUserRole);
+  const recarregarAposIa = useCallback(() => {
+    lerMensagensRef.current(true);
+    fetchInboxList();
+  }, [fetchInboxList]);
   const janelaAtual = janela31c && janelaConv && janelaConv.convId === activeConvId ? janelaConv : null;
   const janelaDados = janelaAtual?.dados ?? null;
   const oficial31c = janelaDados?.official === true;
@@ -1112,7 +1120,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                   <div className="gfb-inbox__state">Nenhuma mensagem nesta conversa ainda.</div>
                 ) : (
                   displayedMessages.map((msg) => {
-                    const isAgent = msg.sender === 'AGENT';
+                    // 6.8/2: a resposta da IA aprovada também é nossa (lado da empresa), com o rótulo dela.
+                    const isIa = msg.sender === 'AI';
+                    const isAgent = msg.sender === 'AGENT' || isIa;
                     const statusText = isAgent ? rotuloStatusMensagem(msg.status) : '';
                     const tickKind = isAgent ? iconeStatusMensagem(msg.status) : 'none';
                     const isConfirmed = tickKind !== 'none';
@@ -1122,6 +1132,7 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                         className={`gfb-inbox__bubble ${isAgent ? 'gfb-inbox__bubble--agent' : 'gfb-inbox__bubble--contact'}`}
                         style={isAgent ? { background: AGENT_BUBBLE_BG, color: AGENT_BUBBLE_TEXT } : undefined}
                       >
+                        {isIa && <div className="gfb-inbox__bubble-meta"><span>Resposta da IA aprovada</span></div>}
                         <div>{msg.text}</div>
                         <div className="gfb-inbox__bubble-meta">
                           <span>{msg.time}</span>
@@ -1159,6 +1170,9 @@ export function InboxPanel({ clientId, chat, allLeads, instances, onNavigateToCr
                 <div className="gfb-inbox__conflict" role="status" aria-live="polite">
                   {avisoResp}
                 </div>
+              )}
+              {iaLigada && (
+                <SugestaoIa key={activeConversation.id} clientId={clientId} conversationId={activeConversation.id} onEnviada={recarregarAposIa} />
               )}
               <form className="gfb-inbox__composer" onSubmit={handleSend}>
                 <label htmlFor="inbox-message-input" className="sr-only">

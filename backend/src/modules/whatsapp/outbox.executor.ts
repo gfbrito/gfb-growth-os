@@ -4,6 +4,7 @@ import { chatIdentityEnabled } from "./chatIdentity.js";
 import { chatCursorEnabled, comCursor, idsMensagemDaFila, tocarMensagens } from "../inbox/chatCursor.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
 import { isUtilityTemplateRow, processUtilityTemplateOutboxRow, type UtilityTemplateOutboxDeps } from "./utilityTemplateOutbox.js";
+import { PREFIXO_INCERTO, SOURCE_IA } from "../ai/whatsappReply.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
  *
@@ -131,6 +132,16 @@ export interface OutboxDeps {
   sendAllowed: (a: Parameters<typeof sendAllowed>[0]) => ReturnType<typeof sendAllowed>;
   ensureSystemTask: typeof ensureSystemTask;
   utilityTemplate?: UtilityTemplateOutboxDeps;
+  /**
+   * 6.8/2: reconferência da resposta da IA no despacho (portão inteiro, sem depender de chave de supressão). Devolve o
+   * motivo da recusa ou null. Sem ele, a consulta real (ai/whatsappReply.store.ts).
+   */
+  reconferirIa?: (row: OutboxRow, now: Date) => Promise<string | null>;
+  /**
+   * 6.8/2 (N1 da revisão): fronteira do despacho da resposta da IA, depois da vaga e do claim, logo antes do gateway.
+   * Sem ele, a real (ai/whatsappReply.store.ts, marcarDespachoIa), sob as travas do descadastro.
+   */
+  despacharIa?: (row: OutboxRow, attempt: number, now: Date) => Promise<{ acao: "enviar" } | { acao: "cancelada"; motivo: string } | { acao: "sumiu" }>;
 }
 export const defaultOutboxDeps = (): OutboxDeps => ({
   db: prisma,
@@ -148,7 +159,8 @@ async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus
 
 /** Leva o resultado para a mensagem de chat / resposta da inbox (as de lançamento são consolidadas em lote). */
 async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, reason: string | null, providerMessageId?: string | null) {
-  if (row.sourceType === "CHAT") {
+  // 6.8/2: a resposta da IA aprovada volta para a mensagem da conversa do mesmo jeito que a resposta da caixa.
+  if (row.sourceType === "CHAT" || row.sourceType === SOURCE_IA) {
     // 3.2: com CHAT_CURSOR_ENABLED=1 as mesmas gravações vão, pela chave primária, numa transação com a marca do cursor; desligada, igual a antes
     const ids = chatCursorEnabled() ? await idsMensagemDaFila(db, row) : null;
     const alvo = { outboxId: row.id, ...(ids ? { id: { in: ids } } : {}) };
@@ -195,6 +207,17 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   // V3.15b: linha de modelo de utilidade (mediaType = TEMPLATE) segue pela Cloud API, atrás de chave desligada
   if (isUtilityTemplateRow(row)) {
     return processUtilityTemplateOutboxRow(row, ctx, now, deps, (data, where) => settle(db, row, data, where));
+  }
+
+  // 6.8/2: resposta da IA sai uma vez só. Aluguel vencido com a linha em SENDING (reinício no meio do envio) não manda
+  // de novo: vira "envio incerto" (pode ter saído; a tela pede para conferir no celular). B1 da revisão: vale também
+  // para qualquer tentativa já gasta (attempts > 0), venha a linha como vier (RETRY de um hold, de outro helper).
+  // Conservador: tentativa gasta não prova que o gateway foi chamado. No caminho normal sem vaga o `back` devolve a
+  // tentativa, mas uma exceção depois do claim (na reserva da vaga ou na fronteira do despacho) deixa a tentativa gasta
+  // sem envio, e a linha também termina aqui como incerta (nunca reenviada, mesmo que não tenha saído).
+  if (row.sourceType === SOURCE_IA && (row.status === "SENDING" || row.attempts > 0)) {
+    await settle(db, row, { status: "FAILED", statusReason: `${PREFIXO_INCERTO} o envio foi interrompido antes da confirmação do WhatsApp. Nada foi reenviado.` }, open);
+    return "FAILED";
   }
 
   // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
@@ -330,6 +353,17 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     return "HOLD";
   }
 
+  // 6.8/2 (condição 2 da revisão da 6.8/1): a resposta da IA confere de novo, no despacho, supressão (sem depender de
+  // WHATSAPP_SUPPRESSIONS_ENABLED), SAIR pendente, número protegido, janela, freio e chave.
+  if (row.sourceType === SOURCE_IA) {
+    const reconferir = deps.reconferirIa ?? (async (r: OutboxRow, n: Date) => (await import("../ai/whatsappReply.store.js")).reconferirRespostaIa(r, n, prisma));
+    const motivo = await reconferir(row, now);
+    if (motivo) {
+      await settle(db, row, { status: "SKIPPED", statusReason: `não enviado: ${motivo}` }, open);
+      return "SKIPPED";
+    }
+  }
+
   let lease = new Date(now.getTime() + LEASE_MS);
   const attempt = row.attempts + 1;
   const claim = () =>
@@ -383,16 +417,40 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
     lease = lib.aluguel;
   }
 
+  // 6.8/2 (N1 da revisão): fronteira do despacho da resposta da IA. Depois da vaga e do claim, sob as travas do
+  // descadastro, relê o consentimento e marca a linha; recusada ou cancelada no meio, não chama o gateway e devolve a vaga.
+  if (row.sourceType === SOURCE_IA) {
+    const despachar = deps.despacharIa ?? (async (r: OutboxRow, a: number, n: Date) => (await import("../ai/whatsappReply.store.js")).marcarDespachoIa(r, a, n, prisma));
+    let d: Awaited<ReturnType<typeof despachar>>;
+    try {
+      d = await despachar(row, attempt, now);
+    } catch (err) {
+      // Sem conferir, não envia: a linha fica SENDING e o próximo ciclo a encerra como incerta (sem reenvio).
+      await (gate.releaseSlot ?? releaseSlot)(row.instanceKey!, now, slot.nextSendAt).catch(() => undefined);
+      throw err;
+    }
+    if (d.acao !== "enviar") {
+      await (gate.releaseSlot ?? releaseSlot)(row.instanceKey!, now, slot.nextSendAt).catch(() => undefined);
+      if (d.acao === "cancelada") await syncSource(db, row, "CANCELED", d.motivo);
+      return "CANCELED";
+    }
+  }
+
   let sent: { providerMessageId: string | null };
   try {
     // V3.16a: o aviso de lead já vem pronto (texto do lead pode ter "{...}"; renderText mudaria o texto)
-    const text = row.sourceType === "LEAD_NOTIFY" ? row.text : renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
+    // 6.8/2: a resposta da IA sai exatamente como foi aprovada (sem variação nem {nome}).
+    const text = row.sourceType === "LEAD_NOTIFY" || row.sourceType === SOURCE_IA ? row.text : renderText(row.text, row.recipientKind === "CONTACT" ? row.recipientName : null);
     sent =
       row.mediaUrl && isMediaKind(row.mediaType)
         ? await gateway!.sendMedia(row.instanceKey!, row.recipient, { kind: row.mediaType, url: row.mediaUrl, caption: text })
         : await gateway!.sendText(row.instanceKey!, row.recipient, text);
   } catch (err) {
-    const o = failureOutcome(attempt, err);
+    const o0 = failureOutcome(attempt, err);
+    // 6.8/2: resposta da IA nunca é reenviada. Erro sem recusa clara do provedor vira "envio incerto" (pode ter saído).
+    const o = row.sourceType === SOURCE_IA && o0.status !== "NOT_SENT"
+      ? { status: "FAILED" as OutboxStatus, reason: `${PREFIXO_INCERTO} o WhatsApp não confirmou o envio (${String((err as Error)?.message ?? err).slice(0, 200)}). Nada foi reenviado.`, retryInMs: null }
+      : o0;
     if (countsForChip(err)) {
       const q = await gate.recordInstanceResult(row.instanceKey!, false).catch(() => ({ quarantined: false }));
       if (q.quarantined) {
@@ -441,8 +499,9 @@ export interface RunOutboxDeps {
 
 export async function holdOutboxRest(ids: string[], reason: string, until: Date, now: Date): Promise<void> {
   const where = { id: { in: ids }, nextAttemptAt: { lte: now } };
-  // SENDING já na última tentativa fica como está: o ciclo seguinte encerra sem reenviar
-  await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: "SENDING", attempts: { lt: MAX_ATTEMPTS } }, data: { status: "RETRY", statusReason: reason, nextAttemptAt: until } });
+  // SENDING já na última tentativa fica como está: o ciclo seguinte encerra sem reenviar.
+  // 6.8/2 (B1 da revisão): resposta da IA em SENDING nunca volta a RETRY; o ciclo seguinte a encerra como envio incerto.
+  await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: "SENDING", attempts: { lt: MAX_ATTEMPTS }, sourceType: { not: SOURCE_IA } }, data: { status: "RETRY", statusReason: reason, nextAttemptAt: until } });
   await prisma.whatsAppOutbox.updateMany({ where: { ...where, status: { in: ["PENDING", "RETRY"] } }, data: { statusReason: reason, nextAttemptAt: until } });
 }
 

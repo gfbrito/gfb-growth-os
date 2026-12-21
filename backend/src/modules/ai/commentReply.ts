@@ -350,10 +350,33 @@ export type ValidacaoResposta =
  * Só a saída da IA é ajustada: cerca de código e aspas em volta saem, e o travessão vira vírgula (a pessoa revisa).
  * A edição de uma pessoa nunca é mudada em silêncio: o que não passa é recusado com o motivo.
  */
+/**
+ * 6.8/2: o mesmo validador serve à resposta da IA no WhatsApp; só mudam o teto e os textos de erro. As regras de
+ * segurança (uma linha, controle, caractere normalizável, marca, menção, lista branca de links da base) são as mesmas.
+ */
+export type CanalResposta = "instagram" | "whatsapp";
+/** Teto da resposta no WhatsApp: o provedor aceita 4096, mas a sugestão é curta (o prompt pede até 400). */
+export const WA_RESPOSTA_MAX = 1000;
+const TEXTOS_CANAL: Record<CanalResposta, { max: number; semSugestao: string; longa: string; mencao: (m: string) => string }> = {
+  instagram: {
+    max: IG_RESPOSTA_MAX,
+    semSugestao: "A IA não achou na base do cliente o que responder a este comentário.",
+    longa: `A resposta passa de ${IG_RESPOSTA_MAX} caracteres, o limite do Instagram.`,
+    mencao: (m) => `A resposta marca @${m}, que não está no comentário. Tire a marcação.`,
+  },
+  whatsapp: {
+    max: WA_RESPOSTA_MAX,
+    semSugestao: "A IA não achou na base do cliente o que responder a esta conversa.",
+    longa: `A resposta passa de ${WA_RESPOSTA_MAX} caracteres. Encurte a resposta.`,
+    mencao: (m) => `A resposta marca @${m}. No WhatsApp a resposta não marca ninguém. Tire a marcação.`,
+  },
+};
+
 export function validarResposta(
   bruto: string,
-  a: { origem: "ia" | "edicao"; base: readonly string[]; mencoesPermitidas: readonly string[] },
+  a: { origem: "ia" | "edicao"; base: readonly string[]; mencoesPermitidas: readonly string[]; canal?: CanalResposta },
 ): ValidacaoResposta {
+  const tx = TEXTOS_CANAL[a.canal ?? "instagram"];
   // Só espaço e quebra de linha nas pontas saem; o resto é conferido.
   const aparar = (x: string) => x.replace(/^[ \n]+|[ \n]+$/g, "");
   let s = aparar(bruto);
@@ -377,12 +400,12 @@ export function validarResposta(
   const marcaU = marcaSolta(s.normalize("NFKC"));
   if (marcaU) return { ok: false, code: "CONTROLE", error: `A resposta tem um sinal invisível ou acento solto (${marcaU}). Apague e digite o trecho de novo.` };
   if (a.origem === "ia") {
-    if (s.replace(/[.\s]+$/, "") === SEM_SUGESTAO) return { ok: false, code: "SEM_SUGESTAO", error: "A IA não achou na base do cliente o que responder a este comentário." };
+    if (s.replace(/[.\s]+$/, "") === SEM_SUGESTAO) return { ok: false, code: "SEM_SUGESTAO", error: tx.semSugestao };
     s = s.replace(/\s*\u2014\s*/g, ", ");
   }
   if (!s) return { ok: false, code: "VAZIA", error: "Escreva o texto da resposta." };
-  if (s.includes(SEM_SUGESTAO)) return { ok: false, code: "SEM_SUGESTAO", error: "A IA não achou na base do cliente o que responder a este comentário." };
-  if (Array.from(s).length > IG_RESPOSTA_MAX) return { ok: false, code: "LONGA", error: `A resposta passa de ${IG_RESPOSTA_MAX} caracteres, o limite do Instagram.` };
+  if (s.includes(SEM_SUGESTAO)) return { ok: false, code: "SEM_SUGESTAO", error: tx.semSugestao };
+  if (Array.from(s).length > tx.max) return { ok: false, code: "LONGA", error: tx.longa };
   if (s.includes("\u2014")) return { ok: false, code: "TRAVESSAO", error: "Tire o travessão da resposta (use vírgula ou ponto)." };
   // Regras de dado (marca, menção, link) olham o texto como um parser enxergaria (NFKC, pontos Unicode).
   const n = normalizarParaLinks(s);
@@ -390,7 +413,7 @@ export function validarResposta(
   if (marca) return { ok: false, code: "MARCA", error: `A resposta tem a marca ${marca[0]}, que esconde um dado pessoal. Troque pelo texto certo ou tire.` };
   const permitidas = new Set(a.mencoesPermitidas.map((m) => m.replace(/^@/, "").toLowerCase()));
   const nova = mencoesDe(n).find((m) => !permitidas.has(m));
-  if (nova) return { ok: false, code: "MENCAO", error: `A resposta marca @${nova}, que não está no comentário. Tire a marcação.` };
+  if (nova) return { ok: false, code: "MENCAO", error: tx.mencao(nova) };
   const daBase = a.base.flatMap(linksDe);
   // Decisão principal (rev3): lista branca. O parser abaixo fica como camada a mais.
   // rev5: a lista branca decide sobre o texto exato que vai ao ar (s), não sobre a forma normalizada.

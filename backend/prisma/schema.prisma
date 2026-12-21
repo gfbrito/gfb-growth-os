@@ -747,6 +747,7 @@ model ChatConversation {
   firstInboundAt  DateTime? @map("first_inbound_at") @db.Timestamptz(3)
   firstResponseAt DateTime? @map("first_response_at") @db.Timestamptz(3)
   internalNotes   ChatConversationNote[]
+  aiSuggestions   AiSuggestion[]
   assignee        User?     @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   tags            String[] @default([])
   notes           String   @default("")
@@ -2867,6 +2868,8 @@ model AiSuggestion {
   sentAt         DateTime? @map("sent_at") @db.Timestamptz(3)
   sentReplyId    String?  @map("sent_reply_id")
   sendError      String?  @map("send_error")
+  /// 6.8/2: conversa do WhatsApp da resposta sugerida (só no tipo WHATSAPP_REPLY; CHECK no banco). O envio fica na fila.
+  conversationId String?  @map("conversation_id")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2875,6 +2878,7 @@ model AiSuggestion {
   lead           Lead? @relation(fields: [leadId, clientId], references: [id, clientId], onDelete: Restrict)
   channelContact ChannelContact? @relation(fields: [channelContactId, clientId], references: [id, clientId], onDelete: Restrict)
   organicComment OrganicComment? @relation(fields: [clientId, igUserId, commentId], references: [clientId, igUserId, id], onDelete: Cascade, map: "ai_suggestions_comentario_fkey")
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade, map: "ai_suggestions_conversa_fkey")
   qualificationJobs AiQualificationJob[]
 
   @@index([organizationId, clientId, status, createdAt], map: "ai_suggestions_organization_id_client_id_status_created_at_idx")

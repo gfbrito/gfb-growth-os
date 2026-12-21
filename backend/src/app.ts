@@ -74,6 +74,11 @@ export function buildApp(): express.Express {
     if (conexaoLigada()) return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
+  // 6.8/2: mesma porta para a sugestão de resposta da IA no WhatsApp (AI_WHATSAPP_SUGGEST_ENABLED desligada: 404).
+  app.use("/api/ai/whatsapp-replies", (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.AI_WHATSAPP_SUGGEST_ENABLED === "1") return next();
+    res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
+  });
   // Middleware stack
   app.use(
     helmet({

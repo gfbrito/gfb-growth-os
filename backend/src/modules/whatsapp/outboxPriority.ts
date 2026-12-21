@@ -18,6 +18,8 @@ export const PRIORITY_BY_SOURCE: Readonly<Record<string, OutboxPriority>> = {
   // 1.10b-1: pergunta e confirmação do descadastro respondem ao contato (descadastroConfirmacao.ts)
   OPTOUT_ASK: OUTBOX_PRIORITY.RESPOSTA,
   OPTOUT_DONE: OUTBOX_PRIORITY.RESPOSTA,
+  // 6.8/2: resposta da IA aprovada por uma pessoa (ai/whatsappReply.ts)
+  AI_REPLY: OUTBOX_PRIORITY.RESPOSTA,
   AUTOMATION: OUTBOX_PRIORITY.AUTOMACAO,
   LAUNCH_MESSAGE: OUTBOX_PRIORITY.MASSA,
   CRM_BROADCAST: OUTBOX_PRIORITY.MASSA,

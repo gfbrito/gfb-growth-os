@@ -21,5 +21,5 @@ test("toda criação na fila inclui os dados de prioridade", () => {
       count++;
     }
   }
-  assert.equal(count, 6);
+  assert.equal(count, 7); // 6.8/2: resposta da IA aprovada (whatsappReply.store.ts)
 });

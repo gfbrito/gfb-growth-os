@@ -259,6 +259,10 @@ test("varredura: todo sourceType gravado no código está na tabela, e a tabela 
     assert.ok(m, `${nome} não encontrado`);
     found.add(m[1]);
   }
+  // 6.8/2: resposta da IA aprovada grava pela constante SOURCE_IA
+  const ia = readFileSync(join(srcDir, "modules", "ai", "whatsappReply.ts"), "utf8").match(/SOURCE_IA\s*=\s*"([A-Z_]+)"/);
+  assert.ok(ia, "SOURCE_IA não encontrado");
+  found.add(ia[1]);
   const table = Object.keys(SENDING_HOURS_BY_SOURCE).sort();
   assert.deepEqual([...found].sort(), table);
 });

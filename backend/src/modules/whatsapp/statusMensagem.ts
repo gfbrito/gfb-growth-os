@@ -143,7 +143,7 @@ export async function gravarParDePreco(
 async function filaEmAndamento(db: Db, d: DadosStatus, pid: string): Promise<boolean> {
   const linhas = await db.$queryRaw<Array<{ recipient: string; mesmo_id: boolean }>>`
     SELECT recipient, (provider_message_id IS NOT DISTINCT FROM ${pid}) AS mesmo_id FROM whatsapp_outbox
-    WHERE client_id = ${d.clientId} AND source_type = 'CHAT' AND recipient_kind = 'CONTACT'
+    WHERE client_id = ${d.clientId} AND source_type IN ('CHAT', 'AI_REPLY') AND recipient_kind = 'CONTACT'
       AND (channel_account_id = ${d.numberId} OR instance_key = ${d.chipKey})
       AND (status IN ('SENDING', 'RETRY') OR (status = 'SENT' AND provider_message_id = ${pid}))`;
   if (linhas.some((l) => l.mesmo_id)) return true;

@@ -238,7 +238,7 @@ test("6.5/2 lista e ficha: só a nota aprovada vira dado; pendente é 'aguardand
     ligar();
     assert.ok((await chamar(url, cD, "GET", `/api/ai/suggestions?clientId=${cli.id}`)).json.sugestoes.some((s: any) => s.tipo === "LEAD_QUALIFICATION"));
     // outros tipos continuam editando texto livre
-    const outra = await p.aiSuggestion.create({ data: { organizationId: cli.organizationId, clientId: cli.id, leadId: l1.id, type: "WHATSAPP_REPLY", inputSummary: "x", output: "Oi!", model: "m", inputTokens: 1, outputTokens: 1, costUsd: "0.0001" } });
+    const outra = await p.aiSuggestion.create({ data: { organizationId: cli.organizationId, clientId: cli.id, leadId: l1.id, type: "CONVERSATION_SUMMARY", inputSummary: "x", output: "Oi!", model: "m", inputTokens: 1, outputTokens: 1, costUsd: "0.0001" } });
     const l3r = await chamar(url, cD, "GET", `/api/ai/suggestions?clientId=${cli.id}`);
     const ov = l3r.json.sugestoes.find((s: any) => s.id === outra.id);
     const eo = await chamar(url, cD, "PATCH", `/api/ai/suggestions/${outra.id}`, { texto: "Olá, tudo bem?", versao: ov.versao });

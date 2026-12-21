@@ -1,0 +1,12 @@
+-- 6.8/2: sugestões de uma conversa (teto por dia, estado no painel e o ON DELETE CASCADE de chat_conversations), sem travar a escrita.
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"ai_suggestions_conversa_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false:
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_conversa_idx";
+--   2. npx prisma migrate resolve --rolled-back 20261223110100_6_8_2_conversa_idx
+--   3. rodar as migrações novamente e conferir indisvalid = true.
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "ai_suggestions_conversa_idx";
+CREATE INDEX CONCURRENTLY "ai_suggestions_conversa_idx" ON "ai_suggestions"("conversation_id", "created_at") WHERE "conversation_id" IS NOT NULL;

@@ -15,6 +15,16 @@ export function comentarioIaLigada(env: string | undefined | null = import.meta.
 
 export const TIPO_COMENTARIO = 'INSTAGRAM_COMMENT_REPLY';
 
+/**
+ * VITE_AI_WHATSAPP_SUGGEST_ENABLED (6.8/2): só "1" mostra o botão "Sugerir resposta com IA" na conversa da caixa e a
+ * resposta no WhatsApp na tela de aprovação. Desligada, a resposta no WhatsApp some das duas telas.
+ */
+export function whatsappIaLigada(env: string | undefined | null = import.meta.env?.VITE_AI_WHATSAPP_SUGGEST_ENABLED): boolean {
+  return env === '1';
+}
+
+export const TIPO_WHATSAPP = 'WHATSAPP_REPLY';
+
 /** 6.7: o comentário de agora, para a resposta a comentário do Instagram. */
 export interface ComentarioDaSugestao {
   id: string;
@@ -37,6 +47,8 @@ export interface Sugestao {
   /** Versão do texto que a tela viu; volta na edição e na aprovação. */
   versao: string;
   comentario?: ComentarioDaSugestao | null;
+  /** 6.8/2: só na resposta no WhatsApp; a conversa (id e nome do contato). */
+  conversa?: { id: string; nome: string } | null;
 }
 
 export const TEXTO_MAX = 4000;
@@ -62,6 +74,9 @@ export const TEXTOS = {
   jaRespondidoTitulo: 'Este comentário já tem resposta da página',
   jaRespondidoConfirmar: 'Publicar mesmo assim',
   publicada: 'Resposta publicada no Instagram.',
+  aprovarWhatsappTitulo: 'Aprovar e enviar no WhatsApp?',
+  aprovarWhatsappMensagem: 'Ao aprovar, esta resposta vai para a fila de envio da conversa, uma vez só. Antes de sair, o sistema confere de novo se o contato pode receber. Seu nome fica no registro.',
+  naFila: 'Resposta aprovada e na fila de envio.',
 } as const;
 
 const RESPONDIDO_POR: Record<string, string> = { meta: 'no Instagram', painel: 'pelo painel', manual: 'marcado como respondido', legado: 'marcado como respondido' };
@@ -112,7 +127,10 @@ export const pedeRecarregar = (status: number, code?: string | null): boolean =>
 /** Mensagem do servidor quando ela é específica (decisão ou mudança no meio); senão a padrão. */
 /** 6.7: erros da resposta a comentário que trazem do servidor o motivo exato (publicação, comentário, chave). */
 const DO_SERVIDOR = new Set(['NOT_PENDING', 'CHANGED', 'INVALID_FORMAT', 'ALREADY_ANSWERED', 'COMMENT_GONE', 'SENDING', 'DISABLED',
-  'META_ERRO', 'TOKEN_INVALIDO', 'SEM_PERMISSAO_RESPOSTA', 'ENVIO_INCERTO', 'ENVIO_FALHOU', 'CANCELADO']);
+  'META_ERRO', 'TOKEN_INVALIDO', 'SEM_PERMISSAO_RESPOSTA', 'ENVIO_INCERTO', 'ENVIO_FALHOU', 'CANCELADO',
+  // 6.8/2: o portão recusou o envio no WhatsApp; o servidor diz o motivo e que nada foi enviado.
+  'DESCADASTRADO', 'SAIR_PENDENTE', 'FORA_DA_JANELA', 'NUMERO_PROTEGIDO', 'FREIO', 'NAO_APROVADA', 'SEM_CONTATO',
+  'NO_KNOWLEDGE', 'NOT_READY', 'ENVIO_BLOQUEADO_RESPONSAVEL', 'CONVERSA_SUMIU']);
 export const mensagemDoServidor = (status: number, code: string | null | undefined, doServidor: string): string =>
   code && DO_SERVIDOR.has(code) && doServidor ? doServidor : mensagemDoErro(status, code);
 
@@ -130,6 +148,8 @@ export function mensagemDaLista(status: number): string {
 /**
  * 6.5/2: com VITE_AI_QUALIFY_UI_ENABLED desligada, nota de lead não aparece na tela (nem na contagem nem no estado vazio).
  * 6.7: o mesmo para a resposta a comentário com VITE_AI_COMMENT_REPLY_ENABLED desligada.
+ * 6.8/2: e para a resposta no WhatsApp com VITE_AI_WHATSAPP_SUGGEST_ENABLED desligada (aprovar agora envia).
  */
-export const sugestoesVisiveis = <T extends Pick<Sugestao, 'tipo'>>(lista: T[], qualificacaoLigada: boolean, comentarioLigada = false): T[] =>
-  lista.filter((s) => (qualificacaoLigada || s.tipo !== 'LEAD_QUALIFICATION') && (comentarioLigada || s.tipo !== TIPO_COMENTARIO));
+export const sugestoesVisiveis = <T extends Pick<Sugestao, 'tipo'>>(lista: T[], qualificacaoLigada: boolean, comentarioLigada = false, whatsappLigada = false): T[] =>
+  lista.filter((s) => (qualificacaoLigada || s.tipo !== 'LEAD_QUALIFICATION') && (comentarioLigada || s.tipo !== TIPO_COMENTARIO)
+    && (whatsappLigada || s.tipo !== TIPO_WHATSAPP));
