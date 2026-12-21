@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { assertTestDatabase } from "./dbGuard.js";
 import { novaFabrica } from "./factory.js";
+import { guardarSistema, restaurarSistema, type LinhaSistema } from "./sistemaGuard.js";
 import { decryptSecret, encryptSecret, parseKeyRing, secretHeader } from "../utils/crypto.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
@@ -53,6 +54,8 @@ function rodar(args: string[], env: Record<string, string> = ENV_TROCA) {
 }
 
 let db: PrismaClient;
+/** Linhas _system pré-existentes (de outros testes ou do banco reaproveitado): o script recifra tudo, então saem de cena e voltam intactas. */
+let sistemaAntes: LinhaSistema[] = [];
 let f: ReturnType<typeof novaFabrica>;
 const ids = { cli1: "", cli2: "", org: "", pixel: "", chave: "", wa1: "", wa2: "" };
 
@@ -94,6 +97,18 @@ before(async () => {
   if (!enabled) return;
   assertTestDatabase(process.env.DATABASE_URL);
   db = new PrismaClient();
+  sistemaAntes = await guardarSistema(db);
+  try {
+    await db.$executeRawUnsafe(`DELETE FROM app_settings WHERE organization_id = '_system'`);
+    await preparar();
+  } catch (e) {
+    // before falhou depois de apagar: devolve o que existia (o after pode não rodar)
+    await restaurarSistema(db, sistemaAntes);
+    throw e;
+  }
+});
+
+async function preparar() {
   f = novaFabrica(db);
   const org = await f.organizacao();
   const cli1 = await f.cliente(org);
@@ -118,16 +133,23 @@ before(async () => {
   ids.wa1 = await contaOficial(1, null);
   await db.$executeRawUnsafe(`UPDATE whatsapp_cloud_accounts SET access_token = $1 WHERE id = $2`, encryptSecret(OFICIAL, ringA, rotuloConta(ids.wa1)), ids.wa1);
   ids.wa2 = await contaOficial(2, null);
-});
+}
 
 after(async () => {
   if (!enabled) return;
-  await db.$executeRawUnsafe(`DELETE FROM app_settings WHERE organization_id = $1`, ids.org);
-  await db.$executeRawUnsafe(`DELETE FROM client_pixels WHERE id = $1`, ids.pixel);
-  await db.$executeRawUnsafe(`DELETE FROM whatsapp_cloud_accounts WHERE id LIKE $1`, `${f.prefixo}-wa%`);
-  await db.$executeRawUnsafe(`DELETE FROM channel_accounts WHERE id LIKE $1`, `${f.prefixo}-ca%`);
-  await f.limpar();
-  await db.$disconnect();
+  try {
+    await db.$executeRawUnsafe(`DELETE FROM app_settings WHERE organization_id = $1`, ids.org);
+    await db.$executeRawUnsafe(`DELETE FROM client_pixels WHERE id = $1`, ids.pixel);
+    await db.$executeRawUnsafe(`DELETE FROM whatsapp_cloud_accounts WHERE id LIKE $1`, `${f.prefixo}-wa%`);
+    await db.$executeRawUnsafe(`DELETE FROM channel_accounts WHERE id LIKE $1`, `${f.prefixo}-ca%`);
+    await f.limpar();
+  } finally {
+    try {
+      await restaurarSistema(db, sistemaAntes);
+    } finally {
+      await db.$disconnect();
+    }
+  }
 });
 
 test("sem APP_ENCRYPTION_KEY_ID ou sem APP_ENCRYPTION_KEY: sai 1 com mensagem curta", { skip }, () => {

@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { assertTestDatabase } from "./dbGuard.js";
+import { guardarSistema, type LinhaSistema } from "./sistemaGuard.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 
@@ -206,6 +207,8 @@ describe("nenhuma resposta GET leva token ou segredo", { skip: enabled ? false :
   const tokens: Record<string, string> = {};
   const foraDaRede: string[] = [];
   const fetchOriginal = globalThis.fetch;
+  /** push.vapid de _system que já existia antes do teste (a rota de push cria se faltar). */
+  let vapidAntes: LinhaSistema[] = [];
 
   before(async () => {
     assertTestDatabase(process.env.DATABASE_URL);
@@ -225,6 +228,7 @@ describe("nenhuma resposta GET leva token ou segredo", { skip: enabled ? false :
     const { env } = await import("../config/env.js");
     const jwt = (await import("jsonwebtoken")).default;
 
+    vapidAntes = (await guardarSistema(prisma)).filter((l) => l.key === "push.vapid");
     const agora = new Date();
     await prisma.organization.create({ data: { id: S.org, name: `${P} org`, slug: S.org } });
     await prisma.client.create({
@@ -265,6 +269,14 @@ describe("nenhuma resposta GET leva token ou segredo", { skip: enabled ? false :
     globalThis.fetch = fetchOriginal;
     if (!prisma) return;
     await prisma.appSetting.deleteMany({ where: { organizationId: S.org } });
+    // A rota de push gera _system/push.vapid. Se já existia, volta igual (valor e updated_at); senão, apaga o que o teste criou.
+    await prisma.$executeRawUnsafe(`DELETE FROM app_settings WHERE organization_id = '_system' AND key = 'push.vapid'`);
+    for (const r of vapidAntes) {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO app_settings (organization_id, key, value, updated_at) VALUES ('_system', $1, $2::jsonb, $3)`,
+        r.key, JSON.stringify(r.value), r.updated_at,
+      );
+    }
     await prisma.user.deleteMany({ where: { id: { in: [S.admin, S.owner] } } });
     await prisma.client.deleteMany({ where: { id: S.cli } });
     await prisma.organization.deleteMany({ where: { id: S.org } });
