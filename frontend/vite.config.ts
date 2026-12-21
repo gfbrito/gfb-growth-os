@@ -38,6 +38,12 @@ function pwaBuildStamp(): Plugin {
 
 export default defineConfig({
   plugins: [react(), pwaBuildStamp()],
+  build: {
+    rollupOptions: {
+      // 1C.2: /conectar é uma página à parte (HTML próprio), com política de segurança própria no nginx.
+      input: { main: resolve(__dirname, 'index.html'), conectar: resolve(__dirname, 'conectar.html') },
+    },
+  },
   server: {
     port: 3000,
     proxy: {

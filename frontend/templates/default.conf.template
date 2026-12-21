@@ -176,6 +176,39 @@ server {
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
+    # 1C.2: página de conexão do WhatsApp (Cadastro Incorporado da Meta). Única com política própria: libera só a Meta.
+    # LISTA DOS DOMÍNIOS DA META (trocar aqui e em META_* de src/nginxPolicy.test.ts; o teste reprova se divergirem):
+    #   script-src  https://connect.facebook.net                                                (SDK)
+    #   frame-src   https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com
+    #   connect-src https://graph.facebook.com https://www.facebook.com https://web.facebook.com
+    #   img-src     https://www.facebook.com https://*.fbcdn.net  (+ 'self' e data:, ícones embutidos do SDK; sem blob: e sem https: aberto)
+    # Sem 'unsafe-inline' nem 'unsafe-eval' no script-src; se a Meta exigir, usar nonce por requisição (como o /l/:slug).
+    # add_header de um location NÃO herda os de cima: todos os cabeçalhos de segurança ficam repetidos aqui.
+    # COOP same-origin-allow-popups: o popup da Meta precisa devolver a mensagem (postMessage) à janela que o abriu.
+    # Sem o cache do navegador (no-store): a página é montada com a chave de build do momento.
+    location = /conectar {
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://connect.facebook.net; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https://www.facebook.com https://*.fbcdn.net; connect-src 'self' https://graph.facebook.com https://www.facebook.com https://web.facebook.com; frame-src https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        try_files /conectar.html =404;
+    }
+
+    # /conectar.html direto cairia no location de arquivos do SPA, com a política estrita (sem a Meta): manda para /conectar,
+    # com a query (?cliente=) e com os cabeçalhos de segurança repetidos (o redirect é resposta de location própria).
+    location = /conectar.html {
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        return 308 /conectar$is_args$args;
+    }
+
     # Single Page Application fallback
     location / {
         add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;

@@ -32,4 +32,12 @@ interface ImportMetaEnv {
   readonly VITE_HELP_BY_ROLE_ENABLED?: string;
   /** 6.6/2: só "1" mostra a tela Base da IA. */
   readonly VITE_AI_KNOWLEDGE_UI_ENABLED?: string;
+  /** 1C.2: só "1" mostra a página /conectar (Cadastro Incorporado do WhatsApp). Precisa de WHATSAPP_CONNECTION_START_ENABLED no backend. */
+  readonly VITE_WHATSAPP_CONNECT_UI_ENABLED?: string;
+  /** 1C.2: ID do app da Meta (público). Sem ele a página /conectar mostra o erro e não carrega o SDK. */
+  readonly VITE_WHATSAPP_META_APP_ID?: string;
+  /** 1C.2: ID da configuração do Cadastro Incorporado (Login do Facebook para Empresas). */
+  readonly VITE_WHATSAPP_META_CONFIG_ID?: string;
+  /** 1C.2: versão da API da Meta no FB.init (ex.: v23.0). */
+  readonly VITE_WHATSAPP_META_GRAPH_VERSION?: string;
 }

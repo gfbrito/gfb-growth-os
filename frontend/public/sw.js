@@ -26,8 +26,8 @@ const PRECACHE = [
   ...SHELL_ASSETS,
 ];
 
-/** Caminhos que vão sempre direto para o servidor (API, links públicos, saúde, tempo real). */
-const BYPASS = /^\/(api|l|s|socket\.io)(\/|$)|^\/health(\/|$)/;
+/** Caminhos que vão sempre direto para o servidor (API, links públicos, saúde, tempo real). /conectar (1C.2) tem política de segurança própria e nunca entra no cache. */
+const BYPASS = /^\/(api|l|s|socket\.io)(\/|$)|^\/health(\/|$)|^\/conectar(\.html)?$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

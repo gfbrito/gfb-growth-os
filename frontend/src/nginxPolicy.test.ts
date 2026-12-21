@@ -21,10 +21,20 @@ const PANEL = [
 const SW = ['Content-Security-Policy', 'X-Content-Type-Options', 'Referrer-Policy'];
 const STATIC = ['X-Content-Type-Options', 'Referrer-Policy'];
 
+// 1C.2: /conectar leva a lista dos cabeçalhos do painel mais o COOP que o popup da Meta exige.
+const CONECTAR = [...PANEL, 'Cross-Origin-Opener-Policy', 'Cache-Control'];
+
+// 1C.2: domínios da Meta liberados SÓ na CSP de /conectar. Trocar aqui junto com a lista comentada no template.
+const META_SCRIPT = ['https://connect.facebook.net'];
+const META_FRAME = ['https://www.facebook.com', 'https://web.facebook.com', 'https://staticxx.facebook.com'];
+const META_IMG = ['https://www.facebook.com', 'https://*.fbcdn.net'];
+const META_CONNECT = ['https://graph.facebook.com', 'https://www.facebook.com', 'https://web.facebook.com'];
+
 // Valor fixo exigido nestes cabeçalhos; os demais só não podem ficar vazios.
 const FIXED = new Map([
   ['x-frame-options', 'DENY'],
   ['x-content-type-options', 'nosniff'],
+  ['cross-origin-opener-policy', 'same-origin-allow-popups'],
 ]);
 
 // Lista fechada: chave = modificador + caminho como está no template.
@@ -32,6 +42,8 @@ const KNOWN = new Map([
   ['^~ /assets/', { kind: 'panel', need: PANEL }],
   ['/', { kind: 'panel', need: PANEL }],
   ['= /index.html', { kind: 'panel', need: PANEL }],
+  ['= /conectar', { kind: 'panel', need: CONECTAR, meta: true }],
+  ['= /conectar.html', { kind: 'redirect', need: [...PANEL, 'Cache-Control'] }],
   ['= /sw.js', { kind: 'panel', need: SW }],
   ['= /manifest.webmanifest', { kind: 'panel', need: STATIC }],
   ['~* \\.(png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$', { kind: 'panel', need: STATIC }],
@@ -109,9 +121,14 @@ function check(text) {
       }
       continue;
     }
-    if (rule.kind === 'fixa') {
+    if (rule.kind === 'redirect') {
+      if (!loc.body.some((l) => /^\s*return\s+308\s+\/conectar\$is_args\$args\s*;/.test(l))) {
+        errors.push(`location "${loc.key}" (linha ${loc.line}) deve fazer "return 308 /conectar$is_args$args;" (a query ?cliente= tem que passar)`);
+      }
+      // segue para a conferência dos cabeçalhos abaixo
+    } else if (rule.kind === 'fixa') {
       const outro = loc.body.some((l) => /^\s*(try_files|root|alias|proxy_pass)\b/.test(l));
-      if (outro || !loc.body.some((l) => /^\s*return\s+\d{3}\s*;/.test(l))) {
+      if (outro || !loc.body.some((l) => /^\s*return\s+\d{3}(\s+\S+)?\s*;/.test(l))) {
         errors.push(`location "${loc.key}" (linha ${loc.line}) é de resposta fixa, mas ${outro ? 'serve arquivo ou faz proxy' : 'não tem return'}`);
       }
       continue;
@@ -130,12 +147,44 @@ function check(text) {
       errors.push(`CSP sem script-src (linha ${csp.line}): sem ele vale o default-src`);
     }
     // script-src-elem e script-src-attr mandam no lugar de script-src, então levam a mesma regra.
+    const loc = locations.find((l) => csp.line >= l.line && csp.line <= l.line + l.body.length);
+    const meta = !!loc && KNOWN.get(loc.key)?.meta === true;
     for (const dir of dirs.filter((s) => /^script-src(-elem|-attr)?(\s|$)/.test(s))) {
       const [name, ...sources] = dir.split(/\s+/);
-      const bad = sources.filter((s) => s !== "'self'");
+      const bad = sources.filter((s) => s !== "'self'" && !(meta && META_SCRIPT.includes(s)));
       if (sources.length === 0 || bad.length) {
-        errors.push(`${name} só aceita 'self'; achei ${bad.join(' ') || '(vazio)'} (linha ${csp.line})`);
+        errors.push(`${name} só aceita 'self'${meta ? ' e ' + META_SCRIPT.join(' ') : ''}; achei ${bad.join(' ') || '(vazio)'} (linha ${csp.line})`);
       }
+    }
+  }
+  // Fora de /conectar nenhum domínio da Meta pode aparecer na CSP; em /conectar a lista tem que ser exatamente a combinada.
+  for (const csp of allCsp) {
+    const loc = locations.find((l) => csp.line >= l.line && csp.line <= l.line + l.body.length);
+    const meta = !!loc && KNOWN.get(loc.key)?.meta === true;
+    const dirs = new Map(csp.value.split(';').map((s) => s.trim()).filter(Boolean).map((d) => { const [n, ...v] = d.split(/\s+/); return [n, v]; }));
+    if (!meta) {
+      if (/facebook\.(com|net)/.test(csp.value)) errors.push(`CSP com domínio da Meta fora de /conectar (linha ${csp.line})`);
+      continue;
+    }
+    const iguais = (a, b) => [...a].sort().join(' ') === [...b].sort().join(' ');
+    const so = (n, base) => (dirs.get(n) || []).filter((v) => !base.includes(v));
+    if (!iguais(so('script-src', ["'self'"]), META_SCRIPT)) errors.push(`/conectar: script-src diferente da lista META_SCRIPT (linha ${csp.line})`);
+    if (!iguais(dirs.get('frame-src') || [], META_FRAME)) errors.push(`/conectar: frame-src diferente da lista META_FRAME (linha ${csp.line})`);
+    if (!iguais(so('connect-src', ["'self'"]), META_CONNECT)) errors.push(`/conectar: connect-src diferente da lista META_CONNECT (linha ${csp.line})`);
+    const eq = (n, v) => { if (!iguais(dirs.get(n) || [], v)) errors.push(`/conectar: ${n} deve ser exatamente ${v.join(' ')} (linha ${csp.line})`); };
+    eq('default-src', ["'self'"]); eq('object-src', ["'none'"]); eq('base-uri', ["'self'"]);
+    eq('img-src', ["'self'", 'data:', ...META_IMG]);
+    const valores = { 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'cache-control': 'no-store' };
+    for (const [n, v] of Object.entries(valores)) {
+      const h = loc.headers.find((x) => x.name === n);
+      if (h && h.value !== v) errors.push(`/conectar: ${n} deve ser "${v}" (linha ${h.line})`);
+    }
+    if (csp.value.includes("'unsafe-eval'") || /script-src[^;]*'unsafe-inline'/.test(csp.value)) errors.push(`/conectar: script-src com unsafe-* (linha ${csp.line})`);
+    if (!(dirs.get('frame-ancestors') || []).includes("'none'")) errors.push(`/conectar: sem frame-ancestors 'none' (linha ${csp.line})`);
+    
+    // os domínios da Meta ficam só nas três diretivas combinadas
+    for (const [n, v] of dirs) {
+      if (!['script-src', 'frame-src', 'connect-src', 'img-src'].includes(n) && v.some((x) => /facebook/.test(x))) errors.push(`/conectar: domínio da Meta em ${n} (linha ${csp.line})`);
     }
   }
   return errors;
@@ -213,4 +262,76 @@ test('mutação (h): CSP com aspas simples em location de proxy também é lida'
   const linha = "add_header Content-Security-Policy 'script-src https://evil.com' always;";
   const errors = check(real.replace('location ^~ /api/ {', `location ^~ /api/ {\n        ${linha}`));
   assert.ok(errors.some((e) => /script-src só aceita 'self'; achei https:\/\/evil\.com/.test(e)));
+});
+
+const sub = (pat) => { const i = real.indexOf(pat); return real.slice(i, real.indexOf('\n    }\n', i)); };
+
+test('1C.2: a CSP estrita de "/", /assets/ e /index.html não ganhou domínio nenhum', () => {
+  const estrita = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  for (const loc of ['location ^~ /assets/ {', 'location / {', 'location = /index.html {']) {
+    const corpo = sub(loc);
+    assert.ok(corpo.includes(`Content-Security-Policy "${estrita}"`), loc);
+    assert.ok(!/frame-src|facebook|Cross-Origin-Opener/.test(corpo), loc);
+  }
+});
+
+test('1C.2: /conectar tem os 5 cabeçalhos do painel, COOP e CSP com a Meta; /conectar.html só redireciona', () => {
+  const { locations } = parse(real);
+  const c = locations.find((l) => l.key === '= /conectar');
+  assert.ok(c, 'location = /conectar sumiu');
+  for (const n of CONECTAR) assert.ok(c.headers.some((h) => h.name === n.toLowerCase() && h.always), n);
+  assert.ok(c.body.some((l) => /try_files \/conectar\.html =404/.test(l)));
+  const html = locations.find((l) => l.key === '= /conectar.html');
+  assert.ok(html && html.body.some((l) => /return 308 \/conectar\$is_args\$args;/.test(l)));
+  for (const n of [...PANEL, 'Cache-Control']) assert.ok(html.headers.some((h) => h.name === n.toLowerCase() && h.always), `redirect sem ${n}`);
+});
+
+test('1C.2 mutação: /conectar sem COOP, sem X-Frame-Options ou com domínio a mais reprova', () => {
+  assert.ok(check(real.replace(/\s*add_header Cross-Origin-Opener-Policy.*\n/, '\n')).some((e) => /\/conectar.*Cross-Origin-Opener-Policy/.test(e)));
+  const i = real.indexOf('location = /conectar {');
+  const semXfo = real.slice(0, i) + real.slice(i).replace(/^\s*add_header X-Frame-Options.*\n/m, '');
+  assert.ok(check(semXfo).some((e) => /"= \/conectar".*sem o cabeçalho X-Frame-Options/.test(e)));
+  assert.ok(check(real.replace('frame-src https://www.facebook.com', 'frame-src https://evil.com https://www.facebook.com')).some((e) => /frame-src diferente/.test(e)));
+  assert.ok(check(real.replace('script-src \'self\' https://connect.facebook.net;', "script-src 'self' https://connect.facebook.net 'unsafe-inline';")).some((e) => /script-src só aceita|unsafe/.test(e)));
+});
+
+test('1C.2 mutação: domínio da Meta na CSP de "/" reprova', () => {
+  const i = real.indexOf('location / {');
+  const x = real.slice(0, i) + real.slice(i).replace("connect-src 'self';", "connect-src 'self' https://graph.facebook.com;");
+  assert.ok(check(x).some((e) => /domínio da Meta fora de \/conectar/.test(e)));
+});
+
+test('1C.2: service worker não guarda nem intercepta /conectar', () => {
+  const sw = readFileSync(fileURLToPath(new URL('../public/sw.js', import.meta.url)), 'utf8');
+  const precache = /const PRECACHE = \[([\s\S]*?)\];/.exec(sw)[1];
+  assert.ok(!/conectar/.test(precache));
+  const bypass = new RegExp(/const BYPASS = \/(.*)\/;/.exec(sw)[1]);
+  assert.ok(bypass.test('/conectar') && bypass.test('/conectar.html') && !bypass.test('/conectarx'));
+});
+
+test('1C.2 mutação: img-src, default-src, object-src, base-uri e valores dos cabeçalhos de /conectar reprovam', () => {
+  const i = real.indexOf('location = /conectar {');
+  const fim = real.indexOf('\n    }\n', i);
+  const mut = (de, para) => { const bloco = real.slice(i, fim); assert.ok(bloco.includes(de), de); return real.slice(0, i) + bloco.replace(de, para) + real.slice(fim); };
+  const casos = [
+    ["img-src 'self' data: https://www.facebook.com https://*.fbcdn.net", "img-src 'self' data: https:", /img-src deve ser/],
+    ["img-src 'self' data: https://www.facebook.com https://*.fbcdn.net", "img-src *", /img-src deve ser/],
+    ["img-src 'self' data: https://www.facebook.com https://*.fbcdn.net", "img-src 'self' data: blob: https://www.facebook.com https://*.fbcdn.net", /img-src deve ser/],
+    ["default-src 'self'", 'default-src *', /default-src deve ser/],
+    ["object-src 'none'", 'object-src *', /object-src deve ser/],
+    ["base-uri 'self'", 'base-uri *', /base-uri deve ser/],
+    ['"strict-origin-when-cross-origin"', '"unsafe-url"', /referrer-policy deve ser/],
+    ['payment=()', 'payment=*, camera=*', /permissions-policy deve ser/],
+    ['"no-store"', '"public, max-age=86400"', /cache-control deve ser/],
+  ];
+  for (const [de, para, re] of casos) assert.ok(check(mut(de, para)).some((e) => re.test(e)), `${de} -> ${para}`);
+});
+
+test('1C.2 mutação: o redirect de /conectar.html perde a query ou os cabeçalhos e reprova', () => {
+  assert.ok(check(real.replace('return 308 /conectar$is_args$args;', 'return 308 /conectar;')).some((e) => /is_args/.test(e)));
+  const i = real.indexOf('location = /conectar.html {');
+  for (const h of ['X-Frame-Options', 'Content-Security-Policy', 'Referrer-Policy', 'Permissions-Policy', 'X-Content-Type-Options', 'Cache-Control']) {
+    const x = real.slice(0, i) + real.slice(i).replace(new RegExp(`^\\s*add_header ${h} .*\\n`, 'm'), '');
+    assert.ok(check(x).some((e) => new RegExp(`"= /conectar.html".*sem o cabeçalho ${h}`).test(e)), h);
+  }
 });
