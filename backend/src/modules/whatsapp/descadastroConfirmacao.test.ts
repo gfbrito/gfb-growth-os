@@ -133,6 +133,8 @@ function bancoFalso(o: { suprimido?: boolean; perguntaRecente?: boolean; pedido?
     async $executeRaw(q: TemplateStringsArray, ...v: unknown[]) {
       const s = sql(q);
       if (s.includes("pg_advisory_xact_lock")) return 1;
+      // barreira do cliente antes da trava do contato (FIX-travas-descadastro, B2)
+      if (s.includes("FROM clients") && s.includes("FOR KEY SHARE")) return 1;
       if (s.includes("INSERT INTO whatsapp_outbox")) {
         if (o.contaAtiva === false) return 0;
         outbox.push({ tipo: v[3], texto: v[6], recipient: v[5], expira: v[8] });

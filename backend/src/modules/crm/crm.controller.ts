@@ -19,6 +19,7 @@ import { identityService } from "../../services/identityService.js";
 import { recordSaleTx } from "./sales.service.js";
 import { brtMonthDay, salesPeriodStart } from "./salesPeriod.js";
 import { audit } from "../../utils/audit.js";
+import { ChaveDescadastroAusente, atualizarLead } from "./optoutLead.js";
 import { COLUNAS_SEM_PROVA, colunasDaProva, gravarProvaLeadTx, provaDeclarada, type ProvaPermissao } from "./permissaoWhatsapp.js";
 
 const CSV_MAX_ROWS_PER_REQUEST = 1000;
@@ -318,7 +319,17 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   if (customFields !== undefined) data.customFields = customFields === null ? Prisma.DbNull : toJson(customFields);
   data.updatedAt = new Date();
 
-  const lead = await prisma.lead.update({ where: { id }, data });
+  // FIX-travas-descadastro: opt-out ou telefone mudam o descadastro: mesma trava do contato do SAIR (optoutLead.ts).
+  let lead;
+  try {
+    lead = await atualizarLead(prisma, { id, clientId: existing.clientId }, data);
+  } catch (err) {
+    if (err instanceof ChaveDescadastroAusente) {
+      res.status(503).json({ error: err.message, code: "ENCRYPTION_KEY_MISSING" });
+      return;
+    }
+    throw err;
+  }
 
   res.json({ lead: { ...lead, totalSpent: Number(lead.totalSpentCents) / 100 } });
 }

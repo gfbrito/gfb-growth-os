@@ -8,6 +8,7 @@
  */
 import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { parseEncryptionKey } from "../../utils/crypto.js";
+import { escopoOrg, travar } from "../whatsapp/travaContato.js";
 
 export type SuppressionChannel = "instagram" | "whatsapp";
 export type SuppressionScope = "client" | "organization";
@@ -188,6 +189,17 @@ export async function revokeSuppression(db: TransactionalDb, input: RevokeSuppre
     let row: SuppressionRow | undefined;
 
     if (target.by === "id") {
+      // FIX-travas-descadastro: a trava do contato vem antes da linha da supressão (mesma ordem do SAIR). A linha é
+      // lida primeiro sem trava só para saber canal, escopo e hash, que nunca mudam.
+      const [alvo] = await tx.$queryRaw<Array<{ channel: string; scope: string; organization_id: string; client_id: string | null; contact_hash: string }>>`
+        SELECT channel, scope, organization_id, client_id, contact_hash
+        FROM contact_suppressions
+        WHERE id = ${target.suppressionId}
+          AND (${target.organizationId === undefined} OR organization_id = ${target.organizationId ?? ""})
+          AND (${target.channel === undefined} OR channel = ${target.channel ?? ""})`;
+      if (alvo?.channel === "whatsapp") {
+        await travar(tx, alvo.scope === "client" && alvo.client_id ? alvo.client_id : escopoOrg(alvo.organization_id), alvo.contact_hash);
+      }
       const [found] = await tx.$queryRaw<SuppressionRow[]>`
         SELECT id, channel, scope, organization_id, client_id, state, origin, revoked_at
         FROM contact_suppressions
@@ -199,6 +211,9 @@ export async function revokeSuppression(db: TransactionalDb, input: RevokeSuppre
     } else {
       const clientId = target.scope === "client" ? target.clientId : null;
       const ownerId = clientId ?? target.organizationId;
+      // FIX-travas-descadastro: mesma trava do contato do SAIR e do envio da IA (org:<id> no escopo da organização),
+      // antes da trava da revogação e da linha da supressão.
+      if (target.channel === "whatsapp") await travar(tx, clientId ?? escopoOrg(target.organizationId), contactScopeHash!);
       await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(hashtextextended(${`supp_rev:${target.channel}:${target.scope}:${ownerId}:${contactScopeHash}`}, 0))`;
       const [active] = await tx.$queryRaw<SuppressionRow[]>`

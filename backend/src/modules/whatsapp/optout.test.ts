@@ -54,15 +54,21 @@ test("registrarSaidaWhatsapp: sem chave, sem palavra ou sem telefone não consul
 test("registrarSaidaWhatsapp: grava whatsapp/client/mensagem com o hash da contactKey, nunca o telefone", async () => {
   process.env.APP_ENCRYPTION_KEY ||= Buffer.alloc(32, 3).toString("base64");
   const gravadas: unknown[][] = [];
+  let transacoes = 0;
   const db = {
     $queryRaw: async () => [{ organization_id: "o1" }],
     $executeRaw: async (_q: TemplateStringsArray, ...v: unknown[]) => (gravadas.push(v), 1),
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => (transacoes++, fn(db)),
   } as any;
   await comChave("1", async () => {
     // sem o 9: a contactKey põe o 9, então o hash é o mesmo do número com 9
     assert.deepEqual(await registrarSaidaWhatsapp(db, { clientId: "c1", phone: "551199998888", texto: "Sair." }), { gravada: true });
   });
-  const v = gravadas[0];
+  // FIX-travas-descadastro: numa transação, a barreira do cliente, a trava do contato (mesma chave do SAIR) e a supressão
+  assert.equal(transacoes, 1);
+  assert.deepEqual(gravadas[0], ["c1"]);
+  assert.deepEqual(gravadas[1], [`optout_wa:c1:${contactHash("whatsapp", "5511999998888")}`]);
+  const v = gravadas[2];
   for (const x of ["whatsapp", "client", "o1", "c1", "mensagem", contactHash("whatsapp", "5511999998888")]) assert.ok(v.includes(x), String(x));
   assert.ok(v.includes(null));
   assert.ok(!v.some((x) => typeof x === "string" && /99998888/.test(x)));

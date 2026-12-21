@@ -14,7 +14,7 @@ import { contactKey } from "../../utils/phone.js";
 import { recordSuppression, suppressedKeys } from "../channels/suppressions.js";
 import { cancelarFilaDoContato } from "./descadastroFila.js";
 import { contactHash } from "../channels/suppressions.js";
-import { travar } from "./descadastroConfirmacao.js";
+import { travarClienteEContato } from "./travaContato.js";
 
 export const PALAVRAS_SAIDA_WHATSAPP = ["sair", "parar", "cancelar"];
 
@@ -93,9 +93,13 @@ async function organizacaoDoCliente(db: Pick<Db, "$queryRaw">, clientId: string)
   return r?.organization_id ?? null;
 }
 
-/** Grava a supressão quando o contato manda só a palavra de saída. Repetir não cria outra linha. */
+/**
+ * Grava a supressão quando o contato manda só a palavra de saída. Repetir não cria outra linha.
+ * FIX-travas-descadastro: numa transação, com a mesma trava consultiva do contato que SAIR, SIM, ENTRAR, botão da
+ * Meta, varredor e o envio da IA usam (travar, cliente e hash do contato); depois a supressão, depois a fila.
+ */
 export async function registrarSaidaWhatsapp(
-  db: Db,
+  db: Db & { $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T> }, // eslint-disable-line @typescript-eslint/no-explicit-any
   m: { clientId: string; phone: string; texto: unknown }
 ): Promise<{ gravada: boolean }> {
   if (!suppressionsEnabled() || !pediuSaidaWhatsapp(m.texto)) return { gravada: false };
@@ -105,18 +109,21 @@ export async function registrarSaidaWhatsapp(
   if (!key) return { gravada: false };
   const organizationId = await organizacaoDoCliente(db, m.clientId);
   if (!organizationId) return { gravada: false };
-  const { criada } = await recordSuppression(db, {
-    channel: "whatsapp",
-    scope: "client",
-    clientId: m.clientId,
-    organizationId,
-    contactKey: key,
-    origin: "mensagem",
-    sourceItemId: null,
+  return db.$transaction(async (tx: Db) => {
+    await travarClienteEContato(tx, m.clientId, contactHash("whatsapp", key));
+    const { criada } = await recordSuppression(tx, {
+      channel: "whatsapp",
+      scope: "client",
+      clientId: m.clientId,
+      organizationId,
+      contactKey: key,
+      origin: "mensagem",
+      sourceItemId: null,
+    });
+    // 1.10b-2: o descadastro cancela o envio em massa e a automação que ainda não saíram (idempotente).
+    if (optoutDiretoEnabled()) await cancelarFilaDoContato(tx, { escopo: "client", clientId: m.clientId, organizationId, telefone: m.phone, chave: key }, new Date());
+    return { gravada: criada };
   });
-  // 1.10b-2: o descadastro cancela o envio em massa e a automação que ainda não saíram (idempotente).
-  if (optoutDiretoEnabled()) await cancelarFilaDoContato(db, { escopo: "client", clientId: m.clientId, organizationId, telefone: m.phone, chave: key }, new Date());
-  return { gravada: criada };
 }
 
 /** 1.9-boot: marca do item 'feito' pelo descadastro sem pergunta (contador da entrada, entradaRetencao DESCADASTROS). */
@@ -139,7 +146,7 @@ export async function registrarSaidaDiretaWhatsapp(
   if (!saidaSemPerguntaAtiva()) throw new Error("descadastro direto fora da chave");
   return db.$transaction(async (tx: Db) => {
     // FIX-cloud-sair: mesma trava consultiva do contato que SAIR/SIM/ENTRAR, botão da Meta e varredor usam.
-    await travar(tx, m.clientId, contactHash("whatsapp", m.chave));
+    await travarClienteEContato(tx, m.clientId, contactHash("whatsapp", m.chave));
     const { criada } = await recordSuppression(tx, {
       channel: "whatsapp",
       scope: "client",

@@ -35,6 +35,7 @@ import { contactKey, phoneVariants } from "../../utils/phone.js";
 import { outboxPriorityEnabled, priorityForSource } from "./outboxPriority.js";
 import { optoutDiretoEnabled } from "./optout.js";
 import { cancelarFilaDoContato } from "./descadastroFila.js";
+import { travar, travarClienteEContato } from "./travaContato.js";
 
 /** Textos aprovados pelo dono (D27/D70). */
 export const TEXTO_PERGUNTA = "Quer mesmo parar de receber? Responda SIM";
@@ -122,10 +123,8 @@ export function validadeResposta(agora: Date, entradaEm: Date): Date {
   return new Date(Math.min(agora.getTime() + VALIDADE_FILA_MS, entradaEm.getTime() + JANELA_WHATSAPP_MS));
 }
 
-/** Trava consultiva por (cliente, contato): SAIR, SIM e ENTRAR do mesmo contato não correm em paralelo. */
-export async function travar(tx: Sql, clientId: string, hash: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`optout_wa:${clientId}:${hash}`}, 0))`;
-}
+/** Trava consultiva por (cliente, contato): a mesma de todas as rotas de descadastro (travaContato.ts). */
+export { travar };
 
 /**
  * Põe a resposta na fila só se o chip ainda é do cliente e da organização, está ativo e não é o mestre.
@@ -177,7 +176,7 @@ export async function resolvidoDesde(tx: Sql, clientId: string, organizationId: 
 async function tratarSair(db: DbDescadastro, it: ItemDescadastro, agora: Date): Promise<ResultadoDescadastro> {
   const hash = contactHash("whatsapp", it.chave);
   return db.$transaction(async (tx: Sql) => {
-    await travar(tx, it.clientId, hash);
+    await travarClienteEContato(tx, it.clientId, hash);
     const jaSuprimido = await isSuppressed(tx, {
       channel: "whatsapp", clientId: it.clientId, organizationId: it.organizationId, contactKey: it.chave,
     });
@@ -219,7 +218,7 @@ async function tratarSair(db: DbDescadastro, it: ItemDescadastro, agora: Date): 
 async function tratarSim(db: DbDescadastro, it: ItemDescadastro, agora: Date): Promise<ResultadoDescadastro> {
   const hash = contactHash("whatsapp", it.chave);
   return db.$transaction(async (tx: Sql) => {
-    await travar(tx, it.clientId, hash);
+    await travarClienteEContato(tx, it.clientId, hash);
     // Reprocesso do mesmo SIM (queda depois do commit): já gravou; só garante a resposta na fila.
     const [feito] = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM contact_suppressions
@@ -287,7 +286,7 @@ async function tratarEntrar(db: DbDescadastro, it: ItemDescadastro, agora: Date)
   if (!cli || !ehDestinatarioDeAviso(cli.lead_notify_whatsapp, it.chave)) return { consumiu: false, acao: "nao_destinatario" };
   const hash = contactHash("whatsapp", it.chave);
   return db.$transaction(async (tx: Sql) => {
-    await travar(tx, it.clientId, hash);
+    await travarClienteEContato(tx, it.clientId, hash);
     // Reprocesso do mesmo ENTRAR: o evento de governança guarda o id do item.
     const [ja] = await tx.$queryRaw<Array<{ id: bigint }>>`
       SELECT id FROM governance_events

@@ -587,6 +587,19 @@ Código: `backend/src/modules/ai/whatsappPortao.ts` (puro: `podeSugerirWhatsapp`
 - Não há freio por conversa no código; valem os do geral, da IA, do cliente e do número.
 - Envio: `conferirEnvioSobTrava` na transação de quem envia, travas na ordem cliente, lead, sugestão, conversa e a trava consultiva do
   descadastro do contato (a mesma do SAIR, SIM, ENTRAR, botão da Meta e varredor), e tudo é lido de novo.
+- Toda rota que grava ou muda o descadastro do WhatsApp usa essa mesma trava (`travar()`, `whatsapp/travaContato.ts`, chave do cliente
+  ou `org:<id>` e hash do contato), antes da supressão e da fila (FIX-travas-descadastro): SAIR, SIM, ENTRAR, botão da Meta, varredor,
+  número mestre, descadastro direto da 1.9-boot, a entrada antiga (`registrarSaidaWhatsapp`, agora numa transação), o opt-out manual do
+  CRM (`crm/optoutLead.ts`, usado pelo `updateLead`, só quando o corpo traz opt-out ou telefone: cliente `FOR KEY SHARE`, lead
+  `FOR NO KEY UPDATE`, trava de cada contato que o portão enxerga para o lead, ou seja, o telefone das conversas com aquele `lead_id` ou
+  que o portão liga ao lead pelo telefone (o mesmo predicado, `phoneVariants` dos dígitos da conversa), mais o atual e o novo; depois o
+  UPDATE; quem cria ou troca `chat_conversations.lead_id` (`linkChatLead` e a abertura de conversa, `whatsapp/vinculoLead.ts`) pega o
+  cliente `FOR KEY SHARE` e os leads novo e antigo `FOR SHARE`, em ordem de id, antes da conversa, e assim espera o CRM; sem `APP_ENCRYPTION_KEY` recusa com 503
+  `ENCRYPTION_KEY_MISSING`) e a revogação (`revokeSuppression`: por contato, antes da trava `supp_rev`; por
+  id, lê canal, escopo e hash sem trava e trava o contato antes da linha `FOR UPDATE`). No escopo do cliente, quem grava supressão
+  ou fila (entrada antiga, SAIR direto, SAIR/SIM/ENTRAR, botão da Meta e varredor) pega antes a barreira do cliente `FOR KEY SHARE`
+  (`travarClienteEContato`): ordem cliente, contato, supressão, fila, sem segurar o contato esperando o offboarding. Teste:
+  `backend/src/modules/whatsapp/travasDescadastro.db.test.ts`.
 - `sender = 'AI'` só por `gravarMensagemIa`, que exige sugestão do tipo `WHATSAPP_REPLY` aprovada por quem grava; no banco, o CHECK
   `chat_messages_ia_aprovada_chk` (`NOT VALID`) exige `ai_suggestion_id` e `approved_by_user_id`. Migração `20261222120000_6_8_1_mensagem_ia_aprovada`;
   down em `docs/SQL_MANUAL.md`.

@@ -12,9 +12,10 @@ import { planToggle } from "./instanceToggle.js";
 import { chipDaOrganizacao } from "./chipToken.js";
 import { chaveDaOrg, gerarChaveChip } from "./instanceKey.js";
 import { instanceScope } from "./instanceScope.js";
-import { comCursor, chatCursorEnabled, tocarConversas, tocarMensagens, travarEscrita } from "../inbox/chatCursor.js";
+import { chatCursorEnabled, tocarConversas, tocarMensagens, travarEscrita } from "../inbox/chatCursor.js";
 import { acharOuCriarConversa, chatIdentityEnabled, colunasMensagem, marcarSaida, novoIdConversa } from "./chatIdentity.js";
 import { contactKey } from "../../utils/phone.js";
+import { atualizarConversaComVinculo, criarConversaComVinculo } from "./vinculoLead.js";
 import { capRulesOn, decidirMudancaTeto, decidirTetoCadastro, tetoInicial } from "./chipCap.js";
 import { conferirEnvio, EnvioBloqueado, responderEnvioBloqueado } from "../inbox/responsavel.js"; import { marcarRespostaHumana } from "../inbox/marcosResposta.js"; // 2.1c na mesma linha: docs citam linhas deste arquivo
 
@@ -393,10 +394,10 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     if (!existingRef.phone) {
       patch.phone = normalizedPhone;
     }
+    // FIX-travas-descadastro: vínculo ou telefone da conversa mudam os contatos do lead: com a trava dos leads (vinculoLead.ts)
     const existing =
       Object.keys(patch).length > 0
-        ? await comCursor(prisma, clientId, (db) => db.chatConversation.update({ where: { id: existingRef.id }, data: patch, omit: { messages: true } }),
-            (tx, r) => tocarConversas(tx, clientId, [r.id]))
+        ? await atualizarConversaComVinculo(prisma, { clientId, conversationId: existingRef.id, patch, soSeSemLead: true })
         : await prisma.chatConversation.findUnique({ where: { id: existingRef.id }, omit: { messages: true } });
     res.json({ conversation: existing });
     return;
@@ -442,7 +443,11 @@ export async function openChat(req: Request, res: Response): Promise<void> {
     const numberId = activeInstance.channelAccountId;
     if (chave && numberId) {
       // Duas aberturas ao mesmo tempo dão uma conversa só (INSERT ... ON CONFLICT na chave)
-      const r = await acharOuCriarConversa(prisma, { clientId, numberId, contactKey: chave }, { ...newConv, at: agora });
+      // FIX-travas-descadastro: a criação fica fora de transação (releitura no 23505); o lead entra depois, com a trava dele
+      const r = await acharOuCriarConversa(prisma, { clientId, numberId, contactKey: chave }, { ...newConv, leadId: null, at: agora });
+      if (r.criada && newConv.leadId) {
+        await atualizarConversaComVinculo(prisma, { clientId, conversationId: r.id, patch: { leadId: newConv.leadId }, soSeSemLead: true });
+      }
       // 3.2: fora da transação da criação (a criação precisa reler no 23505); marca logo em seguida
       if (chatCursorEnabled() && (r.criada || r.adotada)) {
         await prisma.$transaction(async (tx) => { await travarEscrita(tx, clientId); await tocarConversas(tx, clientId, [r.id]); });
@@ -452,18 +457,18 @@ export async function openChat(req: Request, res: Response): Promise<void> {
       return;
     }
     // Chip sem conta de canal: sem chave única ainda; grava o que dá
-    const created = await comCursor(prisma, clientId, (db) => db.chatConversation.create({
+    const created = await criarConversaComVinculo(prisma, clientId, newConv.leadId, (db) => db.chatConversation.create({
       data: { ...newConv, contactKey: chave, lastMessageAt: agora, messages: toJson([]) },
       omit: { messages: true },
-    }), (tx, r) => tocarConversas(tx, clientId, [r.id]));
+    }));
     res.status(201).json({ conversation: created });
     return;
   }
 
-  const created = await comCursor(prisma, clientId, (db) => db.chatConversation.create({
+  const created = await criarConversaComVinculo(prisma, clientId, newConv.leadId, (db) => db.chatConversation.create({
     data: { ...newConv, messages: toJson([]) },
     omit: { messages: true },
-  }), (tx, r) => tocarConversas(tx, clientId, [r.id]));
+  }));
   res.status(201).json({ conversation: created });
 }
 
@@ -484,8 +489,12 @@ export async function linkChatLead(req: Request, res: Response): Promise<void> {
     res.status(404).json({ error: "Lead não encontrado" });
     return;
   }
-  const updated = await comCursor(prisma, conv.clientId, (db) => db.chatConversation.update({ where: { id: conv.id }, data: { leadId }, omit: { messages: true } }),
-    (tx, r) => tocarConversas(tx, conv.clientId, [r.id]));
+  // FIX-travas-descadastro: cliente, leads (novo e antigo) FOR SHARE e só então a conversa (vinculoLead.ts)
+  const updated = await atualizarConversaComVinculo(prisma, { clientId: conv.clientId, conversationId: conv.id, patch: { leadId } });
+  if (!updated) {
+    res.status(404).json({ error: "Conversa não encontrada" });
+    return;
+  }
   res.json({ conversation: { ...updated, potentialCents: Number(updated.potentialCents) } });
 }
 

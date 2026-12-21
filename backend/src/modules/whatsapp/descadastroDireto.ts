@@ -31,6 +31,7 @@ import { contactHash, isSuppressed, recordSuppression } from "../channels/suppre
 import { contactKey, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
 import { MARCA_ATRASADO, PRAZO_CONFIRMACAO_MS, resolvidoDesde, travar } from "./descadastroConfirmacao.js";
+import { travarClienteEContato } from "./travaContato.js";
 import { cancelarFilaDoContato, type FilaCancelada } from "./descadastroFila.js";
 
 export const KIND_OPTOUT_META = "optout_meta";
@@ -87,7 +88,8 @@ export async function tratarOptoutMeta(db: DbDireto, it: ItemOptoutMeta, agora: 
   if (escopo === "client" && !it.clientId) throw new Error("item do botão da Meta sem cliente");
   const hash = contactHash("whatsapp", it.chave);
   return db.$transaction(async (tx: Sql) => {
-    await travar(tx, escopo === "client" ? it.clientId! : `org:${it.organizationId}`, hash);
+    if (escopo === "client") await travarClienteEContato(tx, it.clientId!, hash);
+    else await travar(tx, `org:${it.organizationId}`, hash);
     const { criada } = await recordSuppression(tx, {
       channel: "whatsapp",
       scope: escopo,
@@ -176,7 +178,7 @@ async function varrerUm(db: DbDireto, c: Candidato, corte: Date, agora: Date): P
       return { desfecho: "resolvido" as const, fila: 0 };
     }
     const hash = contactHash("whatsapp", chave);
-    await travar(tx, c.client_id, hash);
+    await travarClienteEContato(tx, c.client_id, hash);
     // Releitura com a trava: outro varredor pode ter acabado de fechar o mesmo item.
     const finais = [...MARCAS_FINAIS];
     const [ainda] = await tx.$queryRaw<Array<{ id: bigint }>>`
