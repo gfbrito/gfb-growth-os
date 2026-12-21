@@ -73,7 +73,15 @@ function assertShortRetryAfter(res: Response) {
 }
 
 async function listen(app: express.Express) {
-  const server = app.listen(0, "127.0.0.1");
+  // Uma conexão por requisição (Connection: close): o fetch nunca reaproveita um socket keep-alive que o servidor
+  // acabou de fechar, corrida que sob carga da máquina vira "fetch failed". Não muda o que os testes provam (vagas em voo).
+  const outer = express();
+  outer.use((_req, res, next) => {
+    res.setHeader("Connection", "close");
+    next();
+  });
+  outer.use(app);
+  const server = outer.listen(0, "127.0.0.1", 1024);
   await new Promise<void>((r) => server.once("listening", r));
   const { port } = server.address() as AddressInfo;
   return {

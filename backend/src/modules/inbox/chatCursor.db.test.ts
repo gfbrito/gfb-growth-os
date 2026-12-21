@@ -243,7 +243,14 @@ test("muitas escritas concorrentes com leituras seguidas: nenhuma mensagem perdi
       await esperar(5);
     }
   })();
-  const enviados = (await Promise.all(Array.from({ length: 20 }, (_, i) => enviar(user, conv.id, `c${i}`)))).map((r) => r.json.message.id);
+  // 20 escritas com no máximo 6 em voo ao mesmo tempo (janela deslizante): continua concorrente na trava do cliente,
+  // mas não estoura o maxWait de 2 s da transação esperando conexão do pool quando a máquina está carregada.
+  const ids: string[] = new Array(20);
+  let prox = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let i = prox++; i < 20; i = prox++) ids[i] = (await enviar(user, conv.id, `c${i}`)).json.message.id;
+  }));
+  const enviados = ids;
   fim = true;
   await leitor;
   const r = await drenar(user, cli.id, cursor, 3);

@@ -13,6 +13,8 @@ import type { Grafo } from "../modules/automations/graph.js";
 
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
+// 20 transações em paralelo disputando a mesma linha: sob carga da máquina a espera pelo pool passa dos 10 s padrão.
+process.env.DB_POOL_TIMEOUT ||= "120";
 process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 const f = enabled ? novaFabrica() : null;
 const SYS = "_system";

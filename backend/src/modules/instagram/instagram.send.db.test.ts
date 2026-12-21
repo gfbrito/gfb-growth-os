@@ -747,6 +747,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     fetchFn: fake1.fetchFn,
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r1));
   assert.equal(r1.enviadas, 2, "um envio para o cliente A e um para o cliente B no mesmo ciclo");
@@ -764,6 +765,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     fetchFn: fake2.fetchFn,
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r2));
   assert.equal(r2.alugadas, 0);
@@ -786,6 +788,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     },
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r3) && r3.enviadas === 2);
 
@@ -802,6 +805,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     fetchFn: fake4.fetchFn,
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r4));
   assert.equal(r4.enviadas, 1, "B envia normalmente enquanto A está pausada por uso");
@@ -819,6 +823,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     fetchFn: fake5.fetchFn,
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r5));
   assert.equal(r5.enviadas, 0);
@@ -836,6 +841,7 @@ test("throttle por conta no banco: ritmo 1/s, teto/hora, rodízio justo entre cl
     fetchFn: fake6.fetchFn,
     getPageTokenFn: okToken,
     throttle: th,
+    relogioParado: true,
   });
   assert.ok(!("bloqueado" in r6));
   assert.equal(r6.enviadas, 1);

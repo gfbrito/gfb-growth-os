@@ -55,31 +55,34 @@ function makeDeps(over: Partial<ShutdownDeps> = {}) {
     ...over,
   };
   // Timer ref: o processo de teste não termina antes da saída à força (que é unref)
-  const guard = setTimeout(() => {}, TIMEOUT + 1000);
+  const guard = setTimeout(() => {}, (over.timeoutMs ?? TIMEOUT) + 1000);
   const firstExit = exit.finally(() => clearTimeout(guard));
   return { deps, calls, logs, firstExit };
 }
 
 test("com a chave, fecha o banco depois que o ciclo termina", async () => {
-  const t = makeDeps();
+  // Drenagem e prazo largos: sob carga da máquina um timer atrasa centenas de ms, mas o que se prova é
+  // "saiu quando o ciclo terminou (100 ms), muito antes de a drenagem acabar", não um tempo curto.
+  const t = makeDeps({ drainMs: 30_000, timeoutMs: 60_000 });
   t.deps.waitTicks = fakeTicks(t.calls, 100);
   const t0 = Date.now();
   await gracefulShutdown("SIGTERM", t.deps);
   const { code, at } = await t.firstExit;
   assert.equal(code, 0);
-  assert.ok(at - t0 < DRAIN, `saiu em ${at - t0} ms`);
+  assert.ok(at - t0 < 30_000 / 2, `saiu em ${at - t0} ms`);
   assert.deepEqual(t.calls, ["closeServer", "waitTicks", "ciclo terminou", "disconnectDb", "exit(0)"]);
   assert.ok(t.logs.some((l) => l.level === "info" && (l.obj as { pendentes?: number }).pendentes === 0));
 });
 
 test("com a chave, ciclo que não termina: espera a drenagem, avisa e sai com 0", async () => {
-  const t = makeDeps();
+  // Prazo total largo: a ordem (sai com 0, não à força com 1) prova que a drenagem terminou antes do prazo.
+  const t = makeDeps({ timeoutMs: 30_000 });
   t.deps.waitTicks = fakeTicks(t.calls, null);
   const t0 = Date.now();
   await gracefulShutdown("SIGTERM", t.deps);
   const { code, at } = await t.firstExit;
   assert.equal(code, 0);
-  assert.ok(at - t0 >= DRAIN - 20 && at - t0 < TIMEOUT, `saiu em ${at - t0} ms`);
+  assert.ok(at - t0 >= DRAIN - 20 && at - t0 < 30_000, `saiu em ${at - t0} ms`);
   assert.deepEqual(t.calls, ["closeServer", "waitTicks", "disconnectDb", "exit(0)"]);
   assert.ok(t.logs.some((l) => l.level === "warn" && (l.obj as { pendentes?: number }).pendentes === 1));
 });

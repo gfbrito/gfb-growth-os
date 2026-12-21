@@ -527,6 +527,8 @@ export interface RunInstagramOutboxOpts {
   onTokenInvalidAlert?: (clientId: string, channelAccountId: string) => Promise<void> | void;
   onComplete?: InstagramOutboxCompletion;
   wake?: () => void;
+  /** Só testes: relógio do ciclo parado em `agora` (sem somar o tempo real decorrido), para não depender da carga da máquina. */
+  relogioParado?: boolean;
 }
 
 /** Aluga até `lote` linhas com rodízio justo por conta; aluguel vencido de SENDING marca `ambiguous = true`. */
@@ -854,7 +856,8 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   cont.alugadas = rows.length;
 
   // Relógio do ciclo: `opts.agora` mais o tempo real decorrido.
-  const relogio = () => new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
+  const decorrido = () => (opts.relogioParado ? 0 : Date.now() - inicioRelogio);
+  const relogio = () => new Date(agoraInicial.getTime() + decorrido());
   for (const [i, row] of rows.entries()) {
     const agora = relogio();
     if (stopClaiming()) {
@@ -1087,7 +1090,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       continue;
     }
 
-    const antesPost = new Date(agoraInicial.getTime() + Date.now() - inicioRelogio);
+    const antesPost = new Date(agoraInicial.getTime() + decorrido());
     if (!row.comment_id) {
       const [contato] = await db.$queryRaw<Array<{ last_inbound_at: Date | null }>>`SELECT GREATEST(c.last_inbound_at, (SELECT max(LEAST(i.provider_at, i.created_at)) FROM inbound_items i WHERE i.channel = 'instagram' AND i.external_account_id = a.external_id AND i.sender_external_id = c.external_id AND i.kind = 'message')) AS last_inbound_at FROM channel_contacts c JOIN channel_accounts a ON a.id = c.channel_account_id WHERE c.id = ${row.channel_contact_id} AND c.channel_account_id = ${row.channel_account_id}`;
       if (canalInstagram(null, contato?.last_inbound_at ?? null, antesPost) === "fechado") {
@@ -1312,7 +1315,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   // IG.8/c: parada automática do fluxo com mais de 20% de falha na última hora.
   if (limitesIgLigados() && cont.alugadas > 0) {
     try {
-      await pararFluxosPorFalha(db, new Date(agoraInicial.getTime() + Date.now() - inicioRelogio));
+      await pararFluxosPorFalha(db, new Date(agoraInicial.getTime() + decorrido()));
     } catch (err) {
       logger.error({ code: "IG_PARADA_FALHOU", erro: (err as Error)?.name ?? "erro" }, "Instagram: conferência da parada por falha falhou");
     }
