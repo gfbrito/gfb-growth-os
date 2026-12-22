@@ -17,7 +17,7 @@ import {
   type ComentarioDaSugestao, type Enviar, type Log,
 } from "./commentReply.store.js";
 import { TIPO_WHATSAPP, whatsappSuggestEnabled } from "./whatsappPortao.js";
-import { RecusaEnvioIa, baseDaConversa, enviarAprovadaSobTrava, validarRespostaWhatsapp } from "./whatsappReply.store.js";
+import { RecusaEnvioIa, baseDaConversa, enviarAprovadaSobTrava, validarRespostaWhatsapp, verificarEmissorDaConversa } from "./whatsappReply.store.js";
 import { chatCursorEnabled, travarEscrita } from "../inbox/chatCursor.js";
 import { EnvioBloqueado, TEXTO_21B } from "../inbox/responsavel.js";
 
@@ -226,7 +226,8 @@ export type OpcoesAprovar = {
 type Aprovada = {
   id: string; status: "APPROVED" | "EDITED"; envio?: { estado: "SENT"; respostaId: string; registrado: boolean };
   /** 6.8/2: resposta no WhatsApp aprovada e já na fila (o envio acontece pelo executor). */
-  fila?: { estado: "enviando"; mensagemId: string };
+  /** 6.8/3: `modelo` quando, fora da janela, a resposta vai dentro do modelo aprovado. Sem modelo: 409, continua pendente. */
+  fila?: { estado: "enviando"; mensagemId: string; modelo?: string };
 };
 
 /** Aprova exatamente a versão que a pessoa viu e confirmou; se o texto mudou, 409 CHANGED. */
@@ -286,6 +287,8 @@ async function aprovarWhatsapp(
   if (!whatsappSuggestEnabled()) return DESLIGADA_WA;
   if (!vis.conversationId) return CONVERSA_SUMIU;
   const conversationId = vis.conversationId;
+  // 6.8/3 (B2): o telefone da conta oficial é verificado na Meta aqui, fora das travas; dentro, só o cache é lido.
+  await verificarEmissorDaConversa(db as PrismaClient, { organizationId: "", clientId: vis.clientId, conversationId });
   try {
     return await db.$transaction(async (tx) => {
       if (chatCursorEnabled()) await travarEscrita(tx, vis.clientId);
@@ -311,7 +314,8 @@ async function aprovarWhatsapp(
       const e = await enviarAprovadaSobTrava(tx, {
         organizationId: atual.organizationId, clientId: atual.clientId, conversationId, sugestaoId: id, aprovadoPor: usuarioId, agora,
       });
-      return { ok: true as const, valor: { id, status, fila: { estado: "enviando" as const, mensagemId: e.mensagemId } } };
+      const fila = { estado: "enviando" as const, mensagemId: e.mensagemId, ...(e.via === "modelo" ? { modelo: e.modelo } : {}) };
+      return { ok: true as const, valor: { id, status, fila } };
     }, { timeout: 20_000, maxWait: 20_000 });
   } catch (e) {
     if (e instanceof RecusaEnvioIa) {

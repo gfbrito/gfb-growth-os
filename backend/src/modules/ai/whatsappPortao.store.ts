@@ -22,6 +22,7 @@ import {
   TIPO_WHATSAPP, podeEnviarSugestaoWhatsapp, podeSugerirWhatsapp, whatsappSuggestEnabled, whatsappSuggestPrereqsFaltando,
   type EstadoNumero, type FatosPortao, type Veredito,
 } from "./whatsappPortao.js";
+import { emissorEmCache } from "./whatsappEmissor.js";
 
 type Sql = {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
@@ -101,13 +102,21 @@ async function optOutDoLead(db: Sql, clientId: string, leadId: string | null, te
   return !!r;
 }
 
-async function estadoDoNumero(db: Sql, clientId: string, c: Conversa): Promise<{ estado: EstadoNumero; telefone: string | null }> {
+async function estadoDoNumero(db: Sql, clientId: string, c: Conversa): Promise<{ estado: EstadoNumero; telefone: string | null; telefonesConta: string[] }> {
   let estado: EstadoNumero = "ok";
   let telefone: string | null = null;
+  const telefonesConta: string[] = [];
   if (c.number_id) {
-    const [conta] = await db.$queryRaw<Array<{ status: string; client_id: string | null }>>`
-      SELECT status, client_id FROM channel_accounts WHERE id = ${c.number_id} AND channel = 'whatsapp'`;
+    // B2 das revisões da 6.8/3: o telefone da própria conta (o verificado na Meta da conta oficial, do cache, e o do chip
+    // ligado a ela), não só o do chip da conversa: a conta oficial sai pela Cloud API sem chip nenhum.
+    const [conta] = await db.$queryRaw<Array<{ status: string; client_id: string | null; external_id: string; chip_phone: string | null }>>`
+      SELECT ca.status, ca.client_id, ca.external_id,
+        (SELECT wi.phone FROM whatsapp_instances wi WHERE wi.channel_account_id = ca.id) AS chip_phone
+      FROM channel_accounts ca WHERE ca.id = ${c.number_id} AND ca.channel = 'whatsapp'`;
     if (!conta || conta.status !== "active" || conta.client_id !== clientId) estado = "liberado";
+    const verificado = conta ? emissorEmCache(c.number_id, conta.external_id) : null;
+    if (verificado) telefonesConta.push(verificado);
+    if (conta?.chip_phone) telefonesConta.push(conta.chip_phone);
   }
   if (c.chip_key) {
     const [chip] = await db.$queryRaw<Array<{ status: string; phone: string }>>`
@@ -117,7 +126,7 @@ async function estadoDoNumero(db: Sql, clientId: string, c: Conversa): Promise<{
       if (chip.status === "QUARANTINED" && estado === "ok") estado = "quarentena";
     }
   }
-  return { estado, telefone };
+  return { estado, telefone, telefonesConta };
 }
 
 async function lerFatos(db: Sql, a: AlvoConversa, c: Conversa, cliente: { status: string; paused: boolean }, agora: Date, env: NodeJS.ProcessEnv): Promise<FatosPortao> {
@@ -147,6 +156,7 @@ async function lerFatos(db: Sql, a: AlvoConversa, c: Conversa, cliente: { status
     telefoneContato: telefone,
     telefoneContatoAlt: c.contact_phone && c.contact_phone !== c.phone ? c.contact_phone : null,
     telefoneChip: numero.telefone,
+    telefonesConta: numero.telefonesConta,
     descadastrado,
     sairPendente: pendente,
     freio: { geral: sendsGloballyDisabled(), chaveEnvios: off("sends.all"), ia: off("ai.run"), cliente: cliente.paused, numero: numero.estado },
@@ -154,7 +164,8 @@ async function lerFatos(db: Sql, a: AlvoConversa, c: Conversa, cliente: { status
   };
 }
 
-export type Conferencia = { conversa: true; veredito: Veredito; fatos: FatosPortao } | { conversa: false };
+/** `numeroConversa`: number_id da conversa (6.8/3: a linha de modelo tem de sair pela conta oficial da própria conversa). */
+export type Conferencia = { conversa: true; veredito: Veredito; fatos: FatosPortao; numeroConversa?: string | null } | { conversa: false };
 
 /** Geração: lê sem trava. `conversa: false` quando a conversa não é do cliente. */
 export async function conferirParaSugerir(db: Sql, a: AlvoConversa, agora = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<Conferencia> {
@@ -164,7 +175,7 @@ export async function conferirParaSugerir(db: Sql, a: AlvoConversa, agora = new 
   const c = await lerConversa(db, a, false);
   if (!c) return { conversa: false };
   const fatos = await lerFatos(db, a, c, cli, agora, env);
-  return { conversa: true, veredito: podeSugerirWhatsapp(fatos), fatos };
+  return { conversa: true, veredito: podeSugerirWhatsapp(fatos), fatos, numeroConversa: c.number_id };
 }
 
 /**
@@ -222,6 +233,8 @@ export async function gravarMensagemIa(
   m: {
     id: string; conversationId: string; clientId: string; sugestaoId: string; aprovadoPor: string;
     status: string; outboxId?: string | null; colunas?: Record<string, unknown>;
+    /** 6.8/3: o texto da mensagem a partir do texto travado (o corpo do modelo preenchido). Nunca texto de quem chama. */
+    montar?: (texto: string) => string;
   },
 ) {
   const [s] = await tx.$queryRaw<Array<{ status: string; reviewed_by_id: string | null; type: string; output: string; edited_output: string | null; conversation_id: string | null }>>`
@@ -233,13 +246,15 @@ export async function gravarMensagemIa(
   if (s.conversation_id !== m.conversationId) throw new MensagemIaRecusada("sugestão de outra conversa");
   const texto = s.edited_output ?? s.output;
   if (!texto.trim()) throw new MensagemIaRecusada("sugestão sem texto");
+  const final = m.montar ? m.montar(texto) : texto;
+  if (!final.trim()) throw new MensagemIaRecusada("sugestão sem texto");
   return tx.chatMessage.create({
     data: {
       ...(m.colunas ?? {}),
       id: m.id,
       conversationId: m.conversationId,
       sender: "AI",
-      text: texto,
+      text: final,
       status: m.status,
       outboxId: m.outboxId ?? null,
       createdByUserId: m.aprovadoPor,

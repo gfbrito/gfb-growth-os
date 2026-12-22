@@ -102,6 +102,8 @@ Esquema de `backend/src/config/env.ts`:
 | `AI_WHATSAPP_SUGGEST_MODEL` | não | modelo da sugestão de resposta no WhatsApp (6.8/2); ausente vale `AI_MODEL`; precisa de tarifa em `AI_MODEL_PRICES_JSON` |
 | `AI_WHATSAPP_SUGGEST_MAX_PER_CONVERSATION_DAY` | não | teto de sugestões por conversa nas últimas 24 h (6.8/2); padrão 5, entre 1 e 20 |
 | `WHATSAPP_NUMEROS_PROTEGIDOS` | não | números inteiros, separados por vírgula, que nunca recebem mensagem pela sugestão da IA (6.8/1); somam-se aos finais fixos 3763 e 8640 |
+| `AI_WHATSAPP_OUTSIDE_WINDOW_ENABLED` | não | "1" (6.8/3) deixa a resposta da IA aprovada sair fora da janela de 24 h só dentro de um modelo aprovado (Cloud API); sem modelo adequado, fica "fora da janela: precisa de modelo" e não é despachada; padrão desligado (igual à 6.8/2). Precisa de `AI_WHATSAPP_SUGGEST_ENABLED`, `WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED` e `AI_WHATSAPP_OUTSIDE_WINDOW_TEMPLATE`; o telefone do número oficial é verificado na Meta. Sem migração |
+| `AI_WHATSAPP_OUTSIDE_WINDOW_TEMPLATE` | não | modelo da resposta da IA fora da janela (6.8/3): "nome" ou "nome:idioma" (padrão pt_BR); só serve se APPROVED, presente, UTILITY e com uma variável de texto no corpo, na conta oficial da conversa |
 | `AI_SUGGESTIONS_ENABLED` | não | reservada para sugestões de IA; desligada por padrão. A cobertura LGPD da 6.10 já existe e não depende desta chave (ver 6.10 abaixo); a D34 foi respondida em 16/12 (cláusula do contrato da 6.0 pendente); falta o envio da 6.4 |
 | `INBOX_SSE_ENABLED` | não | "1" liga o canal de eventos da caixa de entrada (`GET /api/inbox/events`) |
 | `USAGE_COUNT_ENABLED` | não | "1" grava o último login e conta aberturas de aba por dia, sem id de usuário. Ligar só depois da linha no aviso de privacidade (1.22) |
@@ -670,3 +672,44 @@ despacho, estado), `backend/src/routes/aiWhatsappReply.routes.ts`, a parte Whats
 - Testes: `backend/src/modules/ai/whatsappReply.test.ts`, `backend/src/modules/whatsapp/outbox.executor.test.ts` (linhas `AI_REPLY`),
   `backend/src/routes/aiWhatsappReply.routes.db.test.ts`, `backend/src/routes/aiWhatsappReply.gate.test.ts` e
   `frontend/src/components/inbox/sugestaoIa.test.ts`.
+
+## 6.8/3 Resposta da IA fora da janela: só modelo aprovado
+
+Chave `AI_WHATSAPP_OUTSIDE_WINDOW_ENABLED`, desligada (desligada, tudo como na 6.8/2). Modelo em `AI_WHATSAPP_OUTSIDE_WINDOW_TEMPLATE`
+("nome" ou "nome:idioma", padrão pt_BR). Sem migração. Parte pura em `backend/src/modules/ai/whatsappModelo.ts`.
+- Regra: fora da janela de 24 h, a resposta aprovada nunca sai como texto livre (a Meta bloqueia). Só sai dentro do modelo configurado, na
+  conta oficial (Cloud API) da própria conversa (ativa, do cliente, conectada), APPROVED, presente na Meta, UTILITY e com uma variável só,
+  de texto, no corpo. O texto aprovado vai nessa variável, limpo (sem quebra de linha, tabulação nem espaços repetidos) e conferido pelo
+  `validateTemplateParams`; corpo preenchido até 1024 caracteres. Também exige `WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED=1`.
+- Só quando a janela é o único motivo do portão (`soModelo` da 6.8/1). Descadastro, SAIR pendente, freio, número protegido etc. recusam
+  como antes (`decidirSaida`).
+- Gerar: fora da janela, só com modelo adequado; sem modelo, 409 `FORA_DA_JANELA` com o texto "precisa de modelo aprovado". O estado
+  (`GET /api/ai/whatsapp-replies`) devolve `viaModelo` (nome e idioma) quando a resposta vai sair dentro do modelo.
+- Aprovar (`enviarAprovadaSobTrava`, mesmas travas da 6.8/2): com modelo, a linha `AI_REPLY` entra como modelo (`media_type` TEMPLATE,
+  sem chip, `channel_account_id` da conversa, payload versionado da 1B.5) e a mensagem da IA mostra o corpo preenchido, montado do texto
+  da sugestão travada. Sem modelo adequado (pausado, fora de sincronia, texto que não cabe no corpo...), 409 `FORA_DA_JANELA` com "fora
+  da janela: precisa de modelo" e o detalhe: a aprovação é desfeita, nada vai para a fila e a sugestão continua pendente, para ser aprovada
+  depois (modelo de volta, texto encurtado) sem gerar outra. A resposta da aprovação traz `fila.estado` "enviando" (com `modelo` quando
+  vai dentro do modelo).
+- Despacho: a regra "uma vez só" da 6.8/2 vale antes do desvio para a fila de modelo. Na fila de modelo (`utilityTemplateOutbox.ts`),
+  a linha `AI_REPLY` passa pelas conferências de sempre (freio, pausa, conta, opt-out, modelo aprovado e parâmetros, teto), pelo
+  `reconferirRespostaIa` antes do claim e pela fronteira `marcarDespachoIa` depois do claim, sob `travarClienteEContato` e `org:`.
+  Na linha de modelo, a janela fechada não recusa; a conta da linha tem de ser a da conversa e o modelo da linha tem de seguir aprovado e
+  adequado (reprovado, pausado ou sumido: não sai). Linha de texto com a janela fechada não sai; com a chave ligada o motivo é a marca.
+  Resposta da Meta que pediria nova tentativa vira falha; erro sem resposta clara vira "envio incerto", sem reenvio.
+- Descadastro: a linha de modelo é `AI_REPLY`, então `cancelarFilaDoContato` a cancela como a de texto (até a marca de despacho).
+- Fronteira com a hora atual (B1 da revisão): `marcarDespachoIa` confere a janela com o relógio do banco lido depois das travas
+  (`clock_timestamp()`), nunca com a hora do começo da linha, e só marca com o aluguel ainda valendo. Aluguel vencido cancela a linha
+  ("o despacho demorou além do aluguel da fila"), sem envio. Vale para texto e modelo, com a chave ligada ou desligada.
+- Número emissor (B2 das revisões): a conta oficial sai pela Cloud API sem chip, e o banco não guarda o telefone dela. O telefone de
+  verdade vem da Meta (`ai/whatsappEmissor.ts`): `GET /{phone-number-id}?fields=display_phone_number` com o token da conta, o `id` da
+  resposta tem de ser o pedido e o telefone tem de estar no formato da Meta (10 a 15 dígitos, sem texto). Cache só em memória: 6 h
+  quando verificado, 5 min quando falha. A rede só é chamada fora das travas (geração, estado, antes da aprovação e antes do claim);
+  sob as travas (aprovação e fronteira) só o cache é lido. Não verificado (Graph fora do ar, erro, outro id, formato inválido): o modelo
+  não sai ("precisa de modelo / número não verificado"). O portão também confere, para qualquer resposta, o telefone verificado da conta
+  e o do chip ligado a ela (`whatsapp_instances.channel_account_id`): protegido (3763, 8640, `WHATSAPP_NUMEROS_PROTEGIDOS`),
+  `NUMERO_PROTEGIDO` na geração, na aprovação e no despacho. Não há declaração manual de telefone.
+- Aluguel: vencido antes ou durante a reconferência da fronteira, a linha é cancelada na hora com "o despacho demorou além do aluguel da
+  fila" (nada saiu: a marca não foi gravada).
+- Testes: `backend/src/modules/ai/whatsappModelo.test.ts`, `backend/src/modules/ai/whatsappEmissor.test.ts`, `backend/src/modules/whatsapp/utilityTemplateOutbox.test.ts` (linhas `AI_REPLY` de
+  modelo), `backend/src/routes/aiWhatsappModelo.db.test.ts` (ponta a ponta) e `frontend/src/components/inbox/sugestaoIa.test.ts`.

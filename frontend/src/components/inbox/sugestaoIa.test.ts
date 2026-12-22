@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  TEXTOS_IA, WA_TEXTO_MAX, detalheEnvio, mensagemErroIa, motivoSemBotao, pendenteDe, recarregaDepois, rotuloEstado, textoDaSugestao,
+  TEXTOS_IA, WA_TEXTO_MAX, avisoAprovacao, textoViaModelo, detalheEnvio, mensagemErroIa, motivoSemBotao, pendenteDe, recarregaDepois, rotuloEstado, textoDaSugestao,
   ultimaComEnvio, validarTextoIa,
 } from './sugestaoIa.ts';
 import { TEXTOS, TIPO_WHATSAPP, mensagemDoServidor, podeDecidirSugestao, sugestoesVisiveis, whatsappIaLigada } from '../automations/sugestoes.ts';
@@ -84,4 +84,23 @@ test('6.8/2: edição validada (vazio, linha só, teto) e erros com o texto do s
   assert.equal(recarregaDepois(400, 'INVALID_FORMAT'), false);
   assert.equal(TEXTOS_IA.botao, 'Sugerir resposta com IA');
   assert.match(TEXTOS_IA.aviso, /Nada é enviado sem a sua aprovação/);
+});
+
+test('6.8/3: fora da janela: "precisa de modelo" em texto, aviso do modelo e aviso depois de aprovar', () => {
+  const marcada = sug({ estado: 'APPROVED', envio: { estado: 'precisaModelo', motivo: 'não enviado: fora da janela: precisa de modelo' } });
+  assert.equal(rotuloEstado(marcada), 'Precisa de modelo');
+  assert.match(detalheEnvio(marcada), /só sai modelo aprovado\. Nada foi enviado/);
+  // Marcada não segura o botão (nada está na fila).
+  assert.equal(motivoSemBotao(est({ sugestoes: [marcada] })), null);
+  assert.equal(textoViaModelo('resposta_ia'), 'Fora da janela de 24 horas: a resposta sai dentro do modelo aprovado resposta_ia.');
+  assert.deepEqual(avisoAprovacao({ fila: { estado: 'enviando' } }), { tipo: 'ok', texto: TEXTOS_IA.naFila });
+  assert.deepEqual(avisoAprovacao({ fila: { estado: 'enviando', modelo: 'resposta_ia' } }), { tipo: 'ok', texto: `Resposta aprovada e na fila. ${textoViaModelo('resposta_ia')}` });
+  // B3 da revisão: sem modelo, a aprovação é recusada (409) e a tela mostra o motivo do servidor; a sugestão continua pendente.
+  const semModelo = 'Fora da janela de 24 horas: precisa de modelo aprovado (o modelo resposta_ia não está aprovado). Nada foi enviado e a sugestão continua pendente.';
+  assert.equal(mensagemErroIa(409, 'FORA_DA_JANELA', semModelo), semModelo);
+  assert.equal(recarregaDepois(409, 'FORA_DA_JANELA'), true);
+  assert.deepEqual(avisoAprovacao(null), { tipo: 'ok', texto: TEXTOS_IA.naFila });
+  // O painel da conversa e a tela de aprovação usam o mesmo aviso.
+  assert.match(readFileSync(new URL('./SugestaoIa.tsx', import.meta.url), 'utf8'), /avisoAprovacao\(r\)/);
+  assert.match(readFileSync(new URL('../automations/SugestoesPanel.tsx', import.meta.url), 'utf8'), /avisoAprovacao\(resposta/);
 });

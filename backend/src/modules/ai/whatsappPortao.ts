@@ -14,6 +14,9 @@ export const TIPO_WHATSAPP = "WHATSAPP_REPLY";
 export const JANELA_MS = 24 * 3600_000;
 export const MARGEM_JANELA_MS = 10 * 60_000;
 
+/** 6.8/3: marca da resposta aprovada que não pode sair (fora da janela e sem modelo adequado). Ver whatsappModelo.ts. */
+export const MOTIVO_PRECISA_MODELO = "fora da janela: precisa de modelo";
+
 /** Números do dono que nunca recebem mensagem do Growth OS (servem ao Grupos). Comparados pelos 4 últimos dígitos. */
 export const FINAIS_PROTEGIDOS = ["3763", "8640"] as const;
 
@@ -64,6 +67,12 @@ export interface FatosPortao {
   telefoneContatoAlt?: string | null;
   /** Telefone do chip da conversa, quando conhecido. */
   telefoneChip: string | null;
+  /**
+   * B2 das revisões da 6.8/3: telefones do número (channel_account) da conversa por onde a resposta pode sair: o
+   * verificado na Meta da conta oficial (whatsappEmissor.ts, cache) e o do chip ligado à conta. Protegido em qualquer um:
+   * recusa.
+   */
+  telefonesConta?: string[];
   /** Supressão ativa (cliente ou organização) ou opt-out antigo do lead. */
   descadastrado: boolean;
   /** SAIR, PARAR, CANCELAR ou botão da Meta ainda não resolvido (1.10b-1 e 1.10b-2). */
@@ -110,7 +119,8 @@ function recusas(f: FatosPortao): Recusa[] {
   if (f.clienteStatus === null) r("NOT_FOUND", "Cliente não encontrado.");
   else if (f.clienteStatus === "CANCELADO") r("CANCELADO", "Cliente cancelado: a IA não sugere respostas para ele.");
   if (!f.telefoneContato || !contactKey(f.telefoneContato)) r("SEM_CONTATO", "Conversa sem telefone válido.");
-  if (numeroProtegido(f.telefoneContato) || numeroProtegido(f.telefoneContatoAlt) || numeroProtegido(f.telefoneChip)) {
+  if (numeroProtegido(f.telefoneContato) || numeroProtegido(f.telefoneContatoAlt) || numeroProtegido(f.telefoneChip)
+    || (f.telefonesConta ?? []).some((t) => numeroProtegido(t))) {
     r("NUMERO_PROTEGIDO", "Número protegido: o Growth OS nunca manda mensagem para ele nem por ele.");
   }
   if (f.descadastrado) r("DESCADASTRADO", "O contato pediu para não receber mensagens.");

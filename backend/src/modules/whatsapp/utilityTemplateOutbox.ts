@@ -69,6 +69,10 @@ export function categoriasDoEnvio(sourceType: string): readonly string[] {
     ? [UTILITY_TEMPLATE_CATEGORY, MARKETING_TEMPLATE_CATEGORY]
     : [UTILITY_TEMPLATE_CATEGORY];
 }
+/** 6.8/3: resposta da IA fora da janela (mesmo valor de ai/whatsappReply.ts SOURCE_IA; import direto faria ciclo). */
+const AI_REPLY_SOURCE_TYPE = "AI_REPLY";
+/** 6.8/3: começo do motivo da resposta da IA que pode ter saído sem confirmação (ai/whatsappReply.ts PREFIXO_INCERTO). */
+const AI_INCERTO = "envio incerto:";
 /** V3.16b: origem do aviso de lead (mesmo valor de notifications/leadNotify.outbox.ts LEAD_NOTIFY_SOURCE). */
 const LEAD_NOTIFY_SOURCE_TYPE = "LEAD_NOTIFY";
 export const AMBIGUOUS_SEND_REASON = "envio ambíguo na Meta: não reenviado automaticamente para evitar duplicata";
@@ -604,6 +608,8 @@ export async function processUtilityTemplateOutboxRow(
   now: Date,
   deps: OutboxDeps,
   settle: SettleFn,
+  /** 6.8/3: leva o cancelamento da fronteira do despacho à mensagem da conversa (o executor passa o syncSource). */
+  syncCancelada?: (motivo: string) => Promise<void>,
 ): Promise<string> {
   const { db, gate } = deps;
   const uDeps = deps.utilityTemplate ?? {};
@@ -738,6 +744,18 @@ export async function processUtilityTemplateOutboxRow(
     }
   }
 
+  // 6.8/3: resposta da IA por modelo. Antes do claim, o portão inteiro de novo (supressão sem depender da chave,
+  // SAIR pendente, número protegido, freio, chave, conta da conversa e modelo ainda aprovado); recusada, não sai.
+  const ehIa = row.sourceType === AI_REPLY_SOURCE_TYPE;
+  if (ehIa) {
+    const reconferir = deps.reconferirIa ?? (async (r: OutboxRow, n: Date) => (await import("../ai/whatsappReply.store.js")).reconferirRespostaIaAntesDoClaim(r, n, prisma));
+    const motivo = await reconferir(row, now);
+    if (motivo) {
+      await settle({ status: "SKIPPED", statusReason: `não enviado: ${motivo}` }, open);
+      return "SKIPPED";
+    }
+  }
+
   const sentToday = await uDb.whatsAppOutbox.count({
     where: { clientId: row.clientId, status: "SENT", sentAt: { gte: brtDayStart(now) } },
   });
@@ -762,6 +780,18 @@ export async function processUtilityTemplateOutboxRow(
     const lib = await liberarEnvioAutomacao(pdb, { id: row.id, clientId: row.clientId, sourceId: row.sourceId, attempts: attempt }, now);
     if (!lib.ok) return lib.motivo === "parada" ? "CANCELED" : "SKIP_ALUGUEL";
     lease = lib.aluguel;
+  }
+
+  // 6.8/3 (a fronteira N1 da 6.8/2): com a linha em SENDING, logo antes da Meta, sob as travas do descadastro (cliente,
+  // contato e organização), relê o consentimento, a janela e o modelo e grava a marca de despacho. Recusada ou cancelada
+  // no meio, nada sai. Erro aqui: a linha fica em SENDING e o próximo ciclo a encerra como incerta, sem reenvio.
+  if (ehIa) {
+    const despachar = deps.despacharIa ?? (async (r: OutboxRow, a: number, n: Date) => (await import("../ai/whatsappReply.store.js")).marcarDespachoIa(r, a, n, prisma));
+    const d = await despachar(row, attempt, now);
+    if (d.acao !== "enviar") {
+      if (d.acao === "cancelada" && syncCancelada) await syncCancelada(d.motivo);
+      return "CANCELED";
+    }
   }
 
   const sendFn =
@@ -890,6 +920,17 @@ export async function processUtilityTemplateOutboxRow(
     const safe = redactCloudApiText(result.message, [account.accessToken ?? ""]).slice(0, 360);
     status = "FAILED";
     finalMsg = `falhou ${attempt} vezes: ${safe}`;
+  }
+
+  // 6.8/3: a resposta da IA nunca é reenviada. Recusa clara da Meta que daria nova tentativa vira falha; erro sem
+  // resposta clara vira "envio incerto" (pode ter saído).
+  if (ehIa && status === "RETRY") {
+    status = "FAILED";
+    finalMsg = finalMsg.replace(/^falhou \(tentativa \d+\)/, "falhou");
+    retryInMs = null;
+  }
+  if (ehIa && status === "FAILED" && finalMsg === AMBIGUOUS_SEND_REASON) {
+    finalMsg = `${AI_INCERTO} o WhatsApp não confirmou o envio do modelo. Nada foi reenviado.`;
   }
 
   if (openTask) {

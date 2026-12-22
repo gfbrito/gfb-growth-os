@@ -6,8 +6,8 @@ import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { toast } from '../ui/Toast';
 import {
-  TEXTOS_IA, WA_TEXTO_MAX, detalheEnvio, mensagemErroIa, motivoSemBotao, pendenteDe, recarregaDepois, rotuloEstado, textoDaSugestao,
-  ultimaComEnvio, validarTextoIa, type EstadoConversaIa,
+  TEXTOS_IA, WA_TEXTO_MAX, avisoAprovacao, detalheEnvio, mensagemErroIa, motivoSemBotao, pendenteDe, recarregaDepois, rotuloEstado, textoDaSugestao,
+  textoViaModelo, ultimaComEnvio, validarTextoIa, type EstadoConversaIa,
 } from './sugestaoIa';
 
 const mudo = { margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', lineHeight: 1.5 } as const;
@@ -104,8 +104,13 @@ export function SugestaoIa({ clientId, conversationId, onEnviada }: { clientId: 
     });
     if (!ok) return;
     await rodar(aprovar ? 'aprovar' : 'rejeitar', async () => {
-      await apiFetch(`/api/ai/suggestions/${encodeURIComponent(pendente.id)}/${acao}`, { method: 'POST', body: aprovar ? { versao: pendente.versao } : {} });
-      toast.success(aprovar ? TEXTOS_IA.naFila : TEXTOS_IA.rejeitada);
+      const r = await apiFetch<{ fila?: { estado?: string; modelo?: string } }>(`/api/ai/suggestions/${encodeURIComponent(pendente.id)}/${acao}`, { method: 'POST', body: aprovar ? { versao: pendente.versao } : {} });
+      if (aprovar) {
+        const aviso = avisoAprovacao(r);
+        if (aviso.tipo === 'erro') toast.error(aviso.texto); else toast.success(aviso.texto);
+      } else {
+        toast.success(TEXTOS_IA.rejeitada);
+      }
       await carregar();
       if (aprovar) onEnviada();
     });
@@ -148,6 +153,7 @@ export function SugestaoIa({ clientId, conversationId, onEnviada }: { clientId: 
               </div>
             </>
           )}
+          {estado?.viaModelo && <p style={mudo}>{textoViaModelo(estado.viaModelo.nome)}</p>}
           <p style={mudo}>{TEXTOS_IA.aviso}</p>
         </>
       ) : (
@@ -160,6 +166,7 @@ export function SugestaoIa({ clientId, conversationId, onEnviada }: { clientId: 
             {ocupado === 'gerar' && <span role="status" aria-live="polite" style={mudo}>{TEXTOS_IA.gerando}</span>}
           </div>
           {semBotao ? <p id={idMotivo} style={mudo}>{semBotao}</p> : <p style={mudo}>{TEXTOS_IA.aviso}</p>}
+          {!semBotao && estado?.viaModelo && <p style={mudo}>{textoViaModelo(estado.viaModelo.nome)}</p>}
         </>
       )}
       {ultima && (

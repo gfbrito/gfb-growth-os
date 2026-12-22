@@ -846,3 +846,113 @@ test("4.10: modelo de MARKETING só passa na linha AUTOMATION com a chave do mot
     }
   }
 });
+
+// 6.8/3: resposta da IA fora da janela, como linha de modelo (AI_REPLY + TEMPLATE). Mesmas regras da 6.8/2: portão de
+// novo antes do claim, fronteira sob trava logo antes da Meta e uma vez só.
+const IA_COMPONENTS = [{ type: "BODY", text: "Olá! Retomando a sua mensagem: {{1}}" }];
+const iaTemplate = () => makeTemplate({ name: "resposta_ia", parameterSpec: deriveParameterSpec(IA_COMPONENTS) });
+const iaRow = (over: Row = {}) => makeOutboxRow({
+  id: "ob-ia-1",
+  sourceType: "AI_REPLY",
+  sourceId: "ia:sug1",
+  expiresAt: new Date(NOW.getTime() + 15 * 60_000),
+  text: ut.serializeUtilityTemplatePayload({ templateName: "resposta_ia", languageCode: "pt_BR", components: [{ type: "body", parameters: [{ type: "text", text: "A consulta custa R$ 200." }] }] }),
+  ...over,
+});
+function mundoIa(row: Row = iaRow()) {
+  const s = setupWorld({ outbox: [row], templates: [iaTemplate()] });
+  const ordem: string[] = [];
+  const syncs: Row[] = [];
+  (s.db.chatMessage as { updateMany: (a: Row) => Promise<{ count: number }> }).updateMany = async (a: Row) => (syncs.push(a), { count: 1 });
+  const enviar = s.deps.utilityTemplate!.sendTemplate!;
+  s.deps.utilityTemplate!.sendTemplate = async (acc, inp) => (ordem.push("meta"), enviar(acc, inp));
+  return { ...s, ordem, syncs };
+}
+
+test("6.8/3 AI_REPLY por modelo: reconferência recusa antes do claim, a linha vira SKIPPED e a Meta não é chamada", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const s = mundoIa();
+  const vistos: Row[] = [];
+  s.deps.reconferirIa = async (r) => (vistos.push(r as unknown as Row), "O contato pediu para sair e o pedido ainda não foi resolvido.");
+  s.deps.despacharIa = async () => { throw new Error("não devia chegar à fronteira"); };
+  assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "SKIPPED");
+  assert.equal(s.sentCalls.length, 0);
+  assert.deepEqual([s.w.outbox[0].status, s.w.outbox[0].attempts], ["SKIPPED", 0]);
+  assert.match(String(s.w.outbox[0].statusReason), /^não enviado: O contato pediu para sair/);
+  // A reconferência recebe a linha de modelo inteira (tipo e conta), para conferir a conta da conversa e o modelo.
+  assert.deepEqual([vistos[0].mediaType, vistos[0].channelAccountId], ["TEMPLATE", "ca1"]);
+});
+
+test("6.8/3 AI_REPLY por modelo: liberada, a fronteira roda com a linha em SENDING e antes da Meta; sai uma vez", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const s = mundoIa();
+  s.deps.reconferirIa = async () => (s.ordem.push("reconferir"), null);
+  s.deps.despacharIa = async (r, attempt) => {
+    s.ordem.push(`fronteira:${s.w.outbox[0].status}:${attempt}`);
+    assert.equal(r.id, "ob-ia-1");
+    return { acao: "enviar" };
+  };
+  assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "SENT");
+  assert.deepEqual(s.ordem, ["reconferir", "fronteira:SENDING:1", "meta"]);
+  assert.equal(s.sentCalls.length, 1);
+  assert.equal(s.sentCalls[0].input.templateName, "resposta_ia");
+  assert.deepEqual(s.sentCalls[0].input.components, [{ type: "body", parameters: [{ type: "text", text: "A consulta custa R$ 200." }] }]);
+  assert.equal(s.w.outbox[0].status, "SENT");
+});
+
+test("6.8/3 AI_REPLY por modelo: a fronteira cancela (SAIR ou janela no meio): nada sai e a mensagem da conversa recebe o motivo", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const s = mundoIa();
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => {
+    // a real (marcarDespachoIa) grava CANCELED sob a trava do contato
+    s.w.outbox[0].status = "CANCELED";
+    s.w.outbox[0].statusReason = "não enviado: o contato pediu para sair";
+    return { acao: "cancelada", motivo: "não enviado: o contato pediu para sair" };
+  };
+  assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "CANCELED");
+  assert.equal(s.sentCalls.length, 0);
+  assert.equal(s.w.outbox[0].status, "CANCELED");
+  assert.deepEqual(s.syncs.map((a) => (a.data as Row).status), ["CANCELED"]);
+  // "sumiu" (o descadastro cancelou antes): também não sai
+  const s2 = mundoIa();
+  s2.deps.reconferirIa = async () => null;
+  s2.deps.despacharIa = async () => ({ acao: "sumiu" });
+  assert.equal(await ex.processOutboxRow({ ...s2.w.outbox[0] } as never, s2.ctx, NOW, s2.deps), "CANCELED");
+  assert.equal(s2.sentCalls.length, 0);
+});
+
+test("6.8/3 AI_REPLY por modelo: em SENDING ou com tentativa gasta não volta à Meta (envio incerto)", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  for (const over of [{ status: "SENDING", attempts: 1 }, { status: "RETRY", attempts: 1 }]) {
+    const s = mundoIa(iaRow(over));
+    s.deps.reconferirIa = async () => null;
+    s.deps.despacharIa = async () => ({ acao: "enviar" });
+    assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "FAILED");
+    assert.equal(s.sentCalls.length, 0, JSON.stringify(over));
+    assert.match(String(s.w.outbox[0].statusReason), /^envio incerto:/);
+  }
+});
+
+test("6.8/3 AI_REPLY por modelo: a Meta pede nova tentativa, a linha falha sem reenvio; sem resposta clara, envio incerto", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const falha = (o: Partial<SendTemplateResult>) => ({ ok: false, httpStatus: 400, code: null, subcode: null, type: null, fbtraceId: null, message: "erro", isTimeout: false, isNetworkError: false, ambiguo: false, ...o }) as SendTemplateResult;
+  const s = mundoIa();
+  s.w.sendResult = falha({ code: 130429, message: "limite" });
+  s.deps.reconferirIa = async () => null;
+  s.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, s.deps), "FAILED");
+  assert.equal(s.w.outbox[0].status, "FAILED");
+  assert.doesNotMatch(String(s.w.outbox[0].statusReason), /tentativa/);
+  // A mesma resposta numa linha que não é da IA continua com nova tentativa (nada mudou fora da IA).
+  const s0 = setupWorld();
+  s0.w.sendResult = falha({ code: 130429, message: "limite" });
+  assert.equal(await ex.processOutboxRow({ ...s0.w.outbox[0] } as never, s0.ctx, NOW, s0.deps), "RETRY");
+
+  const s2 = mundoIa();
+  s2.w.sendResult = falha({ httpStatus: null, isTimeout: true, ambiguo: true, message: "timeout" });
+  s2.deps.reconferirIa = async () => null;
+  s2.deps.despacharIa = async () => ({ acao: "enviar" });
+  assert.equal(await ex.processOutboxRow({ ...s2.w.outbox[0] } as never, s2.ctx, NOW, s2.deps), "FAILED");
+  assert.match(String(s2.w.outbox[0].statusReason), /^envio incerto:/);
+});

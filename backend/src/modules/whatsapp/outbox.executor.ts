@@ -204,11 +204,6 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   const { db, gate } = deps;
   const open = { status: row.status, attempts: row.attempts };
 
-  // V3.15b: linha de modelo de utilidade (mediaType = TEMPLATE) segue pela Cloud API, atrás de chave desligada
-  if (isUtilityTemplateRow(row)) {
-    return processUtilityTemplateOutboxRow(row, ctx, now, deps, (data, where) => settle(db, row, data, where));
-  }
-
   // 6.8/2: resposta da IA sai uma vez só. Aluguel vencido com a linha em SENDING (reinício no meio do envio) não manda
   // de novo: vira "envio incerto" (pode ter saído; a tela pede para conferir no celular). B1 da revisão: vale também
   // para qualquer tentativa já gasta (attempts > 0), venha a linha como vier (RETRY de um hold, de outro helper).
@@ -218,6 +213,12 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   if (row.sourceType === SOURCE_IA && (row.status === "SENDING" || row.attempts > 0)) {
     await settle(db, row, { status: "FAILED", statusReason: `${PREFIXO_INCERTO} o envio foi interrompido antes da confirmação do WhatsApp. Nada foi reenviado.` }, open);
     return "FAILED";
+  }
+
+  // V3.15b: linha de modelo de utilidade (mediaType = TEMPLATE) segue pela Cloud API, atrás de chave desligada.
+  // 6.8/3: a resposta da IA fora da janela (AI_REPLY de modelo) também, com a regra acima (uma vez só) já aplicada.
+  if (isUtilityTemplateRow(row)) {
+    return processUtilityTemplateOutboxRow(row, ctx, now, deps, (data, where) => settle(db, row, data, where), (motivo) => syncSource(db, row, "CANCELED", motivo));
   }
 
   // Aluguel venceu depois da última tentativa (reinício no meio do envio): encerra sem mandar de novo
@@ -356,7 +357,7 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
   // 6.8/2 (condição 2 da revisão da 6.8/1): a resposta da IA confere de novo, no despacho, supressão (sem depender de
   // WHATSAPP_SUPPRESSIONS_ENABLED), SAIR pendente, número protegido, janela, freio e chave.
   if (row.sourceType === SOURCE_IA) {
-    const reconferir = deps.reconferirIa ?? (async (r: OutboxRow, n: Date) => (await import("../ai/whatsappReply.store.js")).reconferirRespostaIa(r, n, prisma));
+    const reconferir = deps.reconferirIa ?? (async (r: OutboxRow, n: Date) => (await import("../ai/whatsappReply.store.js")).reconferirRespostaIaAntesDoClaim(r, n, prisma));
     const motivo = await reconferir(row, now);
     if (motivo) {
       await settle(db, row, { status: "SKIPPED", statusReason: `não enviado: ${motivo}` }, open);

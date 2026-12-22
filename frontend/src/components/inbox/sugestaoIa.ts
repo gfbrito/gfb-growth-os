@@ -6,7 +6,7 @@
 /** Teto do texto da resposta no WhatsApp (o mesmo do servidor). */
 export const WA_TEXTO_MAX = 1000;
 
-export type EstadoEnvio = 'enviando' | 'enviada' | 'falhou' | 'incerto';
+export type EstadoEnvio = 'enviando' | 'enviada' | 'falhou' | 'incerto' | 'precisaModelo';
 
 export interface SugestaoConversa {
   id: string;
@@ -27,6 +27,8 @@ export interface EstadoConversaIa {
   motivo?: string;
   recusas?: Array<{ code: string; motivo: string }>;
   soModelo?: boolean;
+  /** 6.8/3: fora da janela, com modelo adequado: a resposta sai dentro deste modelo aprovado. */
+  viaModelo?: { nome: string; idioma: string };
   faltando?: string[];
   sugestoes: SugestaoConversa[];
 }
@@ -56,13 +58,27 @@ export const TEXTOS_IA = {
   rejeitada: 'Sugestão rejeitada.',
   editadaOk: 'Edição salva. Ainda falta aprovar.',
   ultima: 'Última resposta da IA nesta conversa',
+  detalhePrecisaModelo: 'Fora da janela de 24 horas, só sai modelo aprovado. Nada foi enviado.',
 } as const;
+
+/** 6.8/3: aviso de que, fora da janela de 24 horas, a resposta sai dentro do modelo aprovado. */
+export const textoViaModelo = (nome: string): string => `Fora da janela de 24 horas: a resposta sai dentro do modelo aprovado ${nome}.`;
+
+/**
+ * 6.8/3: o que dizer depois de aprovar, pela resposta do servidor (na fila como texto ou dentro do modelo). Sem modelo
+ * adequado, a aprovação volta 409 com o motivo do servidor e a sugestão continua pendente (não passa por aqui).
+ */
+export function avisoAprovacao(r: { fila?: { estado?: string; modelo?: string } } | null | undefined): { tipo: 'ok' | 'erro'; texto: string } {
+  if (r?.fila?.modelo) return { tipo: 'ok', texto: `Resposta aprovada e na fila. ${textoViaModelo(r.fila.modelo)}` };
+  return { tipo: 'ok', texto: TEXTOS_IA.naFila };
+}
 
 const ESTADO_ENVIO: Record<EstadoEnvio, string> = {
   enviando: 'Enviando',
   enviada: 'Enviada',
   falhou: 'Não enviada',
   incerto: 'Envio incerto',
+  precisaModelo: 'Precisa de modelo',
 };
 
 /** Estado em texto (não só cor): pendente, enviando, enviada, falhou (não enviada), envio incerto, rejeitada. */
@@ -78,6 +94,7 @@ export function detalheEnvio(s: Pick<SugestaoConversa, 'estado' | 'envio'>): str
   if (!s.envio) return null;
   if (s.envio.estado === 'enviando') return 'A resposta está na fila e sai em instantes.';
   if (s.envio.estado === 'enviada') return 'O WhatsApp aceitou a mensagem.';
+  if (s.envio.estado === 'precisaModelo') return TEXTOS_IA.detalhePrecisaModelo;
   if (s.envio.estado === 'incerto') return 'O WhatsApp não confirmou. Confira no celular antes de mandar de novo; o sistema não reenvia.';
   return s.envio.motivo ? `Motivo: ${s.envio.motivo}` : 'A mensagem não saiu.';
 }

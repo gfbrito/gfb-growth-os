@@ -139,6 +139,16 @@ test("número protegido: finais fixos e lista inteira do ambiente", () => {
   assert.equal(numeroProtegido("5511987650000", env), false);
 });
 
+test("6.8/3 (B2 das revisões): emissor protegido pelo telefone da conta (oficial sem chip)", () => {
+  for (const t of ["5564992933763", "5511912348640"]) {
+    const v = podeSugerirWhatsapp(fatos({ telefoneChip: null, telefonesConta: [t] }));
+    assert.equal(!v.ok && v.code, "NUMERO_PROTEGIDO", t);
+    const fora = podeSugerirWhatsapp(fatos({ telefoneChip: null, telefonesConta: [t], ultimaDoContatoEm: new Date(AGORA.getTime() - 25 * H) }));
+    assert.equal(!fora.ok && fora.soModelo, false, "com o emissor protegido, não é só a janela");
+  }
+  assert.deepEqual(podeSugerirWhatsapp(fatos({ telefoneChip: null, telefonesConta: ["5511955550000"] })), { ok: true });
+});
+
 test("chave desligada por padrão e lista de pré-requisitos", () => {
   assert.equal(whatsappSuggestEnabled({}), false);
   assert.equal(whatsappSuggestEnabled({ AI_WHATSAPP_SUGGEST_ENABLED: "true" }), false);

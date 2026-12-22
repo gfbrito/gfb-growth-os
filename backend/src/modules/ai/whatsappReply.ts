@@ -16,7 +16,7 @@
  */
 import type { AiContext } from "./context.js";
 import { WA_RESPOSTA_MAX } from "./commentReply.js";
-import { TIPO_WHATSAPP } from "./whatsappPortao.js";
+import { MOTIVO_PRECISA_MODELO, TIPO_WHATSAPP } from "./whatsappPortao.js";
 
 export { TIPO_WHATSAPP };
 
@@ -66,8 +66,8 @@ export function readWhatsappReplyConfig(env: NodeJS.ProcessEnv = process.env): W
   return { model: model ? model : undefined, maxPorConversaDia: Number.isSafeInteger(n) && n >= 1 && n <= 20 ? n : 5 };
 }
 
-/** Estado do envio em texto simples, para a tela: enviando, enviada, falhou e envio incerto. */
-export type EstadoEnvioIa = "enviando" | "enviada" | "falhou" | "incerto";
+/** Estado do envio em texto simples, para a tela: enviando, enviada, falhou, envio incerto e precisa de modelo (6.8/3). */
+export type EstadoEnvioIa = "enviando" | "enviada" | "falhou" | "incerto" | "precisaModelo";
 
 export function estadoEnvio(fila: { status: string; statusReason: string | null } | null): { estado: EstadoEnvioIa; motivo: string | null } | null {
   if (!fila) return null;
@@ -75,6 +75,8 @@ export function estadoEnvio(fila: { status: string; statusReason: string | null 
   if (fila.status === "SENT") return { estado: "enviada", motivo: null };
   const motivo = fila.statusReason ?? null;
   if (fila.status === "FAILED" && motivo?.startsWith(PREFIXO_INCERTO)) return { estado: "incerto", motivo };
+  // 6.8/3: fora da janela sem modelo (na aprovação ou com a janela fechando antes do despacho): não saiu, precisa de modelo.
+  if (fila.status !== "FAILED" && motivo?.includes(MOTIVO_PRECISA_MODELO)) return { estado: "precisaModelo", motivo };
   return { estado: "falhou", motivo };
 }
 

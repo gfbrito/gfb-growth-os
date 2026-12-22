@@ -7,6 +7,7 @@ import {
   TEXTOS_QUALIFICACAO, TIPO_QUALIFICACAO, ACAO_MAX, MOTIVO_MAX, edicaoDe, lerQualificacao, qualificacaoUiLigada, textoDaEdicao, textoNota, validarEdicaoQualificacao, type EdicaoQualificacao,
 } from '../crm/qualificacao';
 import { toast } from '../ui/Toast';
+import { avisoAprovacao } from '../inbox/sugestaoIa';
 import {
   TEXTOS, TEXTO_MAX, TIPO_COMENTARIO, TIPO_WHATSAPP, comentarioIaLigada, whatsappIaLigada, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, situacaoComentario,
   textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
@@ -89,8 +90,9 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
     if (!ok) return;
     const url = `/api/ai/suggestions/${encodeURIComponent(s.id)}/${acao}`;
     await rodar(`${acao}:${s.id}`, async () => {
+      let resposta: unknown = null;
       try {
-        await apiFetch(url, { method: 'POST', body: aprovar ? { versao: s.versao } : {} });
+        resposta = await apiFetch(url, { method: 'POST', body: aprovar ? { versao: s.versao } : {} });
       } catch (e) {
         // 6.7: comentário já respondido pela página; o servidor só publica outra resposta com a confirmação.
         if (!(e instanceof ApiError && e.code === 'ALREADY_ANSWERED')) throw e;
@@ -99,7 +101,10 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
         await apiFetch(url, { method: 'POST', body: { versao: s.versao, confirmarJaRespondido: true } });
       }
       setLista((l) => (l ?? []).filter((x) => x.id !== s.id));
-      toast.success(aprovar ? (comentario ? TEXTOS.publicada : whatsapp ? TEXTOS.naFila : 'Sugestão aprovada.') : 'Sugestão rejeitada.');
+      // 6.8/3: fora da janela, a resposta no WhatsApp sai dentro do modelo aprovado (sem modelo, a aprovação volta 409 e nada muda).
+      const aviso = aprovar && whatsapp ? avisoAprovacao(resposta as Parameters<typeof avisoAprovacao>[0]) : null;
+      if (aviso?.tipo === 'erro') toast.error(aviso.texto);
+      else toast.success(aviso ? aviso.texto : aprovar ? (comentario ? TEXTOS.publicada : 'Sugestão aprovada.') : 'Sugestão rejeitada.');
     });
   };
 

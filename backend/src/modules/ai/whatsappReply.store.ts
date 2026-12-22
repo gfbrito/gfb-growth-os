@@ -26,7 +26,15 @@ import { readKnowledgeMaxChars } from "./knowledge.js";
 import { carregarBaseParaContexto } from "./knowledge.store.js";
 import type { AiRun } from "./qualify.fila.js";
 import { conferirEnvioSobTrava, conferirParaSugerir, gravarMensagemIa, type AlvoConversa } from "./whatsappPortao.store.js";
-import { whatsappSuggestPrereqsFaltando, type Recusa } from "./whatsappPortao.js";
+import { numeroProtegido, whatsappSuggestPrereqsFaltando, type Recusa } from "./whatsappPortao.js";
+import { MOTIVO_EMISSOR_NAO_VERIFICADO, emissorEmCache, verificarEmissor } from "./whatsappEmissor.js";
+import {
+  MOTIVO_PRECISA_MODELO, TEXTO_SEM_MODELO, decidirSaida, modeloConfigurado, modeloForaJanelaEnabled, montarModeloIa,
+  type ModeloLinhaIa, type ModeloMontado,
+} from "./whatsappModelo.js";
+import {
+  UTILITY_TEMPLATE_MEDIA_TYPE, parseUtilityTemplatePayload, serializeUtilityTemplatePayload, utilityTemplateSendEnabled,
+} from "../whatsapp/utilityTemplateOutbox.js";
 import {
   CONVERSA_MAX, MARCA_DESPACHO_IA, MAX_TOKENS_SAIDA_WA, MENSAGEM_MAX, MENSAGENS_LIDAS, SOURCE_IA, SYSTEM_WHATSAPP, TIPO_WHATSAPP, VALIDADE_FILA_IA_MS,
   estadoEnvio, resumoEntradaWhatsapp, sourceIdDaSugestao, sugestaoDoSourceId, type WhatsappReplyConfig,
@@ -72,6 +80,68 @@ async function envioEmCurso(db: Pick<PrismaClient, "$queryRaw">, a: AlvoConversa
   return (r?.n ?? 0) > 0;
 }
 
+export type ModeloDaConversa =
+  | { ok: true; channelAccountId: string; nome: string; idioma: string; linha: ModeloLinhaIa; montado: Extract<ModeloMontado, { ok: true }> }
+  | { ok: false; motivo: string };
+
+/**
+ * 6.8/3: o modelo para a resposta fora da janela. Só na conta oficial (Cloud API) da própria conversa, ativa, do mesmo
+ * cliente e organização e conectada; só o modelo configurado (AI_WHATSAPP_OUTSIDE_WINDOW_TEMPLATE), e só com a fila de
+ * modelo ligada (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED). Leitura simples, sem trava. Sem texto (geração), confere só o
+ * modelo; com texto (aprovação), monta e confere as variáveis.
+ */
+export async function modeloDaConversa(db: Pick<PrismaClient, "$queryRaw">, a: AlvoConversa, texto: string | null): Promise<ModeloDaConversa> {
+  if (!utilityTemplateSendEnabled()) return { ok: false, motivo: "envio por modelo desligado (WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED)" };
+  const cfg = modeloConfigurado();
+  if (!cfg) return { ok: false, motivo: "nenhum modelo configurado para a resposta da IA fora da janela" };
+  const [conta] = await db.$queryRaw<Array<{ channel_account_id: string; cloud_id: string; external_id: string }>>`
+    SELECT ca.id AS channel_account_id, wa.id AS cloud_id, ca.external_id
+    FROM chat_conversations c
+    JOIN channel_accounts ca ON ca.id = c.number_id
+    JOIN whatsapp_cloud_accounts wa ON wa.channel_account_id = ca.id
+    WHERE c.id = ${a.conversationId} AND c.client_id = ${a.clientId}
+      AND ca.channel = 'whatsapp' AND ca.status = 'active' AND ca.scope = 'CLIENT'
+      AND ca.client_id = ${a.clientId} AND ca.organization_id = ${a.organizationId} AND wa.status = 'CONNECTED'`;
+  if (!conta) return { ok: false, motivo: "a conversa não é de um número oficial conectado" };
+  const emissor = emissorOficial(conta.channel_account_id, conta.external_id);
+  if (emissor) return { ok: false, motivo: emissor };
+  const [t] = await db.$queryRaw<Array<{ name: string; language: string; category: string; status: string; missing_since: Date | null; components: unknown; parameter_spec: unknown }>>`
+    SELECT name, language, category, status, missing_since, components, parameter_spec FROM whatsapp_templates
+    WHERE whatsapp_cloud_account_id = ${conta.cloud_id} AND name = ${cfg.nome} AND language = ${cfg.idioma}
+      AND organization_id = ${a.organizationId} AND client_id = ${a.clientId}`;
+  const linha: ModeloLinhaIa | null = t
+    ? { name: t.name, language: t.language, category: t.category, status: t.status, missingSince: t.missing_since, components: t.components, parameterSpec: t.parameter_spec }
+    : null;
+  const montado = montarModeloIa(linha, texto);
+  if (!montado.ok || !linha) return { ok: false, motivo: montado.ok ? "modelo não sincronizado" : montado.motivo };
+  return { ok: true, channelAccountId: conta.channel_account_id, nome: cfg.nome, idioma: cfg.idioma, linha, montado };
+}
+
+/**
+ * B2 das revisões da 6.8/3: o número oficial só manda por modelo com o telefone verificado na Meta (cache de
+ * whatsappEmissor.ts, nunca rede aqui) e não protegido. Sem verificação válida: recusa (falha fechada).
+ */
+export { MOTIVO_EMISSOR_NAO_VERIFICADO };
+export const MOTIVO_EMISSOR_PROTEGIDO = "número protegido: o Growth OS nunca manda mensagem por ele";
+function emissorOficial(channelAccountId: string, phoneNumberId: string): string | null {
+  const fone = emissorEmCache(channelAccountId, phoneNumberId);
+  if (!fone) return MOTIVO_EMISSOR_NAO_VERIFICADO;
+  return numeroProtegido(fone) ? MOTIVO_EMISSOR_PROTEGIDO : null;
+}
+
+/**
+ * Fora das travas: verifica na Meta (com cache) o telefone da conta oficial da conversa, para a preparação e a fronteira
+ * acharem o cache. Não decide nada; erro vira "não verificado" lá na frente.
+ */
+export async function verificarEmissorDaConversa(db: Db, a: AlvoConversa): Promise<void> {
+  if (!modeloForaJanelaEnabled()) return;
+  const [c] = await db.$queryRaw<Array<{ number_id: string | null }>>`
+    SELECT c.number_id FROM chat_conversations c
+    JOIN whatsapp_cloud_accounts wa ON wa.channel_account_id = c.number_id
+    WHERE c.id = ${a.conversationId} AND c.client_id = ${a.clientId}`;
+  if (c?.number_id) await verificarEmissor(db, c.number_id).catch(() => null);
+}
+
 /** Lida em processo: a mesma conversa não é gerada duas vezes ao mesmo tempo (o índice único segura entre processos). */
 const gerando = new Set<string>();
 
@@ -95,11 +165,18 @@ export async function gerarSugestaoWhatsapp(db: Db, d: DepsGerar, a: AlvoConvers
   const agora = (d.agora ?? (() => new Date()))();
   const log: Log = d.log ?? (() => undefined);
   // 1. Portão da 6.8/1, antes de qualquer chamada.
+  await verificarEmissorDaConversa(db, a);
   const conf = await conferirParaSugerir(db, a, agora);
   if (!conf.conversa) return falha(404, "NOT_FOUND", "Conversa não encontrada.");
   if (!conf.veredito.ok) {
     const v = conf.veredito;
-    return falha(v.code === "NOT_FOUND" ? 404 : 409, v.code, v.motivo, { recusas: v.recusas, soModelo: v.soModelo });
+    // 6.8/3: fora da janela, com a chave ligada e a janela como único motivo, a IA só sugere se há modelo adequado
+    // (a resposta vai sair dentro dele). Sem modelo, recusa antes de gastar a chamada.
+    const ligada = v.soModelo && modeloForaJanelaEnabled();
+    const modelo = ligada ? await modeloDaConversa(db, a, null) : null;
+    if (!modelo?.ok) {
+      return falha(v.code === "NOT_FOUND" ? 404 : 409, v.code, ligada ? TEXTO_SEM_MODELO : v.motivo, { recusas: v.recusas, soModelo: v.soModelo });
+    }
   }
   // 2. Uma pendente por conversa; nada da IA em curso na fila; teto por dia.
   const doAlvo = { organizationId: a.organizationId, clientId: a.clientId, conversationId: a.conversationId };
@@ -241,17 +318,43 @@ export class RecusaEnvioIa extends Error {
 
 const horaBr = (d: Date): string => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
+/** Como a resposta aprovada saiu da aprovação: na fila como texto, na fila dentro do modelo, ou marcada sem envio. */
+export type EnvioAprovada =
+  | { via: "texto"; mensagemId: string; outboxId: string }
+  | { via: "modelo"; mensagemId: string; outboxId: string; modelo: string };
+
 /**
  * Dentro da transação da aprovação, depois de gravar APPROVED ou EDITED: confere o portão sob trava, grava a mensagem
  * da IA (texto da sugestão travada) e a linha da fila com o mesmo texto. Lança RecusaEnvioIa ou EnvioBloqueado (2.1b)
  * para desfazer a aprovação.
+ *
+ * 6.8/3 (chave AI_WHATSAPP_OUTSIDE_WINDOW_ENABLED): fora da janela, com a janela como único motivo, a resposta nunca vai
+ * como texto livre. Com modelo adequado, a linha da fila é de modelo (TEMPLATE, conta oficial da conversa) com o texto
+ * aprovado na variável; a conversa mostra o corpo do modelo preenchido. Sem modelo adequado, recusa com a marca "fora da
+ * janela: precisa de modelo" (RecusaEnvioIa): a aprovação é desfeita, nada vai para a fila e a sugestão continua
+ * pendente, para ser aprovada depois sem gerar outra (B3 da revisão).
  */
 export async function enviarAprovadaSobTrava(
   tx: Tx, a: AlvoConversa & { sugestaoId: string; aprovadoPor: string; agora: Date },
-): Promise<{ mensagemId: string; outboxId: string }> {
+): Promise<EnvioAprovada> {
   const conf = await conferirEnvioSobTrava(tx, a, a.agora);
   if (!conf.conversa) throw new RecusaEnvioIa("NOT_FOUND", "A conversa não existe mais. Rejeite esta sugestão.", []);
-  if (!conf.veredito.ok) throw new RecusaEnvioIa(conf.veredito.code, conf.veredito.motivo, conf.veredito.recusas);
+  const ligada = modeloForaJanelaEnabled();
+  // O modelo só é procurado quando a janela é o único motivo; o texto vem da sugestão já travada pelo portão.
+  let modelo: ModeloDaConversa | null = null;
+  if (!conf.veredito.ok && conf.veredito.soModelo && ligada) {
+    const [s] = await tx.$queryRaw<Array<{ texto: string }>>`
+      SELECT COALESCE(edited_output, output) AS texto FROM ai_suggestions WHERE id = ${a.sugestaoId} AND client_id = ${a.clientId}`;
+    modelo = await modeloDaConversa(tx, a, s?.texto ?? "");
+  }
+  const saida = decidirSaida(conf.veredito, ligada, !!modelo?.ok);
+  if (saida.via === "recusa") throw new RecusaEnvioIa(saida.code, saida.motivo, saida.recusas);
+  // B3 da revisão da 6.8/3: sem modelo adequado agora (pausado, fora de sincronia, texto que não cabe...), a aprovação é
+  // desfeita e a sugestão continua pendente: dá para aprovar depois (modelo de volta, texto encurtado) sem gerar outra.
+  if (saida.via === "precisaModelo") {
+    const detalhe = modelo && !modelo.ok ? ` (${modelo.motivo})` : "";
+    throw new RecusaEnvioIa("FORA_DA_JANELA", `Fora da janela de 24 horas: precisa de modelo aprovado${detalhe}.`, conf.veredito.ok ? [] : conf.veredito.recusas);
+  }
   // 2.1b: conversa assumida por outra pessoa não recebe mensagem de quem aprova (chave desligada: não confere).
   await conferirEnvio(tx, a.conversationId, a.clientId, a.aprovadoPor);
   const conv = await tx.chatConversation.findUnique({
@@ -260,17 +363,42 @@ export async function enviarAprovadaSobTrava(
   });
   const fone = (conv?.phone || conv?.contactPhone || "").replace(/\D/g, "");
   if (!conv || fone.length < 10) throw new RecusaEnvioIa("SEM_CONTATO", "Conversa sem telefone válido.", []);
+  const colunas = chatIdentityEnabled() ? colunasMensagem({ direction: "OUT", origin: "PANEL", clientId: a.clientId, numberId: conv.numberId }) : {};
+  const base = { id: genId("cmsg"), conversationId: a.conversationId, clientId: a.clientId, sugestaoId: a.sugestaoId, aprovadoPor: a.aprovadoPor, colunas };
+
   const outboxId = genId("wob");
-  const msg = await gravarMensagemIa(tx, {
-    id: genId("cmsg"), conversationId: a.conversationId, clientId: a.clientId, sugestaoId: a.sugestaoId, aprovadoPor: a.aprovadoPor,
-    status: "QUEUED", outboxId,
-    colunas: chatIdentityEnabled() ? colunasMensagem({ direction: "OUT", origin: "PANEL", clientId: a.clientId, numberId: conv.numberId }) : {},
-  });
+  let fila: { texto: string; modelo: Extract<ModeloDaConversa, { ok: true }> | null };
+  let msg;
+  if (saida.via === "modelo") {
+    const m = modelo as Extract<ModeloDaConversa, { ok: true }>;
+    // A mensagem é o corpo do modelo preenchido com o texto da sugestão travada (montado de novo aqui, pelo mesmo texto).
+    let montado: Extract<ModeloMontado, { ok: true }> | null = null;
+    msg = await gravarMensagemIa(tx, {
+      ...base, status: "QUEUED", outboxId,
+      montar: (texto) => {
+        const r = montarModeloIa(m.linha, texto);
+        if (!r.ok) throw new RecusaEnvioIa("FORA_DA_JANELA", `${MOTIVO_PRECISA_MODELO}: ${r.motivo}`, []);
+        montado = r;
+        return r.corpo;
+      },
+    });
+    const pronto = montado as Extract<ModeloMontado, { ok: true }> | null;
+    if (!pronto) throw new RecusaEnvioIa("FORA_DA_JANELA", MOTIVO_PRECISA_MODELO, []);
+    fila = {
+      texto: serializeUtilityTemplatePayload({ templateName: m.nome, languageCode: m.idioma, components: pronto.components }),
+      modelo: m,
+    };
+  } else {
+    msg = await gravarMensagemIa(tx, { ...base, status: "QUEUED", outboxId });
+    fila = { texto: msg.text, modelo: null };
+  }
   await tx.whatsAppOutbox.create({
     data: {
       id: outboxId,
       clientId: a.clientId,
-      instanceKey: conv.chipKey || null,
+      // Modelo: sai pela conta oficial da conversa (Cloud API), sem chip. Texto: pelo chip da conversa, como na 6.8/2.
+      instanceKey: fila.modelo ? null : conv.chipKey || null,
+      ...(fila.modelo ? { channelAccountId: fila.modelo.channelAccountId, mediaType: UTILITY_TEMPLATE_MEDIA_TYPE } : {}),
       sourceType: SOURCE_IA,
       ...outboxPriorityData(SOURCE_IA),
       // Única por sugestão (chave única da fila): a mesma sugestão nunca vira duas linhas.
@@ -278,7 +406,7 @@ export async function enviarAprovadaSobTrava(
       recipient: fone,
       recipientKind: "CONTACT",
       recipientName: conv.contactName,
-      text: msg.text,
+      text: fila.texto,
       expiresAt: new Date(a.agora.getTime() + VALIDADE_FILA_IA_MS),
       createdByUserId: a.aprovadoPor,
     },
@@ -289,15 +417,24 @@ export async function enviarAprovadaSobTrava(
     await tocarMensagens(tx, { ids: [msg.id] });
     await tocarConversas(tx, a.clientId, [a.conversationId]);
   }
-  return { mensagemId: msg.id, outboxId };
+  return fila.modelo
+    ? { via: "modelo", mensagemId: msg.id, outboxId, modelo: fila.modelo.nome }
+    : { via: "texto", mensagemId: msg.id, outboxId };
 }
+
+/** Linha da fila que a reconferência lê: a de modelo (6.8/3) tem mediaType TEMPLATE e a conta oficial. */
+export type LinhaIa = { clientId: string; sourceId: string; recipient: string; text?: string; mediaType?: string | null; channelAccountId?: string | null };
 
 /**
  * Despacho (condição 2 da revisão da 6.8/1): antes de alugar a linha AI_REPLY, relê o portão inteiro sem trava (o
  * mesmo `conferirParaSugerir`) e confere que a sugestão de origem segue aprovada e que o telefone da linha é o da
  * conversa. Devolve o motivo da recusa em texto, ou null se pode enviar.
+ *
+ * 6.8/3: linha de texto com a janela fechada não sai (com a chave ligada, o motivo é a marca "fora da janela: precisa de
+ * modelo"). Linha de modelo: a janela fechada não recusa, mas qualquer outro motivo sim; a chave tem de estar ligada, a
+ * conta da linha tem de ser a conta oficial da conversa e o modelo da linha tem de continuar aprovado e adequado.
  */
-export async function reconferirRespostaIa(row: { clientId: string; sourceId: string; recipient: string }, now: Date, db: Sql): Promise<string | null> {
+export async function reconferirRespostaIa(row: LinhaIa, now: Date, db: Sql): Promise<string | null> {
   const id = sugestaoDoSourceId(row.sourceId);
   if (!id) return "a sugestão de origem não foi achada";
   const [s] = await db.$queryRaw<Array<{ organization_id: string; conversation_id: string | null; status: string; reviewed_by_id: string | null; type: string }>>`
@@ -305,13 +442,58 @@ export async function reconferirRespostaIa(row: { clientId: string; sourceId: st
   if (!s || !s.conversation_id || s.type !== TIPO_WHATSAPP || (s.status !== "APPROVED" && s.status !== "EDITED") || !s.reviewed_by_id) {
     return "a sugestão de origem não está aprovada";
   }
-  const r = await conferirParaSugerir(db, { organizationId: s.organization_id, clientId: row.clientId, conversationId: s.conversation_id }, now);
+  const alvo = { organizationId: s.organization_id, clientId: row.clientId, conversationId: s.conversation_id };
+  const r = await conferirParaSugerir(db, alvo, now);
   if (!r.conversa) return "a conversa não existe mais";
-  if (!r.veredito.ok) return r.veredito.motivo;
+  const porModelo = row.mediaType === UTILITY_TEMPLATE_MEDIA_TYPE;
+  const ligada = modeloForaJanelaEnabled();
+  if (!r.veredito.ok) {
+    if (!r.veredito.soModelo) return r.veredito.motivo;
+    // Só a janela fechada: texto livre nunca; modelo segue para as conferências dele.
+    if (!porModelo) return ligada ? MOTIVO_PRECISA_MODELO : r.veredito.motivo;
+  }
+  if (porModelo) {
+    if (!ligada) return "resposta da IA por modelo desligada (AI_WHATSAPP_OUTSIDE_WINDOW_ENABLED)";
+    const motivo = await modeloDaLinha(db, alvo, row, r.numeroConversa ?? null);
+    if (motivo) return motivo;
+  }
   const k = contactKey(row.recipient);
   if (!k || k !== contactKey(r.fatos.telefoneContato ?? "")) return "o telefone da conversa mudou";
   return null;
 }
+
+/**
+ * Antes do claim (sem trava): verifica na Meta, com cache, o telefone da conta oficial da linha de modelo e reconfere.
+ * É a reconferência padrão do executor; a fronteira (`marcarDespachoIa`) só lê o cache.
+ */
+export async function reconferirRespostaIaAntesDoClaim(row: LinhaIa, now: Date, db: Db): Promise<string | null> {
+  if (row.mediaType === UTILITY_TEMPLATE_MEDIA_TYPE && row.channelAccountId && modeloForaJanelaEnabled()) {
+    await verificarEmissor(db, row.channelAccountId).catch(() => null);
+  }
+  return reconferirRespostaIa(row, now, db);
+}
+
+/** 6.8/3: a linha de modelo ainda pode sair? Conta oficial da conversa e o modelo da linha aprovado e adequado. */
+async function modeloDaLinha(db: Sql, a: AlvoConversa, row: LinhaIa, numeroConversa: string | null): Promise<string | null> {
+  if (!row.channelAccountId || row.channelAccountId !== numeroConversa) return "a conta oficial da conversa mudou";
+  const p = parseUtilityTemplatePayload(row.text ?? "");
+  if (!p) return "dados do modelo na fila inválidos";
+  const [t] = await db.$queryRaw<Array<{ name: string; language: string; category: string; status: string; missing_since: Date | null; components: unknown; parameter_spec: unknown; external_id: string }>>`
+    SELECT t.name, t.language, t.category, t.status, t.missing_since, t.components, t.parameter_spec, ca.external_id
+    FROM whatsapp_templates t
+    JOIN whatsapp_cloud_accounts wa ON wa.id = t.whatsapp_cloud_account_id
+    JOIN channel_accounts ca ON ca.id = wa.channel_account_id
+    WHERE wa.channel_account_id = ${row.channelAccountId} AND t.name = ${p.templateName} AND t.language = ${p.languageCode}
+      AND t.organization_id = ${a.organizationId} AND t.client_id = ${a.clientId}
+      AND ca.status = 'active' AND ca.scope = 'CLIENT' AND ca.client_id = ${a.clientId} AND wa.status = 'CONNECTED'`;
+  const emissor = t ? emissorOficial(row.channelAccountId, t.external_id) : null;
+  if (emissor) return emissor;
+  const m = montarModeloIa(t ? { name: t.name, language: t.language, category: t.category, status: t.status, missingSince: t.missing_since, components: t.components, parameterSpec: t.parameter_spec } : null, null);
+  return m.ok ? null : m.motivo;
+}
+
+/** B1 da revisão da 6.8/3: o despacho demorou além do aluguel; a linha é cancelada sem envio. */
+export const ALUGUEL_VENCIDO = "o despacho demorou além do aluguel da fila";
 
 export type Despacho = { acao: "enviar" } | { acao: "cancelada"; motivo: string } | { acao: "sumiu" };
 
@@ -321,9 +503,15 @@ export type Despacho = { acao: "enviar" } | { acao: "cancelada"; motivo: string 
  * pendente, opt-out do lead, janela, freio) e: recusado, marca a linha CANCELED; liberado, grava a marca de despacho
  * (MARCA_DESPACHO_IA). As duas gravações exigem a linha ainda em SENDING com esta tentativa: se o descadastro cancelou
  * antes (cancelarFilaDoContato também pega AI_REPLY em SENDING sem a marca), devolve "sumiu" e nada sai.
+ *
+ * B1 da revisão da 6.8/3: a hora da reconferência é a do relógio do banco lida já sob as travas (clock_timestamp), nunca
+ * o `now` do começo da linha; entre ele e aqui pode ter passado a espera da vaga, do claim ou das travas, e a janela de
+ * 24 h fecha com o tempo, sem nenhuma coluna mudar. A marca também exige o aluguel ainda valendo (next_attempt_at no
+ * futuro, pelo mesmo relógio): aluguel vencido cancela a linha (nada foi enviado: a marca não existe e a tentativa é
+ * esta) e nada sai. `now` fica na assinatura só por compatibilidade com quem chama.
  */
 export async function marcarDespachoIa(
-  row: { id: string; clientId: string; sourceId: string; recipient: string }, attempt: number, now: Date, db: Pick<PrismaClient, "$transaction">,
+  row: LinhaIa & { id: string }, attempt: number, _now: Date, db: Pick<PrismaClient, "$transaction">,
 ): Promise<Despacho> {
   return db.$transaction(async (tx) => {
     const k = contactKey(row.recipient);
@@ -334,19 +522,38 @@ export async function marcarDespachoIa(
       await travarClienteEContato(tx, row.clientId, hash);
       await travar(tx, `org:${cli.organization_id}`, hash);
     }
-    const motivo = !k || !cli ? "o contato da linha não é válido" : await reconferirRespostaIa(row, now, tx);
-    const onde = { id: row.id, status: "SENDING", attempts: attempt };
+    // Hora atual, lida depois das travas: é com ela que a janela é conferida e o aluguel validado.
+    const [{ agora, aluguel }] = await tx.$queryRaw<Array<{ agora: Date; aluguel: boolean | null }>>`
+      SELECT clock_timestamp() AS agora,
+        (SELECT next_attempt_at > clock_timestamp() FROM whatsapp_outbox
+          WHERE id = ${row.id} AND client_id = ${row.clientId} AND status = 'SENDING' AND attempts = ${attempt}) AS aluguel`;
+    // Linha que não é mais desta tentativa (cancelada pelo descadastro, ou de outro): nada a gravar, nada sai.
+    if (aluguel === null) return { acao: "sumiu" as const };
+    const motivo = !aluguel ? ALUGUEL_VENCIDO
+      : !k || !cli ? "o contato da linha não é válido" : await reconferirRespostaIa(row, agora, tx);
     if (motivo) {
-      const n = await tx.whatsAppOutbox.updateMany({ where: onde, data: { status: "CANCELED", statusReason: `não enviado: ${motivo}` } });
-      return n.count ? { acao: "cancelada" as const, motivo: `não enviado: ${motivo}` } : { acao: "sumiu" as const };
+      const n = await tx.$executeRaw`
+        UPDATE whatsapp_outbox SET status = 'CANCELED', status_reason = ${`não enviado: ${motivo}`}
+        WHERE id = ${row.id} AND client_id = ${row.clientId} AND status = 'SENDING' AND attempts = ${attempt}`;
+      return n ? { acao: "cancelada" as const, motivo: `não enviado: ${motivo}` } : { acao: "sumiu" as const };
     }
-    const n = await tx.whatsAppOutbox.updateMany({ where: onde, data: { statusReason: MARCA_DESPACHO_IA } });
-    return n.count ? { acao: "enviar" as const } : { acao: "sumiu" as const };
+    const n = await tx.$executeRaw`
+      UPDATE whatsapp_outbox SET status_reason = ${MARCA_DESPACHO_IA}
+      WHERE id = ${row.id} AND client_id = ${row.clientId} AND status = 'SENDING' AND attempts = ${attempt}
+        AND next_attempt_at > clock_timestamp()`;
+    if (n) return { acao: "enviar" as const };
+    // Aluguel que venceu durante a reconferência (ainda é esta tentativa, sem a marca): nada saiu; cancela já, com o
+    // motivo certo, em vez de deixar SENDING para o próximo ciclo encerrar como "envio incerto".
+    const c = await tx.$executeRaw`
+      UPDATE whatsapp_outbox SET status = 'CANCELED', status_reason = ${`não enviado: ${ALUGUEL_VENCIDO}`}
+      WHERE id = ${row.id} AND client_id = ${row.clientId} AND status = 'SENDING' AND attempts = ${attempt}`;
+    return c ? { acao: "cancelada" as const, motivo: `não enviado: ${ALUGUEL_VENCIDO}` } : { acao: "sumiu" as const };
   }, { timeout: 15_000, maxWait: 15_000 });
 }
 
 /** Estado da conversa para o painel: pode sugerir (com os motivos) e as últimas sugestões, com o estado do envio. */
 export async function estadoDaConversa(db: Db, a: AlvoConversa) {
+  await verificarEmissorDaConversa(db, a);
   const conf = await conferirParaSugerir(db, a);
   if (!conf.conversa) return null;
   const sugestoes = await db.aiSuggestion.findMany({
@@ -362,14 +569,26 @@ export async function estadoDaConversa(db: Db, a: AlvoConversa) {
       })
     : [];
   const filaDe = new Map(filas.map((f) => [f.sourceId, f]));
-  const v = conf.veredito;
+  let v = conf.veredito;
+  let viaModelo: { nome: string; idioma: string } | null = null;
+  if (!v.ok && v.soModelo && modeloForaJanelaEnabled()) {
+    const m = await modeloDaConversa(db, a, null);
+    if (m.ok) {
+      viaModelo = { nome: m.nome, idioma: m.idioma };
+      v = { ok: true };
+    } else {
+      v = { ...v, motivo: TEXTO_SEM_MODELO };
+    }
+  }
   return {
     podeSugerir: v.ok,
     ...(v.ok ? {} : { code: v.code, motivo: v.motivo, recusas: v.recusas, soModelo: v.soModelo }),
+    ...(viaModelo ? { viaModelo } : {}),
     faltando: whatsappSuggestPrereqsFaltando(),
     sugestoes: sugestoes.map((s) => ({
       id: s.id, estado: s.status, texto: s.output, textoEditado: s.editedOutput, criadaEm: s.createdAt.toISOString(),
-      revisadaEm: s.reviewedAt?.toISOString() ?? null, envio: estadoEnvio(filaDe.get(sourceIdDaSugestao(s.id)) ?? null),
+      revisadaEm: s.reviewedAt?.toISOString() ?? null,
+      envio: estadoEnvio(filaDe.get(sourceIdDaSugestao(s.id)) ?? null),
     })),
   };
 }
