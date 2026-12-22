@@ -38,6 +38,7 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | governance_events | governance_events_no_update_delete | gatilho | tabela só de inserção: recusa UPDATE e DELETE (função `governance_events_somente_insercao`) | 20261213130000_e_gov_governance_events |
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
+| hub_retro_account_hour | hub_retro_account_hour_hour_chk | CHECK | `hour` de 0 a 23, hora do fuso da conta (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261224100000_hub_6_retro_hora |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem alvo: `lead_id`, `channel_contact_id`, (6.7) `comment_id` ou (6.8/2) `conversation_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1, da 6.7 e da 6.8/2 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha); recriado na 6.7 e na 6.8/2 com o mesmo nome | 20261223110000_6_8_2_resposta_whatsapp |
 | ai_suggestions | ai_suggestions_comentario_chk | CHECK | `ig_user_id` e `comment_id` juntos, e só no tipo INSTAGRAM_COMMENT_REPLY (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
@@ -328,6 +329,26 @@ COMMIT;
 ```
 
 Os dois `DROP INDEX CONCURRENTLY` rodam fora da transação, cada um sozinho. Reconciliar `_prisma_migrations` como nas seções acima.
+
+## HUB.6: retro horário da Black Friday 2025 e volta
+
+A migração `20261224100000_hub_6_retro_hora` cria `hub_retro_account_hour` (Insights por hora no nível conta, chave primária
+`ad_account_id, date, hour`) e `hub_backfill_progress` (progresso do `backend/scripts/hub-backfill.mjs` por job e conta), as duas vazias.
+As FKs `hub_retro_account_hour_client_id_fkey` e `hub_backfill_progress_client_id_fkey` (para `clients`, ON DELETE RESTRICT) e o CHECK
+`hub_retro_account_hour_hour_chk` entram `NOT VALID`. Sem índice além das chaves primárias. Só o script grava, e só com
+`HUB_BACKFILL_ENABLED=1`.
+
+Validar depois de 7 dias com o código da HUB.6 no ar:
+`ALTER TABLE ... VALIDATE CONSTRAINT` para as duas FKs e o CHECK.
+
+Down manual, nesta ordem: não rodar o script; voltar **todas** as instâncias do backend para a versão anterior à HUB.6 (o cliente Prisma
+novo conhece os modelos, mas nada do app lê as tabelas) e esperar drenar; só então (o dado do retro se perde: exportar antes se já rodou):
+
+```sql
+SET lock_timeout = '3s';
+DROP TABLE "hub_backfill_progress";
+DROP TABLE "hub_retro_account_hour";
+```
 
 ## Varredura
 

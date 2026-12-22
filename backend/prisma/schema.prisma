@@ -156,6 +156,8 @@ model ClientMember {
 model Client {
   id             String @id @default(cuid())
   inboundMediaJobs InboundMediaJob[]
+  hubRetroAccountHours HubRetroAccountHour[]
+  hubBackfillProgress HubBackfillProgress[]
   organizationId String @map("organization_id")
 
   // ---- Cadastro (ClientRecord) ----
@@ -2966,4 +2968,68 @@ model WhatsAppConnectionCode {
 
   @@index([organizationId, clientId], map: "whatsapp_connection_codes_org_client_idx")
   @@map("whatsapp_connection_codes")
+}
+
+/// HUB.6 (e HUB.21): retro da linha de base. Insights da Meta por HORA no nível conta
+/// (breakdown hourly_stats_aggregated_by_advertiser_time_zone, time_increment=1), uma linha por conta × dia × hora
+/// no fuso da conta. Só o scripts/hub-backfill.mjs grava (HUB_BACKFILL_ENABLED=1); nada do app lê ainda.
+/// Sem reach/frequency/video_* (a Meta não devolve com breakdown horário). Retenção: 13 meses.
+model HubRetroAccountHour {
+  adAccountId        String   @map("ad_account_id")
+  /// dia no fuso da conta (date_start da Meta)
+  date               DateTime @db.Date
+  /// 0 a 23, hora do fuso da conta (CHECK só de SQL, NOT VALID: docs/SQL_MANUAL.md)
+  hour               Int      @db.SmallInt
+  /// cliente cujo token leu a linha
+  clientId           String   @map("client_id")
+  timezoneName       String?  @map("timezone_name")
+  currency           String?
+  spend              Decimal  @default(0) @db.Decimal(14, 2)
+  impressions        Int      @default(0)
+  clicks             Int      @default(0)
+  inlineLinkClicks   Int      @default(0) @map("inline_link_clicks")
+  /// actions/action_values como a Meta devolve (só on-Meta com breakdown horário)
+  actions            Json?
+  actionValues       Json?    @map("action_values")
+  /// janela de atribuição pedida, explícita (ex.: ["7d_click","1d_view"])
+  attributionWindows String   @map("attribution_windows")
+  apiVersion         String   @map("api_version")
+  /// quem gravou (ex.: hub6_bf2025)
+  job                String
+  fetchedAt          DateTime @default(now()) @map("fetched_at") @db.Timestamptz(3)
+  client             Client   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@id([adAccountId, date, hour])
+  @@map("hub_retro_account_hour")
+}
+
+/// HUB.6: progresso do backfill por job × conta (retomável). Texto de erro sem token, até 500 caracteres.
+model HubBackfillProgress {
+  job             String
+  adAccountId     String    @map("ad_account_id")
+  clientId        String    @map("client_id")
+  /// pendente | rodando | ok | parcial | parado_cota | sem_permissao | erro
+  status          String
+  since           DateTime  @db.Date
+  until           DateTime  @db.Date
+  timezoneName    String?   @map("timezone_name")
+  /// dias (AAAA-MM-DD) com gasto pela leitura diária do período; null = ainda não lida
+  spendDays       Json?     @map("spend_days")
+  /// trechos [desde, até] já resolvidos (gravados ou confirmados fora da janela)
+  covered         Json      @default("[]")
+  /// primeiro dia com dado horário devolvido pela Meta (corte real da janela de 13 meses)
+  firstHourlyDay  DateTime? @map("first_hourly_day") @db.Date
+  /// dias com gasto diário e sem dado horário (fora da janela)
+  daysOutOfWindow Json      @default("[]") @map("days_out_of_window")
+  rows            Int       @default(0)
+  calls           Int       @default(0)
+  maxUsagePct     Float?    @map("max_usage_pct")
+  lastError       String?   @map("last_error")
+  startedAt       DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@id([job, adAccountId])
+  @@map("hub_backfill_progress")
 }

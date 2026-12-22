@@ -537,6 +537,10 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     c.reviewQueue = (await tx.conversionReviewQueueItem.deleteMany({ where: { clientId } })).count;
     c.auditLogs = (await tx.conversionAuditLog.deleteMany({ where: { clientId } })).count;
     c.notifications = (await tx.operationalNotification.deleteMany({ where: { clientId } })).count;
+    // HUB.6: retro horário e progresso do backfill (só números da conta de anúncio, sem pessoa). Sem filhas; FK RESTRICT
+    // para clients, que aqui só é atualizado. Backfill em curso que já leu o token espera a trava do cliente na FK.
+    c.hubRetroHoras = (await tx.hubRetroAccountHour.deleteMany({ where: { clientId } })).count;
+    c.hubBackfillProgresso = (await tx.hubBackfillProgress.deleteMany({ where: { clientId } })).count;
     c.aiSuggestions = await eraseAiSuggestionsClient(tx, clientId); // 6.10: antes dos contatos e dos leads (FK RESTRICT); ai_usage fica, sem pessoa
     await runModuleErase(c, (h) => h.eraseClient?.(tx, clientId));
     const leadIds = (await tx.lead.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);

@@ -91,7 +91,7 @@ const MODELS = [
   "client", "lead", "launch", "order", "capiOutbox", "recoveryItem", "subscriptionItem", "chatConversation", "chatMessage",
   "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
   "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
-  "chatConversationNote", "aiSuggestion",
+  "chatConversationNote", "aiSuggestion", "hubRetroAccountHour", "hubBackfillProgress",
 ] as const;
 type Model = (typeof MODELS)[number];
 // privacyRequest fica fora de MODELS: os retratos de antes e depois comparam só os dados do titular.
@@ -144,6 +144,9 @@ function seed(): FakeDb {
     data.adsLead.push({ id: `AD2-${cid}`, clientId: cid, crmLeadId: null, email: "x@ex.com", phone: null, name: "X", fieldData: [] });
     data.mediaAsset.push({ id: `MA-${cid}`, clientId: cid });
     data.mediaUpload.push({ id: `MU-${cid}`, clientId: cid });
+    // HUB.6: retro horário e progresso do backfill (só números); saem no offboarding, nunca no titular
+    data.hubRetroAccountHour.push({ id: `HR-${cid}`, clientId: cid, adAccountId: `act_${cid}`, hour: 20 });
+    data.hubBackfillProgress.push({ id: `HP-${cid}`, clientId: cid, adAccountId: `act_${cid}`, status: "ok" });
   }
   const db = Object.fromEntries(MODELS.map((m) => [m, table(data[m])])) as unknown as FakeDb;
   db.privacyRequest = table([]);
@@ -361,6 +364,7 @@ test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => 
     capiOutbox: 0, orders: 2, recoveryItems: 1, subscriptions: 1, chatMessages: 5, chatNotes: 2, chats: 3, broadcastItems: 1, outboxItems: 4,
     launchParticipants: 2, launchInbox: 2, adsLeads: 2, mediaAssets: 1, mediaUploads: 1, broadcasts: 1, reviewQueue: 1, auditLogs: 1,
     notifications: 1, dispatchedRules: 1, leads: 2, inboundMediaJobs: 0, inboundMedia: 0, aiSuggestions: 0,
+    hubRetroHoras: 1, hubBackfillProgresso: 1, // HUB.6: só no offboarding; o titular não as toca
   });
 });
 

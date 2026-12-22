@@ -40,6 +40,8 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   inbound_items: "channels.items",
   inbound_media_jobs: "inboundMediaJobs",
   ai_suggestions: "aiSuggestions",
+  hub_retro_account_hour: "hubRetroHoras",
+  hub_backfill_progress: "hubBackfillProgresso",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -259,6 +261,13 @@ async function semearCliente(p: Prisma, cid: string) {
     },
     ai_suggestions: () => p.aiSuggestion.create({
       data: { id: `${cid}-ais`, organizationId: ORG, clientId: cid, leadId: lead.id, type: "LEAD_QUALIFICATION", inputSummary: "Ana pediu preço", output: "sugestão para Ana", model: "m", inputTokens: 1, outputTokens: 1, costUsd: "0.0001", status: "EDITED", editedOutput: "texto editado de Ana" },
+    }),
+    // HUB.6: retro horário da conta de anúncio e progresso do backfill (só números); saem no offboarding.
+    hub_retro_account_hour: () => p.hubRetroAccountHour.create({
+      data: { adAccountId: `act_${cid}`, date: new Date("2025-11-28T00:00:00.000Z"), hour: 20, clientId: cid, spend: "12.34", impressions: 100, clicks: 3, inlineLinkClicks: 2, attributionWindows: "7d_click,1d_view", apiVersion: "v0", job: "hub6_teste" },
+    }),
+    hub_backfill_progress: () => p.hubBackfillProgress.create({
+      data: { job: "hub6_teste", adAccountId: `act_${cid}`, clientId: cid, status: "ok", since: new Date("2025-11-10T00:00:00.000Z"), until: new Date("2026-01-10T00:00:00.000Z") },
     }),
     inbound_media_jobs: () => p.$executeRaw`INSERT INTO inbound_media_jobs (client_id, organization_id, channel_account_id, message_id, provider_message_id, provider, media_ref)
       VALUES (${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-msg`}, ${`${cid}-wamid`}, 'meta', '{"id":"1"}')`,
