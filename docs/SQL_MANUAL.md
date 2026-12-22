@@ -147,6 +147,17 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | channel_contacts | channel_contacts_whatsapp_opt_in_source_chk | CHECK | origem da prova WhatsApp: nulo ou lista fechada aprovada pelo coordenador em 17/12/2026 (NOT VALID até 7 dias com o escritor em produção) | 20261221161000_1_21_e_whatsapp_opt_in |
 | leads | leads_whatsapp_opt_in_todos_chk | CHECK | prova WhatsApp todos ou nenhum: os 4 campos `whatsapp_opt_in_*` nulos juntos ou preenchidos juntos (NOT VALID até 7 dias com o escritor em produção) | 20261221161100_1_21_whatsapp_opt_in_todos_ou_nenhum |
 | channel_contacts | channel_contacts_whatsapp_opt_in_todos_chk | CHECK | prova WhatsApp todos ou nenhum: os 4 campos `whatsapp_opt_in_*` nulos juntos ou preenchidos juntos (NOT VALID até 7 dias com o escritor em produção) | 20261221161100_1_21_whatsapp_opt_in_todos_ou_nenhum |
+| gov_assignments | gov_assignments_role_chk | CHECK | `role` só TITULAR, SUBSTITUTO ou APOIO | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_intervalo_chk | CHECK | `valid_until` nulo (sem fim) ou maior que `valid_from` | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_motivo_chk | CHECK | `motivo` não pode ser vazio nem só espaços | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_fim_chk | CHECK | aberta: `ended_at`, `ended_by` e `end_motivo` nulos; encerrada: os três preenchidos, `end_motivo` não vazio | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_encerrada_com_fim_chk | CHECK | atribuição encerrada (`ended_at`) tem `valid_until` preenchido (decisão restritiva da GT.7) | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_ad_account_mvp_chk | CHECK | `ad_account_id` sempre nulo no MVP (exceção por conta é a GOV-26, DEP da D-02; decisão restritiva da GT.7) | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_um_titular_aberto_uq | índice único parcial | no máximo um TITULAR aberto (`valid_until` nulo, sem conta de anúncio) por cliente | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_vigencia_so_encurta | gatilho | UPDATE só encurta `valid_until` (não alonga, não volta a nulo, não vai para antes de `now()` truncado no ms) e encerra; colunas de origem não mudam; linha encerrada não muda (função `gov_assignments_so_encurta`) | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_no_delete | gatilho | recusa DELETE (função `gov_assignments_sem_apagar`) | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261224160000_gt_7_gov_assignments |
+| gov_assignments | gov_assignments_titular_sem_sobreposicao | gatilho | INSERT de TITULAR recusado se a vigência sobrepõe outro TITULAR do cliente, sob `pg_advisory_xact_lock` do cliente (função de mesmo nome; SQLSTATE 23P01); fora de READ COMMITTED recusa (0A000) | 20261224160000_gt_7_gov_assignments |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -439,6 +450,51 @@ Down manual (o dado é só id; o nome fica em `author_name`). Antes, voltar as i
 SET lock_timeout = '3s';
 ALTER TABLE "task_history" DROP CONSTRAINT "task_history_author_id_fkey";
 ALTER TABLE "task_history" DROP COLUMN "author_id";
+```
+
+## GT.7: `gov_assignments` e volta
+
+A migração `20261224160000_gt_7_gov_assignments` cria a tabela vazia `gov_assignments` (05 §4.2.1): atribuição de
+TITULAR, SUBSTITUTO e APOIO por cliente, com vigência `[valid_from, valid_until)`. Sem escritor (a GT.8 escreve) e sem
+backfill (GT.10). FK composta `(client_id, organization_id) → clients(id, organization_id)` e FKs de `user_id`,
+`created_by` e `ended_by` para `users`, todas `ON DELETE RESTRICT ON UPDATE RESTRICT`, validadas (tabela nova). Índices comuns
+(`gov_assignments_cliente_idx`, `gov_assignments_usuario_idx`) estão no Prisma.
+
+Fora da tabela acima, também só de SQL: `modules` é `TEXT[] NOT NULL` sem default (o Prisma não representa NOT NULL em
+lista; o `migrate diff` não acusa). O escritor manda a lista sempre; `[]` é permitido.
+
+Regras dos gatilhos:
+
+- UPDATE: `id`, `organization_id`, `client_id`, `ad_account_id`, `user_id`, `role`, `valid_from`, `modules`, `motivo`,
+  `created_by` e `created_at` não mudam. `ended_at`, `ended_by` e `end_motivo` só mudam no ato de encerrar (de nulos
+  para os três preenchidos; o CHECK `gov_assignments_fim_chk` exige os três nulos na linha aberta). `valid_until` só encurta: de nulo para uma data, ou para uma data menor, nunca
+  menor que `date_trunc('milliseconds', now())` (início da transação; truncado porque a coluna é
+  `timestamptz(3)` e arredonda `now()`, que pode cair até 0,5 ms abaixo). Encerrar = preencher `ended_at`, `ended_by` e `end_motivo` juntos, com
+  `valid_until` preenchido. Linha com `ended_at` não muda mais (UPDATE idêntico passa).
+- DELETE e TRUNCATE: recusados.
+- INSERT de TITULAR (sem conta de anúncio): só em READ COMMITTED; em REPEATABLE READ ou SERIALIZABLE é recusado
+  (SQLSTATE `0A000`, falha fechada: o snapshot antigo não veria a linha da transação concorrente e deixaria passar
+  sobreposição de intervalos fechados, que o índice parcial não cobre). Pega
+  `pg_advisory_xact_lock(hashtext('gov:assign:' || client_id))`, a mesma chave do serviço, e recusa com SQLSTATE
+  `23P01` se a vigência `[valid_from, valid_until)` sobrepõe a de outro TITULAR do cliente. A troca (encerrar a linha
+  aberta em `t` e inserir a nova com `valid_from = t`, na mesma transação) não sobrepõe. Alternativa sem gatilho:
+  `EXCLUDE USING gist` com `btree_gist`; não usada porque a extensão não está confirmada no Postgres de produção.
+
+Down manual, só **antes** do backfill da GT.10 (depois dele, a volta é desligar as chaves, 08 §8.3). Antes, voltar as
+instâncias do backend para a versão anterior à GT.7. Rodar em janela calma: o `DROP TABLE` tira os gatilhos de FK de
+`clients` e `users` e pede `ACCESS EXCLUSIVE` nelas por um instante (com `lock_timeout` de 3 s, falha em vez de travar;
+repetir depois). Transacional: ou volta tudo, inclusive a linha de `_prisma_migrations` (para o `migrate deploy`
+reaplicar depois), ou nada.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DROP TABLE IF EXISTS "gov_assignments";
+DROP FUNCTION IF EXISTS "gov_assignments_so_encurta"();
+DROP FUNCTION IF EXISTS "gov_assignments_sem_apagar"();
+DROP FUNCTION IF EXISTS "gov_assignments_titular_sem_sobreposicao"();
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261224160000_gt_7_gov_assignments';
+COMMIT;
 ```
 
 ## Varredura

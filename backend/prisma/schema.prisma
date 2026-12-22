@@ -71,6 +71,9 @@ model User {
   aiReviewedSuggestions AiSuggestion[]
   createdKnowledgeItems KnowledgeItem[] @relation("KnowledgeItemCreator")
   updatedKnowledgeItems KnowledgeItem[] @relation("KnowledgeItemUpdater")
+  govAssignments        GovAssignment[] @relation("GovAssignmentUser")
+  createdGovAssignments GovAssignment[] @relation("GovAssignmentCreator")
+  endedGovAssignments   GovAssignment[] @relation("GovAssignmentEnder")
 
   @@map("users")
 }
@@ -304,6 +307,7 @@ model Client {
   whatsappConnectionCodes WhatsAppConnectionCode[]
   aiUsage AiUsage[]
   aiQualificationJobs AiQualificationJob[]
+  govAssignments GovAssignment[]
 
   @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
@@ -3126,4 +3130,40 @@ model HubBackfillProgress {
 
   @@id([job, adAccountId])
   @@map("hub_backfill_progress")
+}
+
+/// GT.7 (governança, GOV-01): atribuição canônica de TITULAR, SUBSTITUTO e APOIO por cliente, com vigência.
+/// client_members continua a camada de acesso e não muda (A-02). Histórico temporal: nada é reescrito nem apagado.
+/// Só de SQL (docs/SQL_MANUAL.md, seção GT.7): CHECKs, `modules` NOT NULL, índice único parcial do titular aberto
+/// e os gatilhos (UPDATE só encurta a vigência ou encerra; DELETE e TRUNCATE recusados; TITULAR sem sobreposição).
+/// Escritor: GT.8 (serviço de atribuição). Tabela nasce vazia; o backfill é a GT.10.
+model GovAssignment {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  clientId       String    @map("client_id")
+  /// Exceção por conta de anúncio (GOV-26, DEP da D-02): no MVP sempre NULL (CHECK gov_assignments_ad_account_mvp_chk).
+  adAccountId    String?   @map("ad_account_id")
+  userId         String    @map("user_id")
+  /// TITULAR | SUBSTITUTO | APOIO (CHECK gov_assignments_role_chk)
+  role           String
+  validFrom      DateTime  @map("valid_from") @db.Timestamptz(3)
+  /// NULL = sem fim. Só pode encurtar (gatilho); nunca volta a NULL nem para o passado.
+  validUntil     DateTime? @map("valid_until") @db.Timestamptz(3)
+  /// Chaves do AccessMap que a atribuição libera (A-02). NOT NULL no banco (SQL_MANUAL); sem default: o escritor manda sempre.
+  modules        String[]
+  motivo         String
+  createdBy      String    @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedBy        String?   @map("ended_by")
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  endMotivo      String?   @map("end_motivo")
+
+  client  Client @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "gov_assignments_client_org_fkey")
+  user    User   @relation("GovAssignmentUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator User   @relation("GovAssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ender   User?  @relation("GovAssignmentEnder", fields: [endedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([clientId, role, validFrom], map: "gov_assignments_cliente_idx")
+  @@index([userId, validFrom], map: "gov_assignments_usuario_idx")
+  @@map("gov_assignments")
 }
