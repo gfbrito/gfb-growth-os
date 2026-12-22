@@ -1491,7 +1491,7 @@ export function TaskDetailDrawer({
                           </span>
                         </>
                       )}
-                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Por: {evt.authorName}</div>
+                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Por: {evt.authorId == null && !evt.authorName ? 'Sistema' : evt.authorName}</div>
                     </div>
                     <span style={{ color: 'var(--text-dim)', fontSize: 'var(--fs-xs)' }}>{formatDatePtBr(evt.createdAt)}</span>
                   </div>

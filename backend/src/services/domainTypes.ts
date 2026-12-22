@@ -156,6 +156,8 @@ export interface MockTaskHistoryEvent {
   type: string;
   from?: any;
   to?: any;
+  /** GT.2: nulo em evento do sistema e no histórico antigo. */
+  authorId?: string | null;
   authorName: string;
   createdAt: string;
 }

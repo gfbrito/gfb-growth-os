@@ -423,6 +423,24 @@ Limitações aceitas (trabalho proporcional ao histórico sob a trava, cortado p
 
 Com o volume atual de leads, isso é aceitável. A reengenharia por lotes (retirada e gravação em transações limitadas com controle de época) fica para quando um formulário ou uma página passar de 50 mil leads, ou quando o log `formulario_adiado_teto` aparecer em produção.
 
+## GT.2: `task_history.author_id` anulável e volta
+
+A migração `20261224130000_gt_2_task_history_author` acrescenta `task_history.author_id` (texto, anulável, sem default, sem backfill:
+o histórico antigo e os eventos do sistema ficam com nulo) e a FK `task_history_author_id_fkey` (para `users`, ON DELETE SET NULL)
+entra `NOT VALID`. Os escritores atuais não gravam a coluna; a GT.3 passa a gravar.
+
+Validar depois de 7 dias com o código da GT.3 no ar (passo manual, fora de migração):
+`ALTER TABLE "task_history" VALIDATE CONSTRAINT "task_history_author_id_fkey";`
+
+Down manual (o dado é só id; o nome fica em `author_name`). Antes, voltar as instâncias do backend para a versão anterior à GT.2
+(o cliente Prisma novo lista a coluna no SELECT):
+
+```sql
+SET lock_timeout = '3s';
+ALTER TABLE "task_history" DROP CONSTRAINT "task_history_author_id_fkey";
+ALTER TABLE "task_history" DROP COLUMN "author_id";
+```
+
 ## Varredura
 
 Feita nas 36 pastas (até `20261122180000_web_push`) com `grep -niE 'WHERE|CHECK|TRIGGER|FUNCTION|CONCURRENTLY|EXTENSION'`:

@@ -179,6 +179,7 @@ export interface TaskHistoryEvent {
   type: string;
   from?: any;
   to?: any;
+  authorId?: string | null;
   authorName: string;
   createdAt: string;
 }

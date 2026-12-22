@@ -62,6 +62,7 @@ model User {
   clientAccesses ClientMember[]
   termsAcceptances TermsAcceptance[]
   assignedTasks  Task[]               @relation("TaskAssignee")
+  taskHistoryEvents TaskHistoryEvent[] @relation("TaskHistoryAuthor")
   assignedConversations ChatConversation[] @relation("ConversationAssignee")
   conversationNotes ChatConversationNote[]
   pushSubscriptions PushSubscription[]
@@ -387,10 +388,13 @@ model TaskHistoryEvent {
   type       String
   from       Json?
   to         Json?
+  /// GT.2: nulo em evento do sistema e no histórico antigo (sem backfill). O nome continua em authorName.
+  authorId   String? @map("author_id")
   authorName String @map("author_name")
   createdAt  DateTime @map("created_at") @db.Timestamptz(3)
 
-  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task   Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User? @relation("TaskHistoryAuthor", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([taskId])
   @@map("task_history")
