@@ -158,6 +158,12 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | gov_assignments | gov_assignments_no_delete | gatilho | recusa DELETE (função `gov_assignments_sem_apagar`) | 20261224160000_gt_7_gov_assignments |
 | gov_assignments | gov_assignments_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261224160000_gt_7_gov_assignments |
 | gov_assignments | gov_assignments_titular_sem_sobreposicao | gatilho | INSERT de TITULAR recusado se a vigência sobrepõe outro TITULAR do cliente, sob `pg_advisory_xact_lock` do cliente (função de mesmo nome; SQLSTATE 23P01); fora de READ COMMITTED recusa (0A000) | 20261224160000_gt_7_gov_assignments |
+| ibge_ufs | ibge_ufs_sigla_chk | CHECK | `sigla` da UF com exatamente duas letras maiúsculas ASCII (`^[A-Z]{2}$`) | 20261224170000_hub_12_ibge_lite |
+| ibge_ufs | ibge_ufs_codigo_chk | CHECK | `codigo` IBGE da UF com exatamente dois dígitos (`^[0-9]{2}$`) | 20261224170000_hub_12_ibge_lite |
+| ibge_municipios | ibge_municipios_codigo_chk | CHECK | `codigo` IBGE do município com exatamente sete dígitos (`^[0-9]{7}$`) | 20261224170000_hub_12_ibge_lite |
+| ibge_municipios | ibge_municipios_lat_chk | CHECK | `latitude` válida no intervalo `-90` a `90` | 20261224170000_hub_12_ibge_lite |
+| ibge_municipios | ibge_municipios_lng_chk | CHECK | `longitude` válida no intervalo `-180` a `180` | 20261224170000_hub_12_ibge_lite |
+| ibge_municipio_aliases | ibge_municipio_aliases_metodo_chk | CHECK | `metodo` do alias só `ALIAS` ou `MANUAL` | 20261224170000_hub_12_ibge_lite |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -485,6 +491,15 @@ instâncias do backend para a versão anterior à GT.7. Rodar em janela calma: o
 `clients` e `users` e pede `ACCESS EXCLUSIVE` nelas por um instante (com `lock_timeout` de 3 s, falha em vez de travar;
 repetir depois). Transacional: ou volta tudo, inclusive a linha de `_prisma_migrations` (para o `migrate deploy`
 reaplicar depois), ou nada.
+## HUB.12: IBGE lite (`ibge_ufs`, `ibge_municipios`, `ibge_municipio_aliases`) e volta
+
+A migração `20261224170000_hub_12_ibge_lite` cria três tabelas novas e vazias (`ibge_ufs`, `ibge_municipios` e `ibge_municipio_aliases`),
+sem dependência de tabelas existentes. Os seis CHECKs acima são mantidos só no SQL e entram já validados porque as tabelas nascem vazias e
+nenhum código N-1 grava nelas. A carga de referência é feita fora da migração pelo script idempotente `backend/scripts/ibge-carga.mjs`
+(não roda automaticamente em produção).
+
+Down manual transacional (ordem inversa de dependência, sem `CASCADE`; antes, voltar as instâncias do backend que leiam essas tabelas e
+exportar aliases manuais se já houver curadoria):
 
 ```sql
 BEGIN;
@@ -494,6 +509,10 @@ DROP FUNCTION IF EXISTS "gov_assignments_so_encurta"();
 DROP FUNCTION IF EXISTS "gov_assignments_sem_apagar"();
 DROP FUNCTION IF EXISTS "gov_assignments_titular_sem_sobreposicao"();
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261224160000_gt_7_gov_assignments';
+DROP TABLE IF EXISTS "ibge_municipio_aliases";
+DROP TABLE IF EXISTS "ibge_municipios";
+DROP TABLE IF EXISTS "ibge_ufs";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261224170000_hub_12_ibge_lite';
 COMMIT;
 ```
 

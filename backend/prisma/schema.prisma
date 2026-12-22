@@ -3167,3 +3167,60 @@ model GovAssignment {
   @@index([userId, validFrom], map: "gov_assignments_usuario_idx")
   @@map("gov_assignments")
 }
+
+/// HUB.12: UFs oficiais do Brasil (IBGE). Tabela de referência carregada por scripts/ibge-carga.mjs.
+model IbgeUf {
+  /// Sigla oficial da UF (2 letras maiúsculas, ex.: "SP"). CHECK só de SQL: docs/SQL_MANUAL.md.
+  sigla           String          @id
+  /// Código IBGE da UF (2 dígitos, ex.: "35"). CHECK só de SQL: docs/SQL_MANUAL.md.
+  codigo          String          @unique
+  nome            String
+  /// Nome normalizado sem acentos, maiúsculo e com espaços colapsados.
+  nomeNormalizado String          @map("nome_normalizado")
+  regiao          String
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  municipios      IbgeMunicipio[]
+
+  @@map("ibge_ufs")
+}
+
+/// HUB.12: Municípios oficiais do Brasil (IBGE) com centroide geográfico.
+/// Tabela de referência carregada de forma idempotente por scripts/ibge-carga.mjs.
+model IbgeMunicipio {
+  /// Código IBGE oficial de 7 dígitos (ex.: "3550308"). CHECK só de SQL: docs/SQL_MANUAL.md.
+  codigo          String               @id
+  nome            String
+  /// Nome normalizado (sem acento, maiúsculo, abreviações expandidas e espaços colapsados).
+  nomeNormalizado String               @map("nome_normalizado")
+  uf              String
+  /// Latitude do centroide oficial da malha municipal IBGE v4 (-90..90). CHECK só de SQL: docs/SQL_MANUAL.md.
+  latitude        Float
+  /// Longitude do centroide oficial da malha municipal IBGE v4 (-180..180). CHECK só de SQL: docs/SQL_MANUAL.md.
+  longitude       Float
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ufRef           IbgeUf               @relation(fields: [uf], references: [sigla], onDelete: Restrict)
+  aliases         IbgeMunicipioAlias[]
+
+  @@unique([uf, nomeNormalizado], map: "ibge_municipios_uf_nome_norm_key")
+  @@index([nomeNormalizado], map: "ibge_municipios_nome_norm_idx")
+  @@map("ibge_municipios")
+}
+
+/// HUB.12: Aliases e mapeamentos manuais de nomes alternativos para municípios do IBGE.
+model IbgeMunicipioAlias {
+  id               String        @id @default(uuid())
+  alias            String
+  /// Texto normalizado pela mesma função de normalização de municípios.
+  aliasNormalizado String        @map("alias_normalizado")
+  municipioCodigo  String        @map("municipio_codigo")
+  /// "ALIAS" (apelido/grafia alternativa) ou "MANUAL" (curadoria manual). CHECK só de SQL: docs/SQL_MANUAL.md.
+  metodo           String        @default("ALIAS")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  municipio        IbgeMunicipio @relation(fields: [municipioCodigo], references: [codigo], onDelete: Restrict)
+
+  @@unique([aliasNormalizado, municipioCodigo], map: "ibge_municipio_aliases_norm_municipio_key")
+  @@index([aliasNormalizado], map: "ibge_municipio_aliases_norm_idx")
+  @@index([municipioCodigo], map: "ibge_municipio_aliases_municipio_codigo_idx")
+  @@map("ibge_municipio_aliases")
+}
