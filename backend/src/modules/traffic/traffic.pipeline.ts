@@ -20,6 +20,7 @@ import { planMetaEvent, kickLeadsMetaSender, holdPurchaseWithoutValue, MSG_SAIU_
 import type { DisqualifyReason, LeadStage, MetaEnvioStatus, MetaEventName } from "./traffic.types.js";
 import { syncAdsLeadSaleTx, decideAdsLeadSale, changeFromLeadState } from "../crm/adsLeadLink.js";
 import { logger } from "../../utils/logger.js";
+import { isReleased, ownedWhere } from "./leadRouting.js";
 
 export const NOTA_MAX = 300;
 export const VALOR_MAX = 1_000_000_000; // R$ 1 bilhão: acima disso é erro de digitação
@@ -201,7 +202,7 @@ export function podeMover(user: { id?: string } | null | undefined): boolean {
 // ---------------------------------------------------------------------------
 export type ResultadoMudanca = "ATUALIZADO" | "SEM_MUDANCA" | "NAO_ENCONTRADO" | "CONFLITO";
 
-const LEAD_ETAPA_SELECT = { stage: true, disqualifyReason: true, disqualifyNote: true, saleValue: true, saleCurrency: true } as const;
+const LEAD_ETAPA_SELECT = { stage: true, disqualifyReason: true, disqualifyNote: true, saleValue: true, saleCurrency: true, routingState: true } as const;
 
 /**
  * Grava uma mudança de etapa de um lead (lead + histórico numa transação). Não confere o escopo
@@ -233,8 +234,10 @@ export async function aplicarMudancaTx(
 ): Promise<{ resultado: ResultadoMudanca; pendente: boolean; crmPendente: boolean }> {
   let crmPendente = false;
   const r = await (async () => {
-    const l = await tx.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } }, select: LEAD_ETAPA_SELECT });
-    if (!l) return { resultado: "NAO_ENCONTRADO" as const, pendente: false };
+    const l0 = await tx.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } }, select: LEAD_ETAPA_SELECT });
+    // FIX-lead-cliente: lead sem prova de dono não existe para este cliente (rota, lote e passo da automação)
+    if (!l0 || !isReleased(l0.routingState)) return { resultado: "NAO_ENCONTRADO" as const, pendente: false };
+    const { routingState: _rs, ...l } = l0;
     const agora = ctx.agora;
     const plano = planejarMudanca(
       { ...l, saleValue: l.saleValue === null ? null : Number(String(l.saleValue)) },
@@ -317,13 +320,15 @@ export async function sincronizarCrm(clientId: string, leadId: string): Promise<
       if (!l || !l.crmSyncPendingAt) return;
       const ev = await tx.adsLeadStageEvent.findFirst({ where: { clientId, leadId }, orderBy: { createdAt: "desc" }, select: { id: true, metaStatus: true } });
       if (ev) {
-        await syncAdsLeadSaleTx(
+        // FIX-lead-cliente: lead sem prova de dono não mexe no CRM e continua pendente (sai quando virar OWNED)
+        const r = await syncAdsLeadSaleTx(
           tx as Prisma.TransactionClient,
           changeFromLeadState(
             { stage: l.stage, saleValue: l.saleValue === null ? null : Number(String(l.saleValue)), saleCurrency: l.saleCurrency },
             { clientId, adsLeadId: leadId, stageEventId: ev.id, metaStatus: ev.metaStatus }
           )
         );
+        if (r === "retido") return;
       }
       await tx.adsLead.updateMany({ where: { clientId, id: leadId, crmSyncPendingAt: l.crmSyncPendingAt }, data: { crmSyncPendingAt: null } });
     }, TX_FUNIL);
@@ -338,7 +343,8 @@ export async function sincronizarCrm(clientId: string, leadId: string): Promise<
 export async function reprocessarCrmPendentes(limit = 20): Promise<number> {
   try {
     const rows = await prisma.adsLead.findMany({
-      where: { crmSyncPendingAt: { not: null, lt: new Date(Date.now() - 60_000) } },
+      // FIX-lead-cliente: o retido fica pendente sem ocupar a vez dos outros
+      where: { crmSyncPendingAt: { not: null, lt: new Date(Date.now() - 60_000) }, ...ownedWhere() },
       orderBy: { crmSyncPendingAt: "asc" },
       take: limit,
       select: { clientId: true, id: true },

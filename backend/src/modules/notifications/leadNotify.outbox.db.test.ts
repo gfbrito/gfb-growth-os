@@ -78,7 +78,7 @@ async function cenario() {
   const chip = await f.chip(cli, { status: "CONNECTED", organizationId: cli.organizationId });
   const lease = new Date(Date.now() + 10 * 60_000);
   const lead = await prisma.adsLead.create({
-    data: { clientId: cli.id, id: `${f.prefixo}-L1`, formId: "F1", createdTime: new Date(), notifyStatus: "SENDING", notifyAttempts: 1, notifyNextAt: lease },
+    data: { clientId: cli.id, id: `${f.prefixo}-L1`, formId: "F1", routingState: "OWNED", createdTime: new Date(), notifyStatus: "SENDING", notifyAttempts: 1, notifyNextAt: lease },
   });
   return { f, cli, chip, lead, lease };
 }
@@ -231,7 +231,7 @@ test("8. varredura: QUEUED sem linha volta a RETRY; QUEUED com linhas fechadas g
   const { cli, chip, lead } = await cenario();
   const vencido = new Date(Date.now() - 60_000);
   await prisma.adsLead.update({ where: { clientId_id: { clientId: cli.id, id: lead.id } }, data: { notifyStatus: "QUEUED", notifyNextAt: vencido } });
-  const l2 = await prisma.adsLead.create({ data: { clientId: cli.id, id: `${lead.id}-2`, formId: "F1", createdTime: new Date(), notifyStatus: "QUEUED", notifyNextAt: vencido } });
+  const l2 = await prisma.adsLead.create({ data: { clientId: cli.id, id: `${lead.id}-2`, formId: "F1", routingState: "OWNED", createdTime: new Date(), notifyStatus: "QUEUED", notifyNextAt: vencido } });
   await prisma.whatsAppOutbox.create({
     data: { id: `${cli.id}-wob-x`, clientId: cli.id, instanceKey: chip.instanceKey, sourceType: "LEAD_NOTIFY", sourceId: l2.id, recipient: "5511999990001", recipientKind: "TEAM", text: TEXTO, status: "SENT", expiresAt: new Date(Date.now() + 3600_000) },
   });
@@ -305,4 +305,36 @@ test("11. chave desligada: lead QUEUED vencido sem linha volta a RETRY pela varr
   } finally {
     if (old !== undefined) process.env.LEAD_NOTIFY_OUTBOX_ENABLED = old;
   }
+});
+
+test("V7-3: finalizador da geração antiga não sobrescreve o reenvio que confirmou no meio; a linha do reenvio sai", { skip }, async () => {
+  const { prisma, lo } = await carregar();
+  const ln = await import("./leadNotify.js");
+  const { cli, chip, lead, lease } = await cenario();
+  const old = lo.leadSourceId(lead.id, "rotold1");
+  const base = { clientId: cli.id, leadId: lead.id, instanceKey: chip.instanceKey, phones: ["5511999990001"], text: TEXTO, email: { sent: 0, failed: 0 }, note: null, now: MEIO_DIA() };
+  await lo.queueLeadNotify({ ...base, sourceId: old, guard: { notifyNextAt: lease } });
+  await prisma.whatsAppOutbox.updateMany({ where: { clientId: cli.id, sourceId: old }, data: { status: "SENT" } });
+  const manual = lo.leadSourceId(lead.id, "manual1");
+  let raced = false;
+  const db = {
+    whatsAppOutbox: prisma.whatsAppOutbox,
+    adsLead: {
+      findUnique: (a: never) => prisma.adsLead.findUnique(a),
+      updateMany: async (a: never) => {
+        if (!raced) {
+          raced = true;
+          // o reenvio manual confirma entre a leitura do finalizador e a escrita dele
+          assert.equal(await lo.queueLeadNotify({ ...base, sourceId: manual, guard: {} }), true);
+        }
+        return prisma.adsLead.updateMany(a);
+      },
+    },
+  };
+  await lo.syncLeadNotify(db as never, { clientId: cli.id, sourceId: old });
+  assert.ok(raced);
+  const l = await lerLead(cli.id, lead.id);
+  assert.equal((l.notifyChannels as { whatsapp: { sourceId: string } }).whatsapp.sourceId, manual, "finalizador antigo repôs a geração dele");
+  assert.equal(l.notifyStatus, "QUEUED");
+  assert.equal(await ln.queuedLeadOwnerHold(cli.id, manual), null, "a guarda cancelou o reenvio manual");
 });

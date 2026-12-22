@@ -46,11 +46,14 @@ import {
   MAX_ATTEMPTS,
   RETRY_DELAYS_MS,
   outboxParallelEnabled,
+  applyRoutingVerdict,
+  routingAtGateway,
   type OutboxDeps,
   type OutboxRow,
   type OutboxStatus,
 } from "./outbox.executor.js";
 import type { TickContext } from "./tickContext.js";
+import { routingVerdict, type RoutingVerdict } from "./outbox.routing.js";
 
 export const UTILITY_TEMPLATE_MEDIA_TYPE = "TEMPLATE";
 export const UTILITY_TEMPLATE_SOURCE = "UTILITY_TEMPLATE";
@@ -782,6 +785,16 @@ export async function processUtilityTemplateOutboxRow(
     lease = lib.aluguel;
   }
 
+  // FIX-lead-cliente: fronteira da Meta: aviso de lead/automação de lead sem prova de dono não sai
+  const stop = await routingAtGateway(db, row, deps, { lease, attempts: row.attempts, now });
+  if (stop) return stop;
+  // V5-2: e de novo dentro do adaptador, depois das consultas dele (chaves, teto) e logo antes do POST
+  const late: { v: RoutingVerdict } = { v: null };
+  const beforePost = async () => {
+    late.v = await routingVerdict(row, deps);
+    return late.v ? late.v.motivo : null;
+  };
+
   // 6.8/3 (a fronteira N1 da 6.8/2): com a linha em SENDING, logo antes da Meta, sob as travas do descadastro (cliente,
   // contato e organização), relê o consentimento, a janela e o modelo e grava a marca de despacho. Recusada ou cancelada
   // no meio, nada sai. Erro aqui: a linha fica em SENDING e o próximo ciclo a encerra como incerta, sem reenvio.
@@ -806,6 +819,7 @@ export async function processUtilityTemplateOutboxRow(
             channelAccountId,
           }),
         templatesEnabled: () => false,
+        beforePost,
       }));
 
   let result: SendTemplateResult;
@@ -831,6 +845,8 @@ export async function processUtilityTemplateOutboxRow(
       ambiguo: true,
     };
   }
+
+  if (!result.ok && late.v) return applyRoutingVerdict(db, row, late.v, { lease, attempts: row.attempts, now });
 
   if (result.ok) {
     try {

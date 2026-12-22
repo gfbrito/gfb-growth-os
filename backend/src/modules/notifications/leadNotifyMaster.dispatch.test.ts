@@ -28,7 +28,7 @@ function lead(extra: Row = {}): Row {
   return {
     clientId: "c1", id: "L1", formId: "F1", name: "Ana", email: null, phone: "+5511988887777", createdTime: new Date(NOW - 60_000),
     campaignName: null, adsetName: null, adName: null, platform: "ig", isOrganic: false, fieldData: [], syncedAt: new Date(NOW - 60_000),
-    notifyAttempts: 0, notifyStatus: "PENDING", notifyNextAt: null, notifiedAt: null, notifyChannels: null, ...extra,
+    notifyAttempts: 0, notifyStatus: "PENDING", notifyNextAt: null, notifiedAt: null, notifyChannels: null, routingState: "OWNED", routingReleasedAt: null, ...extra,
   };
 }
 

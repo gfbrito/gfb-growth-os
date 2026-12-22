@@ -40,6 +40,15 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | ads_leads | ads_leads_received_via_chk | CHECK | `received_via` é nulo, webhook ou busca (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
 | hub_retro_account_hour | hub_retro_account_hour_hour_chk | CHECK | `hour` de 0 a 23, hora do fuso da conta (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261224100000_hub_6_retro_hora |
 | ads_leads | ads_leads_kick_arm_chk | CHECK | `kick_arm` é nulo, A ou B (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261214100000_v2b_ads_leads_origem |
+| ads_leads | ads_leads_routing_state_chk | CHECK | `routing_state` é nulo, OWNED, BLOCKED_OTHER_OWNER ou QUARANTINED (`NOT VALID` até o código que grava estar no ar há 7 dias) | 20261224110000_fix_lead_cliente_roteamento |
+| ads_leads | ads_leads_roteamento_retido_idx | índice parcial | linhas sem OWNED por `(routing_checked_at NULLS FIRST, client_id, id)`: reavaliação periódica das retidas e backfill | 20261224110800_fix_lead_cliente_leads_retido_idx |
+| ads_leads | ads_leads_roteamento_sujo_idx | índice parcial | linhas com vínculo mudado por `routing_dirty_at`, só quando preenchido (fila da reavaliação) | 20261224110900_fix_lead_cliente_leads_sujo_idx |
+| ads_adsets | ads_adsets_pagina_idx | índice parcial | expressão `promoted_object->>'page_id'`, só quando preenchida (clientes de uma página no roteamento do lead) | 20261224110500_fix_lead_cliente_adsets_pagina_idx |
+| ads_lead_quarantine | ads_lead_quarantine_state_chk | CHECK | `state` só aberta, resolvida, entregue ou descartada | 20261224110000_fix_lead_cliente_roteamento |
+| ads_lead_quarantine | ads_lead_quarantine_origin_chk | CHECK | `origin` só busca, webhook ou reavaliacao | 20261224110000_fix_lead_cliente_roteamento |
+| ads_lead_quarantine | ads_lead_quarantine_dono_chk | CHECK | `owner_client_id` preenchido se e só se `state` é resolvida ou entregue (descartada livre) | 20261224110000_fix_lead_cliente_roteamento |
+| lead_routing_epoch | lead_routing_epoch_um_chk | CHECK | linha única (`id` = 1) da época global do roteamento | 20261224110000_fix_lead_cliente_roteamento |
+| ads_leads | ads_leads_sem_ref_form_idx | índice parcial | linhas sem anúncio nem página por `form_id` (o formulário decide o dono) | 20261224111200_fix_lead_cliente_leads_sem_ref_idx |
 | ai_suggestions | ai_suggestions_alvo_chk | CHECK | toda sugestão tem alvo: `lead_id`, `channel_contact_id`, (6.7) `comment_id` ou (6.8/2) `conversation_id` preenchido (R5 da 6.10; `NOT VALID` até 7 dias com o escritor da 6.5/1, da 6.7 e da 6.8/2 em produção e `scripts/precheck/6_5_1_validar.sql` sem linha); recriado na 6.7 e na 6.8/2 com o mesmo nome | 20261223110000_6_8_2_resposta_whatsapp |
 | ai_suggestions | ai_suggestions_comentario_chk | CHECK | `ig_user_id` e `comment_id` juntos, e só no tipo INSTAGRAM_COMMENT_REPLY (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
 | ai_suggestions | ai_suggestions_envio_chk | CHECK | `send_status` só SENDING, SENT ou FAILED, em sugestão aprovada; SENT exige `sent_reply_id` e `sent_at` (`NOT VALID`) | 20261222110000_6_7_resposta_comentario |
@@ -349,6 +358,70 @@ SET lock_timeout = '3s';
 DROP TABLE "hub_backfill_progress";
 DROP TABLE "hub_retro_account_hour";
 ```
+
+## FIX-lead-cliente: roteamento do lead e volta
+
+Pastas `20261224110000_fix_lead_cliente_roteamento` (colunas `routing_*` em `ads_leads`, `ads_lead_quarantine`, `lead_routing_links` e os CHECKs) e `20261224110100` a `20261224111200` (um `CREATE INDEX CONCURRENTLY` cada; a tabela `lead_routing_epoch` e as colunas `routing_version`/`routing_epoch` também estão na primeira). Nenhuma linha existente é preenchida pela migração: o estado das linhas antigas é `backend/scripts/backfill-fix-lead-cliente.mjs` (contagem por padrão, `--aplicar` só com o ok do dono). Enquanto a linha antiga estiver sem estado, o código novo a retém em toda leitura; `LEAD_OWNER_GUARD_DISABLED=1` volta ao comportamento anterior sem mexer no banco.
+
+Volta (manual, ordem inversa). Antes: `LEAD_OWNER_GUARD_DISABLED=1` e voltar TODAS as instâncias do backend para a versão anterior (o cliente Prisma novo seleciona as colunas `routing_*`). As pendências de `ads_lead_quarantine` só têm ids; se precisar guardar, exportar antes.
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_sem_ref_form_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_campaign_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_adset_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_roteamento_sujo_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_roteamento_retido_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_page_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_leads_ad_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_adsets_pagina_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_creatives_page_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_campaigns_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_adsets_id_idx";
+DROP INDEX CONCURRENTLY IF EXISTS "ads_ads_id_idx";
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DROP TABLE IF EXISTS "lead_routing_epoch";
+DROP TABLE IF EXISTS "lead_routing_links";
+DROP TABLE IF EXISTS "ads_lead_quarantine";
+ALTER TABLE "ads_leads" DROP CONSTRAINT IF EXISTS "ads_leads_routing_state_chk";
+ALTER TABLE "ads_leads" DROP COLUMN IF EXISTS "routing_epoch",
+  DROP COLUMN IF EXISTS "routing_version",
+  DROP COLUMN IF EXISTS "routing_released_at",
+  DROP COLUMN IF EXISTS "routing_dirty_at",
+  DROP COLUMN IF EXISTS "routing_checked_at",
+  DROP COLUMN IF EXISTS "routing_reason",
+  DROP COLUMN IF EXISTS "routing_owner_client_id",
+  DROP COLUMN IF EXISTS "routing_state";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" LIKE '2026122411%_fix_lead_cliente_%';
+COMMIT;
+```
+
+Cada `DROP INDEX CONCURRENTLY` roda fora de transação, sozinho. Ensaiado no banco de teste: aplicar, voltar e aplicar de novo (relatório da tarefa).
+
+### Trava do roteamento: teto e limitações aceitas
+
+Toda transação que toma a trava global do roteamento (`routingLock`, trava consultiva de transação `growthos:lead_routing`) recebe, na mesma transação e antes de adquiri-la:
+- `SET LOCAL idle_in_transaction_session_timeout`;
+- `SET LOCAL statement_timeout`;
+- `SET LOCAL lock_timeout` (a espera pela trava).
+
+Assim, no instante em que o servidor concede a trava, a sessão já tem teto: uma réplica que pare logo depois da aquisição, sem mandar mais nenhum comando, é encerrada pelo servidor. Nenhum outro caminho do código toma essa trava fora de `routingLock`. Durante o comando de aquisição, o `statement_timeout` vale o maior entre o teto e a espera, para não encurtar a espera; com a trava na mão, volta ao teto e o `lock_timeout` cai para 3 s (travas de linha).
+
+O teto ocioso e o de comando usam o valor de `LEAD_ROUTING_TX_CEILING_MS`, com padrão de 20000. Passou do teto, o servidor reage assim:
+- comando longo: é cancelado (57014);
+- transação parada entre comandos, como réplica suspensa ou rede caída: a sessão é encerrada (25P03).
+
+Nos dois casos a transação aborta e a trava sai. Depois disso:
+- a ingestão grava o lead retido e sujo pelo fallback, sem perda;
+- os jobs (estrutura, formulário, vínculo, reavaliação) tentam de novo na próxima passada.
+
+Limitações aceitas (trabalho proporcional ao histórico sob a trava, cortado pelo teto):
+- **Troca de página de formulário:** retira a prova de todas as linhas sem anúncio nem página do formulário numa transação. Acima do teto, a troca fica adiada e é tentada de novo a cada passada. O webhook continua gravando os leads novos.
+- **Ingestão:** grava o vetor inteiro de uma busca numa transação. Acima do teto, os leads entram retidos pelo fallback e esperam a reavaliação.
+- **Estrutura:** a retirada das linhas que dependem do que mudou num lote (anúncio, conjunto, campanha ou página) vai na mesma transação do lote. A diferença é calculada pelos itens do lote, sem foto da estrutura inteira.
+- **Mudança de vínculo do cliente** (rotas e rede de 1 min): retirada na mesma transação.
+
+Com o volume atual de leads, isso é aceitável. A reengenharia por lotes (retirada e gravação em transações limitadas com controle de época) fica para quando um formulário ou uma página passar de 50 mil leads, ou quando o log `formulario_adiado_teto` aparecer em produção.
 
 ## Varredura
 

@@ -118,6 +118,7 @@ after(async () => {
     await p.whatsAppOutbox.deleteMany({ where: { clientId: c.id } });
     await p.operationalNotification.deleteMany({ where: { clientId: c.id } });
     await p.adsLead.deleteMany({ where: { clientId: c.id } });
+    await p.adsCreative.deleteMany({ where: { clientId: c.id } });
   }
   await p.$executeRaw`DELETE FROM whatsapp_templates WHERE whatsapp_cloud_account_id LIKE ${`${RUN}%`}`;
   await p.$executeRaw`DELETE FROM whatsapp_cloud_accounts WHERE id LIKE ${`${RUN}%`}`;
@@ -132,9 +133,15 @@ async function limparA() {
   await p.whatsAppOutbox.deleteMany({ where: { clientId: cliA.id } });
   await p.adsLead.deleteMany({ where: { clientId: cliA.id } });
 }
+/** FIX-lead-cliente: o lead fica numa página só deste cliente (sem referência, o roteamento o poria em quarentena). */
+async function paginaDo(c: Cli): Promise<string> {
+  const pageId = `9${[...c.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 1e9, 7)}`;
+  await p.adsCreative.upsert({ where: { clientId_id: { clientId: c.id, id: `${RUN}-cr` } }, create: { clientId: c.id, id: `${RUN}-cr`, adAccountId: "act_1", pageId }, update: {} });
+  return pageId;
+}
 async function novoLead(c: Cli): Promise<string> {
   const id = `${RUN}-L${++seq}`;
-  await p.adsLead.create({ data: { clientId: c.id, id, formId: "F1", name: LEAD_NAME, phone: LEAD_PHONE, createdTime: new Date(), syncedAt: new Date() } });
+  await p.adsLead.create({ data: { clientId: c.id, id, formId: "F1", pageId: await paginaDo(c), routingState: "OWNED", name: LEAD_NAME, phone: LEAD_PHONE, createdTime: new Date(), syncedAt: new Date() } });
   return id;
 }
 
@@ -158,7 +165,7 @@ const linhas = (c: Cli) => p.whatsAppOutbox.findMany({ where: { clientId: c.id, 
 const lerLead = (c: Cli, id: string) => p.adsLead.findUniqueOrThrow({ where: { clientId_id: { clientId: c.id, id } } });
 
 /** Executor real; Meta simulada por destino (falha = código 131026 permanente). */
-async function executar(c: Cli, metaFalhaPara: string[] = [], now = new Date(), paralelo = false) {
+async function executar(c: Cli, metaFalhaPara: string[] = [], now = new Date(), paralelo = false, guarda = false) {
   const { processOutboxRow } = await import("../whatsapp/outbox.executor.js");
   const gate = await import("../whatsapp/sendGate.js");
   const { sendTemplate } = await import("../channels/cloudApiGateway.js");
@@ -184,6 +191,7 @@ async function executar(c: Cli, metaFalhaPara: string[] = [], now = new Date(), 
     gate: { reserveSlot: async () => ({ ok: true }), recordInstanceResult: gate.recordInstanceResult, isOptedOut: gate.isOptedOut },
     sendAllowed: async () => ({ ok: true }),
     ensureSystemTask: async () => undefined,
+    ...(guarda ? { leadOwner: async (cid: string, sid: string) => (await import("./leadNotify.js")).queuedLeadOwnerHold(cid, sid) } : {}),
     utilityTemplate: {
       log: captureLog,
       sendTemplate: (acc: never, inp: never) => sendTemplate(acc, inp, { fetch: metaFetch, log: captureLog, sendAllowed: async () => ({ ok: true }), templatesEnabled: () => false }),
@@ -458,5 +466,54 @@ test("12. segunda organização com mestre próprio: cada uma usa o seu", { skip
   const d = await linhas(cliD);
   assert.ok(a.length === 2 && a.every((x) => x.sourceId === idA && x.channelAccountId === caMA));
   assert.ok(d.length === 2 && d.every((x) => x.sourceId === idD && x.channelAccountId === caMD));
+  await limparA();
+});
+
+test("V6-2: aviso reaberto pelo roteamento sai pelo mestre (marca nova), A recebe e B não: a reserva não repete A e conta A no resultado", { skip }, async () => {
+  setFlags(ALL_ON);
+  await limparA();
+  const id = await novoLead(cliA);
+  // lead reaberto pelo roteamento (a fila devolveu o aviso com marca nova)
+  await p.adsLead.update({ where: { clientId_id: { clientId: cliA.id, id } }, data: { notifyStatus: "PENDING", notifyChannels: { roteamento: { tag: "rotabc1" } } } });
+  await despachar({ [cliA.id]: chipA });
+  const ger = (await linhas(cliA)).filter((x) => x.sourceId === `${id}#rrotabc1`);
+  assert.equal(ger.length, 2, "mestre com a marca nova, um por destino");
+  await executar(cliA, [P2]);
+  assert.equal((await linhas(cliA)).find((x) => x.sourceId === `${id}#rrotabc1` && x.recipient === P1)?.status, "SENT");
+  await despachar({ [cliA.id]: chipA });
+  const res = (await linhas(cliA)).filter((x) => x.sourceId.startsWith(`${id}#rmestre`));
+  assert.deepEqual(res.map((x) => x.recipient), [P2], "a reserva repetiu o destino já entregue na geração nova");
+  // a reserva de B vence sem sair: PARCIAL (A entregue na geração anterior conta), não FAILED
+  await executar(cliA, [], new Date(Date.now() + 7 * 3600_000));
+  const l = await lerLead(cliA, id);
+  assert.equal(l.notifyStatus, "PARTIAL");
+  assert.equal((l.notifyChannels as { whatsapp: { destinos: number } }).whatsapp.destinos, 2);
+  await limparA();
+});
+
+test("V7-2: reserva cancelada pela retenção; nova geração do mestre falha de novo: a segunda reserva entrega (não reaproveita a linha cancelada)", { skip }, async () => {
+  setFlags(ALL_ON);
+  await limparA();
+  const id = await novoLead(cliA);
+  await despachar({ [cliA.id]: chipA });
+  await executar(cliA, [P2]);
+  await despachar({ [cliA.id]: chipA });
+  const r1 = (await linhas(cliA)).filter((x) => x.sourceId.startsWith(`${id}#rmestre`));
+  assert.deepEqual(r1.map((x) => [x.recipient, x.status]), [[P2, "PENDING"]]);
+  // o lead perde a prova antes da reserva sair: a guarda cancela a reserva e reabre o aviso
+  await p.adsLead.update({ where: { clientId_id: { clientId: cliA.id, id } }, data: { routingState: null } });
+  await executar(cliA, [], new Date(), false, true);
+  assert.equal((await linhas(cliA)).find((x) => x.id === r1[0].id)?.status, "CANCELED");
+  // volta a ser do mesmo cliente: mestre reaberto (só P2) falha de novo; segunda reserva
+  await p.adsLead.update({ where: { clientId_id: { clientId: cliA.id, id } }, data: { routingState: "OWNED" } });
+  await despachar({ [cliA.id]: chipA });
+  await executar(cliA, [P2], new Date(), false, true);
+  await despachar({ [cliA.id]: chipA });
+  const abertas = (await linhas(cliA)).filter((x) => x.recipient === P2 && ["PENDING", "RETRY"].includes(x.status));
+  assert.equal(abertas.length, 1, "segunda reserva sem linha aberta para P2 (reaproveitou a cancelada)");
+  await executar(cliA);
+  assert.ok((await linhas(cliA)).some((x) => x.recipient === P2 && x.status === "SENT"), "P2 nunca recebeu");
+  const l = await lerLead(cliA, id);
+  assert.equal(l.notifyStatus, "SENT");
   await limparA();
 });

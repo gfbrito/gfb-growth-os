@@ -199,8 +199,11 @@ test("jobLeads: upsert de ads_leads não toca etapa, motivo nem valor", () => {
   const end = src.indexOf("\n}\n", start);
   const body = src.slice(start, end);
   assert.match(body, /deps\.upsertRows\(clientId, cols, data\)/);
+  // FIX-lead-cliente r4: upsertLeadRows → writeLeadRows (mesma gravação, numa transação que trava a época)
   const ul = src.slice(src.indexOf("function upsertLeadRows("), src.indexOf("\n}\n", src.indexOf("function upsertLeadRows(")));
-  assert.match(ul, /bulkUpsert\("ads_leads", cols, rows, \["client_id", "id"\]\)/);
+  assert.match(ul, /writeLeadRows\(clientId, cols, rows\)/);
+  const wl = src.slice(src.indexOf("function writeLeadRows("), src.indexOf("\n}\n", src.indexOf("function writeLeadRows(")));
+  assert.match(wl, /bulkUpsert\("ads_leads", cols, rows, \["client_id", "id"\], \[\], tx\)/);
   // nenhuma escrita direta em adsLead dentro do job (só leitura)
   assert.doesNotMatch(body, /\b(prisma|db)\.adsLead\.(update|upsert|updateMany|create|createMany)\b/);
   // colunas do INSERT/UPDATE

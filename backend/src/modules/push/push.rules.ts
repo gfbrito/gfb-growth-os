@@ -26,6 +26,7 @@ import { followersGain, loadMainMetric, metricWindows, type MainMetric, type Met
 import { loadAudienceMembers, parseAudience, resolveAudience, type Audience } from "./push.audience.js";
 import { sendToUsers, type SendOpts, type SendSummary } from "./push.service.js";
 import { pushUrls, type ParseResult, type PushPayload } from "./push.validation.js";
+import { ownedWhere } from "../traffic/leadRouting.js";
 
 // ---------------------------------------------------------------------------
 // Contrato
@@ -270,7 +271,7 @@ export const prismaRuleData: RuleData = {
     return total;
   },
   lastLeadAt: async (clientId) => {
-    const r = await prisma.adsLead.aggregate({ where: { clientId }, _max: { createdTime: true } });
+    const r = await prisma.adsLead.aggregate({ where: { clientId, ...ownedWhere() }, _max: { createdTime: true } });
     return r._max.createdTime ?? null;
   },
   followersWeek: async (c, now) => {

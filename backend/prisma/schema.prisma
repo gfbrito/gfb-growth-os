@@ -1533,6 +1533,8 @@ model AdsCampaign {
 
   @@id([clientId, id])
   @@index([clientId, adAccountId])
+  /// FIX-lead-cliente: roteamento do lead por id, sem cliente (CREATE INDEX CONCURRENTLY, pasta própria)
+  @@index([id])
   @@map("ads_campaigns")
 }
 
@@ -1564,6 +1566,8 @@ model AdsAdset {
   @@id([clientId, id])
   @@index([clientId, adAccountId])
   @@index([clientId, campaignId])
+  /// FIX-lead-cliente: roteamento do lead por id, sem cliente (CREATE INDEX CONCURRENTLY, pasta própria)
+  @@index([id])
   @@map("ads_adsets")
 }
 
@@ -1591,6 +1595,8 @@ model AdsAd {
   @@index([clientId, adAccountId])
   @@index([clientId, adsetId])
   @@index([clientId, adAccountId, creativeKey])
+  /// FIX-lead-cliente: roteamento do lead por id, sem cliente (CREATE INDEX CONCURRENTLY, pasta própria)
+  @@index([id])
   @@map("ads_ads")
 }
 
@@ -1618,6 +1624,8 @@ model AdsCreative {
 
   @@id([clientId, id])
   @@index([clientId, adAccountId])
+  /// FIX-lead-cliente: clientes de uma página (roteamento do lead; CONCURRENTLY, pasta própria)
+  @@index([pageId])
   @@map("ads_creatives")
 }
 
@@ -1779,6 +1787,24 @@ model AdsLead {
   /// Reprocessado por reprocessarCrmPendentes (traffic.pipeline.ts), fora da transação do funil.
   crmSyncPendingAt DateTime? @map("crm_sync_pending_at")
 
+  // ---- Roteamento (FIX-lead-cliente, leadRouting.estado.ts). Toda leitura do cliente só libera OWNED. ----
+  /// OWNED | BLOCKED_OTHER_OWNER | QUARANTINED (CHECK NOT VALID). null = ainda sem prova (antes do backfill ou com
+  /// vínculo mudado à espera da reavaliação): retido em toda leitura, aviso, envio à Meta, CRM e automação.
+  routingState         String?   @map("routing_state")
+  /// Dono calculado na última avaliação (em OWNED, o próprio client_id; em BLOCKED_OTHER_OWNER, o outro cliente).
+  routingOwnerClientId String?   @map("routing_owner_client_id")
+  /// OWNED: por onde o dono foi provado (anuncio | conjunto | campanha | pagina). Senão: motivo da quarentena.
+  routingReason        String?   @map("routing_reason")
+  routingCheckedAt     DateTime? @map("routing_checked_at") @db.Timestamptz(3)
+  /// Vínculo mudou (conta selecionada, status do cliente, estrutura, página): reavaliar. null = nada pendente.
+  routingDirtyAt       DateTime? @map("routing_dirty_at") @db.Timestamptz(3)
+  /// Virou OWNED depois de retida, com o aviso ainda por sair: a espera do aviso conta a partir daqui.
+  routingReleasedAt    DateTime? @map("routing_released_at") @db.Timestamptz(3)
+  /// FIX-lead-cliente r4: versão da prova (compare-and-set da reavaliação); sobe em toda escrita/retirada
+  routingVersion       BigInt    @default(0) @map("routing_version")
+  /// FIX-lead-cliente r4: época global (lead_routing_epoch) com que a decisão gravada foi calculada
+  routingEpoch         BigInt?   @map("routing_epoch")
+
   @@id([clientId, id])
   @@index([crmSyncPendingAt])
   @@index([clientId, stage, createdTime(sort: Desc)])
@@ -1787,7 +1813,71 @@ model AdsLead {
   @@index([clientId, formId])
   @@index([notifiedAt])
   @@index([clientId, crmLeadId])
+  /// FIX-lead-cliente: linhas de um anúncio/página em qualquer cliente (reavaliação depois da estrutura; CONCURRENTLY)
+  @@index([adId])
+  @@index([pageId])
+  @@index([adsetId])
+  @@index([campaignId])
   @@map("ads_leads")
+}
+
+/// FIX-lead-cliente: pendência durável de lead de formulário sem dono provado (quarentena) ou visto fora do dono.
+/// Sem dado pessoal: só ids da Meta e ids de cliente (nada de nome, telefone, e-mail ou respostas). Uma linha por
+/// lead. O job de reavaliação relê o lead pela Graph e grava no dono quando ele fica provado (mesmo dono sem busca
+/// agendada e webhook já respondido). Sem FK de cliente de propósito: a pendência não é dado do cliente e precisa
+/// sobreviver à troca de vínculo; o replay confere o cliente na hora.
+model AdsLeadQuarantine {
+  leadgenId          String    @id @map("leadgen_id")
+  formId             String?   @map("form_id")
+  pageId             String?   @map("page_id")
+  adId               String?   @map("ad_id")
+  adsetId            String?   @map("adset_id")
+  campaignId         String?   @map("campaign_id")
+  /// motivo da quarentena (QuarantineReason) ou outro_dono
+  reason             String
+  /// aberta | resolvida | entregue | descartada (CHECK NOT VALID)
+  state              String    @default("aberta")
+  /// busca | webhook | reavaliacao (CHECK NOT VALID)
+  origin             String
+  /// clientes envolvidos na última decisão (ids)
+  candidateClientIds String[]  @default([]) @map("candidate_client_ids")
+  /// cliente cuja busca/webhook viu o lead (de quem é o token usado para reler)
+  seenByClientId     String?   @map("seen_by_client_id")
+  /// dono provado (resolvida/entregue)
+  ownerClientId      String?   @map("owner_client_id")
+  attempts           Int       @default(0)
+  /// código curto do último erro do replay (sem texto da Graph)
+  lastError          String?   @map("last_error")
+  nextAt             DateTime  @default(now()) @map("next_at") @db.Timestamptz(3)
+  firstSeenAt        DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt         DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(3)
+  deliveredAt        DateTime? @map("delivered_at") @db.Timestamptz(3)
+
+  @@index([state, nextAt])
+  @@index([formId])
+  @@map("ads_lead_quarantine")
+}
+
+/// FIX-lead-cliente: última foto do vínculo de cada cliente vista pela reavaliação (vigente + contas selecionadas).
+/// Diferença para a foto atual = linhas a reavaliar, qualquer que seja o caminho que mudou o cliente. Sem FK de
+/// propósito: cliente apagado continua aqui até a reavaliação ver a mudança. Só ids.
+/// FIX-lead-cliente r4: época global do roteamento (linha única id=1). Sobe junto com a retirada da prova; quem grava
+/// decisão nova confere sob FOR SHARE que ela não mudou desde a leitura.
+model LeadRoutingEpoch {
+  id    Int    @id @default(1) @db.SmallInt
+  value BigInt @default(0)
+
+  @@map("lead_routing_epoch")
+}
+
+model LeadRoutingLink {
+  clientId  String   @id @map("client_id")
+  accounts  String[] @default([])
+  live      Boolean
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("lead_routing_links")
 }
 
 /// Histórico de etapas dos leads + fila de envio para a Meta (API de Conversões).

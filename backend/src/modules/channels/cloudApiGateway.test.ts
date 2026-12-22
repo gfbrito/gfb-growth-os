@@ -677,3 +677,28 @@ test("V3.14b revisão: recusa definitiva 4xx (não limite) devolve vaga; ambígu
   if (!rNet.ok) assert.equal(rNet.ambiguo, true);
   assert.equal(released, 1, "falha ambígua não pode devolver vaga");
 });
+
+test("V5-2: beforePost recusa depois das consultas do adaptador: nenhum POST à Meta (ROUTING_BLOCKED)", async () => {
+  const { log } = makeLogCapture();
+  let posts = 0;
+  const order: string[] = [];
+  const fakeFetch: typeof fetch = async () => {
+    posts++;
+    return new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const r = await sendTemplateReal(
+    ACCOUNT,
+    { to: FAKE_RECIPIENT, templateName: "aviso_lead_novo", languageCode: "pt_BR", components: [] },
+    {
+      fetch: fakeFetch,
+      log,
+      sendAllowed: async () => (order.push("chaves"), { ok: true }),
+      templatesEnabled: () => false,
+      beforePost: async () => (order.push("dono"), "não enviado: retido pelo roteamento"),
+    } as never,
+  );
+  assert.equal(posts, 0, "o modelo saiu sem a conferência final");
+  assert.equal(r.ok, false);
+  assert.equal((r as { type: string | null }).type, "ROUTING_BLOCKED");
+  assert.deepEqual(order, ["chaves", "dono"]);
+});

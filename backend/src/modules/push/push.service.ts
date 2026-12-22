@@ -35,7 +35,15 @@ export interface SendOpts {
   /** Segundos que o serviço de push guarda a mensagem se o aparelho estiver fora. */
   ttl?: number;
   urgency?: Urgency;
+  /**
+   * FIX-lead-cliente (V6-6): conferência do chamador (ex.: o lead ainda é deste cliente), feita em cada envio depois de
+   * todas as consultas nossas e logo antes de entregar o payload ao transporte. false = não envia.
+   */
+  authorize?: () => Promise<boolean>;
 }
+
+/** Opções que chegam ao transporte. */
+export type TransportOpts = { ttl: number; urgency: Urgency; authorize?: () => Promise<boolean> };
 
 export interface SendSummary {
   sent: number;
@@ -155,8 +163,10 @@ export interface SubRow {
 export interface TransportResult {
   statusCode: number;
   body?: string;
+  /** V6-6: a conferência do chamador recusou; nada saiu. */
+  revoked?: boolean;
 }
-export type PushTransport = (sub: SubRow, payload: string, opts: Required<SendOpts>) => Promise<TransportResult>;
+export type PushTransport = (sub: SubRow, payload: string, opts: TransportOpts) => Promise<TransportResult>;
 
 export interface PushDeps {
   transport: PushTransport;
@@ -177,6 +187,8 @@ export interface PushDeps {
 /** Transporte real (web-push). Erro HTTP vira statusCode; erro de rede, 0. */
 export const webPushTransport: PushTransport = async (sub, payload, opts) => {
   const v = await getVapidKeys();
+  // V6-6: depois da consulta das chaves VAPID, logo antes do envio
+  if (opts.authorize && !(await opts.authorize())) return { statusCode: 0, revoked: true };
   try {
     const r = await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, {
       TTL: opts.ttl,
@@ -276,10 +288,21 @@ export async function sendToSubscriptions(subs: SubRow[], payload: PushPayload, 
   const sum: SendSummary = { sent: 0, failed: 0, removed: 0 };
   if (!subs.length || pushDisabled()) return sum;
   const body = JSON.stringify(normalizePayload(payload));
-  const o: Required<SendOpts> = { ttl: Math.max(0, Math.floor(opts.ttl ?? DEFAULT_TTL_S)), urgency: opts.urgency ?? "normal" };
+  const o: TransportOpts = { ttl: Math.max(0, Math.floor(opts.ttl ?? DEFAULT_TTL_S)), urgency: opts.urgency ?? "normal", ...(opts.authorize ? { authorize: opts.authorize } : {}) };
+  let revoked = false;
   await eachLimit(subs, SEND_CONCURRENCY, async (s) => {
     try {
+      // V6-6: conferência do chamador antes de cada envio (o transporte real confere de novo depois das chaves VAPID)
+      if (revoked || (o.authorize && !(await o.authorize()))) {
+        if (!revoked) logger.warn({ subId: s.id }, "Web Push: envio cancelado pelo chamador (autorização retirada)");
+        revoked = true;
+        return;
+      }
       const r = await d.transport(s, body, o);
+      if (r.revoked) {
+        revoked = true;
+        return;
+      }
       if (r.statusCode >= 200 && r.statusCode < 300) {
         sum.sent++;
         await d.markSuccess(s.id, d.now());

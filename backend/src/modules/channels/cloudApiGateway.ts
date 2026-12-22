@@ -119,6 +119,8 @@ export interface CloudApiDeps {
   graphVersion?: string;
   log?: CloudApiLogger;
   sendAllowed?: typeof sendAllowed;
+  /** FIX-lead-cliente: conferência final do chamador logo antes do POST; texto = não envia (type ROUTING_BLOCKED). */
+  beforePost?: () => Promise<string | null>;
   /** V3.14a: chave da conferência do modelo; padrão WHATSAPP_TEMPLATES_ENABLED=1. */
   templatesEnabled?: () => boolean;
   /** V3.14a/b: conferência do modelo sincronizado (situação, categoria no mestre e parâmetros) antes de chamar a Meta. */
@@ -430,6 +432,24 @@ export async function sendTemplate(
     }
     return resFail;
   };
+
+  // FIX-lead-cliente (V5-2): última conferência do chamador (dono do lead), depois de todas as consultas nossas e
+  // imediatamente antes do POST. Recusa: nada sai, vaga do teto devolvida.
+  if (deps.beforePost) {
+    const why = await deps.beforePost();
+    if (why) {
+      const f = failure({ message: why, type: "ROUTING_BLOCKED", ambiguo: false });
+      if (slotReserved) {
+        try {
+          if (deps.releaseMasterCap) await deps.releaseMasterCap(account, capNow);
+          else await releaseMasterDailySlot(account, { log, now: () => capNow! });
+        } catch {
+          /* a vaga volta no dia seguinte */
+        }
+      }
+      return f;
+    }
+  }
 
   let res: Response;
   try {

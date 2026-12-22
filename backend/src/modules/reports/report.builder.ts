@@ -34,6 +34,7 @@ import type { EtapaInput, Janela, Janelas, MetaAvaliada } from "./report.metrics
 import { buildDestaques } from "./report.insights.js";
 import type { CriativoDestaque, PostDestaque, Sujeito } from "./report.insights.js";
 import type { Metric, ReportData } from "./report.types.js";
+import { ownedWhere } from "../traffic/leadRouting.js";
 
 /** Entrada inválida (mês fora do formato/futuro, cliente inexistente). `status` sugere o HTTP. */
 export class ReportInputError extends Error {
@@ -259,9 +260,10 @@ interface TrafegoCarregado {
 /** Leads de anúncio (não orgânicos) por campanha e etapa, criados na janela (dias BRT). */
 async function leadsPorEtapa(clientId: string, campanhas: string[], j: Janela | null): Promise<Map<string, Map<string, number>> | null> {
   if (!j || janelaVazia(j) || !campanhas.length) return null;
+  // FIX-lead-cliente: só linha com prova de dono conta
   const g = await prisma.adsLead.groupBy({
     by: ["campaignId", "stage"],
-    where: { clientId, isOrganic: false, campaignId: { in: campanhas }, createdTime: rangeTs(j) },
+    where: { clientId, isOrganic: false, campaignId: { in: campanhas }, createdTime: rangeTs(j), ...ownedWhere() },
     _count: { _all: true },
   });
   const out = new Map<string, Map<string, number>>();
@@ -328,7 +330,7 @@ async function carregarTrafego(
 
   // Funil de leads em uso? (alguma etapa além de "Novo" já usada pelo cliente)
   const [funilEmUso, ...etapas] = await Promise.all([
-    prisma.adsLead.findFirst({ where: { clientId, stage: { not: "NOVO" } }, select: { id: true } }).then((r) => !!r),
+    prisma.adsLead.findFirst({ where: { clientId, stage: { not: "NOVO" }, ...ownedWhere() }, select: { id: true } }).then((r) => !!r),
     ...PERIODOS.map((p) => leadsPorEtapa(clientId, todasCampanhas, agg[p] ? w[p] : null)),
   ]);
   const etapasPor: Record<Periodo, Map<string, Map<string, number>> | null> = { atual: etapas[0], anterior: etapas[1], ano_anterior: etapas[2] };

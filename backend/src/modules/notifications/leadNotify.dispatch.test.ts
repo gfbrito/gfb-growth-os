@@ -94,7 +94,8 @@ function lead(id: string, now: number, o: Row = {}): Row {
   return {
     clientId: "c1", id, formId: "f1", name: `Lead ${id}`, email: null, phone: "+5564996246234", createdTime: new Date(now - 60_000),
     campaignName: null, adsetName: null, adName: null, platform: "ig", isOrganic: false, fieldData: [],
-    syncedAt: new Date(now - 30_000), notifiedAt: null, notifyStatus: "PENDING", notifyAttempts: 0, notifyNextAt: null, notifyError: null, ...o,
+    syncedAt: new Date(now - 30_000), notifiedAt: null, notifyStatus: "PENDING", notifyAttempts: 0, notifyNextAt: null, notifyError: null,
+    routingState: "OWNED", routingReleasedAt: null, ...o,
   };
 }
 
@@ -278,6 +279,34 @@ test("sendLeadNotification passa pelo portão antes de cada número do WhatsApp"
   }
 });
 
+test("V4-2a: prova perdida entre um canal e o seguinte: o 2º número e o e-mail não saem (revoked)", async () => {
+  const realFetch = globalThis.fetch;
+  const order: string[] = [];
+  globalThis.fetch = (async (url: string) => (order.push(`fetch ${url}`), new Response("{}", { status: 200 }))) as typeof fetch;
+  let checks = 0;
+  try {
+    const r = await sendLeadNotification(
+      { ...CLIENT, leadNotifyWhatsapp: "64999998888, 64988887777", leadNotifyEmail: "dono@exemplo.com" },
+      lead("L1", Date.now()) as never,
+      {
+        channels: { app: false, whatsapp: true, email: true },
+        fields: [],
+        org: { whatsapp: { url: "http://evo", token: "t" }, smtp: { host: "127.0.0.1", port: 1, secure: false, user: "u", pass: "p", from: "x@exemplo.com" } },
+        pace: async () => void order.push("pace"),
+        // a retenção confirma depois do 1º número (conferências: antes do WhatsApp; antes do 1º número; dentro do
+        // envio, logo antes do POST)
+        authorize: async () => checks++ < 3,
+      } as never
+    );
+    assert.deepEqual(order, ["pace", "fetch http://evo/send/text", "pace"], "saiu canal depois da retenção");
+    assert.equal(r.whatsapp.sent, 1);
+    assert.equal(r.email.sent + r.email.failed, 0, "o e-mail da cópia bloqueada foi tentado");
+    assert.equal((r as { revoked?: boolean }).revoked, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Web Push do lead (deps.push)
 // ---------------------------------------------------------------------------
@@ -296,7 +325,28 @@ test("push: 1x por lead (só na 1ª tentativa), com cliente e formulário", asyn
   await runLeadNotifyOnce(deps(db, clock, send as never, { push: push as never }));
   assert.equal(leads[0].notifyStatus, "SENT");
   assert.equal(pushes.length, 1);
-  assert.deepEqual(pushes[0], { clientId: "c1", organizationId: "o1", clientName: "Cliente", leadId: "L1", leadName: "Lead L1", formName: "Formulário" });
+  const { authorize, ...rest } = pushes[0];
+  assert.deepEqual(rest, { clientId: "c1", organizationId: "o1", clientName: "Cliente", leadId: "L1", leadName: "Lead L1", formName: "Formulário" });
+  assert.equal(typeof authorize, "function");
+});
+
+test("V6-6: o push leva a conferência do dono; lead que perdeu a prova depois do disparo recusa (também com o aviso do cliente desligado)", async () => {
+  for (const enabled of [true, false]) {
+    const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+    const leads = [lead("L1", clock.t, { routingVersion: 7n })];
+    const { db } = fakeDb(leads, [{ ...CLIENT, leadNotifyEnabled: enabled }]);
+    const pushes: Array<{ authorize?: () => Promise<boolean> }> = [];
+    await runLeadNotifyOnce(deps(db, clock, ok as never, { push: (async (p: { authorize?: () => Promise<boolean> }) => void pushes.push(p)) as never }));
+    assert.equal(pushes.length, 1, `enabled=${enabled}`);
+    assert.equal(typeof pushes[0].authorize, "function", `enabled=${enabled}: sem conferência no push`);
+    assert.equal(await pushes[0].authorize!(), true);
+    // O roteamento retém o lead (ou muda a versão) depois do disparo: a conferência recusa
+    leads[0].routingState = null;
+    assert.equal(await pushes[0].authorize!(), false);
+    leads[0].routingState = "OWNED";
+    leads[0].routingVersion = 8n;
+    assert.equal(await pushes[0].authorize!(), false);
+  }
 });
 
 test("push: sai mesmo com o aviso do cliente desligado; lead antigo e formulário desativado não", async () => {
@@ -462,6 +512,9 @@ test("chave desligada e freio ligado: o ciclo manda como hoje", async () => {
 
 test("reenvio manual com cliente pausado e chave ligada: nenhum fetch para a EvoGo", async () => {
   process.env.DIRECT_SEND_BRAKE_ENABLED = "1";
+  // Este teste é do freio; o roteamento do reenvio tem teste próprio (sem página nem anúncio a linha cairia em quarentena)
+  process.env.LEAD_OWNER_GUARD_DISABLED = "1";
+  restores.push(() => delete process.env.LEAD_OWNER_GUARD_DISABLED);
   delete process.env.WHATSAPP_SENDS_DISABLED;
   // um número só: o portão real (waPace) espera 3 s entre números
   const out = fakeChannels(true, { ...BRAKED, leadNotifyWhatsapp: "64999998888" });
@@ -624,4 +677,50 @@ test("0.11 expired: 6 h na fila conta; lead antigo (48 h) não", async () => {
   const s = await runLeadNotifyOnce(deps(db, clock, async () => assert.fail("não deveria enviar")));
   assert.equal(s.expired, 1);
   assert.equal(s.skipped, 2);
+});
+
+// ---------------------------------------------------------------------------
+// FIX-lead-cliente: o aviso só sai se o lead pertence ao cliente do aviso
+// ---------------------------------------------------------------------------
+test("rodada 3: só lead OWNED é avisado; sem estado, de outro dono ou em quarentena fica PENDING (retido, nada marcado, sem push)", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [
+    lead("OUTRO", clock.t, { routingState: "BLOCKED_OTHER_OWNER" }),
+    lead("ORG", clock.t, { routingState: "QUARANTINED" }),
+    lead("SEMPROVA", clock.t, { routingState: null }),
+    lead("MEU", clock.t),
+  ];
+  const { db } = fakeDb(leads);
+  const sent: string[] = [];
+  const pushes: string[] = [];
+  const send = async (_c: unknown, l: { id: string }) => (sent.push(l.id), ok());
+  const s = await runLeadNotifyOnce(deps(db, clock, send as never, { push: async (p) => void pushes.push(p.leadId) }));
+  assert.deepEqual(sent, ["MEU"]);
+  assert.deepEqual(pushes, ["MEU"]);
+  assert.equal(s.skipped, 0, "retenção não é pulo: nada termina por causa do roteamento");
+  for (const id of ["OUTRO", "ORG", "SEMPROVA"]) {
+    const l = leads.find((x) => x.id === id)!;
+    assert.equal(l.notifyStatus, "PENDING", id);
+    assert.equal(l.notifiedAt, null, id);
+  }
+});
+
+test("rodada 3: lead liberado pelo roteamento depois de dias não é 'antigo'; a espera de 6 h conta da liberação", () => {
+  const now = Date.parse("2026-11-20T12:00:00Z");
+  // gravado (retido) logo depois de criado; a busca regravou há 8 h (synced_at), a prova saiu agora
+  const base = { clientEnabled: true, formEnabled: true, createdTime: new Date(now - 5 * 86_400_000), syncedAt: new Date(now - 8 * 3600_000) };
+  assert.match(ln.notifySkip(base, now)?.error ?? "", /lead antigo/);
+  assert.equal(ln.notifySkip({ ...base, releasedAt: new Date(now - 60_000) }, now), null);
+  assert.match(ln.notifySkip({ ...base, releasedAt: new Date(now - 7 * 3600_000) }, now)?.error ?? "", /na fila/);
+});
+
+test("V5-6: aviso reaberto pelo roteamento (mesmo dono) não repete o destino que já recebeu", async () => {
+  const clock = { t: Date.parse("2026-11-20T12:00:00Z") };
+  const leads = [lead("L1", clock.t, { notifyChannels: { roteamento: { tag: "rotabc1" } } })];
+  const { db } = fakeDb(leads, [{ ...CLIENT, leadNotifyWhatsapp: "64999998888, 64988887777" }]);
+  const skips: Array<string[] | undefined> = [];
+  const send = async (_c: unknown, _l: unknown, o: { skipPhones?: string[] }) => (skips.push(o.skipPhones), ok());
+  await runLeadNotifyOnce(deps(db, clock, send as never, { leadSent: async () => ["5564999998888"] } as never));
+  assert.equal(skips.length, 1);
+  assert.deepEqual(skips[0], ["5564999998888"], "o destino já entregue entra de novo no plano");
 });

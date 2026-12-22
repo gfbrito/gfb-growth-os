@@ -38,6 +38,10 @@ import { pushNewLead, type LeadPushInput } from "../push/push.events.js";
 import { sendAllowed, switchHoldText, type SwitchDb } from "../channels/sendAllowed.js";
 import { flag } from "../../config/flags.js";
 import { isWithinSendingHours, nextSendingWindow } from "../whatsapp/sendGate.js";
+import { isReleased, leadOwnerGuardOn, ownedWhere } from "../traffic/leadRouting.js";
+import { NOT_OWNER_TEXT, QUARANTINE_TEXT, ROUTING_MARK } from "../traffic/leadRouting.estado.js";
+
+export { NOT_OWNER_TEXT, QUARANTINE_TEXT, ROUTING_MARK };
 import { avisoLeadNovoInput, inFallback, leadNotifyMasterOn, previousEmail, MASTER_FALLBACK_TAG, type AvisoLeadNovoInput } from "./leadNotifyMaster.js";
 
 const TICK_MS = 60_000;
@@ -397,6 +401,16 @@ export interface DirectSendOpts {
   clientId?: string;
   fetch?: typeof fetch;
   allowed?: typeof sendAllowed;
+  /** FIX-lead-cliente: conferência final do chamador (dono do lead), logo antes do POST; false = RevokedSendError. */
+  authorize?: () => Promise<boolean>;
+}
+
+/** O chamador retirou a autorização antes do POST (prova do dono perdida): nada saiu. */
+export class RevokedSendError extends Error {
+  constructor() {
+    super("não enviado: prova do dono perdida antes do envio");
+    this.name = "RevokedSendError";
+  }
 }
 
 /** Motivo para segurar, ou null para enviar. Erro ao ler as chaves segura (falha fechada). */
@@ -425,6 +439,8 @@ export async function sendEvoGoText(kind: DirectSendKind, w: WhatsappSettings, n
     const why = await directSendHold(opts);
     if (why) throw new HeldError(kind, why);
   }
+  // FIX-lead-cliente (V5-2): última conferência do chamador, depois do freio (consultas nossas) e logo antes do POST
+  if (opts.authorize && !(await opts.authorize())) throw new RevokedSendError();
   const r = await (opts.fetch ?? fetch)(`${w.url}/send/text`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: w.token },
@@ -484,7 +500,12 @@ export interface NotifyResult {
     /** V3.16a: destinos postos na fila (o resultado volta depois, pelo executor). */
     queued?: number };
   email: { sent: number; failed: number; skipped: string | null; error?: string };
+  /** FIX-lead-cliente: a prova do dono caiu no meio; os canais seguintes não saíram. */
+  revoked?: boolean;
 }
+
+/** Texto do canal não enviado porque a prova do dono caiu no meio do envio. */
+export const REVOKED_TEXT = "não enviado: prova do dono perdida no meio do envio (retido pelo roteamento)";
 
 /** Canal pulado, por código. O valor é o texto gravado em `skipped`; quem decide algo compara com estas chaves. */
 export const SKIP = {
@@ -505,6 +526,11 @@ export async function sendLeadNotification(
     outbox?: (phones: string[], text: string, master: AvisoLeadNovoInput) => void;
     /** V3.16b: destinos que o mestre já entregou (a reserva não manda de novo). */
     skipPhones?: string[];
+    /**
+     * FIX-lead-cliente: conferida logo antes de cada saída (painel, cada WhatsApp, fila, e-mail). Falsa: nada mais
+     * sai e o resultado volta com `revoked`.
+     */
+    authorize?: () => Promise<boolean>;
   }
 ): Promise<NotifyResult> {
   const clientName = client.tradeName || client.name;
@@ -514,8 +540,15 @@ export async function sendLeadNotification(
     whatsapp: { sent: 0, failed: 0, skipped: null },
     email: { sent: 0, failed: 0, skipped: null },
   };
+  const allowed = async () => {
+    if (res.revoked) return false;
+    if (!opts.authorize || (await opts.authorize())) return true;
+    res.revoked = true;
+    logger.warn({ tipo: "lead_roteamento", origem: "aviso", leadgen_id: (lead as { id?: string }).id ?? null, cliente_job: client.id, acao: "canal_cancelado_prova_perdida" }, "Aviso de lead: prova do dono perdida no meio do envio, canais seguintes não saem");
+    return false;
+  };
 
-  if (channels.app) {
+  if (channels.app && (await allowed())) {
     try {
       const o = [lead.campaignName, lead.adName].filter(Boolean).join(" › ");
       await prisma.operationalNotification.create({
@@ -537,6 +570,7 @@ export async function sendLeadNotification(
   const phones = splitList(client.leadNotifyWhatsapp).map(normalizePhone).filter((p): p is string => !!p && !skipPhones.has(p));
   if (!channels.whatsapp) res.whatsapp.skipped = SKIP.CHANNEL_OFF;
   else if (!phones.length) res.whatsapp.skipped = SKIP.NO_PHONE;
+  else if (!(await allowed())) res.whatsapp.skipped = REVOKED_TEXT;
   else if (opts.outbox) {
     // Mesmo texto do envio direto; quem chama grava as linhas
     opts.outbox(phones, buildWhatsappText(clientName, lead, fields), buildMasterParams(clientName, lead, fields));
@@ -547,9 +581,19 @@ export async function sendLeadNotification(
     for (const p of phones) {
       try {
         await (opts.pace ?? waPace)();
-        await sendEvoGoText("lead", org.whatsapp, p, text, { clientId: client.id });
+        if (!(await allowed())) {
+          res.whatsapp.skipped = REVOKED_TEXT;
+          break;
+        }
+        await sendEvoGoText("lead", org.whatsapp, p, text, { clientId: client.id, authorize: opts.authorize });
         res.whatsapp.sent++;
       } catch (err) {
+        if (err instanceof RevokedSendError) {
+          res.revoked = true;
+          res.whatsapp.skipped = REVOKED_TEXT;
+          logger.warn({ tipo: "lead_roteamento", origem: "aviso", leadgen_id: (lead as { id?: string }).id ?? null, cliente_job: client.id, acao: "canal_cancelado_prova_perdida" }, "Aviso de lead: prova do dono perdida antes do POST, canais seguintes não saem");
+          break;
+        }
         if (err instanceof HeldError) {
           res.whatsapp.held = (res.whatsapp.held ?? 0) + 1;
           logger.warn({ clientId: client.id, why: err.why }, "Aviso de lead: WhatsApp segurado pelo freio");
@@ -566,6 +610,7 @@ export async function sendLeadNotification(
   if (!channels.email) res.email.skipped = SKIP.CHANNEL_OFF;
   else if (!emails.length) res.email.skipped = SKIP.NO_EMAIL;
   else if (!smtpReady(org.smtp)) res.email.skipped = SKIP.SMTP_OFF;
+  else if (!(await allowed())) res.email.skipped = REVOKED_TEXT;
   else {
     const { subject, text, html } = buildEmail(clientName, lead, fields);
     try {
@@ -594,23 +639,30 @@ export const LEAD_SELECT = {
 export async function formQuestionKeys(clientId: string, formId: string): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ k: string }>>`
     SELECT DISTINCT x->>'name' AS k
-    FROM (SELECT field_data FROM ads_leads WHERE client_id = ${clientId} AND form_id = ${formId} ORDER BY created_time DESC LIMIT 200) l,
+    FROM (SELECT field_data FROM ads_leads WHERE client_id = ${clientId} AND form_id = ${formId} AND (${!leadOwnerGuardOn()} OR routing_state = 'OWNED') ORDER BY created_time DESC LIMIT 200) l,
          jsonb_array_elements(CASE WHEN jsonb_typeof(l.field_data) = 'array' THEN l.field_data ELSE '[]'::jsonb END) x
     WHERE x->>'name' IS NOT NULL`;
   return rows.map((r) => r.k).filter((k) => !isContactKey(k));
 }
 
-/** Perguntas do formulário com um exemplo de resposta (tela do admin), na ordem em que aparecem. */
-export async function formQuestions(clientId: string, formId: string): Promise<Array<{ key: string; sample: string | null }>> {
-  const rows = await prisma.$queryRaw<Array<{ k: string; sample: string | null }>>`
-    SELECT x->>'name' AS k,
-           (array_agg(x->'values'->>0 ORDER BY l.created_time DESC) FILTER (WHERE x->'values'->>0 NOT LIKE '<test lead%'))[1] AS sample
-    FROM (SELECT * FROM ads_leads WHERE client_id = ${clientId} AND form_id = ${formId} ORDER BY created_time DESC LIMIT 500) l,
-         jsonb_array_elements(CASE WHEN jsonb_typeof(l.field_data) = 'array' THEN l.field_data ELSE '[]'::jsonb END) WITH ORDINALITY AS x(x, pos)
-    WHERE x->>'name' IS NOT NULL
-    GROUP BY 1
-    ORDER BY min(pos), 1`;
-  return rows.filter((r) => !isContactKey(r.k)).map((r) => ({ key: r.k, sample: r.sample ? humanizeAnswer(r.sample) : null }));
+/**
+ * Perguntas do formulário (tela do admin), na ordem do formulário. FIX-lead-cliente (V2-3a): vêm da definição do
+ * formulário na Graph (`{form}?fields=questions`), nunca de linha de lead: nenhuma resposta real aparece na tela.
+ * `sample` é sempre nulo (a tela mostra o exemplo fictício). Sem página/token ou erro da Graph: lista vazia.
+ */
+export async function formQuestions(
+  clientId: string,
+  formId: string,
+  graph: (clientId: string, pageId: string, formId: string) => Promise<unknown> = async (c, p, f) =>
+    (await import("../traffic/traffic.graph.js")).pageGet(c, p, f, { fields: "questions{key,label,type}" }, { interactive: true }),
+  pageOf: (clientId: string, formId: string) => Promise<string | null> = async (c, f) =>
+    (await prisma.adsLeadForm.findUnique({ where: { clientId_id: { clientId: c, id: f } }, select: { pageId: true } }))?.pageId ?? null,
+): Promise<Array<{ key: string; sample: string | null }>> {
+  const pageId = await pageOf(clientId, formId);
+  if (!pageId) return [];
+  const def = (await graph(clientId, pageId, formId).catch(() => null)) as { questions?: Array<{ key?: unknown }> } | null;
+  const keys = (Array.isArray(def?.questions) ? def!.questions : []).map((q) => (typeof q?.key === "string" ? q.key : "")).filter((k) => !!k && !isContactKey(k));
+  return [...new Set(keys)].map((key) => ({ key, sample: null }));
 }
 
 // ---------------------------------------------------------------------------
@@ -650,16 +702,19 @@ function waitStart(syncedAt: Date, now: number, hoursOn: boolean): number | null
  * `hoursOn`: LEAD_NOTIFY_HOURS_ENABLED (a espera da noite não descarta o lead).
  */
 export function notifySkip(
-  p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date },
+  p: { clientEnabled: boolean; formEnabled: boolean; createdTime: Date; syncedAt: Date; releasedAt?: Date | null },
   now: number,
   hoursOn = false,
   /** V3.16b: teto de idade (padrão MAX_AGE_MS; a reserva do mestre usa RESERVA_MAX_AGE_MS). */
   maxAgeMs = MAX_AGE_MS
 ): { error: string | null; expired?: true } | null {
   if (!p.clientEnabled || !p.formEnabled) return { error: null };
+  // FIX-lead-cliente: lead retido pelo roteamento e liberado depois (routing_released_at) não é "antigo" pela demora
+  // da prova; a espera conta a partir da liberação.
+  const released = p.releasedAt && p.releasedAt.getTime() > p.syncedAt.getTime() ? p.releasedAt : null;
   const lag = p.syncedAt.getTime() - p.createdTime.getTime();
-  if (lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
-  const start = waitStart(p.syncedAt, now, hoursOn);
+  if (!p.releasedAt && lag > MAX_LAG_MS) return { error: `Não avisado: lead antigo (chegou ao sistema ${hours(lag)} h depois de criado no Meta)` };
+  const start = waitStart(released ?? p.syncedAt, now, hoursOn);
   const wait = start == null ? 0 : now - start;
   if (wait > maxAgeMs) return { error: `Não avisado: ficou ${hours(wait)} h na fila sem envio`, expired: true };
   return null;
@@ -708,7 +763,105 @@ export function outcomeData(o: NotifyOutcome, now: number) {
   };
 }
 
-const DISPATCH_SELECT = { ...LEAD_SELECT, syncedAt: true, notifyAttempts: true, notifyChannels: true } as const;
+/** Estado do roteamento (FIX-lead-cliente): só OWNED é avisado. */
+export const ROUTE_SELECT = { routingState: true, routingReleasedAt: true, routingVersion: true } as const;
+
+/**
+ * FIX-lead-cliente r4: condição de "a prova lida ainda vale" (estado OWNED e a mesma versão). Qualquer retirada ou
+ * reavaliação sobe a versão; a reserva/envio com esta condição não pega a linha que perdeu a prova depois da leitura.
+ */
+export function ownedAsRead(l: { routingVersion?: bigint | number | null }): Record<string, unknown> {
+  if (!leadOwnerGuardOn()) return {};
+  return { routingState: "OWNED", ...(l.routingVersion != null ? { routingVersion: l.routingVersion } : {}) };
+}
+
+/** Confere, na linha reservada, que a prova lida ainda vale (logo antes do envio). */
+export async function stillOwned(db: { adsLead: { findMany: Fn } }, l: { clientId: string; id: string; routingVersion?: bigint | number | null }, extra: Record<string, unknown> = {}): Promise<boolean> {
+  if (!leadOwnerGuardOn()) return true;
+  const r = (await db.adsLead.findMany({ where: { clientId: l.clientId, id: l.id, ...ownedAsRead(l), ...extra }, select: { id: true }, take: 1 })) as unknown[];
+  return r.length > 0;
+}
+
+/** Marca do reenvio depois da retenção pelo roteamento (notify_channels.roteamento.tag): sourceId novo na fila. */
+export function routingRetryTag(channels: unknown): string | null {
+  const t = (channels as { roteamento?: { tag?: unknown } } | null)?.roteamento?.tag;
+  return typeof t === "string" && /^rot[a-z0-9]{1,16}$/.test(t) ? t : null;
+}
+
+/**
+ * FIX-lead-cliente (R3 + rodada 3): conferência na hora do envio da fila (whatsapp_outbox, sourceType LEAD_NOTIFY,
+ * texto e número mestre). Lê só o estado persistido do lead (uma leitura por linha, sem roteador): OWNED segue;
+ * qualquer outro (nulo, outro dono, quarentena) cancela a linha com a marca do roteamento e devolve o lead à fila
+ * do aviso (PENDING, com marca nova de reenvio), onde fica retido até virar OWNED. Nada fica FAILED por retenção.
+ * sourceId = id do lead, ou "<lead>#r<marca>". Devolve o motivo para cancelar a linha, ou null.
+ */
+/**
+ * V7-3: condição de escrita na geração lida (notify_channels.whatsapp.sourceId). Gravação antiga sem sourceId: sem
+ * condição (como antes).
+ */
+export function generationWhere(corrente: unknown): Record<string, unknown> {
+  return typeof corrente === "string" ? { notifyChannels: { path: ["whatsapp", "sourceId"], equals: corrente } } : {};
+}
+const currentSourceId = (channels: unknown): string | null => {
+  const w = (channels as { whatsapp?: { sourceId?: unknown } } | null)?.whatsapp;
+  return typeof w?.sourceId === "string" ? w.sourceId : null;
+};
+
+/**
+ * V7-2: sourceId da reserva do mestre, um por geração do mestre: "<lead>#rmestre" para o mestre do 1º aviso e
+ * "<lead>#rmestre-<marca>" para o mestre de uma geração reaberta ("<lead>#r<marca>"). A chave única segue impedindo
+ * duas reservas da mesma geração para o mesmo destino; a reserva de uma geração nova não esbarra na linha (cancelada)
+ * da reserva anterior.
+ */
+export function reserveSourceId(leadId: string, channels: unknown): string {
+  const gen = currentSourceId(channels);
+  const tag = gen && gen.startsWith(`${leadId}#r`) ? gen.slice(leadId.length + 2).replace(/[^a-z0-9]/gi, "").slice(0, 32) : "";
+  return tag ? `${leadId}#r${MASTER_FALLBACK_TAG}-${tag}` : `${leadId}#r${MASTER_FALLBACK_TAG}`;
+}
+
+export const GENERATION_TEXT = "aviso substituído por um envio mais novo deste lead";
+
+/**
+ * V6-3: a linha da fila é de uma geração antiga do aviso? Corrente = notify_channels.whatsapp.sourceId gravado junto
+ * com as linhas (queueLeadNotify). Lead reaberto pelo roteamento (marca roteamento, sem envio na fila) não tem
+ * geração corrente: toda linha aberta dele é antiga.
+ */
+export function staleGeneration(channels: unknown, sourceId: string): boolean {
+  const cur = (channels as { whatsapp?: { sourceId?: unknown } } | null)?.whatsapp?.sourceId;
+  if (typeof cur === "string") return cur !== sourceId;
+  return routingRetryTag(channels) !== null;
+}
+
+export async function queuedLeadOwnerHold(
+  clientId: string,
+  sourceId: string,
+  db: { adsLead: { findUnique: Fn; updateMany: Fn } } = prisma as never,
+  now = Date.now(),
+): Promise<string | null> {
+  if (!leadOwnerGuardOn()) return null;
+  const i = sourceId.indexOf("#");
+  const leadId = i < 0 ? sourceId : sourceId.slice(0, i);
+  const l = await db.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } }, select: { id: true, routingState: true, notifyStatus: true, notifyChannels: true } });
+  if (!l) return "não enviado: lead do aviso não encontrado";
+  // V6-3: só a geração corrente do aviso sai. Linha de envio substituído (o lead foi reaberto pelo roteamento ou já
+  // tem outro sourceId na fila) é cancelada sem mexer no lead: o destino segue só na geração nova.
+  if (staleGeneration(l.notifyChannels, sourceId)) {
+    logger.warn({ tipo: "lead_roteamento", origem: "fila", leadgen_id: leadId, cliente_job: clientId, sourceId, acao: "fila_cancelada_geracao_antiga" }, "Aviso na fila de geração antiga: cancelado");
+    return `não enviado: ${GENERATION_TEXT}`;
+  }
+  if (isReleased(l.routingState)) return null;
+  // O aviso em andamento volta para o despachante (retido lá até a prova); as outras linhas do mesmo envio também
+  // caem aqui e são canceladas. Só o envio em QUEUED volta: o lead já fechado não é reaberto.
+  // V7-3: só reabre a geração desta linha (um reenvio que confirmou depois da leitura não é apagado)
+  await db.adsLead.updateMany({
+    where: { clientId, id: leadId, notifyStatus: "QUEUED", ...generationWhere(currentSourceId(l.notifyChannels)) },
+    data: { notifyStatus: "PENDING", notifiedAt: null, notifyNextAt: null, notifyAttempts: 0, notifyError: null, notifyChannels: { roteamento: { tag: `rot${now.toString(36)}` } } },
+  });
+  logger.warn({ tipo: "lead_roteamento", origem: "fila", leadgen_id: leadId, cliente_job: clientId, estado: l.routingState ?? null, acao: "fila_cancelada_lead_retido" }, "Aviso na fila de lead sem prova de dono: cancelado, lead retido");
+  return `não enviado: ${ROUTING_MARK} (${l.routingState === "BLOCKED_OTHER_OWNER" ? "o anúncio do lead pertence a outro cliente" : l.routingState === "QUARANTINED" ? "lead em quarentena" : "dono ainda não provado"})`;
+}
+
+const DISPATCH_SELECT = { ...LEAD_SELECT, ...ROUTE_SELECT, syncedAt: true, notifyAttempts: true, notifyChannels: true } as const;
 
 type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** O pedaço do Prisma que o despachante usa (os testes passam um falso, sem banco). */
@@ -746,6 +899,8 @@ export interface DispatchDeps {
   queueMaster?: (i: import("./leadNotify.outbox.js").QueueMasterInput) => Promise<{ ok: true } | { ok: false; motivo: string; lost?: boolean }>;
   /** V3.16b: destinos que o mestre já entregou (padrão: masterSentPhones). */
   masterSent?: (clientId: string, leadId: string) => Promise<string[]>;
+  /** FIX-lead-cliente (V5-6): destinos que já receberam o aviso do lead (aviso reaberto pelo roteamento). */
+  leadSent?: (clientId: string, leadId: string) => Promise<string[]>;
 }
 /** Importação tardia: leadNotify.outbox.ts importa este arquivo. */
 const outboxMod = () => import("./leadNotify.outbox.js");
@@ -776,7 +931,10 @@ function forget(key: string): void {
 function firePush(deps: DispatchDeps, c: ClientRow, l: PendingLead, formName: string | null): void {
   if (!deps.push) return;
   try {
-    void deps.push({ clientId: c.id, organizationId: c.organizationId, clientName: c.tradeName || c.name, leadId: l.id, leadName: l.name, formName }).catch((err) =>
+    // V6-6: a conferência do dono vai junto e roda logo antes de cada entrega ao transporte (depois de todas as
+    // consultas do push); recusou = nenhuma cópia com o nome do lead sai
+    const authorize = () => stillOwned(deps.db, l);
+    void deps.push({ clientId: c.id, organizationId: c.organizationId, clientName: c.tradeName || c.name, leadId: l.id, leadName: l.name, formName, authorize }).catch((err) =>
       logger.error({ clientId: c.id, leadId: l.id, err: (err as Error)?.message }, "Aviso de lead: falha no push"));
   } catch (err) {
     logger.error({ clientId: c.id, leadId: l.id, err: (err as Error)?.message }, "Aviso de lead: falha no push");
@@ -787,6 +945,7 @@ interface PendingLead {
   clientId: string; id: string; formId: string; name: string | null; email: string | null; phone: string | null; createdTime: Date;
   campaignName: string | null; adsetName: string | null; adName: string | null; platform: string | null; isOrganic: boolean; fieldData: unknown;
   syncedAt: Date; notifyAttempts: number; notifyChannels?: unknown;
+  routingState?: string | null; routingReleasedAt?: Date | null; routingVersion?: bigint | number | null;
 }
 interface ClientRow extends ClientCfg { organizationId: string; leadNotifyEnabled: boolean }
 
@@ -816,8 +975,9 @@ export interface DispatchStats { sent: number; partial: number; retry: number; f
 export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Promise<DispatchStats> {
   const { db } = deps;
   const stats: DispatchStats = { sent: 0, partial: 0, retry: 0, failed: 0, skipped: 0, held: 0, expired: 0 };
+  // FIX-lead-cliente: só lead com prova de dono (OWNED). O retido fica PENDING (nada é marcado) até a prova.
   const pending: PendingLead[] = await db.adsLead.findMany({
-    where: pendingWhere(new Date(deps.now())),
+    where: { ...pendingWhere(new Date(deps.now())), ...ownedWhere() },
     orderBy: pendingOrder(),
     take: BATCH,
     select: DISPATCH_SELECT,
@@ -870,12 +1030,16 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     const lk = `${l.clientId}:${l.id}`;
     const fc = formCfg.get(fk);
     // Mesma condição da busca + tentativas iguais às lidas: outra réplica que já pegou → count 0 → pula
-    const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)) };
+    // FIX-lead-cliente r4: e com a prova lida (OWNED na mesma versão): linha retida depois da leitura não é reservada
+    const mine = { clientId: l.clientId, id: l.id, notifyAttempts: l.notifyAttempts, ...pendingWhere(new Date(now)), ...ownedAsRead(l) };
+
+    // FIX-lead-cliente: conferência de novo na linha lida (a consulta já filtra OWNED): sem prova, não sai nem push
+    if (!isReleased(l.routingState)) continue;
 
     // V3.16b: lead na volta da reserva (o mestre não entregou) não é descartado por idade nem por tentativas
     const reserva = inFallback(l.notifyChannels);
     // (com teto próprio de 24 h: passado ele, SKIPPED com o motivo de idade de hoje)
-    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now, hoursOn, reserva ? RESERVA_MAX_AGE_MS : MAX_AGE_MS);
+    const skip = notifySkip({ clientEnabled: !!c?.leadNotifyEnabled, formEnabled: fc?.enabled ?? true, createdTime: l.createdTime, syncedAt: l.syncedAt, releasedAt: l.routingReleasedAt }, now, hoursOn, reserva ? RESERVA_MAX_AGE_MS : MAX_AGE_MS);
     if (skip || !c) {
       const r = await db.adsLead.updateMany({
         where: mine,
@@ -886,7 +1050,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
         if (skip?.expired) stats.expired++;
         forget(lk);
         // Só o aviso do cliente desligado: o push (preferência do usuário) sai mesmo assim, se o lead é recente
-        if (c && !c.leadNotifyEnabled && (fc?.enabled ?? true) && !notifySkip({ clientEnabled: true, formEnabled: true, createdTime: l.createdTime, syncedAt: l.syncedAt }, now)) {
+        if (c && !c.leadNotifyEnabled && (fc?.enabled ?? true) && !notifySkip({ clientEnabled: true, formEnabled: true, createdTime: l.createdTime, syncedAt: l.syncedAt, releasedAt: l.routingReleasedAt }, now)) {
           firePush(deps, c, l, forms.get(fk) ?? null);
         }
         if (skip?.error) logger.warn({ clientId: l.clientId, leadId: l.id, createdTime: l.createdTime, syncedAt: l.syncedAt, motivo: skip.error }, "Aviso de lead descartado");
@@ -914,6 +1078,20 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
     });
     if (!claimed.count) continue;
     const attempt = l.notifyAttempts + 1;
+    // FIX-lead-cliente r4: retida entre a reserva e o envio: devolve a reserva sem gastar tentativa e não envia nada
+    // FIX-lead-cliente: autorização vigente (OWNED na versão lida, reserva ainda nossa); conferida antes de cada canal
+    const authorize = () => stillOwned(db, l, { notifyNextAt: lease });
+    const lostProof = async (checked = false) => {
+      if (!checked && (await authorize())) return false;
+      await db.adsLead.updateMany({
+        where: { clientId: l.clientId, id: l.id, notifyNextAt: lease },
+        data: { notifyStatus: "PENDING", notifyAttempts: l.notifyAttempts, notifyNextAt: null, notifyError: `${ROUTING_MARK}: prova perdida antes do envio` },
+      });
+      stats.held++;
+      logger.warn({ tipo: "lead_roteamento", origem: "aviso", leadgen_id: l.id, cliente_job: l.clientId, acao: "envio_cancelado_prova_perdida" }, "Aviso de lead: prova do dono perdida antes do envio, nada enviado");
+      return true;
+    };
+    if (await lostProof()) continue;
     // Push na 1ª tentativa só (as seguintes refazem apenas WhatsApp/e-mail)
     if (attempt === 1 && firstTime(pushed, lk)) firePush(deps, c, l, forms.get(fk) ?? null);
 
@@ -945,11 +1123,22 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       // V3.16b: volta da reserva (o mestre não entregou): só WhatsApp, só os destinos que faltam, nunca o mestre de novo
       // (vale mesmo com a chave desligada depois: lead já em reserva não repete e-mail nem painel)
       const fallback = reserva;
+      // FIX-lead-cliente: lead devolvido pela fila por retenção do roteamento sai com sourceId novo (as linhas antigas foram canceladas)
+      const rtag = routingRetryTag(l.notifyChannels);
       const useMaster = masterOn && !fallback;
-      const skipPhones = fallback ? await (deps.masterSent ?? (async (cid: string, lid: string) => (await outboxMod()).masterSentPhones(cid, lid)))(l.clientId, l.id) : undefined;
+      // V5-6/V6-2: aviso reaberto (roteamento ou reserva do mestre) não repete destino que já recebeu em QUALQUER
+      // geração do lead (sourceId do lead ou "<lead>#..."), inclusive a reserva depois de uma reabertura
+      // (masterSentPhones cobre todas as gerações e qualquer via desde V6-2)
+      const skipPhones = fallback
+        ? await (deps.masterSent ?? (async (cid: string, lid: string) => (await outboxMod()).masterSentPhones(cid, lid)))(l.clientId, l.id)
+        : rtag
+          ? await (deps.leadSent ?? (async (cid: string, lid: string) => (await outboxMod()).leadSentPhones(cid, lid)))(l.clientId, l.id)
+          : undefined;
       let plan: { phones: string[]; text: string; master: AvisoLeadNovoInput } | null = null;
       const leadIn = { ...l, formName: forms.get(fk) ?? null, formQuestions: formQs.get(fk) };
       const fields = parseFieldCfg(fc?.fields);
+      // FIX-lead-cliente r4: ponto final do envio: a prova lida ainda vale (senão devolve a reserva e não envia)
+      if (await lostProof()) continue;
       let r = await deps.send(
         c,
         leadIn,
@@ -957,15 +1146,21 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
           channels: fallback ? { app: false, whatsapp: channels.whatsapp, email: false } : { ...channels, app }, fields, org: orgs.get(c.organizationId)!,
           ...(chip || useMaster ? { outbox: (phones: string[], text: string, master: AvisoLeadNovoInput) => { plan = { phones, text, master }; } } : {}),
           ...(skipPhones ? { skipPhones } : {}),
+          authorize,
         }
       );
+      // FIX-lead-cliente: prova caiu antes de qualquer canal sair: devolve a reserva sem gastar tentativa
+      if (r.revoked && !r.app && !r.whatsapp.sent && !r.whatsapp.failed && !r.email.sent && !r.email.failed && !plan) {
+        await lostProof(true);
+        continue;
+      }
       // Na reserva, o e-mail é o do 1º envio (não sai de novo)
       if (fallback) r = { ...r, email: { ...previousEmail(l.notifyChannels), skipped: null } };
       const queued = plan as { phones: string[]; text: string; master: AvisoLeadNovoInput } | null;
       const mailOnly = () => notifyOutcome({ ...r, whatsapp: { sent: 0, failed: 0, skipped: null } }, attempt);
       if (useMaster && queued && queued.phones.length) {
         const m = await (deps.queueMaster ?? (async (x: import("./leadNotify.outbox.js").QueueMasterInput) => (await outboxMod()).queueLeadNotifyMaster(x)))({
-          clientId: l.clientId, organizationId: c.organizationId, leadId: l.id, sourceId: l.id, phones: queued.phones, params: queued.master,
+          clientId: l.clientId, organizationId: c.organizationId, leadId: l.id, sourceId: rtag ? `${l.id}#r${rtag}` : l.id, phones: queued.phones, params: queued.master,
           guard: { notifyNextAt: lease }, email: r.email, note: mailOnly().error, now: new Date(deps.now()),
         });
         if (m.ok) {
@@ -980,7 +1175,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       }
       if (chip && queued && queued.phones.length) {
         const ok = await (deps.queueLead ?? (async (x: import("./leadNotify.outbox.js").QueueLeadInput) => (await outboxMod()).queueLeadNotify(x)))({
-          clientId: l.clientId, leadId: l.id, sourceId: fallback ? `${l.id}#r${MASTER_FALLBACK_TAG}` : l.id, instanceKey: chip, phones: queued.phones, text: queued.text,
+          clientId: l.clientId, leadId: l.id, sourceId: fallback ? reserveSourceId(l.id, l.notifyChannels) : rtag ? `${l.id}#r${rtag}` : l.id, instanceKey: chip, phones: queued.phones, text: queued.text,
           guard: { notifyNextAt: lease }, email: r.email, note: mailOnly().error, now: new Date(deps.now()), ...(fallback ? { fallback: true } : {}),
         });
         if (ok) {
@@ -992,7 +1187,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
       }
       if (queued && queued.phones.length) {
         // Mestre recusou e não há chip do aviso: WhatsApp direto de hoje, só ele (e-mail e painel já resolvidos acima)
-        const w = await deps.send(c, leadIn, { channels: { app: false, whatsapp: true, email: false }, fields, org: orgs.get(c.organizationId)!, ...(skipPhones ? { skipPhones } : {}) });
+        const w = await deps.send(c, leadIn, { channels: { app: false, whatsapp: true, email: false }, fields, org: orgs.get(c.organizationId)!, ...(skipPhones ? { skipPhones } : {}), authorize });
         r = { ...r, whatsapp: w.whatsapp };
       }
       // Freio ligou no meio do envio e nada saiu: segura o lead inteiro (com algo enviado, fecha com a nota)
@@ -1003,7 +1198,7 @@ export async function runLeadNotifyOnce(deps: DispatchDeps = defaultDeps()): Pro
         continue;
       }
       // V3.16b: o que o mestre já entregou conta no resultado (mestre entregou A e a reserva de B falhou = PARCIAL)
-      if (fallback && skipPhones?.length) r = { ...r, whatsapp: { ...r.whatsapp, sent: r.whatsapp.sent + skipPhones.length } };
+      if ((fallback || rtag) && skipPhones?.length) r = { ...r, whatsapp: { ...r.whatsapp, sent: r.whatsapp.sent + skipPhones.length } };
       outcome = notifyOutcome(r, attempt);
       const log = avisoLogFields({ clientId: c.id, leadId: l.id, tentativa: attempt, status: outcome.status }, r);
       if (outcome.status === "RETRY" || outcome.status === "FAILED") logger.error(log, "Aviso de novo lead: falhou");

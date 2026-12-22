@@ -140,8 +140,8 @@ function seed(): FakeDb {
     data.conversionAuditLog.push({ id: `AL-${cid}`, clientId: cid, leadId: lid, leadName: "Ana" });
     data.dispatchedRule.push({ leadId: lid, ruleId: "r1", cycle: 1 });
     data.operationalNotification.push({ id: `N-${cid}`, clientId: cid, leadId: lid });
-    data.adsLead.push({ id: `AD-${cid}`, clientId: cid, crmLeadId: lid, email: "ana@ex.com", phone: PHONE, name: "Ana", fieldData: [] });
-    data.adsLead.push({ id: `AD2-${cid}`, clientId: cid, crmLeadId: null, email: "x@ex.com", phone: null, name: "X", fieldData: [] });
+    data.adsLead.push({ id: `AD-${cid}`, clientId: cid, crmLeadId: lid, email: "ana@ex.com", phone: PHONE, name: "Ana", fieldData: [], routingState: "OWNED" });
+    data.adsLead.push({ id: `AD2-${cid}`, clientId: cid, crmLeadId: null, email: "x@ex.com", phone: null, name: "X", fieldData: [], routingState: "OWNED" });
     data.mediaAsset.push({ id: `MA-${cid}`, clientId: cid });
     data.mediaUpload.push({ id: `MU-${cid}`, clientId: cid });
     // HUB.6: retro horário e progresso do backfill (só números); saem no offboarding, nunca no titular

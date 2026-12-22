@@ -14,6 +14,7 @@ import { requireRole } from "../../middlewares/scope.js";
 import { validarPedido, encerrarCliente } from "./encerrarCliente.js";
 import { contatosCsv, fluxosCsv } from "./exportCsv.js";
 import { diagnosticoConexaoIg, igDiagnosticLigado } from "../instagram/igDiagnostic.js";
+import { applyLinkChange, kickLeadRouting, linkSnapOf, lockClientLink, ROUTING_LOCK_WAIT_MS, routingLock } from "../traffic/leadRouting.estado.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
 const router = Router({ caseSensitive: true });
@@ -413,7 +414,13 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
     let slug = await uniqueSlug(orgId, String(body.name));
     if (attempt > 0) slug = `${slug}-${Math.random().toString(36).substring(2, 6)}`;
     try {
-      newClient = await prisma.client.create({ data: buildData(slug) });
+      // FIX-lead-cliente: contas selecionadas do cliente novo mudam o dono possível: retirada da prova na mesma transação
+      newClient = await prisma.$transaction(async (tx) => {
+        await routingLock(tx, ROUTING_LOCK_WAIT_MS);
+        const c = await tx.client.create({ data: buildData(slug) });
+        await applyLinkChange(tx, c.id, null, linkSnapOf(c));
+        return c;
+      });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue;
       throw err;
@@ -430,6 +437,7 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
     triggerClientSync(newClient.id);
   }
 
+  kickLeadRouting();
   res.status(201).json({
     client: serializeClient(newClient),
     message: "Cliente cadastrado com sucesso",
@@ -472,10 +480,14 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
 
   // Merge parcial: id, organizationId, slug e createdAt são imutáveis
   const updated = await prisma.$transaction(async (tx) => {
+    // FIX-lead-cliente: trava do roteamento primeiro, depois o vínculo; a retirada da prova vai na mesma transação
+    await routingLock(tx, ROUTING_LOCK_WAIT_MS);
+    const linkBefore = await lockClientLink(tx, existing.id);
     const u = await tx.client.update({
       where: { id: existing.id },
       data: { ...updateData, updatedAt: new Date() },
     });
+    await applyLinkChange(tx, existing.id, linkBefore, linkSnapOf(u));
     if (simChange) {
       await tx.conversionConfigAudit.create({
         data: { clientId: existing.id, userId: req.user?.id ?? null, userName: req.user?.name ?? null, field: "simulationMode", before: String(existing.simulationMode), after: String(u.simulationMode) },
@@ -498,6 +510,8 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
     triggerClientSync(updated.id);
   }
 
+  // FIX-lead-cliente: contas selecionadas ou status podem ter mudado: a reavaliação do roteamento confere logo
+  kickLeadRouting();
   res.json({
     client: serializeClient(updated),
     message: "Cliente atualizado com sucesso",

@@ -16,6 +16,7 @@ process.env.JWT_REFRESH_SECRET ||= "y".repeat(40);
 process.env.COOKIE_SECRET ||= "z".repeat(20);
 
 const { createLeadgenRouter, LEADGEN_PATH } = await import("./leadgen.webhook.js");
+const { LeadRouter } = await import("./leadRouting.js");
 const { LEAD_COLS, leadRowFromGraph } = await import("./traffic.sync.js");
 const { AdsGraphError } = await import("./traffic.graph.js");
 const { keepRawBodyForWebhooks } = await import("../../middlewares/bodyPolicy.js");
@@ -39,11 +40,13 @@ function graphLead(id: string, adId = "201") {
 
 interface Opts {
   clients?: Record<string, string[]>;
+  /** donos de cada anúncio em todos os clientes (padrão: 201 é de c1 na act_1) */
+  ads?: Record<string, Array<{ clientId: string; adAccountId: string }>>;
   fetch?: (id: string, n: number) => unknown;
 }
 
 function fakeDeps(o: Opts = {}) {
-  const calls = { clients: 0, fetch: [] as string[], upserts: [] as Array<{ clientId: string; cols: unknown; rows: unknown[][] }>, kicks: [] as unknown[], sleeps: [] as number[], logs: [] as any[] };
+  const calls = { clients: 0, fetch: [] as string[], upserts: [] as Array<{ clientId: string; cols: unknown; rows: unknown[][] }>, kicks: [] as unknown[], sleeps: [] as number[], logs: [] as any[], pendencies: [] as any[] };
   const tries = new Map<string, number>();
   const deps = {
     getSecret: () => SECRET,
@@ -62,6 +65,15 @@ function fakeDeps(o: Opts = {}) {
     sleep: async (ms: number) => void calls.sleeps.push(ms),
     now: () => NOW,
     log: { info: (o: any) => void calls.logs.push(o), warn: (o: any) => void calls.logs.push(o) },
+    pendency: async (p: any) => void calls.pendencies.push(p),
+    router: () =>
+      new LeadRouter({
+        owners: async (level: string, ids: string[]) => {
+          const ads = o.ads ?? { "201": [{ clientId: "c1", adAccountId: "act_1" }] };
+          return new Map(level === "anuncio" ? ids.filter((i) => ads[i]).map((i) => [i, ads[i]] as const) : []);
+        },
+        pageClients: (pageId: string) => deps.clientsByPage(pageId),
+      }),
   };
   return { deps, calls };
 }
@@ -149,7 +161,8 @@ test("lead de página com um cliente: 1 busca, 1 gravação com a linha de leadR
     assert.deepEqual(await r.json(), { ok: true });
     assert.deepEqual(calls.fetch, ["100"]);
     assert.equal(calls.upserts.length, 1);
-    const expected = leadRowFromGraph(graphLead("100"), { clientId: "c1", adAccountId: "act_1", pageId: "111", formId: "f1", now: NOW });
+    // rodada 3: gravado já com a prova (OWNED pelo anúncio)
+    const expected = leadRowFromGraph(graphLead("100"), { clientId: "c1", adAccountId: "act_1", pageId: "111", formId: "f1", now: NOW, routing: { state: "OWNED", owner: "c1", reason: "anuncio" } });
     assert.deepEqual(calls.upserts[0], { clientId: "c1", cols: LEAD_COLS, rows: [expected] });
     assert.deepEqual(calls.kicks, [{ clientId: "c1", rows: 1 }]);
     const log = calls.logs.find((l) => l.leadgen_id === "100");
@@ -175,23 +188,30 @@ test("mesmo POST duas vezes: duas gravações com o mesmo (client_id, id)", asyn
   });
 });
 
-test("página de dois clientes: não grava, não avisa, 200 e log pagina_em_varios_clientes", async () => {
+test("página de dois clientes e anúncio desconhecido: não grava, não avisa, 200 e log pagina_em_varios_clientes", async () => {
   await withApp({ clients: { "111": ["c1", "c2"] } }, async (base, calls) => {
-    const r = await post(base, leadBody([{ leadgen_id: "100" }]));
+    const r = await post(base, leadBody([{ leadgen_id: "100", ad_id: "209" }]));
     assert.equal(r.status, 200);
     assert.equal(calls.fetch.length, 0);
     assert.equal(calls.upserts.length, 0);
     assert.equal(calls.kicks.length, 0);
-    const log = calls.logs.find((l) => l.leadgen_id === "100");
+    const log = calls.logs.find((l) => l.leadgen_id === "100" && l.resultado);
     assert.equal(log.resultado, "pagina_em_varios_clientes");
+    assert.equal(calls.logs.find((l) => l.tipo === "lead_roteamento").quarentena, "anuncio_desconhecido_pagina_compartilhada");
+    // R5 (rodada 3): o 200 não perde o lead: pendência durável (só ids) para o replay
+    assert.equal(calls.pendencies.length, 1);
+    assert.deepEqual(
+      { id: calls.pendencies[0].leadgenId, origin: calls.pendencies[0].origin, ad: calls.pendencies[0].refs.adId, page: calls.pendencies[0].refs.pageId, motivo: calls.pendencies[0].route.reason },
+      { id: "100", origin: "webhook", ad: "209", page: "111", motivo: "anuncio_desconhecido_pagina_compartilhada" },
+    );
   });
 });
 
-test("página sem cliente: não grava, 200 e log pagina_sem_cliente", async () => {
-  await withApp({ clients: {} }, async (base, calls) => {
+test("página sem cliente e anúncio desconhecido: não grava, 200 e log pagina_sem_cliente", async () => {
+  await withApp({ clients: {}, ads: {} }, async (base, calls) => {
     assert.equal((await post(base, leadBody([{ leadgen_id: "100" }]))).status, 200);
     assert.equal(calls.upserts.length, 0);
-    assert.equal(calls.logs.find((l) => l.leadgen_id === "100").resultado, "pagina_sem_cliente");
+    assert.equal(calls.logs.find((l) => l.leadgen_id === "100" && l.resultado).resultado, "pagina_sem_cliente");
   });
 });
 
@@ -285,5 +305,148 @@ test("pior caso com espera real: 1 item que falha 3 vezes responde em menos de 2
     assert.equal(calls.fetch.length, 3);
   } finally {
     await app.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// FIX-lead-cliente: o dono é o cliente do anúncio, não a página
+// ---------------------------------------------------------------------------
+test("página de dois clientes e anúncio de c1: grava só em c1, na conta do anúncio, e avisa só c1", async () => {
+  await withApp({ clients: { "111": ["c1", "c2"] } }, async (base, calls) => {
+    assert.equal((await post(base, leadBody([{ leadgen_id: "100" }]))).status, 200);
+    assert.deepEqual(calls.upserts.map((u) => [u.clientId, u.rows[0][0], u.rows[0][2]]), [["c1", "c1", "act_1"]]);
+    assert.deepEqual(calls.kicks, [{ clientId: "c1", rows: 1 }]);
+  });
+});
+
+test("anúncio de c2 numa página de c1: grava em c2 (o dono), nunca em c1", async () => {
+  await withApp({ clients: { "111": ["c1"] }, ads: { "201": [{ clientId: "c2", adAccountId: "act_9" }] } }, async (base, calls) => {
+    assert.equal((await post(base, leadBody([{ leadgen_id: "100" }]))).status, 200);
+    assert.deepEqual(calls.upserts.map((u) => [u.clientId, u.rows[0][0], u.rows[0][2]]), [["c2", "c2", "act_9"]]);
+  });
+});
+
+test("orgânico (sem ad_id) em página de dois clientes: quarentena, sem busca, sem gravação, evento lead_roteamento", async () => {
+  await withApp({ clients: { "111": ["c1", "c2"] } }, async (base, calls) => {
+    const body = JSON.stringify({ object: "page", entry: [{ id: "111", time: 1, changes: [{ field: "leadgen", value: { form_id: "f1", page_id: "111", leadgen_id: "100", created_time: 1 } }] }] });
+    assert.equal((await post(base, body)).status, 200);
+    assert.equal(calls.fetch.length, 0);
+    assert.equal(calls.upserts.length, 0);
+    assert.equal(calls.kicks.length, 0);
+    const ev = calls.logs.find((l) => l.tipo === "lead_roteamento");
+    assert.equal(ev.quarentena, "sem_anuncio_pagina_compartilhada");
+    assert.deepEqual(ev.clientes, ["c1", "c2"]);
+    assert.ok(!JSON.stringify(ev).includes("Fulano"), "evento sem PII");
+  });
+});
+
+test("mesmo anúncio em dois clientes (conta ligada a 2 clientes): quarentena", async () => {
+  await withApp({ ads: { "201": [{ clientId: "c1", adAccountId: "act_1" }, { clientId: "c2", adAccountId: "act_1" }] } }, async (base, calls) => {
+    assert.equal((await post(base, leadBody([{ leadgen_id: "100" }]))).status, 200);
+    assert.equal(calls.upserts.length, 0);
+    assert.equal(calls.logs.find((l) => l.leadgen_id === "100" && l.resultado).resultado, "anuncio_em_varios_clientes");
+  });
+});
+
+test("aviso sem ad_id, mas a Graph devolve anúncio de outro cliente: não grava (roteamento_divergente)", async () => {
+  await withApp(
+    { clients: { "111": ["c1"] }, ads: { "777": [{ clientId: "c2", adAccountId: "act_9" }] }, fetch: (id) => graphLead(id, "777") },
+    async (base, calls) => {
+      const body = JSON.stringify({ object: "page", entry: [{ id: "111", time: 1, changes: [{ field: "leadgen", value: { form_id: "f1", page_id: "111", leadgen_id: "100", created_time: 1 } }] }] });
+      assert.equal((await post(base, body)).status, 200);
+      assert.equal(calls.upserts.length, 0);
+      assert.equal(calls.logs.find((l) => l.leadgen_id === "100" && l.resultado).resultado, "roteamento_divergente");
+    }
+  );
+});
+
+test("LEAD_OWNER_GUARD_DISABLED=1: volta ao comportamento anterior (página de dois clientes recusa, sem roteador)", async () => {
+  process.env.LEAD_OWNER_GUARD_DISABLED = "1";
+  try {
+    await withApp({ clients: { "111": ["c1", "c2"] } }, async (base, calls) => {
+      // V6-1: sem pendência com a guarda desligada, a recusa responde 503 (a Meta reenvia) em vez de 200 sem registro
+      assert.equal((await post(base, leadBody([{ leadgen_id: "100" }]))).status, 503);
+      assert.equal(calls.upserts.length, 0);
+      assert.equal(calls.logs.find((l) => l.leadgen_id === "100").resultado, "pagina_em_varios_clientes");
+    });
+  } finally {
+    delete process.env.LEAD_OWNER_GUARD_DISABLED;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// FIX-lead-cliente (V4-3): webhook nunca confirma lead não gravado sem registro durável
+// ---------------------------------------------------------------------------
+test("V4-3: gravação que estoura (trava/timeout) e item sem tempo viram pendência antes do 200", async () => {
+  const { deps, calls } = fakeDeps();
+  const realNow = Date.now;
+  const app = await startApp({
+    ...deps,
+    upsertRows: async () => {
+      // a gravação esperou a trava até estourar: o orçamento do POST acabou junto
+      const t = realNow() + 60_000;
+      Date.now = () => t;
+      throw new Error("Transaction already closed: timeout");
+    },
+  });
+  try {
+    const res = await post(app.base, leadBody([{ leadgen_id: "100" }, { leadgen_id: "101" }]));
+    assert.equal(res.status, 200);
+    const ids = calls.pendencies.map((p: any) => p.leadgenId).sort();
+    assert.deepEqual(ids, ["100", "101"], "lead confirmado à Meta sem gravar e sem pendência");
+    const p100 = calls.pendencies.find((p: any) => p.leadgenId === "100");
+    assert.equal(p100.route.ok, true, "a pendência do que falhou na gravação já tem o dono provado");
+    assert.equal(p100.route.clientId, "c1");
+  } finally {
+    Date.now = realNow;
+    await app.close();
+  }
+});
+
+test("V4-3: sem gravar e sem conseguir registrar a pendência: 503 (a Meta reenvia), nunca 200", async () => {
+  const { deps } = fakeDeps();
+  const app = await startApp({
+    ...deps,
+    upsertRows: async () => { throw new Error("lock timeout"); },
+    pendency: async () => { throw new Error("banco fora"); },
+  });
+  try {
+    const res = await post(app.base, leadBody([{ leadgen_id: "100" }]));
+    assert.equal(res.status, 503);
+  } finally {
+    await app.close();
+  }
+});
+
+test("V5-7: guarda desligada e gravação que falha: 503 (a Meta reenvia), nunca 200 sem registro", async () => {
+  process.env.LEAD_OWNER_GUARD_DISABLED = "1";
+  const { deps, calls } = fakeDeps();
+  const app = await startApp({ ...deps, upsertRows: async () => { throw new Error("insert falhou"); } });
+  try {
+    const res = await post(app.base, leadBody([{ leadgen_id: "100" }]));
+    assert.equal(res.status, 503, "lead perdido: 200 sem gravação nem pendência");
+    assert.equal(calls.pendencies.length, 0);
+  } finally {
+    delete process.env.LEAD_OWNER_GUARD_DISABLED;
+    await app.close();
+  }
+});
+
+test("V6-1: guarda desligada, página sem cliente ou com vários: 503 (a Meta reenvia), nunca 200 sem registro", async () => {
+  process.env.LEAD_OWNER_GUARD_DISABLED = "1";
+  try {
+    for (const clients of [[], ["c1", "c2"]]) {
+      const { deps, calls } = fakeDeps();
+      const app = await startApp({ ...deps, clientsByPage: async () => clients });
+      try {
+        const res = await post(app.base, leadBody([{ leadgen_id: "100" }]));
+        assert.equal(res.status, 503, `clientes=${clients.length}: 200 sem gravação nem pendência`);
+        assert.equal(calls.pendencies.length, 0);
+      } finally {
+        await app.close();
+      }
+    }
+  } finally {
+    delete process.env.LEAD_OWNER_GUARD_DISABLED;
   }
 });

@@ -27,6 +27,7 @@ import { normalizePhoneDigits, phoneVariants } from "../../utils/phone.js";
 import { AUTOR_SISTEMA } from "./chave.js";
 import { devolverVagasFluxo } from "./tetoDiario.js";
 import type { Db } from "./executor.js";
+import { guardaDesligada } from "./leadDono.js";
 
 export const paradasOn = () => process.env.AUTOMATION_STOPS_ENABLED === "1";
 
@@ -129,7 +130,8 @@ export async function acharLeadsDoContato(
   if (ids.length > 0) {
     leads = await tx.$queryRaw<Array<{ id: string; stage: string; origin: string | null }>>`
       SELECT l.id, l.stage, CASE WHEN l.is_organic THEN 'ORGANIC' ELSE 'ADS' END AS origin FROM ads_leads l
-      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])`;
+      WHERE l.client_id = ${r.client_id} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])
+        AND (${guardaDesligada()} OR l.routing_state = 'OWNED')`;
   } else {
     const digitos = digitosDoContato(r.external_id);
     const internacionais = digitosInternacionaisDoContato(r.external_id);
@@ -141,6 +143,7 @@ export async function acharLeadsDoContato(
         AND ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${digitos}::text[])
         AND (NOT (btrim(l.phone) LIKE '+%' OR btrim(l.phone) LIKE '00%')
           OR ltrim(regexp_replace(l.phone, '[^0-9]', '', 'g'), '0') = ANY(${internacionais}::text[]))
+        AND (${guardaDesligada()} OR l.routing_state = 'OWNED')
       LIMIT 2`;
     leads = achados.length === 1 ? achados : [];
   }

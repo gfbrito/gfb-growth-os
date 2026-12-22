@@ -21,6 +21,7 @@ import { STAGE_META_EVENT } from "./traffic.stages.js";
 import type { LeadStage, MetaEventName, MetaEnvioStatus, LeadsDatasetTesteResponse, LeadsMetaStatusResponse } from "./traffic.types.js";
 import { stopClaiming, trackTimer } from "../../utils/shutdown.js";
 import { beatFail, beatOk, beatStart, registerScheduler } from "../ops/heartbeat.js";
+import { leadOwnerGuardOn, ownedWhere } from "./leadRouting.js";
 
 const GRAPH_ORIGIN = "https://graph.facebook.com";
 const CALL_TIMEOUT_MS = 30_000;
@@ -187,6 +188,9 @@ export const isTooOldForMeta = (createdAt: Date, now: number = Date.now()): bool
 
 export const MSG_PRAZO = "Passou do prazo da Meta (eventos com mais de 7 dias não são aceitos).";
 export const MSG_SEM_TOKEN = "Cliente sem token da Meta cadastrado.";
+export const MSG_ROTEAMENTO = "Retido pelo roteamento: lead sem prova de dono (outro cliente, quarentena ou ainda sem estado). Fica pendente e sai quando o dono for provado.";
+/** Espera do evento retido pelo roteamento antes de olhar de novo. */
+export const ROTEAMENTO_RETRY_MS = 15 * 60_000;
 export const MSG_SEM_DATASET = "Nenhum conjunto de dados escolhido para os leads.";
 export const MSG_SEM_LEAD_ID = "Lead sem id da Meta (não veio de formulário de anúncio).";
 
@@ -356,8 +360,14 @@ async function markFailure(rows: QueueRow[], err: MetaCallError, traceId: string
   }
 }
 
-async function sendChunk(clientId: string, datasetId: string, token: string, rows: QueueRow[], leads: Map<string, MetaLeadInfo>, beforeSend: () => Promise<void>): Promise<{ sent: number; failed: number }> {
+async function sendChunk(
+  clientId: string, datasetId: string, token: string, rows: QueueRow[], leads: Map<string, MetaLeadInfo>, beforeSend: () => Promise<void>,
+  authorize: (rows: QueueRow[]) => Promise<QueueRow[]> = async (r) => r,
+): Promise<{ sent: number; failed: number }> {
   await beforeSend();
+  // FIX-lead-cliente r5: cada POST (inclusive o reenvio individual depois de lote recusado) confere a prova antes
+  rows = await authorize(rows);
+  if (!rows.length) return { sent: 0, failed: 0 };
   const events = rows.map((r) => buildMetaEvent(r, leads.get(r.leadId) ?? null));
   const res = await postMetaEvents(datasetId, token, events);
   if (res.ok) {
@@ -374,7 +384,7 @@ async function sendChunk(clientId: string, datasetId: string, token: string, row
     let sent = 0;
     let failed = 0;
     for (const r of rows) {
-      const one = await sendChunk(clientId, datasetId, token, [r], leads, beforeSend);
+      const one = await sendChunk(clientId, datasetId, token, [r], leads, beforeSend, authorize);
       sent += one.sent;
       failed += one.failed;
     }
@@ -430,13 +440,25 @@ async function processClient(clientId: string): Promise<void> {
     await markFinal(noDataset.map((r) => r.id), MSG_SEM_DATASET);
     await markFinal(noLeadId.map((r) => r.id), MSG_SEM_LEAD_ID);
     await markFinal(noEvent.map((r) => r.id), "Etapa sem evento para a Meta.");
-    const skip = new Set([...old, ...noDataset, ...noLeadId, ...noEvent].map((r) => r.id));
-    const sendable = rows.filter((r) => !skip.has(r.id));
-
-    const leadRows = sendable.length
-      ? await prisma.adsLead.findMany({ where: { clientId, id: { in: [...new Set(sendable.map((r) => r.leadId))] } }, select: { id: true, email: true, phone: true } })
+    // FIX-lead-cliente: evento de lead sem prova de dono (estado persistido diferente de OWNED) não vai à Meta e NÃO
+    // termina: fica PENDENTE/ERRO como estava, com a próxima olhada em 15 min (sai quando o dono for provado).
+    const candidates = rows.filter((r) => !old.includes(r) && !noDataset.includes(r) && !noLeadId.includes(r) && !noEvent.includes(r));
+    // FIX-lead-cliente r4: estado e contatos na MESMA leitura (filtrada por OWNED): contato só sai de linha provada
+    const leadRows = candidates.length
+      ? await prisma.adsLead.findMany({ where: { clientId, id: { in: [...new Set(candidates.map((r) => r.leadId))] }, ...ownedWhere() }, select: { id: true, email: true, phone: true } })
       : [];
     const leads = new Map<string, MetaLeadInfo>(leadRows.map((l) => [l.id, { email: l.email, phone: l.phone }]));
+    const holdRouted = async (list: QueueRow[]) => {
+      if (!list.length) return;
+      await prisma.adsLeadStageEvent.updateMany({
+        where: { id: { in: list.map((r) => r.id) } },
+        data: { metaNextAt: new Date(Date.now() + ROTEAMENTO_RETRY_MS), metaError: MSG_ROTEAMENTO },
+      });
+    };
+    const routed = leadOwnerGuardOn() ? candidates.filter((r) => !leads.has(r.leadId)) : [];
+    await holdRouted(routed);
+    const skip = new Set([...old, ...noDataset, ...noLeadId, ...noEvent, ...routed].map((r) => r.id));
+    const sendable = rows.filter((r) => !skip.has(r.id));
 
     const byDataset = new Map<string, QueueRow[]>();
     for (const r of sendable) {
@@ -452,8 +474,24 @@ async function processClient(clientId: string): Promise<void> {
       }
       for (let i = 0; i < list.length; i += META_BATCH_SIZE) {
         const chunk = list.slice(i, i + META_BATCH_SIZE);
+        // FIX-lead-cliente: ponto final de cada POST: a prova ainda vale (retida no meio fica para depois, sem gastar tentativa)
+        // V6-7: nenhuma escrita nossa entre a última conferência e o POST. Quem perdeu a prova é retido (escrita) e a
+        // conferência é REFEITA depois; só a leitura sem nenhuma retenção nova devolve o lote (é o último await antes
+        // do POST). Termina: cada volta retém ao menos uma linha ou devolve.
+        const authorize = async (rs: QueueRow[]) => {
+          if (!leadOwnerGuardOn()) return rs;
+          let cur = rs;
+          while (cur.length) {
+            const ok = new Set((await prisma.adsLead.findMany({ where: { clientId, id: { in: [...new Set(cur.map((r) => r.leadId))] }, ...ownedWhere() }, select: { id: true } })).map((l) => l.id));
+            const lost = cur.filter((r) => !ok.has(r.leadId));
+            if (!lost.length) return cur;
+            await holdRouted(lost);
+            cur = cur.filter((r) => ok.has(r.leadId));
+          }
+          return cur;
+        };
         try {
-          const r = await sendChunk(clientId, datasetId, token, chunk, leads, renewLease);
+          const r = await sendChunk(clientId, datasetId, token, chunk, leads, renewLease, authorize);
           if (r.sent) logger.info({ clientId, datasetId, enviados: r.sent, falhas: r.failed }, "Leads→Meta: eventos enviados");
         } catch (err) {
           // Erro nosso (banco, montagem): devolve para a fila com espera, sem perder a linha.
@@ -617,8 +655,9 @@ export async function leadsMetaStatus(clientId: string): Promise<LeadsMetaStatus
   ]);
   const enviados_7d = Object.fromEntries(META_EVENTS.map((e) => [e, 0])) as Record<MetaEventName, number>;
   for (const g of grouped) if (g.metaEvent && (META_EVENTS as readonly string[]).includes(g.metaEvent)) enviados_7d[g.metaEvent as MetaEventName] = g._count._all;
+  // FIX-lead-cliente (V2-3b): nome só de lead com prova de dono; erro de lead retido não aparece na lista deste cliente
   const names = ultimos.length
-    ? await prisma.adsLead.findMany({ where: { clientId, id: { in: [...new Set(ultimos.map((u) => u.leadId))] } }, select: { id: true, name: true } })
+    ? await prisma.adsLead.findMany({ where: { clientId, id: { in: [...new Set(ultimos.map((u) => u.leadId))] }, ...ownedWhere() }, select: { id: true, name: true } })
     : [];
   const nameOf = new Map(names.map((n) => [n.id, n.name]));
   return {
@@ -628,7 +667,7 @@ export async function leadsMetaStatus(clientId: string): Promise<LeadsMetaStatus
     aguardando_valor: aguardandoValor,
     erros,
     ultimos_erros: ultimos
-      .filter((u) => u.metaEvent && (META_EVENTS as readonly string[]).includes(u.metaEvent))
+      .filter((u) => u.metaEvent && (META_EVENTS as readonly string[]).includes(u.metaEvent) && (!leadOwnerGuardOn() || nameOf.has(u.leadId)))
       .map((u) => ({
         lead_id: u.leadId,
         lead_nome: nameOf.get(u.leadId) ?? null,

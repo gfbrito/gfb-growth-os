@@ -119,6 +119,9 @@ Chaves de desligamento (valor 1 desliga; todas opcionais, ficam ligadas se falta
 | `INBOUND_MEDIA_QUEUE_DISABLED` | não | para o agendador da fila de mídia recebida (1.12); sem `INBOUND_MEDIA_QUEUE_ENABLED=1` ele já não faz nada |
 | `LEADS_META_SENDER_DISABLED` | não | para o envio dos leads de volta à Meta (Conversions API de leads) |
 | `LEAD_NOTIFY_DISABLED` | não | para os avisos de lead novo no WhatsApp |
+| `LEAD_OWNER_GUARD_DISABLED` | não | desliga o roteamento do lead de formulário pelo dono do anúncio (FIX-lead-cliente): leituras, aviso, Meta, CRM e automação deixam de exigir `routing_state` OWNED; ligado por padrão, só desligar em incidente do próprio roteamento |
+| `LEAD_ROUTING_JOB_DISABLED` | não | para a reavaliação do roteamento do lead (FIX-lead-cliente): foto do vínculo, linhas retidas e replay da quarentena; desligada, linha com vínculo mudado fica retida |
+| `LEAD_ROUTING_TX_CEILING_MS` | não | teto em ms (padrão 20000) de cada comando e da espera ociosa numa transação com a trava do roteamento do lead (FIX-lead-cliente); passou, a transação aborta e a trava sai |
 | `MEDIA_CLEANUP_DISABLED` | não | para a limpeza diária dos arquivos de mídia |
 | `OPS_MONITOR_DISABLED` | não | para o monitor de operação e as tarefas penduradas nele (resumo, relatórios, push de métrica) |
 | `ORGANIC_SYNC_DISABLED` | não | para a sincronização periódica do Instagram |

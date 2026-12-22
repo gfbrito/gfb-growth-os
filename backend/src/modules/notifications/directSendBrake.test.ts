@@ -248,3 +248,21 @@ test("botão de teste, chave ligada e freio ligado: 409 e nada enviado", async (
   assert.deepEqual(r.json, { error: "Envios pausados pelo freio. Nada foi enviado." });
   assert.ok(!r.urls.some((u) => u.includes("/send/")), r.urls.join(","));
 });
+
+// FIX-lead-cliente (V5-2): a conferência do dono vem DEPOIS do freio (consulta das chaves) e logo antes do POST
+test("V5-2: prova do dono perdida durante a consulta do freio: nenhum POST à EvoGo", async () => {
+  setEnv(true, false);
+  const f = fakeFetch();
+  let retido = false;
+  const allowed = (async () => {
+    retido = true; // a retirada confirma enquanto as chaves são lidas
+    return { ok: true };
+  }) as unknown as typeof import("../channels/sendAllowed.js").sendAllowed;
+  let checks = 0;
+  await assert.rejects(
+    sendEvoGoText("lead", W, "5511999990000", "oi", { clientId: "c1", fetch: f.fn, allowed, authorize: async () => (checks++, !retido) } as never),
+    (e: Error) => e.name === "RevokedSendError",
+  );
+  assert.equal(f.urls.length, 0, "POST à EvoGo depois da retenção");
+  assert.equal(checks, 1);
+});

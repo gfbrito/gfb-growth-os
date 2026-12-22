@@ -175,7 +175,7 @@ function dispatchDeps(over: Partial<DispatchDeps> = {}) {
   const lead = {
     clientId: "c1", id: "L1", formId: "F1", name: "Ana", email: null, phone: "+5511988887777", createdTime: new Date(now - 60_000),
     campaignName: null, adsetName: null, adName: null, platform: "ig", isOrganic: false, fieldData: [],
-    syncedAt: new Date(now - 30_000), notifyAttempts: 0, notifiedAt: null, notifyStatus: "PENDING", notifyNextAt: null as Date | null,
+    syncedAt: new Date(now - 30_000), notifyAttempts: 0, notifiedAt: null, notifyStatus: "PENDING", notifyNextAt: null as Date | null, routingState: "OWNED", routingReleasedAt: null,
   };
   const writes: Array<Record<string, unknown>> = [];
   const queued: QueueLeadInput[] = [];

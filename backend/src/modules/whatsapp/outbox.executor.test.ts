@@ -1055,3 +1055,152 @@ test("6.8/2 N1: fronteira do despacho recusa depois da vaga: CANCELED, sem gatew
   assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, s2.deps), "CANCELED");
   assert.equal(s2.sends.length, 0);
 });
+
+// ---------------------------------------------------------------------------
+// FIX-lead-cliente (R3): aviso de lead já na fila confere o dono do lead na hora do envio
+// ---------------------------------------------------------------------------
+test("R3: LEAD_NOTIFY de lead de outro cliente é CANCELED antes do portão; nada sai", async () => {
+  const w = world(outboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1#rabc", text: "Novo lead" }));
+  const s = setup(w);
+  const asked: string[] = [];
+  const deps = { ...s.deps, leadOwner: async (c: string, src: string) => (asked.push(`${c}:${src}`), "não enviado: o anúncio do lead pertence a outro cliente (roteamento)") };
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, deps), "CANCELED");
+  assert.deepEqual(asked, ["c1:L1#rabc"]);
+  assert.equal(w.outbox[0].status, "CANCELED");
+  assert.match(String(w.outbox[0].statusReason), /outro cliente/);
+  assert.equal(s.sends.length, 0);
+  assert.equal(s.reserves.length, 0);
+});
+
+test("R3: conferência do dono falhou: HOLD de 1 min, nunca envia sem conferir; dono confere: segue o envio", async () => {
+  const w = world(outboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1", text: "Novo lead" }));
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, { ...s.deps, leadOwner: async () => { throw new Error("db"); } }), "HOLD");
+  assert.equal(s.sends.length, 0);
+  assert.equal((w.outbox[0].nextAttemptAt as Date).getTime(), NOW.getTime() + 60_000);
+  const w2 = world(outboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1", text: "Novo lead" }));
+  const s2 = setup(w2);
+  assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, { ...s2.deps, leadOwner: async () => null }), "SENT");
+  assert.equal(s2.sends.length, 1);
+});
+
+test("V4-2c: retenção que confirma durante a reserva da vaga: LEAD_NOTIFY não chega ao gateway (CANCELED, vaga devolvida)", async () => {
+  const w = world(outboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1", text: "Novo lead" }));
+  const s = setup(w);
+  let retido = false;
+  const released: string[] = [];
+  const deps = {
+    ...s.deps,
+    gate: { ...s.deps.gate, reserveSlot: async (k: string, c: string, n: Date) => { const r = await s.deps.gate.reserveSlot(k, c, n); retido = true; return r; }, releaseSlot: async (k: string) => void released.push(k) },
+    leadOwner: async () => (retido ? "não enviado: retido pelo roteamento (o anúncio do lead pertence a outro cliente)" : null),
+  };
+  const r = await processOutboxRow(input(w), s.ctx, NOW, deps as never);
+  assert.equal(s.sends.length, 0, "o texto da cópia bloqueada chegou ao gateway");
+  assert.equal(r, "CANCELED");
+  assert.equal(w.outbox[0].status, "CANCELED");
+  assert.deepEqual(released, ["chip1"]);
+});
+
+test("V4-2c: automação de lead que perde a prova durante a reserva volta a RETRY sem gastar tentativa, nada sai", async () => {
+  const w = world(outboxRow({ sourceType: "AUTOMATION", sourceId: "run1:step1", text: "Oi" }));
+  const s = setup(w);
+  let retido = false;
+  const deps = {
+    ...s.deps,
+    gate: { ...s.deps.gate, reserveSlot: async (k: string, c: string, n: Date) => { const r = await s.deps.gate.reserveSlot(k, c, n); retido = true; return r; }, releaseSlot: async () => undefined },
+    automationLead: async () => (retido ? { acao: "segurar" as const } : null),
+  };
+  const r = await processOutboxRow(input(w), s.ctx, NOW, deps as never);
+  assert.equal(s.sends.length, 0, "a automação da cópia sem prova chegou ao gateway");
+  assert.equal(r, "HOLD");
+  assert.equal(w.outbox[0].status, "RETRY");
+  assert.equal(w.outbox[0].attempts, 0);
+});
+
+test("R3: o executor de produção confere o dono (defaultOutboxDeps tem leadOwner)", async () => {
+  const { defaultOutboxDeps } = await import("./outbox.executor.js");
+  assert.equal(typeof defaultOutboxDeps().leadOwner, "function");
+});
+
+// ---------------------------------------------------------------------------
+// FIX-lead-cliente (rodada 3): estado persistido do lead na fila; nada termina por retenção
+// ---------------------------------------------------------------------------
+function leadDb(lead: Record<string, unknown> | null) {
+  const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = [];
+  return {
+    updates,
+    db: {
+      adsLead: {
+        findUnique: async () => (lead ? { ...lead } : null),
+        updateMany: async (a: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+          updates.push(a);
+          if (!lead || (a.where.notifyStatus && a.where.notifyStatus !== lead.notifyStatus)) return { count: 0 };
+          Object.assign(lead, a.data);
+          return { count: 1 };
+        },
+      },
+    },
+  };
+}
+
+test("rodada 3: aviso na fila de lead sem prova: linha cancelada com a marca e o lead volta a PENDING (retido), com sourceId novo", async () => {
+  const { queuedLeadOwnerHold, routingRetryTag } = await import("../notifications/leadNotify.js");
+  for (const state of [null, "QUARANTINED", "BLOCKED_OTHER_OWNER"]) {
+    const lead = { id: "L1", routingState: state, notifyStatus: "QUEUED" };
+    const f = leadDb(lead);
+    const why = await queuedLeadOwnerHold("c1", "L1", f.db as never, NOW.getTime());
+    assert.match(String(why), /retido pelo roteamento/, String(state));
+    assert.equal(lead.notifyStatus, "PENDING", "nada fica FAILED/PARTIAL por retenção");
+    assert.ok(routingRetryTag((lead as Record<string, unknown>).notifyChannels), "marca nova para a fila");
+  }
+  // OWNED: segue o envio; nada mexe no lead
+  const ok = leadDb({ id: "L1", routingState: "OWNED", notifyStatus: "QUEUED" });
+  assert.equal(await queuedLeadOwnerHold("c1", "L1#rabc", ok.db as never), null);
+  assert.equal(ok.updates.length, 0);
+  // lead sumiu: cancela
+  assert.match(String(await queuedLeadOwnerHold("c1", "L1", leadDb(null).db as never)), /não encontrado/);
+});
+
+test("V6-3: destino da geração antiga não coexiste com a nova: retenção reabre, liberação e reabertura não deixam a linha antiga sair", async () => {
+  const { queuedLeadOwnerHold } = await import("../notifications/leadNotify.js");
+  // aviso sourceId=L1 com dois destinos na fila
+  const lead: Record<string, unknown> = { id: "L1", routingState: null, notifyStatus: "QUEUED", notifyChannels: { whatsapp: { status: "QUEUED", sourceId: "L1", destinos: 2 } } };
+  const f = leadDb(lead);
+  // destino 1: a cópia perdeu a prova: cancela e reabre o lead
+  assert.match(String(await queuedLeadOwnerHold("c1", "L1", f.db as never, NOW.getTime())), /retido pelo roteamento/);
+  assert.equal(lead.notifyStatus, "PENDING");
+  // a reavaliação libera de novo ANTES do destino 2 ser examinado
+  lead.routingState = "OWNED";
+  const before = f.updates.length;
+  assert.match(String(await queuedLeadOwnerHold("c1", "L1", f.db as never)), /substituído/, "destino 2 da geração antiga saiu com o lead reaberto");
+  // o despachante reabre com marca nova (geração corrente na fila)
+  lead.notifyStatus = "QUEUED";
+  lead.notifyChannels = { whatsapp: { status: "QUEUED", sourceId: "L1#rrotx1", destinos: 1 } };
+  assert.match(String(await queuedLeadOwnerHold("c1", "L1", f.db as never)), /substituído/, "linha antiga autorizada junto com a nova");
+  assert.equal(await queuedLeadOwnerHold("c1", "L1#rrotx1", f.db as never), null, "a geração corrente sai");
+  assert.equal(f.updates.length, before, "linha antiga cancelada sem mexer no lead");
+});
+
+test("rodada 3: automação aberta por lead de formulário sem prova: sem estado segura 10 min; outro dono/quarentena cancela; OWNED segue", async () => {
+  const { automationLeadHold } = await import("./outbox.executor.js");
+  const q = (r: unknown[]) => ({ $queryRaw: async () => r }) as never;
+  const row = { clientId: "c1", sourceId: "passo1" };
+  assert.deepEqual(await automationLeadHold(q([{ achou: true, routing_state: null }]), row), { acao: "segurar" });
+  assert.equal((await automationLeadHold(q([{ achou: true, routing_state: "QUARANTINED" }]), row))?.acao, "cancelar");
+  assert.equal((await automationLeadHold(q([{ achou: true, routing_state: "BLOCKED_OTHER_OWNER" }]), row))?.acao, "cancelar");
+  assert.equal(await automationLeadHold(q([{ achou: true, routing_state: "OWNED" }]), row), null);
+  assert.equal(await automationLeadHold(q([{ achou: false, routing_state: null }]), row), null, "lead do CRM (tabela leads): não é deste roteamento");
+  assert.equal(await automationLeadHold(q([]), row), null, "execução sem lead_ref");
+
+  const w = world(outboxRow({ sourceType: "AUTOMATION", sourceId: "passo1", text: "Oi" }));
+  const s = setup(w);
+  assert.equal(await processOutboxRow(input(w), s.ctx, NOW, { ...s.deps, automationLead: async () => ({ acao: "segurar" }) }), "HOLD");
+  assert.equal((w.outbox[0].nextAttemptAt as Date).getTime(), NOW.getTime() + 10 * 60_000);
+  assert.equal(s.sends.length, 0);
+  const w2 = world(outboxRow({ sourceType: "AUTOMATION", sourceId: "passo1", text: "Oi" }));
+  const s2 = setup(w2);
+  assert.equal(await processOutboxRow(input(w2), s2.ctx, NOW, { ...s2.deps, automationLead: async () => ({ acao: "cancelar", motivo: "não enviado: retido pelo roteamento (x)" }) }), "CANCELED");
+  assert.equal(s2.sends.length, 0);
+  const { defaultOutboxDeps } = await import("./outbox.executor.js");
+  assert.equal(typeof defaultOutboxDeps().automationLead, "function", "o executor de produção confere");
+});

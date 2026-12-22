@@ -13,10 +13,11 @@ import { requireRole } from "../../middlewares/scope.js";
 import { rateLimit } from "../../middlewares/rateLimit.js";
 import {
   DEFAULT_CHANNELS, HeldError, LEAD_SELECT, SMTP_KEY, WA_KEY,
-  buildWhatsappText, evoGoStatus, formQuestionKeys, mailFrom, formQuestions, getMailer, loadOrgChannels, normalizePhone,
+  buildWhatsappText, evoGoStatus, mailFrom, formQuestions, getMailer, loadOrgChannels, normalizePhone,
   parseChannels, parseFieldCfg, parseSmtpSettings, parseWhatsappSettings, sendEvoGoText, sendLeadNotification, smtpReady,
   splitList, whatsappReady, type LeadForNotify,
 } from "./leadNotify.js";
+import { ownedWhere } from "../traffic/leadRouting.js";
 
 const router = wrapAsyncRouter(Router({ caseSensitive: true }));
 const BASE = "/api/admin/lead-notify";
@@ -139,7 +140,8 @@ router.get(`${BASE}/clients`, async (req: Request, res: Response) => {
   const [forms, cfgs, stats] = await Promise.all([
     prisma.adsLeadForm.findMany({ where: { clientId: { in: ids } }, select: { clientId: true, id: true, name: true, pageName: true, status: true, leadsCount: true } }),
     prisma.leadNotifyForm.findMany({ where: { clientId: { in: ids } } }),
-    prisma.adsLead.groupBy({ by: ["clientId", "formId"], where: { clientId: { in: ids } }, _max: { createdTime: true }, _count: { _all: true } }),
+    // FIX-lead-cliente: só linhas com prova de dono contam
+    prisma.adsLead.groupBy({ by: ["clientId", "formId"], where: { clientId: { in: ids }, ...ownedWhere() }, _max: { createdTime: true }, _count: { _all: true } }),
   ]);
   const cfgBy = new Map(cfgs.map((c) => [`${c.clientId}:${c.formId}`, c]));
   const statBy = new Map(stats.map((s) => [`${s.clientId}:${s.formId}`, s]));
@@ -218,15 +220,23 @@ router.put(`${BASE}/clients/:id/forms/:formId`, async (req: Request, res: Respon
   res.json({ success: true });
 });
 
-/** Último lead real do formulário (ou um exemplo) no formato do aviso. */
-async function sampleLead(clientId: string, form: { id: string; name: string | null }): Promise<LeadForNotify & { real: boolean }> {
-  const last = await prisma.adsLead.findFirst({ where: { clientId, formId: form.id }, orderBy: { createdTime: "desc" }, select: LEAD_SELECT });
-  const formQs = await formQuestionKeys(clientId, form.id).catch(() => []);
-  if (last) return { ...last, formName: form.name, formQuestions: formQs, real: true };
+/**
+ * Lead de exemplo no formato do aviso, com as perguntas do formulário e respostas fictícias.
+ * FIX-lead-cliente (R1): nunca usa linha real. O formulário pode ser de página compartilhada e a
+ * linha mais recente do cliente pode ser lead de outro cliente; prévia e teste não podem levar
+ * nome, telefone, e-mail ou respostas de ninguém.
+ */
+export async function sampleLead(
+  clientId: string,
+  form: { id: string; name: string | null },
+  questions: (clientId: string, formId: string) => Promise<Array<{ key: string }>> = formQuestions,
+): Promise<LeadForNotify & { real: boolean }> {
+  // Perguntas da definição do formulário na Graph (V2-3a): nenhuma linha de ads_leads é lida
+  const formQs = (await questions(clientId, form.id).catch(() => [])).map((q) => q.key);
   return {
     name: "Lead de exemplo", email: null, phone: "(11) 99999-0000", createdTime: new Date(),
     campaignName: "Campanha", adsetName: "Conjunto", adName: "Anúncio", formName: form.name,
-    platform: "ig", isOrganic: false, fieldData: [], formQuestions: formQs, real: false,
+    platform: "ig", isOrganic: false, fieldData: formQs.map((k) => ({ name: k, values: ["(resposta de exemplo)"] })), formQuestions: formQs, real: false,
   };
 }
 
@@ -241,7 +251,7 @@ router.post(`${BASE}/clients/:id/forms/:formId/preview`, async (req: Request, re
   res.json({ text: buildWhatsappText(c.tradeName || c.name, lead, parseFieldCfg(req.body?.fields)), real: lead.real });
 });
 
-// Envia o último lead (marcado [TESTE]) para os destinos do cliente, pelos canais da tela
+// Envia o lead de exemplo (marcado [TESTE]) para os destinos do cliente, pelos canais da tela
 router.post(`${BASE}/clients/:id/forms/:formId/test`, testLimiter, async (req: Request, res: Response) => {
   const org = requireOrg(req, res);
   if (!org) return;

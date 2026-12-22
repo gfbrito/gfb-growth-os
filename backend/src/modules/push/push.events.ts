@@ -31,6 +31,8 @@ export interface LeadPushInput {
   leadId: string;
   leadName: string | null;
   formName: string | null;
+  /** FIX-lead-cliente (V6-6): conferência de dono, chamada logo antes de cada envio ao transporte. */
+  authorize?: () => Promise<boolean>;
 }
 
 export function leadPushPayload(l: LeadPushInput) {
@@ -47,7 +49,7 @@ export async function pushNewLead(l: LeadPushInput): Promise<void> {
     organizationId: l.organizationId,
     clientId: l.clientId,
     payload: leadPushPayload(l),
-    opts: { ttl: 3600, urgency: "high" },
+    opts: { ttl: 3600, urgency: "high", ...(l.authorize ? { authorize: l.authorize } : {}) },
   });
 }
 

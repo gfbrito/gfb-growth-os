@@ -55,6 +55,7 @@ export const ERASE_EXEMPT: Readonly<Record<string, string>> = {
   ads_insights_daily: "métrica de anúncio por dia, só números",
   ads_insight_cache: "INFERÊNCIA: cache de métricas agregadas da Meta, sem dado de pessoa",
   ads_lead_forms: "configuração do formulário de anúncio (nome e página), sem respostas",
+  lead_routing_links: "FIX-lead-cliente: foto do vínculo do cliente (contas selecionadas e se está vigente), sem dado de pessoa",
   ads_markers: "anotação da equipe no gráfico de anúncios",
   ads_sync_log: "registro técnico da sincronização, só contagens",
   usage_tab_daily: "contagem por aba e papel, sem dado de pessoa (V0, L996)",

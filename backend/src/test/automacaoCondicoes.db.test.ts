@@ -103,7 +103,7 @@ async function cenario(o: { status?: string; ultima?: Date | null; cli?: Cli; gr
     VALUES (${contato}, ${conta}, ${cli.id}, ${cli.organizationId}, 'whatsapp', ${fone}, now())`;
   if (ultima) await entrada(cli, conta, fone, ultima);
   const lead = `${f!.prefixo}-ld-${n}`;
-  if (!o.semLead) await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage, is_organic) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone}, ${o.etapa ?? "NOVO"}, ${o.origem === "ORGANIC"})`;
+  if (!o.semLead) await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage, is_organic, routing_state) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone}, ${o.etapa ?? "NOVO"}, ${o.origem === "ORGANIC"}, 'OWNED')`;
   return { cli, conta, flow, contato, fone, lead };
 }
 
@@ -265,7 +265,7 @@ test("dois leads explícitos divergentes (execução e contato) = ambíguo = nã
   const c = await cenario({ grafo: grafoCom({ etapa: "QUALIFICADO" }), etapa: "QUALIFICADO" });
   const outro = `${f!.prefixo}-ld-x${++seq}`;
   const p = await db();
-  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage) VALUES (${c.cli.id}, ${outro}, 'form', ${at(-H)}, '5511900000001', 'QUALIFICADO')`;
+  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage, routing_state) VALUES (${c.cli.id}, ${outro}, 'form', ${at(-H)}, '5511900000001', 'QUALIFICADO', 'OWNED')`;
   await p.$executeRaw`UPDATE channel_contacts SET lead_ref = ${outro} WHERE id = ${c.contato}`;
   await emitir(c, c.lead);
   await ciclo();

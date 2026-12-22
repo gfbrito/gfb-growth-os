@@ -956,3 +956,42 @@ test("6.8/3 AI_REPLY por modelo: a Meta pede nova tentativa, a linha falha sem r
   assert.equal(await ex.processOutboxRow({ ...s2.w.outbox[0] } as never, s2.ctx, NOW, s2.deps), "FAILED");
   assert.match(String(s2.w.outbox[0].statusReason), /^envio incerto:/);
 });
+
+test("V4-2c: modelo oficial de aviso de lead: retenção que confirma depois da entrada não chega à Meta (CANCELED)", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const s = setupWorld({ outbox: [makeOutboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1" })] });
+  let calls = 0;
+  // 1ª conferência (entrada) ainda vê o dono; a retenção confirma antes do envio
+  const deps = { ...s.deps, leadOwner: async () => (calls++ === 0 ? null : "não enviado: retido pelo roteamento (o anúncio do lead pertence a outro cliente)") };
+  const out = await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, deps);
+  assert.equal(s.sentCalls.length, 0, "o modelo da cópia bloqueada foi enviado à Meta");
+  assert.equal(out, "CANCELED");
+  assert.equal(s.w.outbox[0].status, "CANCELED");
+});
+
+test("V5-2: modelo oficial pelo adaptador real: retenção que confirma durante as consultas do adaptador não chega à Meta", async () => {
+  process.env.WHATSAPP_UTILITY_TEMPLATE_SEND_ENABLED = "1";
+  const s = setupWorld({ outbox: [makeOutboxRow({ sourceType: "LEAD_NOTIFY", sourceId: "L1" })] });
+  delete (s.deps.utilityTemplate as { sendTemplate?: unknown }).sendTemplate;
+  let retido = false;
+  let chaves = 0;
+  const realFetch = globalThis.fetch;
+  let posts = 0;
+  globalThis.fetch = (async () => (posts++, new Response(JSON.stringify(metaFixtures.sendTemplateOkResponse.body), { status: 200, headers: { "content-type": "application/json" } }))) as typeof fetch;
+  // a retenção confirma enquanto o adaptador lê as chaves (sendAllowed), depois das conferências do executor
+  const deps = {
+    ...s.deps,
+    sendAllowed: async () => ({ ok: true }),
+    // 1ª conferência: entrada do executor; 2ª: antes do adaptador; a retenção confirma durante as consultas do
+    // adaptador (chaves), e só a conferência dentro dele, logo antes do POST, ainda pode ver
+    leadOwner: async () => (++chaves > 2 || retido ? "não enviado: retido pelo roteamento (o anúncio do lead pertence a outro cliente)" : null),
+  };
+  try {
+    const out = await ex.processOutboxRow({ ...s.w.outbox[0] } as never, s.ctx, NOW, deps as never);
+    assert.equal(posts, 0, "o modelo da cópia bloqueada foi enviado à Meta");
+    assert.equal(out, "CANCELED");
+    assert.equal(s.w.outbox[0].status, "CANCELED");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -474,7 +474,7 @@ export async function exportSubject(clientId: string, leadId: string, db: Db = p
     db.subscriptionItem.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", email: "customerEmail", phone: "customerPhone" }) } }),
     db.chatConversation.findMany({ where: { clientId, OR: anyContact(k, { leadId: "leadId", phone: "phone" }) } }),
     launchIds.length ? db.launchParticipant.findMany({ where: { launchId: { in: launchIds }, OR: anyContact(k, { leadId: "crmLeadId", phone: "phone" }) } }) : Promise.resolve([]),
-    db.adsLead.findMany({ where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" })] } }),
+    import("../traffic/leadRouting.js").then(({ ownedWhere }) => db.adsLead.findMany({ where: { clientId, OR: [{ crmLeadId: lead.id }, ...anyContact(k, { email: "email" })], ...ownedWhere() } })), // FIX-lead-cliente: só a cópia OWNED
     db.conversionAuditLog.findMany({ where: { clientId, leadId: lead.id } }),
   ]);
   const chatIds = chats.map((x) => x.id);

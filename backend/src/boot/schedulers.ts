@@ -21,6 +21,7 @@ import { startPushRulesScheduler } from "../modules/push/push.rules.js";
 import { registerBadMetricPushTask } from "../modules/push/push.metricJob.js";
 import { startDataRetention } from "../modules/ops/dataRetention.js";
 import { startFilaQualificacao } from "../modules/ai/qualify.agenda.js";
+import { startLeadRoutingJob } from "../modules/traffic/leadRouting.estado.js";
 
 export type Scheduler = { name: string; flag: FlagName; start: () => void };
 
@@ -48,4 +49,6 @@ export const SCHEDULERS: readonly Scheduler[] = [
   { name: "data-retention", flag: "DATA_RETENTION_DISABLED", start: startDataRetention },
   // 6.5/1: não faz nada sem AI_LEAD_QUALIFY_ENABLED=1 (e sem AI_CLIENT_ENABLED, AI_CONTEXT_ENABLED e AI_BUDGET_ENABLED).
   { name: "ai-qualify", flag: "AI_LEAD_QUALIFY_DISABLED", start: startFilaQualificacao },
+  // FIX-lead-cliente: não faz nada com LEAD_OWNER_GUARD_DISABLED=1.
+  { name: "lead-routing", flag: "LEAD_ROUTING_JOB_DISABLED", start: startLeadRoutingJob },
 ];

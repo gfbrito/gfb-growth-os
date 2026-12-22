@@ -121,7 +121,7 @@ async function cenario(o: { status?: string; ultima?: Date | null; cli?: Cli; gr
     VALUES (${contato}, ${conta}, ${cli.id}, ${cli.organizationId}, 'whatsapp', ${fone}, now())`;
   if (ultima) await entrada(cli, conta, fone, ultima);
   const lead = `${f!.prefixo}-ld-${n}`;
-  if (!o.semLead) await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone}, ${o.etapa ?? "NOVO"})`;
+  if (!o.semLead) await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage, routing_state) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone}, ${o.etapa ?? "NOVO"}, 'OWNED')`;
   return { cli, conta, flow, contato, fone, lead };
 }
 
@@ -743,7 +743,7 @@ test("telefone: lead com DDI explícito de outro país não casa com o contato b
   const a = await cenario({ semLead: true, fone: "5562987654321" });
   const id = await naFila(a, null);
   // Mesmos dígitos locais (62 98765-4321), mas DDI 62 explícito: outra pessoa.
-  await (await db()).$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage) VALUES (${a.cli.id}, ${`${f!.prefixo}-ld-ddi`}, 'form', ${at(-H)}, '+62987654321', 'VENDA')`;
+  await (await db()).$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, stage, routing_state) VALUES (${a.cli.id}, ${`${f!.prefixo}-ld-ddi`}, 'form', ${at(-H)}, '+62987654321', 'VENDA', 'OWNED')`;
   await ciclo(at(100));
   assert.equal((await runDe(id)).status, "aguardando");
   // O mesmo lead gravado com DDI 55 explícito casa.

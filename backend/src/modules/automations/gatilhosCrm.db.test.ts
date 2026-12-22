@@ -121,8 +121,8 @@ async function lead(cli: Cli, o: { em: Date; phone?: string | null; apagado?: bo
   const p = await db();
   const id = `${f!.prefixo}-ld-${++seq}`;
   const phone = o.phone === undefined ? `1199${String(1000000 + seq).slice(-7)}` : o.phone;
-  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, ad_id, erased_at)
-    VALUES (${cli.id}, ${id}, 'form', ${o.em}, ${phone}, ${o.adId ?? null}, ${o.apagado ? T0 : null})`;
+  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, ad_id, erased_at, routing_state)
+    VALUES (${cli.id}, ${id}, 'form', ${o.em}, ${phone}, ${o.adId ?? null}, ${o.apagado ? T0 : null}, 'OWNED')`;
   return id;
 }
 

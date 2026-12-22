@@ -22,7 +22,7 @@ import { logger } from "../../utils/logger.js";
 import { MAX_HOLD_MS } from "../whatsapp/sendGate.js";
 import { outboxPriorityData } from "../whatsapp/outboxPriority.js";
 import { chipCompartilhadoServe, chipPertenceAoCliente } from "../whatsapp/sharedChip.js";
-import { MAX_ATTEMPTS, notifyOutcome, type NotifyResult } from "./leadNotify.js";
+import { MAX_ATTEMPTS, generationWhere, notifyOutcome, type NotifyResult } from "./leadNotify.js";
 import {
   MASTER_TEMPLATE_LANGUAGE, MASTER_TEMPLATE_NAME, TEMPLATE_MEDIA_TYPE, VIA_FALLBACK, VIA_MASTER, needsMasterFallback,
   type AvisoLeadNovoInput,
@@ -193,7 +193,7 @@ export interface LeadSyncDb {
 export async function syncLeadNotify(db: LeadSyncDb, row: { clientId: string; sourceId: string }, now = new Date()): Promise<boolean> {
   const rows = await db.whatsAppOutbox.findMany({
     where: { clientId: row.clientId, sourceType: LEAD_NOTIFY_SOURCE, sourceId: row.sourceId },
-    select: { status: true, statusReason: true, mediaType: true },
+    select: { status: true, statusReason: true, mediaType: true, recipient: true },
   });
   const leadId = leadIdOfSource(row.sourceId);
   const lead = await db.adsLead.findUnique({
@@ -206,10 +206,13 @@ export async function syncLeadNotify(db: LeadSyncDb, row: { clientId: string; so
   const corrente = ch.whatsapp?.sourceId;
   if (typeof corrente === "string" && corrente !== row.sourceId) return false;
   const emailStatus = typeof ch.email?.status === "string" ? ch.email.status : null;
+  // V7-3: compare-and-set da geração: a escrita só vale se a geração gravada ainda for a lida (um reenvio que confirma
+  // entre a leitura e a escrita não é sobrescrito com o resultado antigo)
+  const cas = generationWhere(corrente);
   // V3.16b: linha do mestre fechou sem SENT → o lead volta ao despachante só para a reserva (uma vez)
   if (needsMasterFallback(rows, ch.whatsapp as { via?: unknown; reserva?: unknown } | undefined)) {
     const r = await db.adsLead.updateMany({
-      where: { clientId: row.clientId, id: leadId, notifyStatus: "QUEUED" },
+      where: { clientId: row.clientId, id: leadId, notifyStatus: "QUEUED", ...cas },
       data: {
         notifyStatus: "RETRY",
         notifyNextAt: now,
@@ -218,17 +221,16 @@ export async function syncLeadNotify(db: LeadSyncDb, row: { clientId: string; so
     });
     return r.count > 0;
   }
-  // V3.16b: linhas da reserva contam o que o mestre já entregou
-  const masterSent = ch.whatsapp?.via === VIA_FALLBACK && !rows.some((r: { status: string }) => OPEN_ROW.has(r.status))
-    ? (await db.whatsAppOutbox.findMany({
-      where: { clientId: row.clientId, sourceType: LEAD_NOTIFY_SOURCE, sourceId: leadId, mediaType: TEMPLATE_MEDIA_TYPE, status: "SENT" },
-      select: { status: true },
-    })).length
+  // V3.16b/V6-2: linhas da reserva (e do aviso reaberto pelo roteamento) contam o que gerações anteriores do lead já
+  // entregaram (destinos distintos, fora os desta geração): o despachante não os repetiu
+  const reopened = ch.whatsapp?.via === VIA_FALLBACK || row.sourceId.startsWith(`${leadId}${RESEND_SEP}rot`);
+  const masterSent = reopened && !rows.some((r: { status: string }) => OPEN_ROW.has(r.status))
+    ? (await priorSentRecipients(db, row.clientId, leadId, row.sourceId, rows.map((r: { recipient?: string }) => r.recipient ?? ""))).length
     : 0;
   const fin = finalLeadOutcome(rows, { emailStatus, note: lead.notifyError }, masterSent);
   if (!fin) return false;
   const r = await db.adsLead.updateMany({
-    where: { clientId: row.clientId, id: leadId, notifyStatus: "QUEUED" },
+    where: { clientId: row.clientId, id: leadId, notifyStatus: "QUEUED", ...cas },
     data: {
       notifyStatus: fin.status,
       notifyError: fin.error,
@@ -349,11 +351,31 @@ export async function queueLeadNotifyMaster(i: QueueMasterInput, deps: QueueMast
   return ok ? { ok: true } : { ok: false, motivo: "lead não é mais deste ciclo", lost: true };
 }
 
-/** Destinos que o mestre já entregou para este lead (a reserva não manda de novo para eles). */
-export async function masterSentPhones(clientId: string, leadId: string, db: { whatsAppOutbox: { findMany: Fn } } = prisma): Promise<string[]> {
+/** V6-2: destinos distintos que outras gerações do lead já entregaram, fora os da geração `sourceId`. */
+async function priorSentRecipients(db: { whatsAppOutbox: { findMany: Fn } }, clientId: string, leadId: string, sourceId: string, current: string[]): Promise<string[]> {
+  const rows: Array<{ recipient: string; sourceId: string }> = await db.whatsAppOutbox.findMany({
+    where: { clientId, sourceType: LEAD_NOTIFY_SOURCE, status: "SENT", OR: [{ sourceId: leadId }, { sourceId: { startsWith: `${leadId}${RESEND_SEP}` } }] },
+    select: { recipient: true, sourceId: true },
+  });
+  const mine = new Set(current);
+  return [...new Set(rows.filter((r) => r.sourceId !== sourceId && !mine.has(r.recipient)).map((r) => r.recipient))];
+}
+
+/**
+ * FIX-lead-cliente (V5-6): destinos que já receberam o aviso deste lead por qualquer envio (sourceId do lead ou
+ * "<lead>#..."). O aviso reaberto pelo roteamento (sourceId novo) não repete esses destinos.
+ */
+export async function leadSentPhones(clientId: string, leadId: string, db: { whatsAppOutbox: { findMany: Fn } } = prisma): Promise<string[]> {
   const rows: Array<{ recipient: string }> = await db.whatsAppOutbox.findMany({
-    where: { clientId, sourceType: LEAD_NOTIFY_SOURCE, sourceId: leadSourceId(leadId), mediaType: TEMPLATE_MEDIA_TYPE, status: "SENT" },
+    where: { clientId, sourceType: LEAD_NOTIFY_SOURCE, status: "SENT", OR: [{ sourceId: leadId }, { sourceId: { startsWith: `${leadId}#` } }] },
     select: { recipient: true },
   });
-  return rows.map((r) => r.recipient);
+  return [...new Set(rows.map((r) => r.recipient))];
+}
+
+/** Destinos que já receberam o aviso deste lead (a reserva do mestre não manda de novo para eles). */
+export async function masterSentPhones(clientId: string, leadId: string, db: { whatsAppOutbox: { findMany: Fn } } = prisma): Promise<string[]> {
+  // V6-2: a reserva não repete destino entregue em QUALQUER geração do lead (o mestre reaberto pelo roteamento usa
+  // "<lead>#r<marca>"; uma geração anterior pode ter saído pelo chip): mesma consulta do aviso reaberto
+  return leadSentPhones(clientId, leadId, db);
 }

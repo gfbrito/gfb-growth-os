@@ -13,9 +13,10 @@
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import {
-  LEAD_SELECT, MAX_ATTEMPTS, formQuestionKeys, leadNotifyOutboxEnabled, loadOrgChannels, notifyOutcome, parseChannels, parseFieldCfg, sendLeadNotification,
+  LEAD_SELECT, MAX_ATTEMPTS, ROUTE_SELECT, formQuestionKeys, stillOwned, leadNotifyOutboxEnabled, loadOrgChannels, notifyOutcome, parseChannels, parseFieldCfg, sendLeadNotification,
 } from "./leadNotify.js";
 import { leadSourceId, queueLeadNotify, resolveOutboxChip } from "./leadNotify.outbox.js";
+import { isReleased } from "../traffic/leadRouting.js";
 
 /** Marca do reenvio no sourceId: cada reenvio é uma linha nova. */
 export const resendTag = (now = Date.now()) => `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -63,17 +64,28 @@ async function sendOne(it: Item): Promise<void> {
     select: { id: true, organizationId: true, name: true, tradeName: true, leadNotifyEnabled: true, leadNotifyWhatsapp: true, leadNotifyEmail: true },
   });
   if (!c?.leadNotifyEnabled) return;
-  const lead = await prisma.adsLead.findUnique({ where: { clientId_id: { clientId: it.clientId, id: it.leadId } }, select: LEAD_SELECT });
-  if (!lead) return;
+  const found = await prisma.adsLead.findUnique({ where: { clientId_id: { clientId: it.clientId, id: it.leadId } }, select: { ...LEAD_SELECT, ...ROUTE_SELECT } });
+  if (!found) return;
+  const { routingState, routingReleasedAt: _r, routingVersion, ...lead } = found;
+  // FIX-lead-cliente: nem o reenvio manual avisa lead sem prova de dono (outro cliente, quarentena ou sem estado)
+  if (!isReleased(routingState)) {
+    logger.warn({ tipo: "lead_roteamento", origem: "aviso", leadgen_id: lead.id, cliente_job: lead.clientId, estado: routingState ?? null, acao: "reenvio_recusado" }, "Reenvio de aviso recusado: lead sem prova de dono");
+    return;
+  }
   const [form, cfg, qs, org] = await Promise.all([
     prisma.adsLeadForm.findUnique({ where: { clientId_id: { clientId: lead.clientId, id: lead.formId } }, select: { name: true } }),
     prisma.leadNotifyForm.findUnique({ where: { clientId_formId: { clientId: lead.clientId, formId: lead.formId } } }),
     formQuestionKeys(lead.clientId, lead.formId).catch(() => []),
     loadOrgChannels(c.organizationId),
   ]);
+  const chip = leadNotifyOutboxEnabled() ? await resolveOutboxChip(c.organizationId, c.id) : null;
+  // FIX-lead-cliente r4: ponto final do envio: a prova lida (OWNED, mesma versão) ainda vale
+  if (!(await stillOwned(prisma, { clientId: lead.clientId, id: lead.id, routingVersion }))) {
+    logger.warn({ tipo: "lead_roteamento", origem: "aviso", leadgen_id: lead.id, cliente_job: lead.clientId, acao: "reenvio_cancelado_prova_perdida" }, "Reenvio de aviso cancelado: prova do dono perdida antes do envio");
+    return;
+  }
   // O despachante automático não deve mandar de novo um lead que acabou de ser reenviado
   await prisma.adsLead.updateMany({ where: { clientId: lead.clientId, id: lead.id, notifiedAt: null }, data: { notifiedAt: new Date() } });
-  const chip = leadNotifyOutboxEnabled() ? await resolveOutboxChip(c.organizationId, c.id) : null;
   let plan: { phones: string[]; text: string } | null = null;
   const r = await sendLeadNotification(
     c,
@@ -81,6 +93,8 @@ async function sendOne(it: Item): Promise<void> {
     {
       channels: parseChannels(cfg?.channels), fields: parseFieldCfg(cfg?.fields), org,
       ...(chip ? { outbox: (phones: string[], text: string) => { plan = { phones, text }; } } : {}),
+      // FIX-lead-cliente: cada canal confere de novo a prova lida
+      authorize: () => stillOwned(prisma, { clientId: lead.clientId, id: lead.id, routingVersion }),
     }
   );
   const queued = plan as { phones: string[]; text: string } | null;

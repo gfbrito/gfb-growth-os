@@ -397,7 +397,7 @@ function FormEditor({ client, form, onSaved }: { client: ClientRow; form: FormRo
 
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
-          Prévia da mensagem {preview && !preview.real && <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>(exemplo — sem leads ainda)</span>}
+          Prévia da mensagem {preview && !preview.real && <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>(exemplo, sem dados de lead real)</span>}
         </div>
         <pre
           style={{

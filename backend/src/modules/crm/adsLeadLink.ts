@@ -16,6 +16,7 @@ import { applyLeadSaleDelta } from "../webhooks/salesIngest.js";
 import { planOrderTransition } from "./orderStatus.js";
 import { recordSaleTx } from "./sales.service.js";
 import { gravarProvaLeadTx, provaDoFormularioMeta } from "./permissaoWhatsapp.js";
+import { isReleased } from "../traffic/leadRouting.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -70,9 +71,16 @@ export function changeFromLeadState(
   };
 }
 
-export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise<void> {
+/**
+ * "retido" = o lead não tem prova de dono (FIX-lead-cliente): nada foi gravado no CRM (nem pedido, nem reembolso,
+ * nem contato) e quem chama deixa a pendência (crm_sync_pending_at) como está.
+ */
+export async function syncAdsLeadSaleTx(tx: Tx, ch: AdsLeadStageChange): Promise<"retido" | void> {
   const action = decideAdsLeadSale(ch);
   if (action === "NONE") return;
+  // FIX-lead-cliente: antes de qualquer escrita (pedido existente, reembolso ou contato novo)
+  const own = await tx.adsLead.findUnique({ where: { clientId_id: { clientId: ch.clientId, id: ch.adsLeadId } }, select: { routingState: true } });
+  if (own && !isReleased(own.routingState)) return "retido";
   const prefix = `${ch.adsLeadId}:`;
   const current = await tx.order.findFirst({
     where: { clientId: ch.clientId, platform: META_LEADS_PLATFORM, platformOrderId: { startsWith: prefix }, status: "CONFIRMED" },

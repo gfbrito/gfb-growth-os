@@ -12,6 +12,8 @@ import { downloadThumb, thumbExists } from "./traffic.media.js";
 import { pushSyncError } from "../push/push.events.js";
 import { kickLeadNotify } from "../notifications/leadNotify.js";
 import { ERASED_NAME } from "../crm/privacy.service.js";
+import { LeadRouter, leadOwnerGuardOn, logLeadRouting, stateOf, type LeadRefs, type LeadRoute } from "./leadRouting.js";
+import { NOT_OWNER_TEXT, QUARANTINE_TEXT, formsWithOpenPendency, isLockFailure, readEpoch, recordPendency, routingLock, STRUCTURE_BATCH, upsertFormRouted, withStructureInvalidation, type PendencyOrigin, type StructureItem, type StructureTable } from "./leadRouting.estado.js";
 
 export type AdsJob = "estrutura" | "insights" | "criativos" | "conta" | "leads" | "backfill";
 
@@ -425,14 +427,15 @@ const NO_UPDATE_BY_TABLE: Record<string, string[]> = { ads_leads: ["synced_at"] 
 // Condição do UPDATE no conflito, por tabela. ads_leads: o lead anonimizado pela exclusão LGPD não volta.
 const sqlText = (v: string) => `'${v.replace(/'/g, "''")}'`;
 const UPDATE_WHERE_BY_TABLE: Record<string, string> = { ads_leads: `"ads_leads"."name" IS DISTINCT FROM ${sqlText(ERASED_NAME)}` };
-export async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], conflict: string[], noUpdate: string[] = []) {
+type ExecDb = Pick<typeof prisma, "$executeRaw">;
+export async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], conflict: string[], noUpdate: string[] = [], db: ExecDb = prisma, extraSet: string[] = []) {
   if (!rows.length) return 0;
   noUpdate = [...noUpdate, ...(NO_UPDATE_BY_TABLE[table] ?? [])];
   const perRow = cols.length;
   const chunk = Math.max(1, Math.floor(20_000 / perRow));
   const colList = Prisma.raw(cols.map((c) => `"${c.name}"`).join(", "));
   const where = UPDATE_WHERE_BY_TABLE[table];
-  const upd = cols.filter((c) => !conflict.includes(c.name) && !noUpdate.includes(c.name)).map((c) => `"${c.name}" = EXCLUDED."${c.name}"`);
+  const upd = cols.filter((c) => !conflict.includes(c.name) && !noUpdate.includes(c.name)).map((c) => `"${c.name}" = EXCLUDED."${c.name}"`).concat(extraSet);
   const onConflict = Prisma.raw(`ON CONFLICT (${conflict.map((c) => `"${c}"`).join(", ")}) DO ${upd.length ? `UPDATE SET ${upd.join(", ")}${where ? ` WHERE ${where}` : ""}` : "NOTHING"}`);
   let n = 0;
   for (let i = 0; i < rows.length; i += chunk) {
@@ -440,7 +443,7 @@ export async function bulkUpsert(table: string, cols: Col[], rows: unknown[][], 
     const values = Prisma.join(
       part.map((r) => Prisma.sql`(${Prisma.join(r.map((v, j) => (cols[j].cast ? Prisma.sql`${v}::${Prisma.raw(cols[j].cast!)}` : Prisma.sql`${v}`)))})`)
     );
-    n += await prisma.$executeRaw`INSERT INTO ${Prisma.raw(`"${table}"`)} (${colList}) VALUES ${values} ${onConflict}`;
+    n += await db.$executeRaw`INSERT INTO ${Prisma.raw(`"${table}"`)} (${colList}) VALUES ${values} ${onConflict}`;
   }
   return n;
 }
@@ -483,7 +486,7 @@ const learning = (x: any): string | null => {
 };
 const S = (v: unknown) => (v === undefined || v === null || v === "" ? null : String(v));
 
-async function upsertCampaigns(clientId: string, adAccountId: string, rows: any[], currency: string | null, now: Date) {
+async function upsertCampaigns(clientId: string, adAccountId: string, rows: any[], currency: string | null, now: Date, db: ExecDb = prisma) {
   const cols: Col[] = [
     { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "name" }, { name: "status" }, { name: "effective_status" }, { name: "configured_status" },
     { name: "objective" }, { name: "daily_budget", cast: "numeric" }, { name: "lifetime_budget", cast: "numeric" }, { name: "bid_strategy" }, { name: "issues_info", cast: "jsonb" },
@@ -494,10 +497,10 @@ async function upsertCampaigns(clientId: string, adAccountId: string, rows: any[
     clientId, String(r.id), adAccountId, String(r.name ?? ""), S(r.status), S(r.effective_status), S(r.configured_status), S(r.objective),
     minorToMoney(r.daily_budget, currency, true), minorToMoney(r.lifetime_budget, currency, true), S(r.bid_strategy), J(r.issues_info),
     toDate(r.start_time), toDate(r.stop_time), toDate(r.created_time), toDate(r.updated_time), J(rawOf(r)), now,
-  ]), ["client_id", "id"]);
+  ]), ["client_id", "id"], [], db);
 }
 
-async function upsertAdsets(clientId: string, adAccountId: string, rows: any[], currency: string | null, now: Date) {
+async function upsertAdsets(clientId: string, adAccountId: string, rows: any[], currency: string | null, now: Date, db: ExecDb = prisma) {
   const cols: Col[] = [
     { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "campaign_id" }, { name: "name" }, { name: "status" }, { name: "effective_status" }, { name: "configured_status" },
     { name: "optimization_goal" }, { name: "billing_event" }, { name: "promoted_object", cast: "jsonb" }, { name: "daily_budget", cast: "numeric" }, { name: "lifetime_budget", cast: "numeric" },
@@ -510,10 +513,10 @@ async function upsertAdsets(clientId: string, adAccountId: string, rows: any[], 
     S(r.optimization_goal), S(r.billing_event), J(r.promoted_object), minorToMoney(r.daily_budget, currency, true), minorToMoney(r.lifetime_budget, currency, true),
     S(r.bid_strategy), learning(r.learning_stage_info), J(r.issues_info),
     toDate(r.start_time), toDate(r.end_time), toDate(r.created_time), toDate(r.updated_time), J(rawOf(r)), now,
-  ]), ["client_id", "id"]);
+  ]), ["client_id", "id"], [], db);
 }
 
-async function upsertAds(clientId: string, adAccountId: string, rows: any[], now: Date) {
+async function upsertAds(clientId: string, adAccountId: string, rows: any[], now: Date, db: ExecDb = prisma) {
   const cols: Col[] = [
     { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "campaign_id" }, { name: "adset_id" }, { name: "name" }, { name: "status" }, { name: "effective_status" },
     { name: "configured_status" }, { name: "creative_id" }, { name: "review_feedback", cast: "jsonb" }, { name: "issues_info", cast: "jsonb" },
@@ -522,8 +525,28 @@ async function upsertAds(clientId: string, adAccountId: string, rows: any[], now
   return bulkUpsert("ads_ads", cols, rows.filter((r) => r?.id).map((r) => [
     clientId, String(r.id), adAccountId, String(r.campaign_id ?? ""), String(r.adset_id ?? ""), String(r.name ?? ""), S(r.status), S(r.effective_status),
     S(r.configured_status), S(r.creative?.id), J(r.ad_review_feedback), J(r.issues_info), toDate(r.created_time), toDate(r.updated_time), J(rawOf(r)), now,
-  ]), ["client_id", "id"]);
+  ]), ["client_id", "id"], [], db);
 }
+
+/** Grava a estrutura em lotes curtos, cada um com a retirada da prova na mesma transação (sob a trava do roteamento). */
+async function structureBatches<T>(
+  clientId: string, table: StructureTable, item: (x: T) => StructureItem | null, list: T[], write: (part: T[], tx: Prisma.TransactionClient) => Promise<number>,
+): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < list.length; i += STRUCTURE_BATCH) {
+    const part = list.slice(i, i + STRUCTURE_BATCH);
+    const items = part.map(item).filter((x): x is StructureItem => !!x);
+    n += await withStructureInvalidation(clientId, table, items, (tx) => write(part, tx));
+  }
+  return n;
+}
+/** V7-1: o que cada objeto da Graph grava, no que importa ao roteador (id, conta, página). */
+const graphItem = (acc: string, page?: (r: any) => unknown) => (r: any): StructureItem | null => {
+  if (!r?.id) return null;
+  const p = page ? page(r) : null;
+  return { id: String(r.id), acc, page: p === null || p === undefined || p === "" ? null : String(p) };
+};
+const adsetPage = (r: any) => r?.promoted_object?.page_id;
 
 async function jobEstrutura(clientId: string, adAccountId: string): Promise<number> {
   const { currency } = await getState(clientId, adAccountId);
@@ -532,9 +555,11 @@ async function jobEstrutura(clientId: string, adAccountId: string): Promise<numb
   const camps = await adsGetAll(clientId, `${adAccountId}/campaigns`, { fields: CAMPAIGN_FIELDS, filtering, limit: 200 });
   const adsets = await adsGetAll(clientId, `${adAccountId}/adsets`, { fields: ADSET_FIELDS, filtering, limit: 200 });
   const ads = await adsGetAll(clientId, `${adAccountId}/ads`, { fields: AD_FIELDS, filtering, limit: 200 });
-  await upsertCampaigns(clientId, adAccountId, camps, currency, now);
-  await upsertAdsets(clientId, adAccountId, adsets, currency, now);
-  await upsertAds(clientId, adAccountId, ads, now);
+  // FIX-lead-cliente: cada lote gravado com a retirada da prova das linhas afetadas, numa transação curta sob a trava
+  // do roteamento (a busca acima fica fora)
+  await structureBatches(clientId, "ads_campaigns", graphItem(adAccountId), camps, (part, tx) => upsertCampaigns(clientId, adAccountId, part, currency, now, tx));
+  await structureBatches(clientId, "ads_adsets", graphItem(adAccountId, adsetPage), adsets, (part, tx) => upsertAdsets(clientId, adAccountId, part, currency, now, tx));
+  await structureBatches(clientId, "ads_ads", graphItem(adAccountId), ads, (part, tx) => upsertAds(clientId, adAccountId, part, now, tx));
   // archived/deleted entities that still have insights in our window
   const extra = await fillMissingStructure(clientId, adAccountId);
   await prisma.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastStructureSyncAt: new Date() } });
@@ -572,12 +597,22 @@ async function fillMissingStructure(clientId: string, adAccountId: string): Prom
     }
     return out;
   };
+  // FIX-lead-cliente: cada gravação com a retirada da prova das linhas afetadas na mesma transação
   const c = await missing("campaign_id", "ads_campaigns");
-  if (c.length) n += await upsertCampaigns(clientId, adAccountId, await byIds(c, CAMPAIGN_FIELDS), currency, now);
+  if (c.length) {
+    const got = await byIds(c, CAMPAIGN_FIELDS);
+    n += await structureBatches(clientId, "ads_campaigns", graphItem(adAccountId), got, (part, tx) => upsertCampaigns(clientId, adAccountId, part, currency, now, tx));
+  }
   const s = await missing("adset_id", "ads_adsets");
-  if (s.length) n += await upsertAdsets(clientId, adAccountId, await byIds(s, ADSET_FIELDS), currency, now);
+  if (s.length) {
+    const got = await byIds(s, ADSET_FIELDS);
+    n += await structureBatches(clientId, "ads_adsets", graphItem(adAccountId, adsetPage), got, (part, tx) => upsertAdsets(clientId, adAccountId, part, currency, now, tx));
+  }
   const a = await missing("ad_id", "ads_ads");
-  if (a.length) n += await upsertAds(clientId, adAccountId, await byIds(a, AD_FIELDS), now);
+  if (a.length) {
+    const got = await byIds(a, AD_FIELDS);
+    n += await structureBatches(clientId, "ads_ads", graphItem(adAccountId), got, (part, tx) => upsertAds(clientId, adAccountId, part, now, tx));
+  }
   return n;
 }
 
@@ -812,11 +847,14 @@ async function jobCriativos(clientId: string, adAccountId: string): Promise<{ ro
     { name: "video_ids", cast: "text[]" }, { name: "image_hashes", cast: "text[]" }, { name: "is_dynamic", cast: "boolean" }, { name: "asset_count", cast: "int" },
     { name: "thumbnail_url" }, { name: "page_id" }, { name: "unique_key" }, { name: "raw", cast: "jsonb" }, { name: "seen_at", cast: "timestamptz" },
   ];
-  await bulkUpsert("ads_creatives", cCols, fetched.filter((c) => c?.id).map((c) => {
+  // FIX-lead-cliente: página do criativo é uso da página pela conta: retirada da prova na mesma transação
+  const cRows = fetched.filter((c) => c?.id).map((c) => {
     const k = resolveCreativeKey(c);
     const t = creativeTexts(c);
     return [clientId, String(c.id), adAccountId, t.title, t.body, t.cta, t.link, S(c.object_type), k.videoIds, k.imageHashes, k.isDynamic, k.assetCount, S(c.thumbnail_url), t.pageId, k.key, J(c), now];
-  }), ["client_id", "id"]);
+  });
+  await structureBatches(clientId, "ads_creatives", (r: unknown[]) => ({ id: String(r[1]), acc: String(r[2]), page: r[13] ? String(r[13]) : null }), cRows,
+    (part, tx) => bulkUpsert("ads_creatives", cCols, part, ["client_id", "id"], [], tx));
 
   // ad -> unique key, and the unique rows (texts of the most recent ad win: ads are ordered by created_time)
   const creatives = await prisma.adsCreative.findMany({ where: { clientId, id: { in: creativeIds } } });
@@ -965,16 +1003,22 @@ export const LEAD_COLS: Col[] = [
   { name: "client_id" }, { name: "id" }, { name: "ad_account_id" }, { name: "form_id" }, { name: "page_id" }, { name: "created_time", cast: "timestamptz" },
   { name: "ad_id" }, { name: "adset_id" }, { name: "campaign_id" }, { name: "ad_name" }, { name: "adset_name" }, { name: "campaign_name" },
   { name: "is_organic", cast: "boolean" }, { name: "platform" }, { name: "field_data", cast: "jsonb" }, { name: "name" }, { name: "email" }, { name: "phone" }, { name: "synced_at", cast: "timestamptz" },
+  // FIX-lead-cliente: estado do roteamento calculado na gravação (OWNED com a prova); guarda desligada grava nulo
+  { name: "routing_state" }, { name: "routing_owner_client_id" }, { name: "routing_reason" }, { name: "routing_checked_at", cast: "timestamptz" },
+  // FIX-lead-cliente r4: época com que a decisão foi calculada; a gravação confere sob trava (writeLeadRows)
+  { name: "routing_epoch", cast: "bigint" },
 ];
 
 export interface LeadRowCtx {
   clientId: string;
-  adAccountId: string;
+  adAccountId: string | null;
   pageId: string;
   formId: string;
   now: Date;
   /** Conta do anúncio já conhecida na base; sem ela vale adAccountId. */
   adAccountOf?: (adId: string) => string | null | undefined;
+  /** FIX-lead-cliente: estado provado na gravação (só com a guarda ligada e o dono = clientId). Sem ele, nulo. */
+  routing?: { state: "OWNED"; owner: string; reason: string; epoch?: bigint | null };
 }
 
 /** Linha de ads_leads (ordem de LEAD_COLS) a partir do lead da Graph. Sem id ou data: null. */
@@ -985,13 +1029,85 @@ export function leadRowFromGraph(l: any, ctx: LeadRowCtx): unknown[] | null {
   const adId = S(l.ad_id);
   const acc = (adId && ctx.adAccountOf?.(adId)) || ctx.adAccountId;
   return [ctx.clientId, String(l.id), acc, String(l.form_id ?? ctx.formId), ctx.pageId, toDate(l.created_time), adId, S(l.adset_id), S(l.campaign_id), S(l.ad_name), S(l.adset_name), S(l.campaign_name),
-    l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, ctx.now];
+    l.is_organic === true || l.is_organic === "true", S(l.platform), J(fd), c.name, c.email, c.phone, ctx.now,
+    ctx.routing?.state ?? null, ctx.routing?.owner ?? null, ctx.routing?.reason ?? null, ctx.routing ? ctx.now : null,
+    ctx.routing?.epoch == null ? null : String(ctx.routing.epoch)];
 }
 
 /** Único caminho de gravação em ads_leads (a busca de 5 min e, depois, a rota leadgen da V2a/b). */
-export function upsertLeadRows(_clientId: string, cols: Col[], rows: unknown[][]): Promise<number> {
-  return bulkUpsert("ads_leads", cols, rows, ["client_id", "id"]);
+export async function upsertLeadRows(clientId: string, cols: Col[], rows: unknown[][]): Promise<number> {
+  const r = await writeLeadRows(clientId, cols, rows);
+  return r === "vinculo_mudou" ? 0 : r;
 }
+
+/**
+ * Grava linhas de ads_leads com a decisão do roteamento (FIX-lead-cliente, rodada 6).
+ *
+ * Caminho normal, numa transação curta: 1) routingLock (espera no máximo 3 s); 2) lê a época; 3) grava as linhas;
+ * 4) linha cuja decisão foi calculada noutra época fica sem estado e suja (a reavaliação decide); toda linha gravada
+ * sobe routing_version. Com `strictEpoch` (replay): época diferente não grava nada ("vinculo_mudou").
+ *
+ * Sem trava a tempo (lock_timeout, deadlock, conflito; isLockFailure): o lead nunca se perde. Grava num ÚNICO comando
+ * as referências novas + estado nulo + suja + versão +1 (nenhuma reavaliação antiga casa o compare-and-set), numa
+ * transação própria com lock_timeout de 3 s. Se nem isso der, lança: o chamador registra pendência (webhook) ou tenta
+ * na próxima busca. O replay estrito devolve "vinculo_mudou" (a pendência tenta de novo).
+ */
+export async function writeLeadRows(clientId: string, cols: Col[], rows: unknown[][], o: { strictEpoch?: bigint } = {}): Promise<number | "vinculo_mudou"> {
+  if (!rows.length) return 0;
+  const idIdx = cols.findIndex((c) => c.name === "id");
+  const hasRouting = cols.some((c) => c.name === "routing_epoch");
+  // sem colunas do roteamento: a gravação de sempre (sem transação)
+  if (!hasRouting && o.strictEpoch === undefined) return bulkUpsert("ads_leads", cols, rows, ["client_id", "id"]);
+  const ids = rows.map((r) => String(r[idIdx]));
+  const retain = (db: ExecDb, cur: bigint) => db.$executeRaw(Prisma.sql`
+    UPDATE ads_leads SET
+      routing_version = routing_version + 1,
+      routing_state = CASE WHEN routing_epoch IS DISTINCT FROM ${cur} THEN NULL ELSE routing_state END,
+      routing_owner_client_id = CASE WHEN routing_epoch IS DISTINCT FROM ${cur} THEN NULL ELSE routing_owner_client_id END,
+      routing_reason = CASE WHEN routing_epoch IS DISTINCT FROM ${cur} THEN NULL ELSE routing_reason END,
+      routing_dirty_at = CASE WHEN routing_epoch IS DISTINCT FROM ${cur} THEN ${new Date()}::timestamptz ELSE NULL END
+    WHERE client_id = ${clientId} AND id = ANY(${ids}::text[]) AND name IS DISTINCT FROM ${ERASED_NAME}`);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await routingLock(tx, LEAD_WRITE_WAIT_MS);
+      const cur = await readEpoch(tx);
+      // replay: confere antes de gravar (nada de linha no cliente que perdeu o vínculo, nem retida)
+      if (o.strictEpoch !== undefined && cur !== o.strictEpoch) return "vinculo_mudou" as const;
+      // Volume: o vetor inteiro numa transação (limitação aceita, rodada 9); o teto da transação garante que a trava
+      // sai, e o estouro cai no fallback retido abaixo (sem perda)
+      const n = await bulkUpsert("ads_leads", cols, rows, ["client_id", "id"], [], tx);
+      if (hasRouting) await retain(tx, cur);
+      return n;
+    }, { timeout: 20_000, maxWait: 10_000 });
+  } catch (err) {
+    if (!isLockFailure(err)) throw err;
+    if (o.strictEpoch !== undefined) return "vinculo_mudou";
+    logger.warn({ tipo: "lead_roteamento", clientId, linhas: rows.length, acao: "gravado_retido_sem_trava" }, "Roteamento do lead: trava ocupada, lead gravado retido");
+    return writeRetained(clientId, cols, rows);
+  }
+}
+
+/** Fallback da ingestão: um único comando grava referências, estado nulo, suja e versão +1 (com lock_timeout próprio). */
+async function writeRetained(clientId: string, cols: Col[], rows: unknown[][]): Promise<number> {
+  const ri = (n: string) => cols.findIndex((c) => c.name === n);
+  const nullIdx = ["routing_state", "routing_owner_client_id", "routing_reason", "routing_checked_at", "routing_epoch"].map(ri).filter((x) => x >= 0);
+  const now = new Date();
+  const hasDirty = ri("routing_dirty_at") >= 0;
+  const fcols = hasDirty ? cols : [...cols, { name: "routing_dirty_at", cast: "timestamptz" }];
+  const dIdx = hasDirty ? ri("routing_dirty_at") : cols.length;
+  const plain = rows.map((r) => {
+    const v = r.map((x, i) => (nullIdx.includes(i) ? null : x));
+    if (hasDirty) v[dIdx] = now; else v.push(now);
+    return v;
+  });
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw(Prisma.raw(`SET LOCAL lock_timeout = '${LEAD_WRITE_WAIT_MS}ms'`));
+    return bulkUpsert("ads_leads", fcols, plain, ["client_id", "id"], [], tx, [`"routing_version" = "ads_leads"."routing_version" + 1`]);
+  }, { timeout: 20_000, maxWait: 10_000 });
+}
+
+/** Espera máxima pela trava do roteamento (e por linha travada) na gravação da ingestão. */
+const LEAD_WRITE_WAIT_MS = 3000;
 
 export interface LeadsJobDeps {
   db: Pick<typeof prisma, "adsAd" | "adsLeadForm" | "adsLead" | "adsAccount">;
@@ -1000,6 +1116,21 @@ export interface LeadsJobDeps {
   pageGetAll: (clientId: string, pageId: string, path: string, params?: Record<string, string | number | boolean>, maxPages?: number) => Promise<any[]>;
   upsertRows: (clientId: string, cols: Col[], rows: unknown[][]) => Promise<number>;
   kick: typeof kickLeadNotify;
+  /** Roteador do lead pelo dono do anúncio (FIX-lead-cliente), um por execução. */
+  router: () => LeadRouter;
+  /** R5: reabre o aviso de linhas deste cliente que estavam retidas/puladas pelo roteamento e agora são dele. */
+  reopen?: (clientId: string, ids: string[], heldOpen: string[]) => Promise<number>;
+  /** Pendência durável (ads_lead_quarantine) do lead de outro dono ou sem dono. */
+  /** FIX-lead-cliente r4: época atual do roteamento (lida antes de montar o roteador). */
+  epoch?: () => Promise<bigint | null>;
+  /**
+   * FIX-lead-cliente (V4-1): formulário mudou de página: grava a troca (o mesmo upsert) e retira a prova das linhas sem
+   * referência dele na mesma transação.
+   */
+  formUpsert?: (upsert: Prisma.AdsLeadFormUpsertArgs) => Promise<unknown>;
+  pendency?: (p: { leadgenId: string; refs: LeadRefs; formId: string | null; route: LeadRoute; origin: PendencyOrigin; seenBy: string; now: Date }) => Promise<void>;
+  /** Formulários com pendência aberta: não são pulados pelo contador igual (R5). */
+  openPendencyForms?: (formIds: string[]) => Promise<Set<string>>;
 }
 const leadsJobDeps = (): LeadsJobDeps => ({
   db: prisma,
@@ -1008,7 +1139,31 @@ const leadsJobDeps = (): LeadsJobDeps => ({
   pageGetAll: (clientId, pageId, path, params, maxPages) => pageGetAll(clientId, pageId, path, params, maxPages),
   upsertRows: (clientId, cols, rows) => upsertLeadRows(clientId, cols, rows),
   kick: kickLeadNotify,
+  router: () => new LeadRouter(),
+  reopen: reopenRoutedLeads,
+  pendency: (p) => recordPendency(prisma as never, p),
+  epoch: () => readEpoch(),
+  formUpsert: (upsert) => upsertFormRouted(upsert),
+  openPendencyForms: formsWithOpenPendency,
 });
+
+/**
+ * R5: linha deste cliente retida pelo roteamento (estado não OWNED com aviso aberto, lida antes da gravação) que a
+ * busca agora prova ser dele: a espera do aviso conta a partir de agora (routing_released_at). Linha pulada pelas
+ * rodadas anteriores (SKIPPED com o texto do roteamento) volta para a fila do aviso.
+ */
+export async function reopenRoutedLeads(clientId: string, ids: string[], heldOpen: string[] = []): Promise<number> {
+  if (!ids.length) return 0;
+  const now = new Date();
+  const a = heldOpen.length
+    ? await prisma.adsLead.updateMany({ where: { clientId, id: { in: heldOpen }, notifiedAt: null }, data: { routingReleasedAt: now } })
+    : { count: 0 };
+  const r = await prisma.adsLead.updateMany({
+    where: { clientId, id: { in: ids }, notifyStatus: "SKIPPED", notifyError: { in: [NOT_OWNER_TEXT, QUARANTINE_TEXT] } },
+    data: { notifiedAt: null, notifyStatus: "PENDING", notifyError: null, notifyNextAt: null, notifyAttempts: 0, routingReleasedAt: now },
+  });
+  return a.count + r.count;
+}
 
 /** full = re-reads the last LEADS_FIRST_DAYS of every form (daily safety pass); otherwise only new leads. */
 export async function jobLeads(clientId: string, adAccountId: string, full = false, deps: LeadsJobDeps = leadsJobDeps()): Promise<{ rows: number; partial: string | null }> {
@@ -1020,6 +1175,11 @@ export async function jobLeads(clientId: string, adAccountId: string, full = fal
   );
   let rows = 0;
   const problems: string[] = [];
+  // FIX-lead-cliente: o formulário é da página, e a página pode estar em anúncios de outro cliente.
+  // Só fica o lead cujo dono (anúncio → conta → cliente) é este cliente; o de outro cliente é gravado
+  // pela busca do dono; o sem dono único fica em quarentena (não gravado, sem aviso, evento no log).
+  const guard = leadOwnerGuardOn();
+  let quarantined = 0;
   for (const pageId of pageIds) {
     if (!managed.has(pageId)) {
       problems.push(`página ${pageId} sem acesso`);
@@ -1036,6 +1196,8 @@ export async function jobLeads(clientId: string, adAccountId: string, full = fal
     const known = new Map(
       (await deps.db.adsLeadForm.findMany({ where: { clientId, pageId }, select: { id: true, leadsCount: true, lastFetchedAt: true } })).map((f) => [f.id, f])
     );
+    // R5: formulário com pendência de roteamento aberta é relido mesmo com o contador igual
+    const pendingForms = guard && deps.openPendencyForms ? await deps.openPendencyForms(forms.map((f) => String(f?.id ?? "")).filter(Boolean)) : new Set<string>();
     for (const f of forms) {
       if (!f?.id) continue;
       const formId = String(f.id);
@@ -1043,12 +1205,24 @@ export async function jobLeads(clientId: string, adAccountId: string, full = fal
       const prev = known.get(formId);
       // leadsCount is only stored together with lastFetchedAt, after a successful download:
       // storing it before the fetch would make a transient failure hide the new leads (P0-2).
-      await deps.db.adsLeadForm.upsert({
+      const formUpsert = {
         where: { clientId_id: { clientId, id: formId } },
         create: { clientId, id: formId, pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null, leadsCount: null },
         update: { pageId, pageName: managed.get(pageId) ?? null, name: f.name ?? null, status: f.status ?? null },
-      });
-      if (canSkipLeadForm(prev, leadsCount, full)) continue;
+      };
+      // FIX-lead-cliente (V5-1): toda gravação do formulário passa pela trava do roteamento, que compara com a página
+      // ATUAL (não com `known`, lido antes): troca de página e retirada da prova vão juntas, numa transação
+      try {
+        if (deps.formUpsert) await deps.formUpsert(formUpsert);
+        else await deps.db.adsLeadForm.upsert(formUpsert);
+      } catch (err) {
+        // Rodada 9: troca de página com histórico grande pode passar do teto da trava (limitação aceita). Nada foi
+        // gravado (rollback); o formulário fica para a próxima passada e os outros seguem. O webhook continua gravando.
+        if (!isLockFailure(err)) throw err;
+        logger.warn({ tipo: "lead_roteamento", clientId, formId, acao: "formulario_adiado_teto" }, "Roteamento do lead: formulário adiado (trava ocupada ou teto da transação)");
+        continue;
+      }
+      if (canSkipLeadForm(prev, leadsCount, full) && !pendingForms.has(formId)) continue;
       if (leadsCount === 0) {
         await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: new Date(), leadsCount } });
         continue;
@@ -1069,12 +1243,56 @@ export async function jobLeads(clientId: string, adAccountId: string, full = fal
       }
       const now = new Date();
       const cols = LEAD_COLS;
+      // FIX-lead-cliente r4: época lida ANTES de montar o roteador (um por formulário, entradas frescas); a gravação
+      // confere sob trava que ela não mudou (senão a linha fica retida para a reavaliação)
+      const epoch = guard ? await (deps.epoch ?? (async () => null))() : null;
+      const router = guard ? deps.router() : null;
       const ctx: LeadRowCtx = { clientId, adAccountId, pageId, formId, now, adAccountOf: (id) => adAcc.get(id) };
-      const data = leads.map((l) => leadRowFromGraph(l, ctx)).filter((r): r is unknown[] => r !== null);
+      let data = leads.map((l) => leadRowFromGraph(l, ctx)).filter((r): r is unknown[] => r !== null);
+      if (router) {
+        const refsOf = (l: any): LeadRefs => ({ adId: S(l?.ad_id), adsetId: S(l?.adset_id), campaignId: S(l?.campaign_id), pageId });
+        await router.prime(leads.map(refsOf));
+        data = [];
+        const routedIds: string[] = [];
+        for (const l of leads) {
+          const route = await router.route(refsOf(l));
+          const st = stateOf(route, clientId);
+          if (st.state !== "OWNED") {
+            // FIX-lead-cliente: de outro dono ou sem dono, não é gravado aqui; vira pendência durável (só ids), que o
+            // replay grava no dono (mesmo sem busca agendada dele) quando o dono fica provado.
+            if (l?.id) {
+              if (!route.ok) quarantined++;
+              logLeadRouting(logger, { origem: "busca", leadgenId: String(l.id), jobClientId: clientId, refs: refsOf(l), formId, route, acao: route.ok ? "pendencia_outro_dono" : "nao_gravado" });
+              if (deps.pendency) await deps.pendency({ leadgenId: String(l.id), refs: refsOf(l), formId, route, origin: "busca", seenBy: clientId, now });
+            }
+            continue;
+          }
+          const own: LeadRowCtx = route.ok && route.via !== "pagina" && route.adAccountId
+            ? { ...ctx, adAccountId: route.adAccountId, adAccountOf: undefined, routing: { state: "OWNED", owner: clientId, reason: st.reason, epoch } }
+            : { ...ctx, routing: { state: "OWNED", owner: clientId, reason: st.reason, epoch } };
+          const row = leadRowFromGraph(l, own);
+          if (row) {
+            data.push(row);
+            routedIds.push(String(row[1]));
+          }
+        }
+        // Linhas que estavam retidas com o aviso aberto (lidas antes da gravação): a espera do aviso recomeça
+        const heldOpen = routedIds.length
+          ? ((await deps.db.adsLead.findMany({
+              where: { clientId, id: { in: routedIds }, notifiedAt: null, OR: [{ routingState: null }, { routingState: { not: "OWNED" } }] },
+              select: { id: true },
+            })) as Array<{ id: string }>).map((x) => x.id)
+          : [];
+        rows += await deps.upsertRows(clientId, cols, data);
+        if (deps.reopen) await deps.reopen(clientId, routedIds, heldOpen);
+        await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
+        continue;
+      }
       rows += await deps.upsertRows(clientId, cols, data);
       await deps.db.adsLeadForm.update({ where: { clientId_id: { clientId, id: formId } }, data: { lastFetchedAt: now, leadsCount } });
     }
   }
+  if (quarantined) problems.push(`${quarantined} lead(s) em quarentena (sem dono único provado; pendência gravada, sem aviso)`);
   await deps.db.adsAccount.update({ where: { clientId_adAccountId: { clientId, adAccountId } }, data: { lastLeadsSyncAt: new Date() } });
   // Com LEAD_NOTIFY_KICK=1 o aviso sai logo depois da busca, sem esperar o ciclo de 1 min.
   // rows conta também atualização: kick a mais não avisa ninguém.

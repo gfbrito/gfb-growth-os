@@ -13,6 +13,7 @@ process.env.COOKIE_SECRET ||= "z".repeat(20);
 process.env.NODE_ENV ||= "test";
 
 const sync = await import("./traffic.sync.js");
+const { LeadRouter } = await import("./leadRouting.js");
 const graph = await import("./traffic.graph.js");
 const media = await import("./traffic.media.js");
 const sched = await import("./traffic.scheduler.js");
@@ -476,7 +477,7 @@ function leadsJobFake(formsPerPage: number, leadsPerForm: number) {
   const db = {
     adsAd: { findMany: async () => [] },
     adsLeadForm: { findMany: async () => [], upsert: async () => ({}), update: async () => ({}) },
-    adsLead: { findFirst: async () => null },
+    adsLead: { findFirst: async () => null, findMany: async () => [] },
     adsAccount: { update: async () => ({}) },
   };
   const deps = {
@@ -490,6 +491,8 @@ function leadsJobFake(formsPerPage: number, leadsPerForm: number) {
     },
     upsertRows: async (_c: string, _cols: unknown[], rows: unknown[][]) => (upserts.push(rows.length), rows.length),
     kick: (ctx?: { clientId?: string; rows?: number }) => void kicks.push(ctx ?? {}),
+    // página só de c1, nenhum anúncio na base: todo lead é de c1
+    router: () => new LeadRouter({ owners: async () => new Map(), pageClients: async () => ["c1"] }),
   };
   return { deps, kicks, upserts };
 }

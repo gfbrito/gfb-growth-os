@@ -7,6 +7,7 @@ import { prisma } from "../../services/db.js";
 import { isScopedUser } from "../../middlewares/access.js";
 import { logger } from "../../utils/logger.js";
 import { loadMainMetric, mapLimit, type MainMetric } from "./portfolio.metric.js";
+import { ownedWhere } from "../traffic/leadRouting.js";
 
 export type PortfolioTokenState = "ok" | "expiring" | "invalid" | "missing";
 
@@ -124,8 +125,8 @@ export async function getPortfolio(req: Request, res: Response): Promise<void> {
       where: { clientId: { in: ids } },
       select: { clientId: true, lastInsightsSyncAt: true, lastLeadsSyncAt: true },
     }),
-    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since7d } }, _count: { _all: true } }),
-    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since24 } }, _count: { _all: true } }),
+    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since7d }, ...ownedWhere() }, _count: { _all: true } }),
+    prisma.adsLead.groupBy({ by: ["clientId"], where: { clientId: { in: ids }, createdTime: { gte: since24 }, ...ownedWhere() }, _count: { _all: true } }),
     prisma.task.groupBy({
       by: ["clientId"],
       where: { clientId: { in: ids }, deletedAt: null, status: { not: "DONE" }, dueDate: { gt: "", lt: todayBrt(now) } },

@@ -1,0 +1,15 @@
+-- FIX-lead-cliente: dono de um anúncio pelo id, em todos os clientes (roteamento do lead; a PK começa por client_id).
+-- Um comando só e sem SET lock_timeout: dois comandos abririam transação, incompatível com CONCURRENTLY.
+-- Sem IF NOT EXISTS: um índice INVALID de uma tentativa anterior deve causar falha visível.
+-- Depois do deploy, conferir:
+--   SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"ads_ads_id_idx"'::regclass;
+-- Recuperação se falhou ou indisvalid = false (à mão, pelo psql, numa sessão própria; nunca reaplicar por deploy):
+--   1. DROP INDEX CONCURRENTLY IF EXISTS "ads_ads_id_idx";
+--   2. SET lock_timeout = '3s';
+--      CREATE INDEX CONCURRENTLY "ads_ads_id_idx" ON "ads_ads"("id");
+--      (tabela ocupada: falha em 3 s em vez de travar o app; repetir depois)
+--   3. conferir indisvalid = true (consulta acima)
+--   4. se a migração ficou marcada como falha: npx prisma migrate resolve --applied 20261224110100_fix_lead_cliente_ads_id_idx
+-- Volta:
+--   DROP INDEX CONCURRENTLY IF EXISTS "ads_ads_id_idx";
+CREATE INDEX CONCURRENTLY "ads_ads_id_idx" ON "ads_ads"("id");

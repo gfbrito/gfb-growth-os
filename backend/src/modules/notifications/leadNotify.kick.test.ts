@@ -108,7 +108,7 @@ test("kick durante o envio não avisa o mesmo lead duas vezes", async () => {
   const leads: Row[] = [{
     clientId: "c1", id: "L1", formId: "f1", name: "Lead", email: null, phone: "+5564996246234", createdTime: new Date(now - 60_000),
     campaignName: null, adsetName: null, adName: null, platform: "ig", isOrganic: false, fieldData: [],
-    syncedAt: new Date(now - 30_000), notifiedAt: null, notifyStatus: "PENDING", notifyAttempts: 0, notifyNextAt: null, notifyError: null,
+    syncedAt: new Date(now - 30_000), notifiedAt: null, notifyStatus: "PENDING", notifyAttempts: 0, notifyNextAt: null, notifyError: null, routingState: "OWNED", routingReleasedAt: null,
   }];
   const db = {
     adsLead: {

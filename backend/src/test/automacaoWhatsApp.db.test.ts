@@ -118,7 +118,7 @@ async function cenario(o: { status?: string; ultima?: Date | null; cli?: Cli; gr
     VALUES (${contato}, ${conta}, ${cli.id}, ${cli.organizationId}, 'whatsapp', ${fone}, now())`;
   if (ultima) await entrada(cli, conta, fone, ultima);
   const lead = `${f!.prefixo}-ld-${n}`;
-  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone})`;
+  await p.$executeRaw`INSERT INTO ads_leads (client_id, id, form_id, created_time, phone, routing_state) VALUES (${cli.id}, ${lead}, 'form', ${at(-H)}, ${fone}, 'OWNED')`;
   return { cli, conta, flow, contato, fone, lead };
 }
 

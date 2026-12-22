@@ -84,16 +84,18 @@ const brtEndExcl = (d: string) => new Date(brtStart(d).getTime() + 86400_000);
  */
 export async function loadLeadCounts(clientId: string, conta: string, since: string, until: string): Promise<QualCounts> {
   // import tardio: os helpers puros acima são testáveis sem banco/ambiente
-  const [{ prisma }, repo] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js")]);
+  const [{ prisma }, repo, { ownedWhere }] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js"), import("./leadRouting.js")]);
   const [acc, all] = await Promise.all([repo.listLeadForms(clientId, conta), repo.listLeadForms(clientId)]);
   const ids = new Set(acc.map((f) => f.id));
   if (ids.size === 0 || since > until) return emptyCounts();
   const allIds = new Set(all.map((f) => f.id));
   const sameAsAll = ids.size === allIds.size && [...allIds].every((id) => ids.has(id));
+  // FIX-lead-cliente: só linha com prova de dono conta
   const groups = await prisma.adsLead.groupBy({
     by: ["campaignId", "adsetId", "adId", "stage"],
     where: {
       clientId, isOrganic: false,
+      ...ownedWhere(),
       createdTime: { gte: brtStart(since), lt: brtEndExcl(until) },
       ...(sameAsAll ? {} : { formId: { in: [...ids] } }),
     },
@@ -150,7 +152,7 @@ export function crmSalesKpis(cur: CrmSales, curSpend: number, prev: CrmSales | n
  * conta de anúncios (os demais ficam em `foraDaMoeda`).
  */
 export async function loadCrmSales(clientId: string, conta: string, since: string, until: string): Promise<CrmSales> {
-  const [{ prisma }, repo] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js")]);
+  const [{ prisma }, repo, { ownedWhere }] = await Promise.all([import("../../services/db.js"), import("./traffic.repo.js"), import("./leadRouting.js")]);
   if (since > until) return { vendas: 0, receita: 0 };
   const [acc, all, account] = await Promise.all([repo.listLeadForms(clientId, conta), repo.listLeadForms(clientId), repo.getAccount(clientId, conta)]);
   const ids = new Set(acc.map((f) => f.id));
@@ -158,7 +160,7 @@ export async function loadCrmSales(clientId: string, conta: string, since: strin
   const allIds = new Set(all.map((f) => f.id));
   const sameAsAll = ids.size === allIds.size && [...allIds].every((id) => ids.has(id));
   const linked = await prisma.adsLead.findMany({
-    where: { clientId, isOrganic: false, crmLeadId: { not: null }, ...(sameAsAll ? {} : { formId: { in: [...ids] } }) },
+    where: { clientId, isOrganic: false, crmLeadId: { not: null }, ...ownedWhere(), ...(sameAsAll ? {} : { formId: { in: [...ids] } }) },
     select: { crmLeadId: true },
     distinct: ["crmLeadId"],
   });

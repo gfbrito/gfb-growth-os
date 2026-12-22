@@ -254,6 +254,46 @@ test("envio: transporte que lança não derruba o lote nem o chamador", async ()
   }
 });
 
+test("V6-6: conferência do chamador colada no envio; retenção confirmada durante a consulta das inscrições não manda nada", async () => {
+  svc.setPushDepsForTests({ transport: async () => ({ statusCode: 201 }) });
+  try {
+    const { d, state } = fakeDeps([S("so", "owner"), S("sg", "gestorA")], {});
+    let owned = true;
+    const subs = d.subsForUsers;
+    d.subsForUsers = async (ids) => {
+      const r = await subs(ids);
+      owned = false; // o roteamento retém o lead enquanto lemos as inscrições
+      return r;
+    };
+    let checks = 0;
+    const authorize = async () => (checks++, owned);
+    const r = await svc.notifyEvent("lead_novo", { clientId: "c1", payload: { ...PAYLOAD, body: "Nome do Lead" }, opts: { authorize } }, d);
+    assert.deepEqual(state.sent, [], "nenhuma cópia com o nome do lead");
+    assert.equal(r.sent, 0);
+    assert.ok(checks >= 1);
+
+    // Recusa no meio do lote: o que vem depois não sai
+    const f = fakeDeps([S("a", "u"), S("b", "u")], {});
+    let left = 1;
+    const r2 = await svc.sendToSubscriptions(f.state.subs, PAYLOAD, { authorize: async () => left-- > 0 }, f.d);
+    assert.equal(r2.sent, 1);
+    assert.deepEqual(f.state.sent, ["a"]);
+  } finally {
+    svc.setPushDepsForTests(null);
+  }
+});
+
+test("V6-6: o transporte real confere depois das chaves e antes do envio", async () => {
+  const vapid = await import("./push.vapid.js");
+  vapid.setVapidKeysForTests({ publicKey: "p", privateKey: "k", subject: "mailto:x@example.com" });
+  try {
+    const r = await svc.webPushTransport(S("x", "u"), "{}", { ttl: 60, urgency: "high", authorize: async () => false });
+    assert.equal(r.revoked, true);
+  } finally {
+    vapid.setVapidKeysForTests(null);
+  }
+});
+
 test("notifyEvent: público certo, dedupe na janela e cliente de outra organização", async () => {
   svc.setPushDepsForTests({ transport: async () => ({ statusCode: 201 }) });
   try {

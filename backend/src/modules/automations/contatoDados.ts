@@ -7,6 +7,7 @@
 import { acharLeadsDoContato } from "./parada.js";
 import { ORIGENS_CONDICAO } from "./condicao.js";
 import { modelosMotorOn } from "./modeloMotor.js";
+import { guardaDesligada } from "./leadDono.js";
 
 export interface SqlContato {
   $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): PromiseLike<T>;
@@ -83,7 +84,8 @@ export async function lerLeadCondicao(
 async function lerLeadsPorIds(tx: SqlContato, clientId: string, ids: string[]): Promise<LeadCondicao | null> {
   const ads = await tx.$queryRaw<Array<{ id: string; stage: string; organic: boolean }>>`
     SELECT l.id, l.stage, l.is_organic AS organic FROM ads_leads l
-    WHERE l.client_id = ${clientId} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])`;
+    WHERE l.client_id = ${clientId} AND l.erased_at IS NULL AND l.id = ANY(${ids}::text[])
+      AND (${guardaDesligada()} OR l.routing_state = 'OWNED')`;
   const crm = await tx.$queryRaw<Array<{ id: string; origin: string | null }>>`
     SELECT l.id, l.origin FROM leads l WHERE l.client_id = ${clientId} AND l.id = ANY(${ids}::text[])`;
   // Ligação entre um ads_leads e um leads não existe no schema: dois leads quaisquer (mesma tabela, tabelas

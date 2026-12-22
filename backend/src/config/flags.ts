@@ -10,6 +10,8 @@ export const FLAGS = {
   INBOUND_MEDIA_QUEUE_DISABLED: "Para o agendador da fila de mídia recebida (1.12). Sem INBOUND_MEDIA_QUEUE_ENABLED=1 o agendador já não faz nada.",
   LEADS_META_SENDER_DISABLED: "Para o envio dos leads de volta à Meta (Conversions API de leads).",
   LEAD_NOTIFY_DISABLED: "Para os avisos de lead novo no WhatsApp.",
+  LEAD_OWNER_GUARD_DISABLED: "Desliga o roteamento do lead de formulário pelo dono do anúncio (FIX-lead-cliente): a busca volta a gravar o lead em todo cliente que usa a página, o webhook volta a recusar só página em vários clientes e toda leitura, aviso, envio à Meta, CRM e automação deixa de exigir routing_state OWNED. Ligado por padrão (correção de privacidade); só desligar em incidente do próprio roteamento.",
+  LEAD_ROUTING_JOB_DISABLED: "Para só a reavaliação do roteamento do lead (FIX-lead-cliente): rede de 1 min da foto do vínculo, linhas retidas e replay das pendências. A retirada da prova não para: mudança de cliente, encerramento, estrutura e formulário continuam retendo as linhas afetadas na mesma transação; desligada, elas ficam retidas (sem aviso, sem leitura) até religar.",
   MEDIA_CLEANUP_DISABLED: "Para a limpeza diária dos arquivos de mídia.",
   OPS_MONITOR_DISABLED: "Para o monitor de operação e as tarefas penduradas nele (resumo, relatórios, push de métrica).",
   ORGANIC_SYNC_DISABLED: "Para a sincronização periódica do Instagram.",
@@ -32,6 +34,7 @@ export type FlagName = keyof typeof FLAGS;
 
 /** Outras variáveis lidas direto de process.env (fora de config/env.ts), com o motivo. */
 export const OTHER_ENV: Record<string, string> = {
+  LEAD_ROUTING_TX_CEILING_MS: 'Teto (ms) imposto pelo servidor a cada comando e à espera ociosa de uma transação que segura a trava do roteamento do lead (statement_timeout e idle_in_transaction_session_timeout); padrão 20000, mínimo 10.',
   AI_CLIENT_ENABLED: '"1" libera o cliente único de IA (6.2); desligado por padrão. Exige decisões da 6.0 e cobertura LGPD antes do uso real.',
   ANTHROPIC_API_KEY: 'Credencial do cliente de IA; só exigida quando habilitado, nunca registrada em log.',
   AI_MODEL: 'Modelo usado pelo cliente único; precisa ter tarifa em AI_MODEL_PRICES_JSON.',

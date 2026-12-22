@@ -13,6 +13,7 @@ import { automationsRunOn, contatoDescadastrado } from "../channels/sendAllowed.
 import type { Sql } from "./executor.js";
 import { emitTrigger } from "./index.js";
 import { AUTOR_SISTEMA } from "./chave.js";
+import { guardaDesligada } from "./leadDono.js";
 
 /** 4.4: autor das mudanças de etapa feitas pelo motor; o gatilho etapa_mudou ignora (sem laço entre fluxos). */
 export { AUTOR_SISTEMA };
@@ -196,6 +197,7 @@ async function buscar(
       WHERE l.client_id = ${g.client_id} AND l.erased_at IS NULL
         AND l.created_time > ${desde} AND l.created_time <= ${agora}
         AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.flow_id = ${g.flow_id} AND r.trigger_key = 'lead-criado:' || l.id)
+        AND (${guardaDesligada()} OR l.routing_state = 'OWNED')
       ORDER BY l.created_time, l.id
       LIMIT ${lote}`;
     return rows.map((l) => ({ triggerKey: chaveLeadCriado(l.id), em: l.em, telefone: l.phone, adId: l.ad_id, leadId: l.id }));
@@ -208,6 +210,7 @@ async function buscar(
         AND e.user_id IS DISTINCT FROM ${AUTOR_SISTEMA}
         AND e.created_at > ${desde} AND e.created_at <= ${agora}
         AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.flow_id = ${g.flow_id} AND r.trigger_key = 'etapa:' || e.id)
+        AND (${guardaDesligada()} OR l.routing_state = 'OWNED')
       ORDER BY e.created_at, e.id
       LIMIT ${lote}`;
     return rows.map((e) => ({ triggerKey: chaveEtapa(e.id), em: e.em, telefone: e.phone, adId: e.ad_id, leadId: e.lead_id }));

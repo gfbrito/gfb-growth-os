@@ -6,6 +6,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../services/db.js";
 import { coverageOf } from "./traffic.sync.js";
+import { guardaDesligada, isReleased, ownedWhere } from "./leadRouting.js";
 
 export interface InsightRow {
   date: string;
@@ -495,8 +496,12 @@ export interface LeadQuery {
   stage?: string;
 }
 
+/**
+ * FIX-lead-cliente: só linha com prova de dono (routing_state OWNED) entra em leitura do cliente (lista, contagem,
+ * CSV, detalhe, etapa); a sem estado, de outro dono ou em quarentena fica retida. Nada é apagado.
+ */
 function leadWhere(clientId: string, opts: LeadQuery): Prisma.AdsLeadWhereInput {
-  const where: Prisma.AdsLeadWhereInput = { clientId };
+  const where: Prisma.AdsLeadWhereInput = { clientId, ...ownedWhere() };
   if (opts.adAccountId) where.adAccountId = opts.adAccountId;
   if (opts.since || opts.until) where.createdTime = { ...(opts.since ? { gte: brtStart(opts.since) } : {}), ...(opts.until ? { lt: brtEndExcl(opts.until) } : {}) };
   if (opts.formId) where.formId = opts.formId;
@@ -591,7 +596,7 @@ export async function listLeadStageEvents(clientId: string, leadId: string): Pro
 /** Formulário de cada lead pedido (para conferir o escopo da conta). */
 export async function leadFormsByIds(clientId: string, ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const rows = await prisma.adsLead.findMany({ where: { clientId, id: { in: ids } }, select: { id: true, formId: true } });
+  const rows = await prisma.adsLead.findMany({ where: { clientId, id: { in: ids }, ...ownedWhere() }, select: { id: true, formId: true } });
   return new Map(rows.map((r) => [r.id, r.formId]));
 }
 
@@ -614,7 +619,7 @@ export async function listLeadForms(
       UNION
       SELECT DISTINCT page_id FROM ads_creatives WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId} AND page_id IS NOT NULL
       UNION
-      SELECT DISTINCT page_id FROM ads_leads WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId} AND page_id IS NOT NULL`;
+      SELECT DISTINCT page_id FROM ads_leads WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId} AND page_id IS NOT NULL AND (${guardaDesligada()} OR routing_state = 'OWNED')`;
     pageIds = rows.map((r) => r.page_id);
     if (!pageIds.length) return [];
   }
@@ -624,7 +629,7 @@ export async function listLeadForms(
 
 export async function getLead(clientId: string, leadId: string): Promise<LeadRowDb | null> {
   const l = await prisma.adsLead.findUnique({ where: { clientId_id: { clientId, id: leadId } } });
-  if (!l) return null;
+  if (!l || !isReleased(l.routingState)) return null;
   const forms = await formNames(clientId, [l.formId]);
   return leadRow(l, forms.get(l.formId) ?? null);
 }
@@ -638,6 +643,7 @@ export async function countLeadsByHour(clientId: string, adAccountId: string, si
     FROM ads_leads
     WHERE client_id = ${clientId} AND ad_account_id = ${adAccountId}
       AND created_time >= ${brtStart(since)} AND created_time < ${brtEndExcl(until)}
+      AND (${guardaDesligada()} OR routing_state = 'OWNED')
     GROUP BY 1, 2 ORDER BY 1, 2`;
   return rows.map((r) => ({ dow: Number(r.dow), hour: Number(r.hour), count: Number(r.count) }));
 }
@@ -655,7 +661,7 @@ export async function countLeadsByPage(clientId: string, adAccountId: string): P
            (SELECT MAX(f.page_name) FROM ads_lead_forms f WHERE f.client_id = ${clientId} AND f.page_id = p.page_id) AS page_name,
            (SELECT COUNT(*) FROM ads_lead_forms f WHERE f.client_id = ${clientId} AND f.page_id = p.page_id) AS forms,
            (SELECT SUM(f.leads_count) FROM ads_lead_forms f WHERE f.client_id = ${clientId} AND f.page_id = p.page_id) AS leads_meta,
-           (SELECT COUNT(*) FROM ads_leads l WHERE l.client_id = ${clientId} AND l.page_id = p.page_id) AS leads_baixados
+           (SELECT COUNT(*) FROM ads_leads l WHERE l.client_id = ${clientId} AND l.page_id = p.page_id AND (${guardaDesligada()} OR l.routing_state = 'OWNED')) AS leads_baixados
     FROM pages p ORDER BY leads_baixados DESC, p.page_id`;
   return rows.map((r) => ({
     pageId: r.page_id,

@@ -4,6 +4,7 @@ import { chatIdentityEnabled } from "./chatIdentity.js";
 import { chatCursorEnabled, comCursor, idsMensagemDaFila, tocarMensagens } from "../inbox/chatCursor.js";
 import { outboxPriorityEnabled } from "./outboxPriority.js";
 import { isUtilityTemplateRow, processUtilityTemplateOutboxRow, type UtilityTemplateOutboxDeps } from "./utilityTemplateOutbox.js";
+import { routingVerdict, type RoutingCheckDeps, type RoutingVerdict } from "./outbox.routing.js";
 import { PREFIXO_INCERTO, SOURCE_IA } from "../ai/whatsappReply.js";
 /**
  * Executor de envios de WhatsApp (padrão do leadNotify: claim atômico com aluguel, tentativas com espera, estado gravado).
@@ -142,13 +143,72 @@ export interface OutboxDeps {
    * Sem ele, a real (ai/whatsappReply.store.ts, marcarDespachoIa), sob as travas do descadastro.
    */
   despacharIa?: (row: OutboxRow, attempt: number, now: Date) => Promise<{ acao: "enviar" } | { acao: "cancelada"; motivo: string } | { acao: "sumiu" }>;
+  /** FIX-lead-cliente (R3): motivo para cancelar o aviso de lead cujo lead não é do cliente da linha; sem ele, não confere. */
+  leadOwner?: (clientId: string, sourceId: string) => Promise<string | null>;
+  /**
+   * FIX-lead-cliente (rodada 3): mensagem de automação (AUTOMATION) de execução aberta por um lead de formulário
+   * (automation_runs.lead_ref em ads_leads) sem prova de dono. "segurar" = lead ainda sem estado (antes do backfill
+   * ou com vínculo mudado): tenta de novo em 10 min; "cancelar" = outro dono ou quarentena. Sem ele, não confere.
+   */
+  automationLead?: (row: OutboxRow) => Promise<{ acao: "segurar" } | { acao: "cancelar"; motivo: string } | null>;
 }
 export const defaultOutboxDeps = (): OutboxDeps => ({
   db: prisma,
   gate: { reserveSlot, recordInstanceResult, isOptedOut },
   sendAllowed: (a) => sendAllowed(a),
   ensureSystemTask,
+  leadOwner: async (clientId, sourceId) => (await import("../notifications/leadNotify.js")).queuedLeadOwnerHold(clientId, sourceId),
+  automationLead: (row) => automationLeadHold(prisma as never, row),
 });
+
+/**
+ * Lead de formulário da execução de automação dona da linha (source_id = passo). Lê só o estado persistido.
+ * Execução sem lead_ref, ou com lead do CRM (tabela leads), não é conferida aqui.
+ */
+export async function automationLeadHold(
+  db: { $queryRaw: <T>(q: TemplateStringsArray, ...v: unknown[]) => Promise<T> },
+  row: Pick<OutboxRow, "clientId" | "sourceId">,
+): Promise<{ acao: "segurar" } | { acao: "cancelar"; motivo: string } | null> {
+  const { leadOwnerGuardOn } = await import("../traffic/leadRouting.js");
+  if (!leadOwnerGuardOn()) return null;
+  const rows = await db.$queryRaw<Array<{ achou: boolean; routing_state: string | null }>>`
+    SELECT (l.id IS NOT NULL) AS achou, l.routing_state FROM automation_run_steps s
+    JOIN automation_runs r ON r.id = s.run_id AND r.client_id = s.client_id
+    LEFT JOIN ads_leads l ON l.client_id = r.client_id AND l.id = r.lead_ref
+    WHERE s.idempotency_key = ${row.sourceId} AND s.client_id = ${row.clientId} AND r.lead_ref IS NOT NULL
+    LIMIT 1`;
+  const r = rows[0];
+  if (!r || !r.achou || r.routing_state === "OWNED") return null;
+  if (r.routing_state === null) return { acao: "segurar" };
+  const { ROUTING_MARK } = await import("../traffic/leadRouting.estado.js");
+  return { acao: "cancelar", motivo: `não enviado: ${ROUTING_MARK} (${r.routing_state === "BLOCKED_OTHER_OWNER" ? "o lead da automação pertence a outro cliente" : "lead da automação em quarentena"})` };
+}
+
+/**
+ * FIX-lead-cliente: conferência do dono na fronteira do gateway, com a linha já reservada (SENDING, aluguel `lease`).
+ * Cancelar: CANCELED. Segurar: volta a RETRY sem gastar a tentativa. Devolve o resultado ou null (pode sair).
+ */
+export async function routingAtGateway(
+  db: OutboxDb, row: OutboxRow, deps: RoutingCheckDeps, o: { lease: Date; attempts: number; now: Date },
+): Promise<string | null> {
+  const v = await routingVerdict(row, deps);
+  return v ? applyRoutingVerdict(db, row, v, o) : null;
+}
+
+/** Aplica o veredito do roteamento a uma linha reservada (aluguel `lease`): CANCELED ou RETRY sem gastar tentativa. */
+export async function applyRoutingVerdict(
+  db: OutboxDb, row: OutboxRow, v: NonNullable<RoutingVerdict>, o: { lease: Date; attempts: number; now: Date },
+): Promise<string> {
+  if (v.acao === "cancelar") {
+    await settle(db, row, { status: "CANCELED", statusReason: v.motivo }, { nextAttemptAt: o.lease });
+    return "CANCELED";
+  }
+  await db.whatsAppOutbox.updateMany({
+    where: { id: row.id, nextAttemptAt: o.lease },
+    data: { status: "RETRY", attempts: o.attempts, statusReason: v.motivo, nextAttemptAt: new Date(o.now.getTime() + v.esperaMs) },
+  });
+  return "HOLD";
+}
 
 /** Grava o estado final/intermediário de uma linha e repassa para a origem quando terminal. */
 async function settle(db: OutboxDb, row: OutboxRow, data: { status: OutboxStatus; statusReason: string | null; nextAttemptAt?: Date; sentAt?: Date; providerMessageId?: string | null; attempts?: number }, where: Record<string, unknown> = {}) {
@@ -203,6 +263,21 @@ async function syncSource(db: OutboxDb, row: OutboxRow, status: OutboxStatus, re
 export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = new Date(), deps: OutboxDeps = defaultOutboxDeps()): Promise<string> {
   const { db, gate } = deps;
   const open = { status: row.status, attempts: row.attempts };
+
+  // FIX-lead-cliente (R3/rodada 3): aviso de lead e automação aberta por lead de formulário só saem com prova de dono.
+  // Conferido aqui e de novo na fronteira do gateway (routingAtGateway), com a linha reservada.
+  const routing = await routingVerdict(row, deps);
+  if (routing?.acao === "cancelar") {
+    await settle(db, row, { status: "CANCELED", statusReason: routing.motivo }, open);
+    return "CANCELED";
+  }
+  if (routing?.acao === "segurar") {
+    await db.whatsAppOutbox.updateMany({
+      where: { id: row.id, ...open },
+      data: { statusReason: routing.motivo, nextAttemptAt: new Date(now.getTime() + routing.esperaMs), ...(row.status === "SENDING" ? { status: "RETRY" } : {}) },
+    });
+    return "HOLD";
+  }
 
   // 6.8/2: resposta da IA sai uma vez só. Aluguel vencido com a linha em SENDING (reinício no meio do envio) não manda
   // de novo: vira "envio incerto" (pode ter saído; a tela pede para conferir no celular). B1 da revisão: vale também
@@ -435,6 +510,13 @@ export async function processOutboxRow(row: OutboxRow, ctx: TickContext, now = n
       if (d.acao === "cancelada") await syncSource(db, row, "CANCELED", d.motivo);
       return "CANCELED";
     }
+  }
+
+  // FIX-lead-cliente: fronteira do gateway: a retenção que confirmou durante a vaga/claim não deixa sair
+  const stop = await routingAtGateway(db, row, deps, { lease, attempts: row.attempts, now });
+  if (stop) {
+    await (gate.releaseSlot ?? releaseSlot)(row.instanceKey!, now, slot.nextSendAt).catch(() => undefined);
+    return stop;
   }
 
   let sent: { providerMessageId: string | null };

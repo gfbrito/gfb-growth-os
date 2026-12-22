@@ -25,7 +25,7 @@ async function pipe() {
   return await import("./traffic.pipeline.js");
 }
 async function criarLead(clientId: string, id: string) {
-  await (await db()).adsLead.create({ data: { clientId, id, formId: `${P}-form`, createdTime: new Date("2026-01-01T10:00:00Z") } });
+  await (await db()).adsLead.create({ data: { clientId, id, formId: `${P}-form`, routingState: "OWNED", createdTime: new Date("2026-01-01T10:00:00Z") } });
 }
 async function ler(clientId: string, id: string) {
   return (await db()).adsLead.findUniqueOrThrow({ where: { clientId_id: { clientId, id } } });

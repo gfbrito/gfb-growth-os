@@ -43,6 +43,10 @@ export async function encerrarCliente(
 ): Promise<Encerrado> {
   const agora = a.agora ?? new Date();
   return db.$transaction(async (tx) => {
+    // FIX-lead-cliente: o vínculo (status) muda aqui. Trava do roteamento primeiro (ordem: roteamento → cliente →
+    // linhas); a retirada da prova vai na mesma transação (import tardio: o módulo é usado sem banco nos testes)
+    const { applyLinkChange, linkSnapOf, lockClientLink, routingLock, ROUTING_LOCK_WAIT_MS } = await import("../traffic/leadRouting.estado.js");
+    await routingLock(tx, ROUTING_LOCK_WAIT_MS);
     // Trava a linha: dois cliques ao mesmo tempo não criam dois pedidos.
     await tx.$queryRaw`SELECT id FROM clients WHERE id = ${a.clientId} FOR UPDATE`;
     const cli = await tx.client.findUniqueOrThrow({
@@ -63,7 +67,8 @@ export async function encerrarCliente(
       };
     }
 
-    await tx.client.update({
+    const linkBefore = await lockClientLink(tx, a.clientId);
+    const u = await tx.client.update({
       where: { id: a.clientId },
       data: {
         status: "CANCELADO",
@@ -74,6 +79,7 @@ export async function encerrarCliente(
         updatedAt: agora,
       },
     });
+    await applyLinkChange(tx, a.clientId, linkBefore, linkSnapOf(u), agora);
     const contas = await tx.channelAccount.updateMany({
       where: { clientId: a.clientId, status: "active" },
       data: { status: "released", releasedAt: agora },

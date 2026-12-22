@@ -34,8 +34,16 @@ describe("1.21 com banco: prova de permissão WhatsApp", { skip: enabled ? false
     await prisma.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${pre}`;
     await prisma.$executeRaw`DELETE FROM orders WHERE client_id LIKE ${pre}`;
     await prisma.$executeRaw`DELETE FROM ads_leads WHERE client_id LIKE ${pre}`;
+    await prisma.$executeRaw`DELETE FROM ads_creatives WHERE client_id LIKE ${pre}`;
     await f.limpar();
   });
+
+  /** FIX-lead-cliente: página só deste cliente (lead sem referência fica em quarentena e não vira contato). */
+  async function paginaDo(cli: { id: string }): Promise<string> {
+    const pageId = `9${++seq}${Date.now() % 1e9}`;
+    await prisma.adsCreative.create({ data: { clientId: cli.id, id: `${f.prefixo}-cr-${seq}`, adAccountId: "act_1", pageId } });
+    return pageId;
+  }
 
   async function contatoWa(cli: { id: string }, externalId: string, extra: Record<string, unknown> = {}) {
     const ca = `${f.prefixo}-ca-${++seq}`;
@@ -114,7 +122,7 @@ describe("1.21 com banco: prova de permissão WhatsApp", { skip: enabled ? false
     const cli = await f.cliente(org);
     const phone = fone();
     const id = `${f.prefixo}-al-${++seq}`;
-    await prisma.adsLead.create({ data: { clientId: cli.id, id, formId: "form-1", createdTime: new Date("2026-12-01T10:00:00Z"), name: "Ana", phone,
+    await prisma.adsLead.create({ data: { clientId: cli.id, id, formId: "form-1", pageId: await paginaDo(cli), routingState: "OWNED", createdTime: new Date("2026-12-01T10:00:00Z"), name: "Ana", phone,
       fieldData: [{ name: "full_name", values: ["Ana"] }, { name: "phone_number", values: [phone] }] } });
     await prisma.$transaction((tx) => syncAdsLeadSaleTx(tx, { clientId: cli.id, adsLeadId: id, from: "LEAD", to: "VENDA", correcao: false, value: 10, currency: "BRL", stageEventId: "se1", metaStatus: "PENDENTE" }));
     const al = await prisma.adsLead.findUniqueOrThrow({ where: { clientId_id: { clientId: cli.id, id } } });
@@ -130,7 +138,7 @@ describe("1.21 com banco: prova de permissão WhatsApp", { skip: enabled ? false
     const phone = fone();
     const id = `${f.prefixo}-al-${++seq}`;
     const em = new Date("2026-12-02T15:30:00.000Z");
-    await prisma.adsLead.create({ data: { clientId: cli.id, id, formId: "form-2", createdTime: em, name: "Bia", phone,
+    await prisma.adsLead.create({ data: { clientId: cli.id, id, formId: "form-2", pageId: await paginaDo(cli), routingState: "OWNED", createdTime: em, name: "Bia", phone,
       fieldData: [{ name: "phone_number", values: [phone] }, { name: "permissao_whatsapp", values: ["Sim"] }] } });
     await prisma.$transaction((tx) => syncAdsLeadSaleTx(tx, { clientId: cli.id, adsLeadId: id, from: "LEAD", to: "VENDA", correcao: false, value: 10, currency: "BRL", stageEventId: "se2", metaStatus: "PENDENTE" }));
     const al = await prisma.adsLead.findUniqueOrThrow({ where: { clientId_id: { clientId: cli.id, id } } });

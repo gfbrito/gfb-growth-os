@@ -30,6 +30,7 @@ O CI confere nome e data (`scripts/ci/migracoes.mjs`, job `migracoes`), reprova 
 
 - Começar o arquivo com `SET lock_timeout = '3s';`. Se a tabela estiver ocupada, a migração falha em vez de travar o app.
 - O Prisma roda cada arquivo numa transação, e `CREATE INDEX CONCURRENTLY` não roda dentro de transação. Por isso: um `CREATE INDEX CONCURRENTLY` por arquivo de migração, sozinho.
+- O arquivo do `CREATE INDEX CONCURRENTLY` não pode ter o `SET` (dois comandos abririam transação). Os scripts de migração (`scripts/migrate.sh`, `backend/scripts/start.sh`) não mudam a URL. Se um índice falhar ou ficar com `indisvalid` falso, a retomada é à mão, pelo psql, numa sessão própria: `DROP INDEX CONCURRENTLY IF EXISTS "<nome>";`, depois `SET lock_timeout='3s';` e o mesmo `CREATE INDEX CONCURRENTLY` do arquivo (tabela ocupada: falha em 3 s em vez de travar o app; repetir depois), conferir `indisvalid` e, se a migração ficou marcada como falha, marcar com `npx prisma migrate resolve --applied <migração>`. Cada arquivo de índice traz esse passo a passo no comentário.
 - Depois do deploy, conferir que o índice ficou válido:
   `SELECT indexrelid::regclass, indisvalid FROM pg_index WHERE indexrelid = '"<nome>"'::regclass;`
   Se `indisvalid` for falso: `DROP INDEX CONCURRENTLY "<nome>";` e criar de novo.
