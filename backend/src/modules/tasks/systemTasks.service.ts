@@ -3,6 +3,7 @@ import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
 import { toTask, taskCreateData, historyData } from "./task.mapper.js";
 import { taskOrganizationFor } from "./taskOrg.js";
 import type { Prisma } from "@prisma/client";
+import { logger } from "../../utils/logger.js";
 
 export interface EnsureSystemTaskParams {
   clientId?: string | null;
@@ -16,6 +17,10 @@ export interface EnsureSystemTaskParams {
   organizationId?: string | null;
   /** Chip que originou a tarefa (chip compartilhado, sem cliente, define a organização). */
   instanceKey?: string | null;
+  /** GT.4: responsável. Precisa ser membro da organização da tarefa; senão a tarefa nasce sem responsável. */
+  assignedUserId?: string | null;
+  /** GT.4: prazo "YYYY-MM-DD". Sem ele vale hoje. */
+  dueDate?: string | null;
 }
 
 /** Organização da tarefa de sistema: explícita → cliente → chip; senão nula (regra antiga). */
@@ -32,11 +37,32 @@ async function systemTaskOrganization(
   return taskOrganizationFor(tx, clientId, instanceOrg);
 }
 
+/** Organização do cliente; sem cliente, a do chip; senão nula. */
+async function ownerOrganization(tx: Prisma.TransactionClient, clientId: string | null | undefined, instanceKey: string | null | undefined): Promise<string | null> {
+  if (clientId) {
+    const c = await tx.client.findUnique({ where: { id: clientId }, select: { organizationId: true } });
+    if (c?.organizationId) return c.organizationId;
+  }
+  if (instanceKey) {
+    return (await tx.whatsAppInstance.findUnique({ where: { instanceKey }, select: { organizationId: true } }))?.organizationId ?? null;
+  }
+  return null;
+}
+
+/** "AAAA-MM-DD" que existe no calendário (recusa 2026-02-30). */
+function isCalendarDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 /**
  * Cria ou garante uma tarefa gerada pelo sistema (spec 10.1).
  * Regras:
  * - Se já existe tarefa aberta (status != DONE) com o mesmo sourceRef, não cria outra.
- * - Cria com source = 'SYSTEM', visibility = 'INTERNAL', kind = 'PROJECT', sem responsável, prazo hoje.
+ * - Cria com source = 'SYSTEM', visibility = 'INTERNAL', kind = 'PROJECT', sem responsável e prazo hoje (ou os de assignedUserId/dueDate, se informados).
  * - link é guardado na tarefa e vira no detalhe o botão "Abrir onde resolver".
  */
 export async function ensureSystemTask(params: EnsureSystemTaskParams): Promise<MockTask> {
@@ -56,10 +82,33 @@ export async function ensureSystemTaskTx(tx: Prisma.TransactionClient, params: E
       return toTask(existingOpen);
     }
 
+    const organizationId = await systemTaskOrganization(tx, clientId, params.organizationId, instanceKey);
+    let assignedUserId: string | null = null;
+    if (params.assignedUserId) {
+      // Organização que vale para o responsável: a do cliente; sem cliente, a do chip; sem os dois, a explícita.
+      const dona = await ownerOrganization(tx, clientId, instanceKey);
+      const alvo = dona ?? organizationId;
+      if (dona && organizationId && dona !== organizationId) {
+        logger.warn({ sourceRef, organizationId, ownerOrganizationId: dona }, "Tarefa de sistema criada sem responsável: organização informada diverge da do cliente/chip");
+      } else if (!alvo) {
+        logger.warn({ sourceRef, organizationId }, "Tarefa de sistema criada sem responsável: organização indefinida");
+      } else {
+        // FOR SHARE: o vínculo fica travado até esta transação (que cria a tarefa) terminar.
+        const member = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM organization_members WHERE organization_id = ${alvo} AND user_id = ${params.assignedUserId} FOR SHARE`;
+        if (member.length) assignedUserId = params.assignedUserId;
+        else logger.warn({ sourceRef, organizationId: alvo }, "Tarefa de sistema criada sem responsável: usuário informado não é da organização");
+      }
+    }
+    let dueDate = todayDate();
+    if (params.dueDate) {
+      if (isCalendarDate(params.dueDate)) dueDate = params.dueDate;
+      else logger.warn({ sourceRef }, "Tarefa de sistema: prazo informado não é data válida (AAAA-MM-DD); usado hoje (America/Sao_Paulo)");
+    }
+
     const now = nowIso();
     const newTask: MockTask = {
       id: genId("tsk"),
-      organizationId: await systemTaskOrganization(tx, clientId, params.organizationId, instanceKey),
+      organizationId,
       clientId: clientId || null,
       title,
       descriptionMarkdown: descriptionMarkdown || `Tarefa gerada automaticamente pelo sistema (${sourceRef}).`,
@@ -70,8 +119,8 @@ export async function ensureSystemTaskTx(tx: Prisma.TransactionClient, params: E
       visibility: "INTERNAL",
       source: "SYSTEM",
       sourceRef,
-      assignedUserId: null,
-      dueDate: todayDate(),
+      assignedUserId,
+      dueDate,
       waitingReason: null,
       link: link || null,
       timeEstimateMinutes: 30,
