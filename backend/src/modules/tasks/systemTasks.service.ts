@@ -1,6 +1,6 @@
 import { MockTask, TaskArea, TaskPriority } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
-import { toTask, taskCreateData, historyData } from "./task.mapper.js";
+import { toTask, taskCreateData, historyData, gravarHistorico } from "./task.mapper.js";
 import { taskOrganizationFor } from "./taskOrg.js";
 import type { Prisma } from "@prisma/client";
 import { logger } from "../../utils/logger.js";
@@ -149,9 +149,7 @@ export async function ensureSystemTaskTx(tx: Prisma.TransactionClient, params: E
       const retry = await tx.task.createMany({ data: [taskCreateData(newTask)], skipDuplicates: true });
       if (retry.count === 0) throw new Error(`Não foi possível criar a tarefa de sistema ${sourceRef}`);
     }
-    await tx.taskHistoryEvent.create({
-      data: historyData({ taskId: newTask.id, type: "CREATED", authorName: "Sistema", createdAt: now }),
-    });
+    await gravarHistorico(tx, historyData({ taskId: newTask.id, type: "CREATED", authorName: "Sistema", createdAt: now }));
 
     return newTask;
   }
@@ -175,16 +173,14 @@ export async function resolveSystemTask(sourceRef: string): Promise<MockTask[]> 
         data: { status: "DONE", completedAt: now, updatedAt: now, waitingReason: null },
       });
       if (count === 0) continue;
-      await tx.taskHistoryEvent.create({
-        data: historyData({
+      await gravarHistorico(tx, historyData({
           taskId: task.id,
           type: "STATUS_CHANGED",
           from: task.status,
           to: "DONE",
           authorName: "Concluída automaticamente",
           createdAt: now,
-        }),
-      });
+        }));
       done.push(toTask({ ...task, status: "DONE", completedAt: now, updatedAt: now }));
     }
     return done;

@@ -1,6 +1,6 @@
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId } from "../../services/db.js";
-import { Db, taskCreateData, historyData } from "./task.mapper.js";
+import { Db, taskCreateData, historyData, gravarHistorico } from "./task.mapper.js";
 import { alignToWeekday, isValidDateOnly } from "./task.validation.js";
 
 /**
@@ -191,13 +191,11 @@ export async function handleTaskCompletionRecurrence(
   // barra a duplicata sem abortar a transação
   const { count } = await db.task.createMany({ data: [taskCreateData(nextTask)], skipDuplicates: true });
   if (count === 0) return null;
-  await db.taskHistoryEvent.create({
-    data: historyData({
+  await gravarHistorico(db, historyData({
       taskId: nextTask.id,
       type: "CREATED",
       authorName: "Sistema (Recorrência)",
-    }),
-  });
+    }));
 
   return nextTask;
 }
@@ -251,7 +249,8 @@ export async function validateCanReopen(
 export async function endTaskSeries(
   taskId: string,
   authorName = "Usuário",
-  db: Db = prisma
+  db: Db = prisma,
+  authorId: string | null = null
 ): Promise<{ success: boolean; error?: string }> {
   const task = await db.task.findFirst({
     where: { id: taskId, deletedAt: null },
@@ -268,9 +267,7 @@ export async function endTaskSeries(
     where: { seriesId: task.seriesId, deletedAt: null },
     data: { seriesEndedAt: endedAt, updatedAt: endedAt },
   });
-  await db.taskHistoryEvent.create({
-    data: historyData({ taskId, type: "SERIES_ENDED", authorName, createdAt: endedAt }),
-  });
+  await gravarHistorico(db, historyData({ taskId, type: "SERIES_ENDED", authorName, authorId, createdAt: endedAt }));
 
   return { success: true };
 }

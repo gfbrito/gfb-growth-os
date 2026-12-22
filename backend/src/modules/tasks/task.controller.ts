@@ -6,7 +6,7 @@ import { Prisma } from "@prisma/client";
 import { MockTask, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson, isoOrNull, toDateOrNull } from "../../services/db.js";
 import { handleTaskCompletionRecurrence, validateCanReopen, lockSeries } from "./recurrence.service.js";
-import { toTask, taskCreateData, historyData, toHistoryEvent } from "./task.mapper.js";
+import { toTask, taskCreateData, historyData, gravarHistorico, resolverAutor, toHistoryEvent } from "./task.mapper.js";
 import {
   TASK_STATUSES,
   TASK_PRIORITIES,
@@ -182,14 +182,80 @@ export async function listTasks(req: Request, res: Response): Promise<void> {
   if (seriesId) filters.push({ seriesId: String(seriesId) });
   if (source) filters.push({ source: String(source) });
 
+  const isClientViewer = user?.growthRole === "CLIENT_OWNER";
+
+  // GT.3: cursor opcional. Só com GOV_TASKS_CURSOR_ENABLED=1 E o parâmetro `cursor` na URL
+  // (vazio = primeira página); fora disso o caminho abaixo é o de sempre, sem nenhuma mudança.
+  if (tasksCursorEnabled() && req.query.cursor !== undefined) {
+    const parsed = parseTasksCursor(req.query.cursor);
+    if (parsed === "invalid") {
+      res.status(400).json({ error: "Cursor inválido", code: "INVALID_CURSOR" });
+      return;
+    }
+    const limit = parseTasksLimit(req.query.limit);
+    if (parsed) filters.push(tasksAfterCursor(parsed));
+    const page = await prisma.task.findMany({
+      where: { AND: filters },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+    });
+    const hasMore = page.length > limit;
+    const rows = hasMore ? page.slice(0, limit) : page;
+    const last = rows[rows.length - 1];
+    const nextCursor = hasMore && last ? encodeTasksCursor(last.createdAt, last.id) : null;
+    const enriched = await enrichTasks(rows.map(toTask), today, isClientViewer);
+    res.json({ tasks: enriched, counts, nextCursor });
+    return;
+  }
+
   const rows = await prisma.task.findMany({
     where: { AND: filters },
     orderBy: { createdAt: "desc" },
   });
 
-  const isClientViewer = user?.growthRole === "CLIENT_OWNER";
   const enriched = await enrichTasks(rows.map(toTask), today, isClientViewer);
   res.json({ tasks: enriched, counts });
+}
+
+/** GT.3: flag do cursor de GET /api/tasks; desligada por padrão. */
+export const tasksCursorEnabled = (): boolean => process.env.GOV_TASKS_CURSOR_ENABLED === "1";
+
+const TASKS_CURSOR_DEFAULT_LIMIT = 50;
+const TASKS_CURSOR_MAX_LIMIT = 200;
+
+function parseTasksLimit(raw: unknown): number {
+  const n = Number.parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(n) || n < 1) return TASKS_CURSOR_DEFAULT_LIMIT;
+  return Math.min(n, TASKS_CURSOR_MAX_LIMIT);
+}
+
+/** Cursor opaco: base64url de {c: createdAt ISO ou null, i: id}. Vazio = primeira página (null). */
+function encodeTasksCursor(createdAt: Date | null, id: string): string {
+  return Buffer.from(JSON.stringify({ c: createdAt ? createdAt.toISOString() : null, i: id }), "utf8").toString("base64url");
+}
+
+function parseTasksCursor(raw: unknown): { c: Date | null; i: string } | null | "invalid" {
+  if (typeof raw !== "string") return "invalid";
+  if (raw === "") return null;
+  try {
+    const o = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (!o || typeof o.i !== "string" || !o.i) return "invalid";
+    if (o.c === null) return { c: null, i: o.i };
+    if (typeof o.c !== "string") return "invalid";
+    const d = new Date(o.c);
+    if (Number.isNaN(d.getTime())) return "invalid";
+    return { c: d, i: o.i };
+  } catch {
+    return "invalid";
+  }
+}
+
+/** Keyset para `createdAt desc, id desc` (no Postgres o desc põe NULL primeiro). */
+function tasksAfterCursor(cur: { c: Date | null; i: string }): Prisma.TaskWhereInput {
+  if (cur.c === null) {
+    return { OR: [{ createdAt: null, id: { lt: cur.i } }, { createdAt: { not: null } }] };
+  }
+  return { OR: [{ createdAt: { lt: cur.c } }, { createdAt: cur.c, id: { lt: cur.i } }] };
 }
 
 /**
@@ -342,10 +408,9 @@ export async function createTask(req: Request, res: Response): Promise<void> {
 
   await prisma
     .$transaction(async (tx) => {
+      const autorId = await resolverAutor(tx, user?.id);
       await tx.task.create({ data: taskCreateData(newTask) });
-      await tx.taskHistoryEvent.create({
-        data: historyData({ taskId: newTask.id, type: "CREATED", authorName: user?.name || "Usuário", createdAt: now }),
-      });
+      await gravarHistorico(tx, historyData({ taskId: newTask.id, type: "CREATED", authorName: user?.name || "Usuário", authorId: autorId, createdAt: now }));
       // Recorrente criada já concluída: gera a próxima ocorrência
       if (status === "DONE") await handleTaskCompletionRecurrence(newTask, user, tx);
     })
@@ -544,6 +609,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
 
   await prisma
     .$transaction(async (tx) => {
+      const autorId = await resolverAutor(tx, user?.id);
       if (endWholeSeries && original.seriesId) await lockSeries(tx, original.seriesId);
       const { count } = await tx.task.updateMany({
         where: { id, deletedAt: null, updatedAt: toDateOrNull(original.updatedAt) },
@@ -551,7 +617,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
       });
       if (count === 0) throw new TaskConflictError();
 
-      if (history.length > 0) await tx.taskHistoryEvent.createMany({ data: history });
+      if (history.length > 0) await gravarHistorico(tx, history.map((h) => ({ ...h, authorId: autorId })));
 
       if (endWholeSeries) {
         const endedAt = new Date();
@@ -648,6 +714,7 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
 
   await prisma
     .$transaction(async (tx) => {
+      const autorId = await resolverAutor(tx, user?.id);
       // Condicional: duas aprovações simultâneas não geram duas próximas ocorrências
       const { count } = await tx.task.updateMany({
         where: { id: task.id, deletedAt: null, status: "AWAITING_APPROVAL" },
@@ -661,15 +728,14 @@ export async function approveTask(req: Request, res: Response): Promise<void> {
       });
       if (count === 0) throw new TaskConflictError("Esta tarefa já não está aguardando aprovação. Recarregue.");
 
-      await tx.taskHistoryEvent.create({
-        data: historyData({
+      await gravarHistorico(tx, historyData({
           taskId: task.id,
           type: "APPROVED",
           from: "AWAITING_APPROVAL",
           to: "DONE",
           authorName: user?.name || "Cliente",
-        }),
-      });
+          authorId: autorId,
+        }));
 
       // Regra 1 e 2: Criar próxima ocorrência da série recorrente
       await handleTaskCompletionRecurrence(task, user, tx);
@@ -709,6 +775,7 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
   task.updatedAt = now.toISOString();
 
   await prisma.$transaction(async (tx) => {
+    const autorId = await resolverAutor(tx, user?.id);
     const { count } = await tx.task.updateMany({
       where: { id: task.id, deletedAt: null, status: "AWAITING_APPROVAL" },
       data: { status: task.status, updatedAt: now },
@@ -726,16 +793,15 @@ export async function requestTaskChanges(req: Request, res: Response): Promise<v
         createdAt: now,
       },
     });
-    await tx.taskHistoryEvent.create({
-      data: historyData({
+    await gravarHistorico(tx, historyData({
         taskId: task.id,
         type: "CHANGES_REQUESTED",
         from: "AWAITING_APPROVAL",
         to: "IN_PROGRESS",
         authorName: user?.name || "Cliente",
+        authorId: autorId,
         createdAt: now,
-      }),
-    });
+      }));
   });
 
   res.json({ success: true, task: await enrichTask(task, today, isClientViewer(user)) });
@@ -814,11 +880,10 @@ export async function deleteTask(req: Request, res: Response): Promise<void> {
 
   const now = new Date();
   await prisma.$transaction(async (tx) => {
+    const autorId = await resolverAutor(tx, user?.id);
     const { count } = await tx.task.updateMany({ where: scope, data: { deletedAt: now, updatedAt: now } });
     if (count === 0) throw new TaskConflictError("A tarefa já foi excluída.");
-    await tx.taskHistoryEvent.create({
-      data: historyData({ taskId: id, type: "DELETED", authorName: user?.name || "Usuário", createdAt: now }),
-    });
+    await gravarHistorico(tx, historyData({ taskId: id, type: "DELETED", authorName: user?.name || "Usuário", authorId: autorId, createdAt: now }));
     if (task.seriesId && !task.seriesEndedAt && task.status !== "DONE") {
       await lockSeries(tx, task.seriesId);
       await tx.task.updateMany({

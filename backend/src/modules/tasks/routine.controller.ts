@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { MockTask, MockTaskRoutine, MockRoutineTemplate, TaskRecurrence } from "../../services/domainTypes.js";
 import { prisma, nowIso, todayDate, genId, toJson } from "../../services/db.js";
 import { endTaskSeries, lockSeries } from "./recurrence.service.js";
-import { normalizeTemplate, toRoutine, toSubscription, taskCreateData, historyData, Db } from "./task.mapper.js";
+import { normalizeTemplate, toRoutine, toSubscription, taskCreateData, historyData, gravarHistorico, resolverAutor, Db } from "./task.mapper.js";
 import { assertAssignableUser, assertClientExists } from "./task.validation.js";
 import {
   ExistingSeries,
@@ -81,6 +81,7 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
 
   const result = await prisma.$transaction(
     async (tx) => {
+      const autorId = await resolverAutor(tx, user?.id);
       // Mesma ordem em todo lugar: rotina → inscrições → séries
       const locked = await lockRoutine(tx, id, orgScope(req).organizationId, "UPDATE");
       if (locked.length === 0) return null;
@@ -113,6 +114,7 @@ export async function updateTaskRoutine(req: Request, res: Response): Promise<vo
             clientId: sub.clientId === AGENCY_SUBSCRIPTION_KEY ? null : sub.clientId,
             assignedUserId: sub.assignedUserId ?? null,
             user,
+            authorId: autorId,
             seriesIds: sub.seriesIds ?? [],
           });
           await tx.clientRoutineSubscription.update({
@@ -160,12 +162,13 @@ export async function deleteTaskRoutine(req: Request, res: Response): Promise<vo
   const user = req.user as any;
 
   const found = await prisma.$transaction(async (tx) => {
+    const autorId = await resolverAutor(tx, user?.id);
     // Mesma ordem da edição: rotina → inscrições
     const routine = await lockRoutine(tx, id, orgScope(req).organizationId, "UPDATE");
     if (routine.length === 0) return false;
     await tx.$queryRaw`SELECT 1 FROM client_routine_subscriptions WHERE routine_id = ${id} FOR UPDATE`;
     const subs = await tx.clientRoutineSubscription.findMany({ where: { routineId: id } });
-    await stopSeries(tx, subs.flatMap((s) => s.seriesIds ?? []), user?.name || "Usuário");
+    await stopSeries(tx, subs.flatMap((s) => s.seriesIds ?? []), user?.name || "Usuário", autorId);
     await tx.clientRoutineSubscription.deleteMany({ where: { routineId: id } });
     await tx.taskRoutine.delete({ where: { id } });
     return true;
@@ -226,7 +229,7 @@ async function lockRoutine(tx: Db, id: string, organizationId: string | undefine
  * Encerra séries e remove (soft delete) as ocorrências abertas ainda não iniciadas (TODO).
  * Ocorrências em andamento ficam, só sem gerar a próxima.
  */
-async function stopSeries(db: Db, seriesIds: string[], authorName: string): Promise<number> {
+async function stopSeries(db: Db, seriesIds: string[], authorName: string, authorId: string | null = null): Promise<number> {
   if (seriesIds.length === 0) return 0;
   // Mesmo lock da conclusão: uma ocorrência concluída agora não ressuscita a série
   for (const sid of [...new Set(seriesIds)].sort()) await lockSeries(db, sid);
@@ -244,9 +247,7 @@ async function stopSeries(db: Db, seriesIds: string[], authorName: string): Prom
       where: { id: { in: untouched.map((t) => t.id) } },
       data: { deletedAt: now, updatedAt: now },
     });
-    await db.taskHistoryEvent.createMany({
-      data: untouched.map((t) => historyData({ taskId: t.id, type: "DELETED", authorName, createdAt: now })),
-    });
+    await gravarHistorico(db, untouched.map((t) => historyData({ taskId: t.id, type: "DELETED", authorName, authorId, createdAt: now })));
   }
   return untouched.length;
 }
@@ -294,13 +295,14 @@ async function applyRoutineSubscription(
     }
     // DESATIVAR: não exige que a rotina ainda exista
     const subscriptionRow = await prisma.$transaction(async (tx) => {
+      const autorId = await resolverAutor(tx, user?.id);
       // Trava a inscrição (mesma ordem do ativar) antes de ler as séries
       const locked = await tx.$queryRaw<{ enabled: boolean }[]>`SELECT enabled FROM client_routine_subscriptions
         WHERE client_id = ${subClientId} AND routine_id = ${routineId} FOR UPDATE`;
       if (locked.length === 0) return null;
       const existing = await tx.clientRoutineSubscription.findUnique({ where: subKey });
       if (!existing) return null;
-      await stopSeries(tx, existing.seriesIds ?? [], authorName);
+      await stopSeries(tx, existing.seriesIds ?? [], authorName, autorId);
       // Os dias ajustados do cliente ficam guardados para quando a rotina for religada
       return tx.clientRoutineSubscription.update({ where: subKey, data: { enabled: false, seriesIds: [] } });
     });
@@ -322,6 +324,7 @@ async function applyRoutineSubscription(
     | { kind: "done"; row: Awaited<ReturnType<typeof prisma.clientRoutineSubscription.update>>; summary: ReconcileSummary };
 
   const outcome: Outcome = await prisma.$transaction(async (tx): Promise<Outcome> => {
+    const autorId = await resolverAutor(tx, user?.id);
     const routineLock = await lockRoutine(tx, routineId, orgScope(req).organizationId, "SHARE");
     if (routineLock.length === 0) return { kind: "not_found" };
     const routine = toRoutine((await tx.taskRoutine.findUnique({ where: { id: routineId } }))!);
@@ -355,6 +358,7 @@ async function applyRoutineSubscription(
         clientId: target.clientId,
         assignedUserId: current.assignedUserId ?? null,
         user,
+        authorId: autorId,
         seriesIds: current.seriesIds ?? [],
       });
       const row = await tx.clientRoutineSubscription.update({
@@ -381,6 +385,7 @@ async function applyRoutineSubscription(
       clientId: target.clientId,
       assignedUserId,
       user,
+      authorId: autorId,
       seriesIds: [],
     });
     const row = await tx.clientRoutineSubscription.update({
@@ -574,11 +579,11 @@ function buildSeriesTask(
 async function applyReconcilePlan(
   tx: Db,
   plan: ReconcilePlan,
-  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any; seriesIds: string[] }
+  ctx: { routine: MockTaskRoutine; clientId: string | null; assignedUserId: string | null; user: any; authorId: string | null; seriesIds: string[] }
 ): Promise<string[]> {
   const authorName = ctx.user?.name || "Usuário";
   const endedIds = plan.end.map((s) => s.seriesId);
-  await stopSeries(tx, endedIds, authorName);
+  await stopSeries(tx, endedIds, authorName, ctx.authorId);
 
   const now = nowIso();
   // Organização do cliente; rotina da agência: a da rotina ou, se antiga, a de quem ativou
@@ -588,9 +593,7 @@ async function applyReconcilePlan(
   const tasks = plan.create.map((c) => buildSeriesTask({ ...ctx, organizationId }, c, now));
   if (tasks.length > 0) {
     await tx.task.createMany({ data: tasks.map(taskCreateData) });
-    await tx.taskHistoryEvent.createMany({
-      data: tasks.map((t) => historyData({ taskId: t.id, type: "CREATED", authorName: `Rotina: ${ctx.routine.name}`, createdAt: now })),
-    });
+    await gravarHistorico(tx, tasks.map((t) => historyData({ taskId: t.id, type: "CREATED", authorName: `Rotina: ${ctx.routine.name}`, authorId: ctx.authorId, createdAt: now })));
   }
 
   const ended = new Set(endedIds);
@@ -648,7 +651,7 @@ export async function endSeriesController(req: Request, res: Response): Promise<
     const task = await prisma.task.findFirst({ where: { AND: [{ id, deletedAt: null }, await taskOrgFilter(organizationId, clients)] } });
     if (!task) { res.status(404).json({ error: "Tarefa não encontrada" }); return; }
   }
-  const result = await prisma.$transaction((tx) => endTaskSeries(id, user?.name || "Usuário", tx));
+  const result = await prisma.$transaction(async (tx) => endTaskSeries(id, user?.name || "Usuário", tx, await resolverAutor(tx, user?.id)));
 
   if (!result.success) {
     res.status(404).json({ error: result.error });
