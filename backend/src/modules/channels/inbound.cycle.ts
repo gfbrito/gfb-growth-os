@@ -1,7 +1,8 @@
 /**
  * Ciclo único de entrada (IG.2q): aluga itens de inbound_items, chama o processador do canal
  * fora da transação, grava o resultado e limpa o corpo dos eventos (D90 provisória).
- * Nenhum processador é registrado aqui; no boot, só o do WhatsApp (channels/whatsappInbound.agenda.ts, 1.9-boot).
+ * Nenhum processador é registrado aqui; no boot, o do WhatsApp (channels/whatsappInbound.agenda.ts, 1.9-boot) e,
+ * com IG_INBOUND_PROCESS_ENABLED=1, o do Instagram (instagram/igInbound.agenda.ts, IG.poll).
  * SQL cru: o cliente Prisma gerado pode não ter as tabelas inbound_*.
  */
 import { Prisma } from "@prisma/client";
@@ -12,6 +13,7 @@ import { stopClaiming } from "../../utils/shutdown.js";
 import { gravarSaidaMestre, handleMasterInboundReply, MARCA_SAIDA_MESTRE, masterRepliesEnabled } from "./masterReplies.js";
 import { optoutDiretoEnabled, saidaSemPerguntaAtiva, suppressionRevokeEnabled } from "../whatsapp/optout.js";
 import { horaDeVarrer, varrerPedidosSemResposta } from "../whatsapp/descadastroDireto.js";
+import { automationsRunOn, contasAutomacao } from "./sendAllowed.js";
 
 export type InboundChannel = "instagram" | "whatsapp";
 
@@ -76,13 +78,18 @@ const PURGE_MAX_ROUNDS = 10;
 type Db = typeof prisma;
 
 const handlers = new Map<InboundChannel, InboundHandler>();
+/** Canais registrados com exigeMotor: o ciclo não aluga nem expira item deles com automations.run desligada. */
+const exigemMotor = new Set<InboundChannel>();
 
-export function registerInboundHandler(channel: InboundChannel, fn: InboundHandler): void {
+export function registerInboundHandler(channel: InboundChannel, fn: InboundHandler, o: { exigeMotor?: boolean } = {}): void {
   handlers.set(channel, fn);
+  if (o.exigeMotor) exigemMotor.add(channel);
+  else exigemMotor.delete(channel);
 }
 
 export function resetInboundHandlersForTest(): void {
   handlers.clear();
+  exigemMotor.clear();
 }
 
 /** Espera depois da falha número `attempts` (1, 2, 4, 8... vezes a base). */
@@ -156,7 +163,7 @@ function logFinalFailure(it: { id: bigint | string; channel: string; kind: strin
  * (o SAIR nunca se perde): do cliente no descadastro direto (saidaSemPerguntaAtiva) e do mestre com a V3.17
  * (masterRepliesEnabled). Só sai daqui como 'falhou' depois de MAX_ATTEMPTS tentativas com erro.
  */
-async function expireStuck(db: Db, channels: string[], now: Date): Promise<number> {
+async function expireStuck(db: Db, channels: string[], now: Date, restricao: Restricao = null): Promise<number> {
   const cutoff = new Date(now.getTime() - MAX_AGE_MS);
   const cloudDisabled = flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED");
   const direto = saidaSemPerguntaAtiva();
@@ -167,6 +174,7 @@ async function expireStuck(db: Db, channels: string[], now: Date): Promise<numbe
     WHERE channel = ANY(${channels})
       AND NOT (${cloudDisabled} AND channel = 'whatsapp' AND coalesce(meta_app_key, '') = 'whatsapp_cloud')
       AND (state = 'recebido' OR (state = 'processando' AND locked_until <= ${now}))
+      ${FORA_DA_LISTA(restricao, "")}
       AND ((created_at < ${cutoff} AND NOT (channel = 'whatsapp' AND optout_candidate
               AND ((scope = 'CLIENT' AND ${direto}) OR (scope = 'MASTER' AND ${mestre}))))
         OR (state = 'processando' AND attempts >= ${MAX_ATTEMPTS}))
@@ -175,13 +183,24 @@ async function expireStuck(db: Db, channels: string[], now: Date): Promise<numbe
   return rows.length;
 }
 
+/**
+ * AUTOMATIONS_ACCOUNTS: item de canal com exigeMotor (Instagram) de conta fora da lista não é alugado nem expira
+ * (fica em 'recebido', como com automations.run desligada). Sem lista ou sem canal restrito: nada muda.
+ */
+type Restricao = { canais: string[]; contas: string[] } | null;
+const FORA_DA_LISTA = (r: Restricao, alias: "" | "i.") =>
+  r === null
+    ? Prisma.empty
+    : Prisma.sql`AND NOT (${Prisma.raw(`${alias}channel`)} = ANY(${r.canais}::text[])
+        AND NOT (coalesce(${Prisma.raw(`${alias}channel_account_id`)}, '') = ANY(${r.contas}::text[])))`;
+
 const ELIGIBLE = (now: Date) => Prisma.sql`
   i.attempts < ${MAX_ATTEMPTS}
   AND ((i.state = 'recebido' AND (i.locked_until IS NULL OR i.locked_until <= ${now}))
     OR (i.state = 'processando' AND i.locked_until <= ${now}))`;
 
 /** Transação curta, só banco: escolhe, trava a linha e o contato, marca processando. */
-async function claim(db: Db, channels: string[], now: Date, perAccount: number, batch: number) {
+async function claim(db: Db, channels: string[], now: Date, perAccount: number, batch: number, restricao: Restricao = null) {
   const cloudDisabled = flag("WHATSAPP_CLOUD_WEBHOOK_DISABLED");
   return db.$transaction(async (tx) => {
     // Ordem por contato: (canal, conta externa, remetente), nunca channel_account_id (3.04).
@@ -192,7 +211,7 @@ async function claim(db: Db, channels: string[], now: Date, perAccount: number, 
           row_number() OVER (PARTITION BY i.channel, i.external_account_id
             ORDER BY i.optout_candidate DESC, coalesce(i.provider_at, i.created_at), i.id) AS rn
         FROM inbound_items i
-        WHERE i.channel = ANY(${channels}) AND ${ELIGIBLE(now)}
+        WHERE i.channel = ANY(${channels}) AND ${ELIGIBLE(now)} ${FORA_DA_LISTA(restricao, "i.")}
           AND NOT (${cloudDisabled} AND i.channel = 'whatsapp' AND coalesce(i.meta_app_key, '') = 'whatsapp_cloud')
           AND (i.optout_candidate OR NOT EXISTS (
             SELECT 1 FROM inbound_items o
@@ -341,6 +360,11 @@ export interface InboundCycleOptions {
   handlers?: ReadonlyMap<InboundChannel, InboundHandler>;
   /** Padrão true. O agendador do boot limpa os corpos no máximo 1x por minuto (1.9-boot, R4). */
   limparCorpos?: boolean;
+  /**
+   * Canais de `handlers` que exigem o motor (o processador do Instagram): com AUTOMATIONS_ACCOUNTS preenchida, item
+   * deles de conta fora da lista não é alugado nem expira. Sem `handlers`, vale o registro global (exigeMotor).
+   */
+  exigeMotor?: readonly InboundChannel[];
 }
 
 /** Uma rodada: teto de 24 h, aluguel, processadores um a um, limpeza do corpo. */
@@ -349,12 +373,23 @@ export async function runInboundCycleOnce(opts: InboundCycleOptions = {}): Promi
   const db = opts.db ?? prisma;
   const out = zero();
   const activeHandlers = opts.handlers ?? handlers;
-  const channels = [...activeHandlers.keys()];
+  let channels: string[] = [...activeHandlers.keys()];
+  // IG.poll (rev1 P2-01): canal registrado com exigeMotor (o processador do Instagram) não é alugado nem expira com
+  // o motor parado (automations.run), em nenhum ciclo que use o registro global; os itens esperam em 'recebido'.
+  // O WhatsApp (e o SAIR dele) segue igual.
+  if (!opts.handlers && channels.some((c) => exigemMotor.has(c as InboundChannel)) && !(await automationsRunOn(db))) {
+    channels = channels.filter((c) => !exigemMotor.has(c as InboundChannel));
+  }
+
+  // AUTOMATIONS_ACCOUNTS: com a lista preenchida, o mesmo vale por conta para os canais com exigeMotor.
+  const contas = contasAutomacao();
+  const restritos = channels.filter((c) => (opts.handlers ? (opts.exigeMotor ?? []).includes(c as InboundChannel) : exigemMotor.has(c as InboundChannel)));
+  const restricao: Restricao = contas && restritos.length > 0 ? { canais: restritos, contas } : null;
 
   if (channels.length > 0) {
-    out.falhouDeVez += await expireStuck(db, channels, now);
+    out.falhouDeVez += await expireStuck(db, channels, now, restricao);
     if (!stopClaiming()) {
-      const { items, pulados } = await claim(db, channels, now, opts.perAccount ?? PER_ACCOUNT, opts.batch ?? BATCH);
+      const { items, pulados } = await claim(db, channels, now, opts.perAccount ?? PER_ACCOUNT, opts.batch ?? BATCH, restricao);
       out.alugados = items.length;
       out.pulados = pulados;
       for (const it of items) {

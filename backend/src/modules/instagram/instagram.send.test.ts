@@ -261,3 +261,12 @@ test("createAccountThrottle: uso alto pausa só a conta afetada e libera depois 
   th.recordUsage("conta-c", { pct: 100, regainMin: 30 }, t0);
   assert.equal(th.blockedUntil("conta-c", t0)?.getTime(), t0 + 5 * 60_000);
 });
+
+test("rev2 R2-P1-03: idade máxima da fila: padrão 60 min, inteiro de 1 em diante e nunca além de 7 dias", async () => {
+  const { idadeMaxFilaMs } = await import("./instagram.send.js");
+  const MIN = 60_000;
+  assert.equal(idadeMaxFilaMs({}), 60 * MIN);
+  assert.equal(idadeMaxFilaMs({ IG_OUTBOX_MAX_AGE_MIN: "15" }), 15 * MIN);
+  assert.equal(idadeMaxFilaMs({ IG_OUTBOX_MAX_AGE_MIN: "99999" }), 7 * 24 * 60 * MIN);
+  for (const v of ["0", "-5", "2.5", "abc", " "]) assert.equal(idadeMaxFilaMs({ IG_OUTBOX_MAX_AGE_MIN: v }), 60 * MIN, v);
+});

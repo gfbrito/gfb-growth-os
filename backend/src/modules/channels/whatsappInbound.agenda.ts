@@ -5,9 +5,8 @@
  * Desligado ou travado: não registra processador, não registra heartbeat e não cria timer.
  * WHATSAPP_INBOUND_CYCLE_DISABLED=1 (FLAGS) é o freio: o server.ts nem chama o start.
  *
- * Instagram: nada é registrado. O único processador do canal (instagram/commentTrigger.ts) trata só
- * comentário e devolveria 'ignorado' para Direct, postback e SAIR (L467); sem processador o ciclo nem aluga
- * itens do Instagram, que ficam em 'recebido'.
+ * Instagram: nada é registrado aqui. Com IG_INBOUND_PROCESS_ENABLED=1, instagram/igInbound.agenda.ts registra
+ * o processador do Instagram e este ciclo também passa a alugar os itens do canal; sem ela ficam em 'recebido'.
  *
  * Cada rodada vai em runTick("whatsapp-inbound") (sem rodadas sobrepostas no processo; entre processos, o
  * aluguel de inbound_items). Rodada que alugou algo pede mais uma logo em seguida (wake), para a fila de um

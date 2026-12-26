@@ -144,6 +144,24 @@ export interface Aresta {
 export interface Gatilho {
   tipo: "comentario";
   palavras: string[];
+  /**
+   * IG.poll: posts (id de mídia do Instagram) em que o gatilho vale. Ausente ou vazio: qualquer post. Só o gatilho com
+   * post marcado faz a consulta pela API (IG_COMMENTS_POLL_ENABLED) ler os comentários daquele post.
+   */
+  midias?: string[];
+}
+
+/** IG.poll: posts por gatilho e forma do id de mídia do Instagram (só dígitos). */
+export const MIDIAS_GATILHO_MAX = 20;
+export const MIDIA_ID_RE = /^\d{1,40}$/;
+
+/** Erro da lista de posts do gatilho, ou null. Ausente vale como "qualquer post". */
+export function erroMidiasGatilho(midias: unknown): string | null {
+  if (midias === undefined) return null;
+  if (!Array.isArray(midias)) return "posts do gatilho devem ser uma lista";
+  if (midias.length > MIDIAS_GATILHO_MAX) return `até ${MIDIAS_GATILHO_MAX} posts por gatilho`;
+  if (midias.some((m) => typeof m !== "string" || !MIDIA_ID_RE.test(m))) return "post do gatilho inválido (use o id numérico da mídia)";
+  return null;
 }
 
 export interface Grafo {
@@ -201,6 +219,8 @@ export function validarGrafo(grafo: Grafo, opcoes: { paraExecucao?: boolean } = 
   const erros: string[] = [];
   if (grafo.schemaVersion !== SCHEMA_VERSION) erros.push(`schemaVersion ${String(grafo.schemaVersion)} não suportada`);
   if (grafo.gatilho?.tipo !== "comentario" || !grafo.gatilho.palavras?.length) erros.push("gatilho sem palavra");
+  const erroMidias = erroMidiasGatilho(grafo.gatilho?.midias);
+  if (erroMidias) erros.push(erroMidias);
 
   const porId = new Map<string, No>();
   for (const no of grafo.nos) {

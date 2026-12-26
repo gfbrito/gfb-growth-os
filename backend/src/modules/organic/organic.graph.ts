@@ -288,6 +288,14 @@ export async function graphGet<T = any>(path: string, token: string, params: Rec
   return request<T>("GET", path, token, params);
 }
 
+/**
+ * GET com 1 tentativa, sem espera interna: quem chama é dono do recuo (IG.poll). Mesmo host,
+ * redação e throttle global do Orgânico que o graphGet.
+ */
+export async function graphGetOnce<T = any>(path: string, token: string, params: Record<string, string | number> = {}): Promise<T> {
+  return requestOnce<T>("GET", path, token, params);
+}
+
 /** Tipo de toda escrita na Graph que fala com pessoa; ainda não muda o comportamento. */
 export type GraphWriteKind = "dm" | "reply_public" | "reply_human" | "setup";
 

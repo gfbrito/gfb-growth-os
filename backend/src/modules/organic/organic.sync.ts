@@ -32,7 +32,7 @@ import {
 import { ensureOrganicStore, patchOrganicData, type OrganicStoreData } from "./organic.store.js";
 import { brtDayStart, dateToDb, dateFromDb } from "./organic.repo.js";
 import { runOrganicBackfill } from "./organic.backfill.js";
-import { gravarComentariosDaConsulta } from "../instagram/commentPoll.js";
+import { gravarComentariosDaConsulta, ponteAvisaMotor, postMonitorado } from "../instagram/commentPoll.js";
 import { classificarComentario, resolvePreferences } from "./organic.service.js";
 import { PERIOD_KEYS, addDays, resolvePeriod, todayBRT } from "./organic.metrics.js";
 import type {
@@ -581,13 +581,23 @@ export function diffComments(
   return { toCreate, updated, answered };
 }
 
-/** Passa os comentários lidos ao motor. Erro vira aviso no log e nunca conta como falha do Orgânico. */
+/**
+ * Passa os comentários lidos ao motor. Erro vira aviso no log e nunca conta como falha do Orgânico.
+ * IG.poll: com IG_COMMENTS_POLL_ENABLED=1 a consulta periódica é a fonte dos posts marcados em automação dos últimos
+ * 7 dias; a ponte avisa os mais velhos (ponteAvisaMotor) e os não marcados (postMonitorado; na dúvida, avisa: a
+ * dedupe por id evita repetir). O corte de 2 h e do cadastro da conta fica em gravarComentariosDaConsulta, e só vale
+ * com uma chave nova ligada.
+ */
 export async function avisarMotor(
-  args: { clientId: string; igUserId: string; mediaId: string; rows: FetchedComment[] },
+  args: { clientId: string; igUserId: string; mediaId: string; rows: FetchedComment[]; mediaAt?: string },
   gravar: typeof gravarComentariosDaConsulta = gravarComentariosDaConsulta,
+  agora: Date = new Date(),
+  monitorado: (clientId: string, mediaId: string) => Promise<boolean> = postMonitorado,
 ): Promise<void> {
+  if (!ponteAvisaMotor(args.mediaAt, agora) && (await monitorado(args.clientId, args.mediaId).catch(() => false))) return;
+  const { mediaAt: _m, ...dados } = args;
   try {
-    const r = await gravar(args);
+    const r = await gravar(dados);
     if (r.gravados) logger.info({ clientId: args.clientId, mediaId: args.mediaId, gravados: r.gravados, jaExistiam: r.jaExistiam }, "Comentários enviados ao motor");
   } catch (err) {
     logger.warn({ clientId: args.clientId, mediaId: args.mediaId, lidos: args.rows.length, erro: err instanceof Error ? err.name : "erro" }, "Ponte de comentários para o motor falhou");
@@ -711,7 +721,7 @@ async function stageComments(ctx: Ctx, midias: IgMidia[], prefs: OrganicPreferen
         }
         if (!rows.length) continue;
 
-        await avisarMotor({ clientId: ctx.clientId, igUserId: ctx.igUserId, mediaId: m.id, rows });
+        await avisarMotor({ clientId: ctx.clientId, igUserId: ctx.igUserId, mediaId: m.id, rows, mediaAt: m.timestamp });
 
         const existing = await prisma.organicComment.findMany({
           where: { clientId: ctx.clientId, igUserId: ctx.igUserId, id: { in: rows.map((r) => r.id) } },

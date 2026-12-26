@@ -14,6 +14,54 @@ type Db = typeof prisma;
 
 /** Comentário com 6 dias ou mais não vai para o motor (L899). */
 export const IDADE_MAX_MS = 6 * 24 * 3600_000;
+/**
+ * IG.poll: comentário de mais de 2 h, ou anterior ao cadastro da conta, não vai para o motor, venha da consulta
+ * periódica ou da ponte do Orgânico. Ligar o motor não responde comentário velho em massa.
+ */
+export const CORTE_ANTIGO_MS = 2 * 3600_000;
+
+/** IG.poll: a consulta periódica (commentPoll.job.ts) ligada; com ela, a ponte do Orgânico não avisa o motor. */
+export const igCommentsPollOn = (env: NodeJS.ProcessEnv = process.env) => env.IG_COMMENTS_POLL_ENABLED === "1";
+
+/**
+ * IG.poll (rev1 P2-06): o corte de 2 h e do cadastro da conta só vale com uma chave nova ligada (consulta periódica
+ * ou processador do ciclo de entrada). Com todas desligadas, a ponte do Orgânico grava como antes do IG.poll.
+ */
+export const corteAntigoOn = (env: NodeJS.ProcessEnv = process.env) =>
+  igCommentsPollOn(env) || env.IG_INBOUND_PROCESS_ENABLED === "1";
+
+/** Janela da consulta periódica: só mídias publicadas nos últimos 7 dias (commentPoll.job.ts). */
+export const JANELA_CONSULTA_MS = 7 * 24 * 3600_000;
+/** Sobreposição na troca de fonte: a ponte já cobre a mídia 1 h antes de ela sair da janela da consulta. */
+export const SOBRA_PONTE_MS = 3600_000;
+
+/**
+ * IG.poll (rev1 P2-04): a ponte do Orgânico avisa o motor? Com a consulta desligada, sempre (como antes). Com ela
+ * ligada, só para mídia fora da janela da consulta (ou de data desconhecida): comentário novo em post de mais de
+ * 7 dias continua chegando pela ponte. Repetir o mesmo comentário pelas duas fontes não duplica (dedupe por id).
+ * A consulta só lê posts marcados em automação (postMonitorado): a ponte confere isso antes de deixar um post
+ * recente para a consulta (avisarMotor, organic.sync.ts).
+ */
+export function ponteAvisaMotor(mediaAt: string | undefined, agora: Date, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!igCommentsPollOn(env)) return true;
+  const at = mediaAt ? Date.parse(mediaAt) : NaN;
+  if (!Number.isFinite(at)) return true;
+  return agora.getTime() - at > JANELA_CONSULTA_MS - SOBRA_PONTE_MS;
+}
+
+/**
+ * IG.poll: o post está marcado em gatilho de comentário ligado de fluxo no ar e publicado do cliente (o mesmo
+ * conjunto que a consulta periódica lê). Gatilho de "qualquer post" não marca nada.
+ */
+export async function postMonitorado(clientId: string, mediaId: string, db: Db = prisma): Promise<boolean> {
+  const [r] = await db.$queryRaw<Array<{ ok: number }>>`
+    SELECT 1 AS ok FROM automation_triggers t
+    JOIN automation_flows f ON f.id = t.flow_id AND f.client_id = t.client_id
+    WHERE t.client_id = ${clientId} AND t.kind = 'comentario' AND t.enabled AND NOT t.all_posts
+      AND ${mediaId} = ANY(t.media_ids) AND f.status = 'no_ar' AND f.current_version_id IS NOT NULL
+    LIMIT 1`;
+  return !!r;
+}
 
 export interface LinhaConsulta {
   id: string;
@@ -69,21 +117,28 @@ export interface GravarArgs {
   agora?: Date;
 }
 
-type Conta = { id: string; organization_id: string; scope: string; meta_app_key: string };
+type Conta = { id: string; organization_id: string; scope: string; meta_app_key: string; created_at: Date };
 
-export async function gravarComentariosDaConsulta(a: GravarArgs): Promise<{ gravados: number; jaExistiam: number }> {
+/**
+ * `suspensa`: nada foi gravado porque a gravação não pôde acontecer (motor parado ou conta fora), não porque não
+ * havia o que gravar. Quem leu (commentPoll.job.ts) não pode tomar a leitura como confirmada (rev2 R2-P1-02).
+ */
+export type ResultadoGravacao = { gravados: number; jaExistiam: number; suspensa?: "automations.run" | "conta" };
+
+export async function gravarComentariosDaConsulta(a: GravarArgs): Promise<ResultadoGravacao> {
   const db = a.db ?? prisma;
   const agora = a.agora ?? new Date();
   const vazio = { gravados: 0, jaExistiam: 0 };
-  if (!(await automationsRunOn(db))) return vazio;
+  if (!(await automationsRunOn(db))) return { ...vazio, suspensa: "automations.run" };
 
   const [conta] = await db.$queryRaw<Conta[]>`
-    SELECT id, organization_id, scope, meta_app_key FROM channel_accounts
+    SELECT id, organization_id, scope, meta_app_key, created_at FROM channel_accounts
     WHERE channel = 'instagram' AND external_id = ${a.igUserId} AND status = 'active' AND client_id = ${a.clientId}
     LIMIT 1`;
-  if (!conta) return vazio;
+  if (!conta) return { ...vazio, suspensa: "conta" };
 
-  const validos = paraMotor(a.rows, agora).filter((r) => r.mediaId === a.mediaId);
+  const piso = corteAntigoOn() ? Math.max(conta.created_at.getTime(), agora.getTime() - CORTE_ANTIGO_MS) : -Infinity;
+  const validos = paraMotor(a.rows, agora).filter((r) => r.mediaId === a.mediaId && r.postedAt.getTime() >= piso);
   const itens = validos.flatMap((r) => {
     const key = dedupeKey({ kind: "comment", providerId: r.id, account: a.igUserId });
     return key ? [{ r, key }] : [];

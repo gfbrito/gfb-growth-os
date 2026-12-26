@@ -9,7 +9,7 @@
  * - confere descadastro (`contatoDescadastrado`), prazo de 7 dias e comentário apagado;
  * - 1 tentativa HTTP por chamada; resultado ambíguo persiste `ambiguous = true` e
  *   `retry_reason = 'ambiguous'` e termina em FAILED até confirmar a regra da Meta na IG.0.
- * - nenhum agendador no boot; logs só com ids e contagens (nunca texto, nome, @, IGSID ou token).
+ * - agendador no boot só com IG_OUTBOX_ENABLED=1 (igOutbox.agenda.ts, IG.poll); logs só com ids e contagens (nunca texto, nome, @, IGSID ou token).
  *
  * IG.6/c (atrás de IG_PUBLIC_REPLY_ENABLED): linha com `comment_id = pub:<id>` é resposta pública,
  * POST /{comment-id}/replies. Uma por comentário (índice único), mesmo ritmo e teto da conta mais um
@@ -28,7 +28,7 @@ import { montarMensagemDirect, type MensagemDirect } from "./igPassos.js";
 /** IG.7b/2: Direct da automação sem texto e sem a chave da IG.7b/1 (imagem que perdeu o formato). */
 export const MOTIVO_TEXTO_VAZIO_CHAVE = "texto vazio: imagem com IG_FLOW_STEPS_V1_ENABLED desligada";
 import { alvoDaLinha, PREFIXO_PUBLICA, respostaPublicaLigada, TETO_PUBLICA_HORA } from "../automations/respostaPublica.js";
-import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
+import { automationsRunOn, contasAutomacao, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { alertMetaTokenInvalid, createDeduper } from "../ops/alertOps.js";
 import { GraphError, graphWrite } from "../organic/organic.graph.js";
 import { fluxoDaLinhaNoAr, limitesIgLigados, MOTIVO_FLUXO_FORA, MOTIVO_TETO_APP, pararFluxosPorFalha, vagaNoTetoApp } from "./igLimites.js";
@@ -52,6 +52,20 @@ export const RATE_LIMIT_WAIT_MIN = [1, 2, 5, 10] as const;
 /** Espera entre tentativas depois de resultado ambíguo em resposta privada por comment_id. */
 export const AMBIGUOUS_RETRY_DELAYS_MS = [60_000, 2 * 60_000, 5 * 60_000] as const;
 export const HOLD_RECHECK_MS = 5 * 60_000;
+/**
+ * IG.poll (rev2 R2-P1-03): idade máxima da linha na hora do envio. Mais velha que isso (depois de uma pausa do motor
+ * ou da fila), vira CANCELED "expirada" sem chamar a Meta, resposta pública ou privada. IG_OUTBOX_MAX_AGE_MIN, padrão
+ * 60 min; nunca além da janela de 7 dias da resposta privada.
+ */
+export const IDADE_MAX_FILA_PADRAO_MIN = 60;
+export const IDADE_MAX_FILA_TETO_MIN = 7 * 24 * 60;
+export const MOTIVO_EXPIRADA = "expirada: linha antiga na fila";
+export function idadeMaxFilaMs(env: NodeJS.ProcessEnv = process.env): number {
+  const v = env.IG_OUTBOX_MAX_AGE_MIN;
+  const n = Number(v);
+  const min = v !== undefined && v.trim() !== "" && Number.isInteger(n) && n >= 1 ? Math.min(n, IDADE_MAX_FILA_TETO_MIN) : IDADE_MAX_FILA_PADRAO_MIN;
+  return min * 60_000;
+}
 export const LOAD_ERROR_RETRY_MS = 60_000;
 /** L904: ritmo de 1 envio por segundo por conta. */
 export const MIN_GAP_MS = 1_000;
@@ -469,6 +483,7 @@ interface OutboxDbRow {
   retry_reason: string | null;
   next_attempt_at: Date;
   expires_at: Date;
+  created_at: Date;
 }
 
 interface AccountContactRow {
@@ -529,6 +544,8 @@ export interface RunInstagramOutboxOpts {
   wake?: () => void;
   /** Só testes: relógio do ciclo parado em `agora` (sem somar o tempo real decorrido), para não depender da carga da máquina. */
   relogioParado?: boolean;
+  /** Idade máxima da linha na hora do envio; o agendador (igOutbox.agenda.ts) passa idadeMaxFilaMs(). Ausente: sem corte por idade. */
+  idadeMaxMs?: number;
 }
 
 /** Aluga até `lote` linhas com rodízio justo por conta; aluguel vencido de SENDING marca `ambiguous = true`. */
@@ -545,6 +562,9 @@ async function alugarOutbox(
   // Conta com envio dentro do intervalo mínimo não entra no aluguel (sem custo de adiar depois).
   const aposEnvio = new Date(agora.getTime() - Math.max(minGapMs, 0));
   const ritmoOn = minGapMs > 0;
+  // AUTOMATIONS_ACCOUNTS: com a lista preenchida, só linhas das contas listadas; as outras ficam na fila.
+  const contas = contasAutomacao();
+  const semLista = contas === null;
   return db.$queryRaw<OutboxDbRow[]>`
     WITH elegiveis AS (
       SELECT o.id,
@@ -553,6 +573,7 @@ async function alugarOutbox(
       FROM instagram_outbox o
       WHERE ((o.status IN ('PENDING', 'RETRY') AND o.next_attempt_at <= ${agora} AND (o.locked_until IS NULL OR o.locked_until <= ${agora}))
          OR (o.status = 'SENDING' AND o.locked_until <= ${agora}))
+        AND (${semLista} OR o.channel_account_id = ANY(${contas ?? []}::text[]))
         AND (NOT ${ritmoOn} OR NOT EXISTS (
           SELECT 1 FROM instagram_outbox x
           WHERE x.channel_account_id = o.channel_account_id AND x.last_attempt_at > ${aposEnvio}))
@@ -584,11 +605,11 @@ async function alugarOutbox(
       )
     RETURNING o.id, o.client_id, o.channel_account_id, o.channel_contact_id, o.source_type, o.source_id,
       o.comment_id, o.text, o.status, o.attempts, o.ambiguous, o.presumed, o.retry_reason,
-      o.next_attempt_at, o.expires_at, c.rn AS ordem_rn
+      o.next_attempt_at, o.expires_at, o.created_at, c.rn AS ordem_rn
     )
     SELECT id, client_id, channel_account_id, channel_contact_id, source_type, source_id,
       comment_id, text, status, attempts, ambiguous, presumed, retry_reason,
-      next_attempt_at, expires_at
+      next_attempt_at, expires_at, created_at
     FROM alugadas
     ORDER BY ordem_rn, next_attempt_at, id`;
 }
@@ -841,6 +862,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   const lote = opts.lote ?? BATCH;
   const porConta = opts.porConta ?? PER_ACCOUNT_PER_CYCLE;
   const minGapMs = opts.minGapMs ?? MIN_GAP_MS;
+  const idadeMaxMs = opts.idadeMaxMs === undefined ? Infinity : Math.min(opts.idadeMaxMs, IDADE_MAX_FILA_TETO_MIN * 60_000);
   const hourlyCap = opts.hourlyCap ?? HOURLY_CAP_DEFAULT;
   const publicHourlyCap = opts.publicHourlyCap ?? TETO_PUBLICA_HORA;
   const throttle = opts.throttle ?? defaultAccountThrottle;
@@ -863,6 +885,14 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     if (stopClaiming()) {
       logger.info({ restantes: rows.length - i }, "Desligando: fila do Instagram parou no meio do lote");
       break;
+    }
+
+    // IG.poll (rev2 R2-P1-03): linha antiga (pausa do motor ou da fila) não sai: CANCELED "expirada", sem a Meta.
+    if (agora.getTime() - row.created_at.getTime() > idadeMaxMs) {
+      await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: MOTIVO_EXPIRADA }, opts.onComplete);
+      cont.canceladas++;
+      logger.info({ outboxId: row.id, clientId: row.client_id, channelAccountId: row.channel_account_id, idadeMin: Math.round((agora.getTime() - row.created_at.getTime()) / 60_000) }, "Instagram outbox: linha antiga cancelada (expirada)");
+      continue;
     }
 
     // Reconfere automations.run antes de cada envio (sem gastar tentativa).
@@ -899,6 +929,7 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
     }
     const comentarioReal = alvo.tipo === "direct" ? null : alvo.commentId;
 
+
     // Aluguel venceu na última tentativa ou tentativas já esgotadas: encerra sem reenviar.
     if (row.attempts >= MAX_ATTEMPTS) {
       await concluirLinha(
@@ -914,7 +945,8 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
       continue;
     }
 
-    // L904 (g): vencido (> 7 dias) vira CANCELED motivo expirado sem chamar a Meta.
+    // L904 (g): vencido (> 7 dias) vira CANCELED motivo expirado sem chamar a Meta. IG.poll (rev3 R3-P1-01): a linha
+    // de execução de comentário já sai do motor agendado com validade até o prazo de frescor do comentário.
     if (row.expires_at.getTime() <= agora.getTime()) {
       await concluirLinha(db, row, dono, agora, { status: "CANCELED", lastError: "expirado" }, opts.onComplete);
       cont.canceladas++;

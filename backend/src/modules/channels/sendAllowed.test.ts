@@ -183,3 +183,19 @@ test("ai.run usa somente a pausa em SYSTEM_ORG, sem cache", async () => {
   f.settings.pop();
   assert.equal(await mod.aiRunAllowed(f.db), true);
 });
+
+test("AUTOMATIONS_ACCOUNTS: lista por vírgula sem espaços nem repetidos; vazia, ausente ou só vírgulas = sem lista", () => {
+  const antes = process.env.AUTOMATIONS_ACCOUNTS;
+  try {
+    process.env.AUTOMATIONS_ACCOUNTS = " ca-2, ca-1 ,,ca-2 ";
+    assert.deepEqual(mod.contasAutomacao(), ["ca-1", "ca-2"]);
+    for (const v of ["", " ", " , ,", undefined]) {
+      if (v === undefined) delete process.env.AUTOMATIONS_ACCOUNTS;
+      else process.env.AUTOMATIONS_ACCOUNTS = v;
+      assert.equal(mod.contasAutomacao(), null);
+    }
+  } finally {
+    if (antes === undefined) delete process.env.AUTOMATIONS_ACCOUNTS;
+    else process.env.AUTOMATIONS_ACCOUNTS = antes;
+  }
+});

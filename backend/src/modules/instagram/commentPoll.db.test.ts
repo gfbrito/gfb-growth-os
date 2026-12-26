@@ -86,8 +86,9 @@ async function cenario(o: { comConta?: boolean; comFluxo?: boolean } = {}): Prom
   const conta = `${f!.prefixo}-ca-${n}`;
   const flow = `${f!.prefixo}-fl-${n}`;
   if (o.comConta !== false) {
-    await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type)
-      VALUES (${conta}, 'instagram', ${ext}, ${cli.id}, ${cli.organizationId}, 'CLIENT', 'instagram', 'instagram')`;
+    // Conta cadastrada há 30 dias: o corte do cadastro (IG.poll) não pega os comentários do teste.
+    await p.$executeRaw`INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type, created_at)
+      VALUES (${conta}, 'instagram', ${ext}, ${cli.id}, ${cli.organizationId}, 'CLIENT', 'instagram', 'instagram', ${new Date(T0.getTime() - 30 * D)})`;
   }
   if (o.comConta !== false && o.comFluxo) {
     await p.$executeRaw`INSERT INTO automation_flows (id, client_id, organization_id, channel_account_id, name, status)
@@ -137,6 +138,59 @@ test("filtra resposta, perfil, sem autor e comentário velho", { skip }, async (
     linha("d", { postedAt: new Date(T0.getTime() - 6 * D) }), linha("ok"),
   ]);
   assert.deepEqual(r, { gravados: 1, jaExistiam: 0 });
+});
+
+const CHAVES_CORTE = ["IG_COMMENTS_POLL_ENABLED", "IG_INBOUND_PROCESS_ENABLED"];
+async function comChaves(env: Record<string, string>, fn: () => Promise<void>) {
+  const antes = Object.fromEntries(CHAVES_CORTE.map((k) => [k, process.env[k]]));
+  for (const k of CHAVES_CORTE) delete process.env[k];
+  Object.assign(process.env, env);
+  try {
+    await fn();
+  } finally {
+    for (const k of CHAVES_CORTE) {
+      if (antes[k] === undefined) delete process.env[k];
+      else process.env[k] = antes[k];
+    }
+  }
+}
+
+test("rev1 P2-06: com as chaves novas desligadas a ponte grava como na main (sem corte de 2 h nem do cadastro)", { skip }, async () => {
+  await comChaves({}, async () => {
+    await ligar();
+    const c = await cenario();
+    const r = await gravar(c, [
+      linha("m1v", { postedAt: new Date(T0.getTime() - 3 * H) }),
+      linha("m2v", { postedAt: new Date(T0.getTime() - 2 * D), userId: "5550002" }),
+      linha("m3", { postedAt: new Date(T0.getTime() - 60_000), userId: "5550003" }),
+    ]);
+    assert.deepEqual(r, { gravados: 3, jaExistiam: 0 });
+    const novo = await cenario();
+    await (await db()).$executeRaw`UPDATE channel_accounts SET created_at = ${new Date(T0.getTime() - 5 * 60_000)} WHERE id = ${novo.conta}`;
+    const r2 = await gravar(novo, [linha("antes", { postedAt: new Date(T0.getTime() - 10 * 60_000) })]);
+    assert.deepEqual(r2, { gravados: 1, jaExistiam: 0 });
+  });
+});
+
+for (const chave of CHAVES_CORTE) test(`IG.poll (${chave}=1): comentário de mais de 2 h ou anterior ao cadastro da conta não vai para o motor (ponte do Orgânico)`, { skip }, async () => {
+ await comChaves({ [chave]: "1" }, async () => {
+  await ligar();
+  const c = await cenario();
+  const r = await gravar(c, [
+    linha("v1", { postedAt: new Date(T0.getTime() - 3 * H) }),
+    linha("v2", { postedAt: new Date(T0.getTime() - 2 * H - 1000), userId: "5550002" }),
+    linha("ok1", { postedAt: new Date(T0.getTime() - 2 * H + 1000), userId: "5550003" }),
+  ]);
+  assert.deepEqual(r, { gravados: 1, jaExistiam: 0 });
+  assert.deepEqual((await itens(c)).map((i) => i.dedupe_key), ["comment:ok1"]);
+
+  // Conta cadastrada agora: comentário de 10 min atrás é anterior ao cadastro.
+  const novo = await cenario();
+  await (await db()).$executeRaw`UPDATE channel_accounts SET created_at = ${new Date(T0.getTime() - 5 * 60_000)} WHERE id = ${novo.conta}`;
+  const r2 = await gravar(novo, [linha("antes", { postedAt: new Date(T0.getTime() - 10 * 60_000) }), linha("depois", { postedAt: new Date(T0.getTime() - 60_000), userId: "5550004" })]);
+  assert.deepEqual(r2, { gravados: 1, jaExistiam: 0 });
+  assert.deepEqual((await itens(novo)).map((i) => i.dedupe_key), ["comment:depois"]);
+ });
 });
 
 test("gancho que lança na 1ª chamada entra na 2ª sem duplicata e sem evento órfão", { skip }, async () => {
@@ -205,16 +259,16 @@ test("consulta antes, webhook depois: 1 item só, via continua poll", { skip }, 
   assert.equal(is[0].via, "poll");
 });
 
-test("chave desligada, sem conta ativa ou conta de outro cliente: zero item e zero evento", { skip }, async () => {
+test("chave desligada, sem conta ativa ou conta de outro cliente: zero item, zero evento e gravação suspensa (rev2 R2-P1-02)", { skip }, async () => {
   const c = await cenario();
-  assert.deepEqual(await gravar(c, [linha("z1")]), { gravados: 0, jaExistiam: 0 });
+  assert.deepEqual(await gravar(c, [linha("z1")]), { gravados: 0, jaExistiam: 0, suspensa: "automations.run" });
   await ligar();
   const semConta = await cenario({ comConta: false });
-  assert.deepEqual(await gravar(semConta, [linha("z2")]), { gravados: 0, jaExistiam: 0 });
+  assert.deepEqual(await gravar(semConta, [linha("z2")]), { gravados: 0, jaExistiam: 0, suspensa: "conta" });
   const outro = (await f!.cliente()) as Cli;
-  assert.deepEqual(await gravar(c, [linha("z3")], { clientId: outro.id }), { gravados: 0, jaExistiam: 0 });
+  assert.deepEqual(await gravar(c, [linha("z3")], { clientId: outro.id }), { gravados: 0, jaExistiam: 0, suspensa: "conta" });
   await (await db()).$executeRaw`UPDATE channel_accounts SET status = 'released', released_at = now() WHERE id = ${c.conta}`;
-  assert.deepEqual(await gravar(c, [linha("z4")]), { gravados: 0, jaExistiam: 0 });
+  assert.deepEqual(await gravar(c, [linha("z4")]), { gravados: 0, jaExistiam: 0, suspensa: "conta" });
   for (const x of [c, semConta]) {
     assert.equal((await itens(x)).length, 0);
     assert.equal((await eventos(x)).length, 0);

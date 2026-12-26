@@ -21,12 +21,16 @@ function ordenarChaves(valor: unknown): unknown {
 }
 
 /**
- * Forma canônica do grafo: palavras do gatilho sem espaços nas pontas, únicas e ordenadas;
+ * Forma canônica do grafo: palavras do gatilho sem espaços nas pontas, únicas e ordenadas; posts do gatilho
+ * (IG.poll) únicos e ordenados, sempre que o campo existir (mesmo vazio: lista vazia explícita amplia o gatilho e é
+ * outro comportamento); grafo sem o campo (os antigos) mantém o hash de antes;
  * nós ordenados por id (mantendo a ordem visível de `opcoes` em nós de botões);
  * arestas ordenadas por (de, rotulo, para); chaves de objeto ordenadas.
  */
 export function normalizarGrafo(grafo: Grafo): Grafo {
   const palavras = [...new Set((grafo.gatilho?.palavras ?? []).map((p) => p.trim()))].sort(cmp);
+  const temMidias = Array.isArray(grafo.gatilho?.midias);
+  const midias = [...new Set((temMidias ? grafo.gatilho.midias! : []).map((m) => String(m).trim()))].sort(cmp);
   const nos = [...(grafo.nos ?? [])]
     .sort((a, b) => cmp(a.id, b.id))
     .map((n) => ordenarChaves(n) as No);
@@ -37,7 +41,7 @@ export function normalizarGrafo(grafo: Grafo): Grafo {
   return ordenarChaves({
     schemaVersion: grafo.schemaVersion,
     id: grafo.id,
-    gatilho: { tipo: grafo.gatilho.tipo, palavras },
+    gatilho: temMidias ? { tipo: grafo.gatilho.tipo, palavras, midias } : { tipo: grafo.gatilho.tipo, palavras },
     inicio: grafo.inicio,
     nos,
     arestas,

@@ -170,3 +170,36 @@ test("avisarMotor: gravar recebe as linhas lidas, sem filtrar", async () => {
   ordem.push("createMany");
   assert.deepEqual(ordem, ["gravar:2", "createMany"]);
 });
+
+test("IG.poll: com IG_COMMENTS_POLL_ENABLED=1 a ponte não avisa mídia dos últimos 7 dias (a consulta é a fonte); rev1 P2-04: avisa a mais velha", async () => {
+  const antes = process.env.IG_COMMENTS_POLL_ENABLED;
+  process.env.IG_COMMENTS_POLL_ENABLED = "1";
+  const agora = new Date("2026-12-20T12:00:00Z");
+  const DIA = 24 * 3600_000;
+  const avisadas: string[] = [];
+  const gravar = async (a: { mediaId: string }) => {
+    assert.ok(!("mediaAt" in a), "gravar não recebe mediaAt");
+    avisadas.push(a.mediaId);
+    return { gravados: 1, jaExistiam: 0 };
+  };
+  const at = (ms: number) => new Date(agora.getTime() - ms).toISOString().replace(".000Z", "+0000");
+  // Todos marcados em automação (a consulta lê os recentes).
+  const marcado = async () => true;
+  try {
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "nova", rows: [linha()], mediaAt: at(DIA) }, gravar, agora, marcado);
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "6d", rows: [linha()], mediaAt: at(6 * DIA) }, gravar, agora, marcado);
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "7d-30min", rows: [linha()], mediaAt: at(7 * DIA - 30 * 60_000) }, gravar, agora, marcado);
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "8d", rows: [linha()], mediaAt: at(8 * DIA) }, gravar, agora, marcado);
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "1ano", rows: [linha()], mediaAt: at(365 * DIA) }, gravar, agora, marcado);
+    // Post recente sem automação marcada: a consulta não lê, então a ponte avisa (como antes do IG.poll). Erro na
+    // conferência também avisa (a dedupe por id evita repetir).
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "nao-marcado", rows: [linha()], mediaAt: at(DIA) }, gravar, agora, async () => false);
+    await avisarMotor({ clientId: "cl", igUserId: "ig", mediaId: "erro", rows: [linha()], mediaAt: at(DIA) }, gravar, agora, async () => {
+      throw new Error("db");
+    });
+  } finally {
+    if (antes === undefined) delete process.env.IG_COMMENTS_POLL_ENABLED;
+    else process.env.IG_COMMENTS_POLL_ENABLED = antes;
+  }
+  assert.deepEqual(avisadas, ["7d-30min", "8d", "1ano", "nao-marcado", "erro"]);
+});

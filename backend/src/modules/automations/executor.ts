@@ -2,14 +2,15 @@
  * Executor do motor (IG.3b). Uma chamada é um ciclo: confere a chave automations.run, aluga as
  * execuções vencidas e roda um passo de cada. O efeito só é gravado, por `applyEffect`: em `real`
  * envio vira passo `aguardando` para a fila do Instagram (IG.6); fora de `real` vira passo simulado.
- * Ninguém envia nada aqui. Nenhum agendador chama esta função.
+ * Ninguém envia nada aqui. Com AUTOMATIONS_ENGINE_ENABLED=1, o agendador ops/motorAutomacoes.agenda.ts (IG.poll) chama
+ * esta função só com o Instagram e com o prazo de frescor do comentário (idadeMaxComentarioMs).
  * SQL cru: o cliente Prisma gerado pode não ter as tabelas do motor.
  */
 import { randomInt, randomUUID } from "node:crypto";
 import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
-import { automationsRunOn, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
+import { automationsRunOn, contasAutomacao, contatoDescadastrado, sendAllowed, switchHoldText } from "../channels/sendAllowed.js";
 import { applyEffect, DadoNaoGravado, MOTIVO_IMAGEM_PRIMEIRO, puloWhatsApp, type ModoExecucao } from "./efeito.js";
 import { passosV1bOn } from "./passosV1b.js";
 import { decideNext, MOTIVO, novaExecucao, variaveisDoContato, type Decisao, type Evento, type Execucao } from "./engine.js";
@@ -78,6 +79,8 @@ export interface EstadoGravado {
    * conta dela, não do gatilho: a resposta atual reabre o prazo junto com a janela do Direct.
    */
   ultimaRespostaEm?: string;
+  /** IG.poll (rev3 R3-P1-01): fim da última espera deliberada do fluxo (nó espera), ISO. Base do prazo de frescor. */
+  esperaAte?: string;
 }
 
 /** IG.7b/2: resposta entregue (automation_run_replies) ainda não consumida. */
@@ -164,14 +167,29 @@ const ZERO = (): Contagens => ({
  * para o Instagram; quando existir, a vaga é reservada depois deste aluguel).
  * RETURNING de UPDATE ... FROM não preserva o ORDER BY da CTE; o SELECT final reimpõe a ordem de execução.
  */
-export async function alugar(db: Db, agora: Date, dono: string, lote = LOTE): Promise<Array<{ id: string; attempts: number }>> {
+export async function alugar(
+  db: Db,
+  agora: Date,
+  dono: string,
+  lote = LOTE,
+  canais: readonly string[] | null = null,
+): Promise<Array<{ id: string; attempts: number }>> {
   const ate = new Date(agora.getTime() + ALUGUEL_MS);
+  // IG.poll: com `canais`, só execuções de conta desses canais (o motor agendado roda só o Instagram).
+  const todos = canais === null;
+  const lista = [...(canais ?? [])];
+  // AUTOMATIONS_ACCOUNTS: com a lista preenchida, só execuções das contas listadas (as outras esperam, como com o motor desligado).
+  const contas = contasAutomacao();
+  const semLista = contas === null;
   return db.$queryRaw<Array<{ id: string; attempts: number }>>`
     WITH c AS (
-      SELECT id FROM automation_runs
-      WHERE status IN ('nova', 'esperando') AND next_run_at <= ${agora}
-        AND (locked_until IS NULL OR locked_until <= ${agora})
-      ORDER BY next_run_at, id
+      SELECT r.id FROM automation_runs r
+      WHERE r.status IN ('nova', 'esperando') AND r.next_run_at <= ${agora}
+        AND (r.locked_until IS NULL OR r.locked_until <= ${agora})
+        AND (${todos} OR EXISTS (
+          SELECT 1 FROM channel_accounts a WHERE a.id = r.channel_account_id AND a.channel = ANY(${lista}::text[])))
+        AND (${semLista} OR r.channel_account_id = ANY(${contas ?? []}::text[]))
+      ORDER BY r.next_run_at, r.id
       LIMIT ${lote}
       FOR UPDATE SKIP LOCKED),
     u AS (
@@ -195,6 +213,7 @@ type RunRow = {
   lock_owner: string | null;
   mode: ModoExecucao;
   lead_ref: string | null;
+  next_run_at: Date | null;
 };
 
 type Ctx = {
@@ -231,6 +250,14 @@ export interface OpcoesPasso {
   antesDoCommit?: (tx: Tx, runId: string) => Promise<void>;
   /** Só teste: atraso inicial do envio na fila em ms (padrão: aleatório 3 a 15 s). */
   atrasoEnvioMs?: () => number;
+  /**
+   * IG.poll (rev3 R3-P1-01): prazo de frescor da execução aberta por comentário. A base é a mais nova entre a hora
+   * do comentário, a última resposta da pessoa e o fim da última espera deliberada do fluxo (nó espera). Passo que
+   * roda mais que isso depois da base (pausa do motor, freio, atendente) para a execução como "expirado", antes de
+   * qualquer efeito, no 1º passo ou depois; e a linha da fila sai com validade até base + isto. O motor agendado
+   * passa IG_OUTBOX_MAX_AGE_MIN; ausente, nada muda.
+   */
+  idadeMaxComentarioMs?: number;
 }
 
 /** Um passo de uma execução alugada por `dono`. Tudo numa transação; nada de rede aqui dentro. */
@@ -238,7 +265,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
   return db.$transaction(async (tx) => {
     const [r] = await tx.$queryRaw<RunRow[]>`
       SELECT id, client_id, organization_id, flow_id, flow_version_id, channel_account_id, channel_contact_id,
-        status, state, attempts, lock_owner, mode, lead_ref
+        status, state, attempts, lock_owner, mode, lead_ref, next_run_at
       FROM automation_runs WHERE id = ${runId} FOR UPDATE`;
     if (!r || r.lock_owner !== dono) return { tipo: "solta", passos: 0 } as const;
 
@@ -328,6 +355,26 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // IG.7b/2: execução já em andamento só recebe evento quando a resposta da pessoa foi entregue a ela.
     const resposta = passosV1bOn() && estado.exec ? await consumirResposta(tx, r, estado.exec, agora) : null;
     const evento = estado.exec ? lerEvento(resposta ?? undefined) : lerEvento(estado.evento);
+    // IG.poll (rev3 R3-P1-01): prazo de frescor da execução de comentário, antes de qualquer efeito.
+    let prazoFrescoMs: number | null = null;
+    let fimEsperaDeduzido: number | null = null;
+    if (o.idadeMaxComentarioMs !== undefined && estado.evento?.tipo === "comentario") {
+      // rev4 R4-P1-01: execução parada num nó espera (inclusive gravada antes do esperaAte existir): o fim da espera
+      // sai do início dela mais a duração do nó da versão gravada; sem isso, do next_run_at da execução.
+      const noAtual = estado.exec?.noAtual ? grafo.nos.find((n) => n.id === estado.exec!.noAtual) : undefined;
+      if (noAtual?.tipo === "espera") {
+        const desde = Date.parse(estado.exec?.esperandoDesde ?? "");
+        const horas = Number((noAtual as { horas?: unknown }).horas);
+        fimEsperaDeduzido = Number.isFinite(desde) && Number.isFinite(horas) ? desde + horas * 3_600_000 : r.next_run_at?.getTime() ?? null;
+      }
+      const marcos = [estado.evento.em, estado.ultimaRespostaEm, resposta?.em, estado.esperaAte]
+        .map((t) => (t ? Date.parse(t) : Number.NaN)).concat(fimEsperaDeduzido ?? Number.NaN).filter((t) => !Number.isNaN(t));
+      prazoFrescoMs = Math.max(...marcos) + o.idadeMaxComentarioMs;
+      if (agora.getTime() > prazoFrescoMs) {
+        await fechar("parada", { proxima: null, motivo: "expirado", fim: true });
+        return { tipo: "expirada", passos: 0 } as const;
+      }
+    }
     // Comentário autoriza resposta privada inicial, mas não abre janela de Direct.
     const doEvento = resposta ? new Date(resposta.em) : estado.evento?.tipo === "mensagem" ? new Date(estado.evento.em) : null;
     // Mesma função do simulador (contatoDados.ts): contato, mensagens do Instagram e conversa do WhatsApp (4.4).
@@ -368,7 +415,7 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     // IG.7b/2: depois de uma resposta atual, a validade dos envios conta da resposta (a do gatilho já pode ter vencido).
     const bases = [estado.evento?.em, estado.ultimaRespostaEm, resposta?.em].map((t) => (t ? Date.parse(t) : Number.NaN)).filter((t) => !Number.isNaN(t));
     const baseExpMs = bases.length ? Math.max(...bases) : agora.getTime();
-    const expiresAt = new Date(baseExpMs + validadeS * 1000);
+    const expiresAt = new Date(Math.min(baseExpMs + validadeS * 1000, prazoFrescoMs ?? Infinity));
     const atrasoMs = () => (o.atrasoEnvioMs ? o.atrasoEnvioMs() : randomInt(ATRASO_ENVIO_MIN_MS, ATRASO_ENVIO_MAX_MS + 1));
 
     const runEf = {
@@ -422,6 +469,13 @@ export async function rodarPasso(db: Db, runId: string, agora: Date, dono: strin
     const terminal = status === "concluida" || status === "parada" || status === "humano";
     const novoEstado: EstadoGravado = { ...estado, exec: d.proximoEstado, ...(comentarioOrigemId ? { comentarioOrigem: comentarioOrigemId } : {}) };
     if (resposta) novoEstado.ultimaRespostaEm = resposta.em;
+    // rev3 R3-P1-01: espera deliberada (nó espera) move a base do prazo de frescor para o fim dela.
+    if (prazoFrescoMs !== null && status === "esperando" && proxima && grafo.nos.find((n) => n.id === d.proximoEstado.noAtual)?.tipo === "espera") {
+      novoEstado.esperaAte = proxima.toISOString();
+    } else if (fimEsperaDeduzido !== null && !(Date.parse(novoEstado.esperaAte ?? "") >= fimEsperaDeduzido)) {
+      // rev4 R4-P1-01: a espera deduzida (estado anterior ao esperaAte) vale para os passos seguintes desta execução.
+      novoEstado.esperaAte = new Date(fimEsperaDeduzido).toISOString();
+    }
     await tx.$executeRaw`
       UPDATE automation_runs SET status = ${status}, current_node_id = ${d.proximoEstado.noAtual},
         state = ${JSON.stringify(novoEstado)}::jsonb, next_run_at = ${proxima}, reason = ${motivo},
@@ -507,6 +561,11 @@ async function registrarFalha(db: Db, run: { id: string; attempts: number }, ago
 
 export interface OpcoesCiclo extends OpcoesPasso {
   agora: Date;
+  /**
+   * IG.poll: canais do ciclo. Ausente = todos (como antes). Sem "whatsapp" na lista, o ciclo não aluga execução do
+   * WhatsApp nem roda as varreduras dele (fila de automação e paradas da 4.7).
+   */
+  canais?: readonly string[];
   db?: Db;
   lote?: number;
   dono?: string;
@@ -536,12 +595,15 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
   if (!(await automationsRunOn(db))) return { bloqueado: "automations.run" };
   const cont = ZERO();
   if (stopClaiming()) return cont;
-  try {
-    await reconciliarFilaWhatsApp(db, agora);
-  } catch (err) {
-    logger.warn({ erro: erroCurto(err) }, "Motor: varredura da fila do WhatsApp falhou; tenta no próximo ciclo");
+  const comWhatsApp = !o.canais || o.canais.includes("whatsapp");
+  if (comWhatsApp) {
+    try {
+      await reconciliarFilaWhatsApp(db, agora);
+    } catch (err) {
+      logger.warn({ erro: erroCurto(err) }, "Motor: varredura da fila do WhatsApp falhou; tenta no próximo ciclo");
+    }
   }
-  if (paradasOn()) {
+  if (comWhatsApp && paradasOn()) {
     try {
       const n = await varrerParadas(db, agora);
       if (Object.values(n).some((v) => v > 0)) logger.info({ ...n }, "Motor: varredura de paradas (4.7) parou execuções com envio na fila");
@@ -556,7 +618,7 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
     logger.warn({ erro: erroCurto(err) }, "Motor: limpeza de respostas pendentes falhou; tenta no próximo ciclo");
   }
   const dono = o.dono ?? `motor:${randomUUID()}`;
-  const runs = await alugar(db, agora, dono, o.lote ?? LOTE);
+  const runs = await alugar(db, agora, dono, o.lote ?? LOTE, o.canais ?? null);
   cont.alugadas = runs.length;
 
   for (const [i, run] of runs.entries()) {

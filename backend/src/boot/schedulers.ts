@@ -22,6 +22,10 @@ import { registerBadMetricPushTask } from "../modules/push/push.metricJob.js";
 import { startDataRetention } from "../modules/ops/dataRetention.js";
 import { startFilaQualificacao } from "../modules/ai/qualify.agenda.js";
 import { startLeadRoutingJob } from "../modules/traffic/leadRouting.estado.js";
+import { startConsultaComentariosIg } from "../modules/instagram/commentPoll.agenda.js";
+import { startEntradaInstagram } from "../modules/instagram/igInbound.agenda.js";
+import { startMotorAutomacoes } from "../modules/ops/motorAutomacoes.agenda.js";
+import { startFilaInstagram } from "../modules/instagram/igOutbox.agenda.js";
 
 export type Scheduler = { name: string; flag: FlagName; start: () => void };
 
@@ -51,4 +55,12 @@ export const SCHEDULERS: readonly Scheduler[] = [
   { name: "ai-qualify", flag: "AI_LEAD_QUALIFY_DISABLED", start: startFilaQualificacao },
   // FIX-lead-cliente: não faz nada com LEAD_OWNER_GUARD_DISABLED=1.
   { name: "lead-routing", flag: "LEAD_ROUTING_JOB_DISABLED", start: startLeadRoutingJob },
+  // IG.poll: não faz nada sem IG_COMMENTS_POLL_ENABLED=1.
+  { name: "ig-comments-poll", flag: "IG_COMMENTS_POLL_DISABLED", start: startConsultaComentariosIg },
+  // IG.poll: não faz nada sem IG_INBOUND_PROCESS_ENABLED=1.
+  { name: "ig-inbound", flag: "IG_INBOUND_PROCESS_DISABLED", start: startEntradaInstagram },
+  // IG.poll: não faz nada sem AUTOMATIONS_ENGINE_ENABLED=1; o motor ainda obedece automations.run.
+  { name: "automations-engine", flag: "AUTOMATIONS_ENGINE_DISABLED", start: startMotorAutomacoes },
+  // IG.poll: não faz nada sem IG_OUTBOX_ENABLED=1; a fila ainda obedece automations.run.
+  { name: "ig-outbox", flag: "IG_OUTBOX_DISABLED", start: startFilaInstagram },
 ];

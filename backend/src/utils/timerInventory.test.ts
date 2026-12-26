@@ -22,7 +22,11 @@ const ALLOWED: Record<string, number> = {
   "modules/capi/capi.outbox.ts": 2,
   "modules/channels/whatsappInbound.agenda.ts": 2, // agendador do ciclo de entrada do WhatsApp (1.9-boot), sem efeito sem a chave
   "modules/crm/privacy.service.ts": 1, // 6.5/1 rev2: espera curta (até ~75 ms) entre as 3 tentativas da exclusão LGPD em conflito; sem agendador
-  "modules/inbox/sse.ts": 1, // batimento do SSE, um por conexão (3.2a2)
+  "modules/inbox/sse.ts": 1,
+  "modules/ops/motorAutomacoes.agenda.ts": 2, // motor de automações (IG.poll), sem efeito sem a chave
+  "modules/instagram/igOutbox.agenda.ts": 2, // fila de envio do Instagram (IG.poll), sem efeito sem a chave
+  "modules/instagram/igInbound.agenda.ts": 2, // ciclo de entrada do Instagram (IG.poll), sem efeito sem a chave
+  "modules/instagram/commentPoll.agenda.ts": 2, // agendador da consulta de comentários do Instagram (IG.poll), sem efeito sem a chave // batimento do SSE, um por conexão (3.2a2)
   "modules/launches/launch.executor.ts": 1,
   "modules/launches/launch.publicPage.ts": 1,
   "modules/media/inboundMedia.agenda.ts": 2, // agendador da fila de mídia recebida (1.12-3), sem efeito sem a chave

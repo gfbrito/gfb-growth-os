@@ -90,6 +90,18 @@ export async function automationsRunOn(db: Pick<SwitchDb, "appSetting"> = prisma
 }
 
 /**
+ * AUTOMATIONS_ACCOUNTS (IG.poll): lista de permissão por conta, ids de channel_account separados por vírgula.
+ * Preenchida, o motor, a consulta de comentários, o processador de entrada do Instagram e a fila de envio do
+ * Instagram só agem nas contas listadas; as outras ficam como se automations.run estivesse desligada. A lista não
+ * liga nada: as contas listadas continuam obedecendo automations.run e as outras chaves. null = sem lista (vazia,
+ * ausente ou só vírgulas): comportamento de sempre. Lida na hora (sem cache).
+ */
+export function contasAutomacao(): string[] | null {
+  const ids = (process.env.AUTOMATIONS_ACCOUNTS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return ids.length > 0 ? [...new Set(ids)].sort() : null;
+}
+
+/**
  * Descadastro do contato para o freio por passo do motor (L384 (b)): o motor só importa
  * sendAllowed de channels/. Sem APP_ENCRYPTION_KEY lança (falha fechada).
  */

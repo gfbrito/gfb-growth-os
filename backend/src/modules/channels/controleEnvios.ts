@@ -7,6 +7,7 @@
  * Toda consulta e escrita leva o escopo (organização e clientes). Log: só ids.
  */
 import { SYSTEM_ORG } from "../push/push.vapid.js";
+import { contasAutomacao } from "./sendAllowed.js";
 import { lerTetoSimulado, tetosDiariosOn, type SqlTeto } from "../automations/tetoDiario.js";
 
 type Fn = (args: any) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -121,11 +122,18 @@ export async function lerEstadoEnvios(
   const geral = valor("sends.all");
   const ig = valor("instagram.send");
   const motor = valor("automations.run");
-  const motorLigado = !!motor && motor.desligado === false;
+  // AUTOMATIONS_ACCOUNTS: com a lista preenchida, o motor só vale para o cliente com conta listada (ativa);
+  // nos outros ele aparece desligado, sem motivo da chave global (o texto da tela não muda).
+  const liberadas = contasAutomacao();
+  const naLista = liberadas === null || (await db.$queryRaw<Array<{ ok: boolean }>>`
+    SELECT EXISTS (SELECT 1 FROM channel_accounts a WHERE a.client_id = ${cliente.id}
+      AND a.organization_id = ${cliente.organizationId} AND a.status = 'active' AND a.id = ANY(${liberadas}::text[])) AS ok`)[0]?.ok === true;
+  const runOn = !!motor && motor.desligado === false;
+  const motorLigado = runOn && naLista;
   const camadas: Camada[] = [
     { camada: "geral", segura: geral?.desligado === true, motivo: texto(geral?.motivo), desde: iso(geral?.em), porNome: null },
     { camada: "instagram", segura: ig?.desligado === true, motivo: texto(ig?.motivo), desde: iso(ig?.em), porNome: null },
-    { camada: "motor", segura: !motorLigado, motivo: motorLigado ? null : texto(motor?.motivo), desde: motorLigado ? null : iso(motor?.em), porNome: null },
+    { camada: "motor", segura: !motorLigado, motivo: runOn ? null : texto(motor?.motivo), desde: runOn ? null : iso(motor?.em), porNome: null },
     {
       camada: "cliente",
       segura: !!cliente.whatsappSendsPausedAt,

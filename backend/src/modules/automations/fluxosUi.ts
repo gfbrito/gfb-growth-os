@@ -13,7 +13,7 @@ import {
   type ErroOperacao,
   type SqlSimulacao,
 } from "./fluxoSimulacao.js";
-import type { Grafo } from "./graph.js";
+import { MIDIAS_GATILHO_MAX, MIDIA_ID_RE, type Grafo } from "./graph.js";
 import { pediuSaida } from "./match.js";
 
 export const NOME_MAX = 80;
@@ -26,6 +26,22 @@ export interface Formulario {
   nome: string;
   palavras: string[];
   resposta: string;
+  /**
+   * IG.poll: posts (id de mídia) em que a automação vale. Lista vazia explícita = qualquer post (a consulta pela API
+   * não lê). Ausente (undefined) = não mexe: o grafo sai sem `gatilho.midias` e a seleção já gravada no gatilho fica.
+   */
+  midias?: string[];
+}
+
+/** Posts do formulário: texto ou lista; separa por vírgula, espaço ou quebra de linha; tira vazios e repetidos. */
+export function lerMidias(raw: unknown): string[] {
+  const partes = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,\s]+/) : [];
+  const out: string[] = [];
+  for (const p of partes) {
+    const t = typeof p === "string" || typeof p === "number" ? String(p).trim() : "";
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
 }
 
 const norm = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -51,6 +67,9 @@ export function validarFormulario(raw: unknown): { ok: true; valor: Formulario }
   const nome = typeof b.nome === "string" ? b.nome.trim() : "";
   const resposta = typeof b.resposta === "string" ? b.resposta.trim() : "";
   const palavras = lerPalavras(b.palavras);
+  // R8-P1-01: campo ausente (ou null) é diferente de lista vazia: ausente preserva a seleção do gatilho.
+  const informouMidias = b.midias !== undefined && b.midias !== null;
+  const midias = informouMidias ? lerMidias(b.midias) : [];
   if (!nome) erros.push("Dê um nome à automação.");
   else if (Array.from(nome).length > NOME_MAX) erros.push(`O nome pode ter até ${NOME_MAX} caracteres.`);
   if (palavras.length === 0) erros.push("Informe pelo menos uma palavra que a pessoa vai comentar.");
@@ -61,14 +80,18 @@ export function validarFormulario(raw: unknown): { ok: true; valor: Formulario }
   }
   if (!resposta) erros.push("Escreva a resposta que a pessoa recebe no Direct.");
   else if (Array.from(resposta).length > RESPOSTA_MAX) erros.push(`A resposta pode ter até ${RESPOSTA_MAX} caracteres.`);
-  return erros.length > 0 ? { ok: false, erros } : { ok: true, valor: { nome, palavras, resposta } };
+  if (b.midias !== undefined && b.midias !== null && !Array.isArray(b.midias) && typeof b.midias !== "string") erros.push("Informe os posts como lista.");
+  else if (midias.length > MIDIAS_GATILHO_MAX) erros.push(`Use até ${MIDIAS_GATILHO_MAX} posts.`);
+  else if (midias.some((m) => !MIDIA_ID_RE.test(m))) erros.push("Cada post deve ser o id numérico da mídia do Instagram.");
+  return erros.length > 0 ? { ok: false, erros } : { ok: true, valor: { nome, palavras, resposta, ...(informouMidias ? { midias } : {}) } };
 }
 
-export function grafoDoFormulario(flowId: string, f: Pick<Formulario, "palavras" | "resposta">): Grafo {
+export function grafoDoFormulario(flowId: string, f: Pick<Formulario, "palavras" | "resposta"> & { midias?: string[] }): Grafo {
   return {
     schemaVersion: 1,
     id: flowId,
-    gatilho: { tipo: "comentario", palavras: f.palavras },
+    // Lista informada (mesmo vazia) vai no grafo; ausente, o grafo fica como os antigos (sem o campo).
+    gatilho: f.midias !== undefined ? { tipo: "comentario", palavras: f.palavras, midias: f.midias } : { tipo: "comentario", palavras: f.palavras },
     inicio: "resposta",
     nos: [
       { id: "resposta", tipo: "mensagem", sideEffect: "envio", texto: f.resposta },
@@ -79,7 +102,7 @@ export function grafoDoFormulario(flowId: string, f: Pick<Formulario, "palavras"
 }
 
 /** Lê de volta o grafo do formulário; null quando o grafo é de outro formato (a tela só mostra, não edita). */
-export function formularioDoGrafo(g: unknown): Pick<Formulario, "palavras" | "resposta"> | null {
+export function formularioDoGrafo(g: unknown): Pick<Formulario, "palavras" | "resposta" | "midias"> | null {
   const grafo = g as Partial<Grafo> | null;
   if (!grafo || typeof grafo !== "object" || grafo.gatilho?.tipo !== "comentario") return null;
   const nos = grafo.nos;
@@ -88,7 +111,8 @@ export function formularioDoGrafo(g: unknown): Pick<Formulario, "palavras" | "re
   const msg = nos.find((n) => n?.tipo === "mensagem");
   const fim = nos.find((n) => n?.tipo === "fim");
   if (!msg || !fim || grafo.inicio !== msg.id || !Array.isArray(grafo.arestas) || grafo.arestas.length !== 1) return null;
-  return { palavras: [...(grafo.gatilho.palavras ?? [])], resposta: (msg as { texto: string }).texto };
+  const midias = Array.isArray(grafo.gatilho.midias) ? { midias: [...grafo.gatilho.midias] } : {};
+  return { palavras: [...(grafo.gatilho.palavras ?? [])], resposta: (msg as { texto: string }).texto, ...midias };
 }
 
 export type EstadoFluxo = "ligado" | "desligado" | "teste";
@@ -102,7 +126,7 @@ export interface FluxoLista {
   nome: string;
   estado: EstadoFluxo;
   status: string;
-  gatilho: { tipo: "comentario"; palavras: string[] };
+  gatilho: { tipo: "comentario"; palavras: string[]; midias: string[] };
   /** Texto da resposta da versão alvo; null quando o grafo não é do formulário. */
   resposta: string | null;
   editavel: boolean;
@@ -161,6 +185,7 @@ export async function listarFluxos(db: SqlSimulacao, scope: EscopoFluxo, clientI
     const form = formularioDoGrafo(alvo);
     const base = (l.current_graph ?? l.draft_graph) as Partial<Grafo> | null;
     const palavras = form?.palavras ?? (Array.isArray(base?.gatilho?.palavras) ? [...base!.gatilho!.palavras] : []);
+    const midias = form?.midias ?? (Array.isArray(base?.gatilho?.midias) ? [...base!.gatilho!.midias] : []);
     const ligado = l.status === "no_ar" || l.status === "em_teste";
     const alteracaoPendente = ligado && l.draft_version_id !== null;
     const podeLigar = alvo !== null && (!ligado || alteracaoPendente);
@@ -169,7 +194,7 @@ export async function listarFluxos(db: SqlSimulacao, scope: EscopoFluxo, clientI
       nome: l.name,
       estado: estadoDoStatus(l.status),
       status: l.status,
-      gatilho: { tipo: "comentario", palavras },
+      gatilho: { tipo: "comentario", palavras, midias },
       resposta: form?.resposta ?? null,
       editavel: alvo === null || form !== null,
       grafo: alvo,
@@ -213,24 +238,48 @@ async function fluxoDoEscopo(db: SqlSimulacao, flowId: string, scope: EscopoFlux
  */
 export async function sincronizarGatilho(
   db: SqlSimulacao,
-  f: { flowId: string; clientId: string; organizationId: string; palavras: string[]; agora: Date },
+  f: { flowId: string; clientId: string; organizationId: string; palavras: string[]; midias?: string[]; agora: Date },
 ): Promise<void> {
+  // IG.poll: com post marcado, o gatilho vale só nele (all_posts falso); lista vazia explícita, em qualquer um.
+  // R8-P1-01: sem lista (grafo antigo, sem gatilho.midias), a seleção já gravada (all_posts e media_ids) fica como
+  // está; gatilho novo nasce em qualquer post, como antes.
+  const preservar = f.midias === undefined;
+  const midias = f.midias ?? [];
+  const todos = midias.length === 0;
   const ids = await db.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM automation_triggers
     WHERE flow_id = ${f.flowId} AND client_id = ${f.clientId} AND kind = 'comentario'
     ORDER BY created_at, id`;
   if (ids.length === 0) {
     await db.$executeRaw`
-      INSERT INTO automation_triggers (id, flow_id, client_id, organization_id, kind, all_posts, keywords, enabled, updated_at)
-      VALUES (${genId("atg")}, ${f.flowId}, ${f.clientId}, ${f.organizationId}, 'comentario', true, ${f.palavras}::text[], true, ${f.agora})`;
+      INSERT INTO automation_triggers (id, flow_id, client_id, organization_id, kind, all_posts, media_ids, keywords, enabled, updated_at)
+      VALUES (${genId("atg")}, ${f.flowId}, ${f.clientId}, ${f.organizationId}, 'comentario', ${todos}, ${midias}::text[], ${f.palavras}::text[], true, ${f.agora})`;
     return;
   }
   const manter = ids[0]!.id;
   await db.$executeRaw`
-    UPDATE automation_triggers SET keywords = ${f.palavras}::text[], enabled = true, updated_at = ${f.agora} WHERE id = ${manter}`;
+    UPDATE automation_triggers SET keywords = ${f.palavras}::text[],
+      all_posts = CASE WHEN ${preservar} THEN all_posts ELSE ${todos} END,
+      media_ids = CASE WHEN ${preservar} THEN media_ids ELSE ${midias}::text[] END,
+      enabled = true, updated_at = ${f.agora}
+    WHERE id = ${manter}`;
   await db.$executeRaw`
     DELETE FROM automation_triggers
     WHERE flow_id = ${f.flowId} AND client_id = ${f.clientId} AND kind = 'comentario' AND id <> ${manter}`;
+}
+
+/**
+ * IG.9a: callback da ativação (rota de ativar com AUTOMATIONS_UI_ENABLED): as palavras da versão ativada valem no
+ * gatilho, na mesma transação. R8-P1-01: versão sem gatilho.midias (antiga) não mexe na seleção de posts do gatilho;
+ * lista vazia explícita amplia para qualquer post.
+ */
+export function gatilhoAoAtivar(agora: Date) {
+  return async (tx: SqlSimulacao, c: { flowId: string; clientId: string; organizationId: string; graph: Grafo }): Promise<void> => {
+    const palavras = c.graph.gatilho?.palavras;
+    if (!Array.isArray(palavras) || palavras.length === 0) return;
+    const midias = Array.isArray(c.graph.gatilho?.midias) ? c.graph.gatilho.midias : undefined;
+    await sincronizarGatilho(tx, { flowId: c.flowId, clientId: c.clientId, organizationId: c.organizationId, palavras, midias, agora });
+  };
 }
 
 export type ResultadoGravacao = { ok: true; flowId: string; versionId: string; version: number } | ErroOperacao;
@@ -256,7 +305,7 @@ export async function criarFluxo(
       scope: p.scope,
     });
     if (!r.ok) throw Object.assign(new Error("publicar"), { erro: r });
-    await sincronizarGatilho(tx, { flowId, clientId: p.clientId, organizationId: p.organizationId, palavras: p.form.palavras, agora: p.agora });
+    await sincronizarGatilho(tx, { flowId, clientId: p.clientId, organizationId: p.organizationId, palavras: p.form.palavras, midias: p.form.midias, agora: p.agora });
     return { ok: true as const, flowId, versionId: r.versionId, version: r.version };
   }).catch((e: unknown) => {
     const erro = (e as { erro?: ErroOperacao }).erro;
@@ -283,7 +332,7 @@ export async function editarFluxo(
     await tx.$executeRaw`UPDATE automation_flows SET name = ${p.form.nome}, updated_at = ${p.agora} WHERE id = ${fl.id}`;
     // No ar, as palavras novas só valem quando a versão nova for ativada (depois de simular).
     if (fl.status !== "no_ar" && fl.status !== "em_teste") {
-      await sincronizarGatilho(tx, { flowId: fl.id, clientId: fl.client_id, organizationId: fl.organization_id, palavras: p.form.palavras, agora: p.agora });
+      await sincronizarGatilho(tx, { flowId: fl.id, clientId: fl.client_id, organizationId: fl.organization_id, palavras: p.form.palavras, midias: p.form.midias, agora: p.agora });
     }
     return { ok: true, flowId: fl.id, versionId: r.versionId, version: r.version };
   }).catch((e: unknown) => {

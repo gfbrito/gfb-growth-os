@@ -929,3 +929,59 @@ test("IG.7b/1: sem_envio e pessoa com atendente: imagem e botões só como passo
     delete process.env.IG_FLOW_STEPS_V1_ENABLED;
   }
 });
+
+test("rev3 R3-P1-01: prazo de frescor do comentário: passo atrasado para como expirado; espera deliberada do fluxo segue", { skip }, async () => {
+  await ligar();
+  const LIM = 60 * 60_000;
+  // Sem espera: o 1º passo 3 h depois do comentário (pausa) para como expirado, sem passo.
+  const a = await cenario(G_UM);
+  const ra = (await emitir(a)).runId!;
+  await ciclo(at(3 * H), { idadeMaxComentarioMs: LIM });
+  assert.deepEqual([(await run(ra)).status, (await run(ra)).reason], ["parada", "expirado"]);
+  assert.equal((await passos(ra)).length, 0);
+
+  // Com espera de 3 h no fluxo: a espera é deliberada; a mensagem sai depois dela, com validade até o fim dela + 60 min.
+  const G_ESP = grafo("g-esp", [no({ id: "e1", tipo: "espera", sideEffect: "nenhum", horas: 3 }), msg("m1"), fim], [["e1", "proximo", "m1"], ["m1", "proximo", "f"]]);
+  const b = await cenario(G_ESP);
+  const rb = (await emitir(b)).runId!;
+  await ciclo(at(1000), { idadeMaxComentarioMs: LIM });
+  assert.equal((await run(rb)).status, "esperando");
+  await ciclo(at(3 * H + 10 * 60_000), { idadeMaxComentarioMs: LIM });
+  const s = await passos(rb);
+  assert.deepEqual(s.map((x) => `${x.effect.tipo}:${x.node_id}`), ["enviar:m1"]);
+  const [linha] = await (await db()).$queryRaw<Array<{ expires_at: Date }>>`SELECT expires_at FROM instagram_outbox WHERE source_id = ${s[0].idempotency_key}`;
+  assert.ok(linha.expires_at.getTime() <= at(3 * H + LIM + 1000).getTime(), linha.expires_at.toISOString());
+
+  // Mesma espera, mas o motor parou 2 h depois do fim dela: expirado.
+  const c2 = await cenario(G_ESP);
+  const rc = (await emitir(c2)).runId!;
+  await ciclo(at(1000), { idadeMaxComentarioMs: LIM });
+  await ciclo(at(5 * H + 1000), { idadeMaxComentarioMs: LIM });
+  assert.deepEqual([(await run(rc)).status, (await run(rc)).reason], ["parada", "expirado"]);
+});
+
+test("rev4 R4-P1-01: espera gravada pelo executor sem o prazo de frescor (estado do commit pai, sem esperaAte) termina no horário e envia", { skip }, async () => {
+  await ligar();
+  const LIM = 60 * 60_000;
+  const G_ESP = grafo("g-esp4", [no({ id: "e1", tipo: "espera", sideEffect: "nenhum", horas: 3 }), msg("m1"), fim], [["e1", "proximo", "m1"], ["m1", "proximo", "f"]]);
+  // O executor sem idadeMaxComentarioMs é o do commit pai neste caminho: não grava esperaAte.
+  const a = await cenario(G_ESP);
+  const ra = (await emitir(a)).runId!;
+  await ciclo(at(1000));
+  const [st] = await (await db()).$queryRaw<Array<{ state: any; status: string }>>`SELECT state, status FROM automation_runs WHERE id = ${ra}`;
+  assert.equal(st.status, "esperando");
+  assert.equal(st.state.esperaAte, undefined, "estado sem esperaAte, como o do commit pai");
+  assert.equal(st.state.exec.noAtual, "e1");
+  // Atualizado durante a espera: o motor novo retoma no fim dela, sem atraso.
+  await ciclo(at(3 * H + 2000), { idadeMaxComentarioMs: LIM });
+  assert.deepEqual((await passos(ra)).map((x) => `${x.effect.tipo}:${x.node_id}`), ["enviar:m1"]);
+  assert.notEqual((await run(ra)).status, "parada");
+
+  // Mesmo estado antigo, mas retomado 2 h depois do fim da espera: expira.
+  const c3 = await cenario(G_ESP);
+  const rc = (await emitir(c3)).runId!;
+  await ciclo(at(1000));
+  await ciclo(at(5 * H + 2000), { idadeMaxComentarioMs: LIM });
+  assert.deepEqual([(await run(rc)).status, (await run(rc)).reason], ["parada", "expirado"]);
+  assert.equal((await passos(rc)).length, 0);
+});

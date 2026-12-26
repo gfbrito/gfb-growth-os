@@ -2241,6 +2241,7 @@ model ChannelAccount {
   whatsappInstance WhatsAppInstance?
   outboxRows       WhatsAppOutbox[]
   instagramOutbox  InstagramOutbox[]
+  commentPollCursor IgCommentPollCursor?
 
   /// alvo da FK composta de channel_contacts: o contato herda o cliente da conta
   @@unique([id, clientId])
@@ -3223,4 +3224,34 @@ model IbgeMunicipioAlias {
   @@index([aliasNormalizado], map: "ibge_municipio_aliases_norm_idx")
   @@index([municipioCodigo], map: "ibge_municipio_aliases_municipio_codigo_idx")
   @@map("ibge_municipio_aliases")
+}
+
+/// IG.poll: cursor da consulta periódica de comentários do Instagram (reserva do webhook), uma linha por conta.
+/// Sem client_id e sem dado de pessoa: só datas, contagem de comentários por mídia da própria conta e a trava.
+model IgCommentPollCursor {
+  channelAccountId String    @id @map("channel_account_id")
+  /// piso: comentário feito antes disso nunca vai para o motor (primeira rodada da conta)
+  desde            DateTime  @map("desde") @db.Timestamptz(3)
+  /// início da última rodada que terminou bem
+  cursorAt         DateTime  @map("cursor_at") @db.Timestamptz(3)
+  /// { "<media id>": comments_count } da última leitura que terminou bem
+  contagens        Json      @default("{}") @map("contagens")
+  /// { "<media id>": { after, n } } leitura de mídia interrompida (teto, orçamento, prazo), para continuar na próxima rodada
+  pendentes        Json      @default("{}") @map("pendentes")
+  /// trava por conta entre réplicas
+  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(3)
+  lockOwner        String?   @map("lock_owner")
+  /// recuo depois de limite da Meta, token ou erro
+  backoffUntil     DateTime? @map("backoff_until") @db.Timestamptz(3)
+  falhas           Int       @default(0) @map("falhas")
+  /// motivo curto fixo, sem mensagem da Meta
+  lastError        String?   @map("last_error")
+  /// última rodada em que a conta foi atendida (listada e concluída); a fase 1 começa pela mais antiga
+  atendidaEm       DateTime? @map("atendida_em") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+
+  @@map("ig_comment_poll_cursors")
 }
