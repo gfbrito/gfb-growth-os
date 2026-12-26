@@ -461,7 +461,7 @@ export interface ArestaGrafo { de: string; rotulo: string; para: string }
 export interface GrafoMotor {
   schemaVersion: 1;
   id: string;
-  gatilho: { tipo: 'comentario'; palavras: string[] };
+  gatilho: { tipo: 'comentario'; palavras: string[]; midias?: string[] };
   inicio: string;
   nos: NoGrafo[];
   arestas: ArestaGrafo[];
@@ -512,7 +512,7 @@ function montarNoBase(p: Passo, ctx: ContextoEditor): NoGrafo {
   }
 }
 
-export function montarGrafo(flowId: string, palavras: readonly string[], passos: readonly Passo[], ctx: ContextoEditor = CONTEXTO_IG): GrafoMotor {
+export function montarGrafo(flowId: string, palavras: readonly string[], passos: readonly Passo[], ctx: ContextoEditor = CONTEXTO_IG, midias?: readonly string[]): GrafoMotor {
   const usados = new Set(passos.map((p) => p.id));
   let idFim = 'fim';
   while (usados.has(idFim)) idFim += '_';
@@ -525,7 +525,7 @@ export function montarGrafo(flowId: string, palavras: readonly string[], passos:
       arestas.push({ de: p.id, rotulo: rotuloMotor(p, r), para: idDoDestino(passos, i, r) ?? idFim });
     }
   });
-  return { schemaVersion: 1, id: flowId, gatilho: { tipo: 'comentario', palavras: [...palavras] }, inicio: passos[0]?.id ?? idFim, nos, arestas };
+  return { schemaVersion: 1, id: flowId, gatilho: { tipo: 'comentario', palavras: [...palavras], ...(midias ? { midias: [...midias] } : {}) }, inicio: passos[0]?.id ?? idFim, nos, arestas };
 }
 
 export type LeituraGrafo =

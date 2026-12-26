@@ -7,6 +7,8 @@
  * Papéis: ler, qualquer usuário do cliente; criar e editar, OWNER, ADMIN e GESTOR; desligar, OWNER e ADMIN
  * (CLIENT e COLLABORATOR só leem, como no plano). Escopo: orgScope e cliente da própria organização.
  * IG.9c (mesma chave, só leitura):
+ * IG.poll-ui (mesma chave, só leitura): GET /api/automations/instagram/midias?clientId= (posts recentes para o seletor do
+ * gatilho), com os papéis de criar e editar.
  * - GET /api/automations/summary: só contadores (números e datas, nenhum dado de pessoa), por isso fica aberto a qualquer
  *   usuário do cliente, sem requireRole (decisão do coordenador); o teste confere que a resposta não traz dado de pessoa.
  * - GET /api/automations/contacts (?busca=&pagina=), /contacts/export (?busca=&parte=, partes de até 5000) e /contact-runs (?contactId=&pagina=):
@@ -24,6 +26,7 @@ import {
   validarFormulario,
   type ResultadoGravacao,
 } from "../modules/automations/fluxosUi.js";
+import { listarMidiasRecentes, midiasDepsPadrao, type MidiasDeps } from "../modules/instagram/midiasRecentes.js";
 import { modelosDoFluxo } from "../modules/whatsapp/modelosFluxo.js";
 import { modelosMotorOn } from "../modules/automations/modeloMotor.js";
 import { exportarContatos, historicoDoContato, listarContatos, resumoDaSemana } from "../modules/automations/leituraUi.js";
@@ -39,6 +42,7 @@ export function automationsUiEnabled(): boolean {
 export interface AutomationsUiDeps {
   db: SqlSimulacao;
   now?: () => Date;
+  midias?: MidiasDeps;
 }
 
 /** Código do 404 das leituras novas quando a chave está desligada: a tela só esconde a seção por este código. */
@@ -218,6 +222,26 @@ export function contactRunsHandler(deps: AutomationsUiDeps) {
   };
 }
 
+export function instagramMidiasHandler(deps: AutomationsUiDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!automationsUiEnabled()) return naoEncontrado(res);
+    if (!requireOrganization(req, res)) return;
+    const clientId = typeof req.query.clientId === "string" ? req.query.clientId.trim() : "";
+    if (!clientId) {
+      res.status(400).json({ error: "Informe o cliente.", code: "MISSING_CLIENT" });
+      return;
+    }
+    const cliente = await scopedClient(req, clientId);
+    if (!cliente) {
+      res.status(404).json({ error: "Cliente não encontrado", code: "NOT_FOUND" });
+      return;
+    }
+    const r = await listarMidiasRecentes(deps.midias ?? midiasDepsPadrao(), { clientId: cliente.id, organizationId: cliente.organizationId });
+    if (!r.ok) res.status(r.status).json({ error: r.error, code: r.code });
+    else res.json({ midias: r.midias, semConta: r.semConta });
+  };
+}
+
 /** Leituras da IG.9c: chave desligada responde 404 com código próprio, antes de qualquer checagem de papel. */
 function leituraLigada(_req: Request, res: Response, next: NextFunction): void {
   if (!automationsUiEnabled()) return chaveDesligada(res);
@@ -244,6 +268,8 @@ router.post("/api/automations/flows", chaveLigada, requireRole(UserRole.OWNER, U
 router.put("/api/automations/flows/:id", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), updateFlowHandler(defaultDeps));
 router.get("/api/automations/flows/:id/whatsapp-templates", modelosLigados, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), flowTemplatesHandler(defaultDeps));
 router.post("/api/automations/flows/:id/deactivate", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN), deactivateFlowHandler(defaultDeps));
+
+router.get("/api/automations/instagram/midias", chaveLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), instagramMidiasHandler(defaultDeps));
 
 router.get("/api/automations/summary", leituraLigada, summaryHandler(defaultDeps));
 router.get("/api/automations/contacts", leituraLigada, requireRole(UserRole.OWNER, UserRole.ADMIN, UserRole.GESTOR), contactsHandler(defaultDeps));

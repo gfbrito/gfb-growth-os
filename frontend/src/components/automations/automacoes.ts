@@ -1,3 +1,5 @@
+import { erroDosPosts, escolhaDoFluxo, escolhaNova, midiasParaEnviar, type EscolhaPosts } from './posts.ts';
+
 /**
  * Regras puras da tela de automações do Instagram (IG.9a): chave, papéis, validação do formulário,
  * textos de estado, gatilho e última execução, e qual é o próximo passo de cada automação.
@@ -16,7 +18,7 @@ export interface FluxoLista {
   nome: string;
   estado: EstadoFluxo;
   status: string;
-  gatilho: { tipo: 'comentario'; palavras: string[] };
+  gatilho: { tipo: 'comentario'; palavras: string[]; midias?: string[] };
   resposta: string | null;
   editavel: boolean;
   /** IG.9b: grafo da versão alvo, para o editor em lista. */
@@ -50,6 +52,8 @@ export interface Formulario {
   /** Texto do campo: palavras separadas por vírgula ou linha. */
   palavras: string;
   resposta: string;
+  /** IG.poll-ui: só no Instagram; ausente (WhatsApp) não mexe na seleção. */
+  posts?: EscolhaPosts;
 }
 
 const norm = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -88,6 +92,7 @@ export interface ErrosFormulario {
   nome?: string;
   palavras?: string;
   resposta?: string;
+  posts?: string;
 }
 
 export function validarFormulario(f: Formulario): ErrosFormulario {
@@ -105,21 +110,25 @@ export function validarFormulario(f: Formulario): ErrosFormulario {
   }
   if (!resposta) e.resposta = 'Escreva a resposta que a pessoa recebe no Direct.';
   else if (Array.from(resposta).length > RESPOSTA_MAX) e.resposta = `A resposta pode ter até ${RESPOSTA_MAX} caracteres.`;
+  const posts = erroDosPosts(f.posts);
+  if (posts) e.posts = posts;
   return e;
 }
 
 export const formularioValido = (f: Formulario): boolean => Object.keys(validarFormulario(f)).length === 0;
 
 export function formularioVazio(): Formulario {
-  return { nome: '', palavras: '', resposta: '' };
+  return { nome: '', palavras: '', resposta: '', posts: escolhaNova() };
 }
 
 export function formularioDoFluxo(f: FluxoLista): Formulario {
-  return { nome: f.nome, palavras: f.gatilho.palavras.join(', '), resposta: f.resposta ?? '' };
+  const form = { nome: f.nome, palavras: f.gatilho.palavras.join(', '), resposta: f.resposta ?? '' };
+  return f.canal === 'whatsapp' ? form : { ...form, posts: escolhaDoFluxo(f) };
 }
 
-export function corpoDoFormulario(f: Formulario): { nome: string; palavras: string[]; resposta: string } {
-  return { nome: f.nome.trim(), palavras: lerPalavras(f.palavras), resposta: f.resposta.trim() };
+export function corpoDoFormulario(f: Formulario): { nome: string; palavras: string[]; resposta: string; midias?: string[] } {
+  const midias = midiasParaEnviar(f.posts);
+  return { nome: f.nome.trim(), palavras: lerPalavras(f.palavras), resposta: f.resposta.trim(), ...(midias ? { midias } : {}) };
 }
 
 export function rotuloEstado(f: Pick<FluxoLista, 'estado' | 'status'>): string {
@@ -211,6 +220,9 @@ const MSG_CODIGO: Record<string, string> = {
   NO_VERSION: 'Salve a automação antes de ligar.',
   FORBIDDEN_ROLE: 'Seu usuário não pode fazer isso. Peça à agência.',
   ATTENDANT_DENIED: 'Seu usuário não pode fazer isso. Peça à agência.',
+  IG_TOKEN: 'A conexão com o Instagram precisa ser refeita. Peça à agência.',
+  IG_LIMITE: 'A Meta limitou as consultas agora. Tente de novo em alguns minutos.',
+  IG_INDISPONIVEL: 'O Instagram não respondeu. Tente de novo.',
 };
 
 /** Texto de erro para a pessoa: código conhecido primeiro, depois o status. */

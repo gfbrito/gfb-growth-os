@@ -59,7 +59,7 @@ test('palavra de saída com pontuação ou ponto também é recusada, como no mo
 
 test('corpo e formulário de volta', () => {
   assert.deepEqual(corpoDoFormulario({ nome: ' Guia ', palavras: 'quero, guia', resposta: ' Oi ' }), { nome: 'Guia', palavras: ['quero', 'guia'], resposta: 'Oi' });
-  assert.deepEqual(formularioDoFluxo(base), { nome: 'Guia', palavras: 'quero, guia', resposta: 'Oi!' });
+  assert.deepEqual(formularioDoFluxo(base), { nome: 'Guia', palavras: 'quero, guia', resposta: 'Oi!', posts: { modo: 'qualquer', ids: [], enviar: false } });
 });
 
 test('rótulos: Ligado, Desligado e os especiais', () => {

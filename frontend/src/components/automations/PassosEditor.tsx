@@ -5,6 +5,8 @@ import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { toast } from '../ui/Toast';
 import { lerPalavras, mensagemDoErro } from './automacoes';
+import { PostsSelector } from './PostsSelector';
+import { erroDosPosts, escolhaDoFluxo, midiasParaEnviar } from './posts';
 import {
   BOTAO_MAX, BOTOES_QTD_MAX, CONDICOES_WA, CONTEXTO_IG, DIAS_SEMANA, ESPERA_HORAS_MAX, ESPERA_HORAS_MAX_WA, ETAPAS, ETAPAS_CONDICAO, NOME_ORIGEM, ORIGENS,
   TEXTO_MARGEM_JANELA, TEXTO_PASSO_MAX, TITULO_TAREFA_MAX, VALOR_MODELO_MAX, avisosDoPasso, catalogoDoCanal,
@@ -22,7 +24,10 @@ const linha = { display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignI
 
 export interface PassosEditorProps {
   flowId: string;
+  clientId: string;
   nome: string;
+  /** IG.poll-ui: posts marcados que a lista devolve (usados quando o grafo não traz o campo). */
+  midias?: string[];
   /** Grafo da versão alvo, como a lista devolve. */
   grafo: unknown;
   /** 4.12: canal da conta do fluxo e se o número é oficial. Sem isto, é um fluxo do Instagram. */
@@ -37,7 +42,7 @@ export interface PassosEditorProps {
  * ("Se clicar em X, ir para: Passo 3"), sem arrastar. Salvar publica uma versão nova (a mesma validação da publicação);
  * ligar continua só depois de simular, na lista.
  */
-export function PassosEditor({ flowId, nome, grafo, canal = 'instagram', oficial = false, onSaved, onCancel }: PassosEditorProps) {
+export function PassosEditor({ flowId, clientId, nome, midias, grafo, canal = 'instagram', oficial = false, onSaved, onCancel }: PassosEditorProps) {
   const lido = useMemo(() => lerGrafo(grafo, canal), [grafo, canal]);
   const whatsapp = canal === 'whatsapp';
   // Modelos aprovados do número oficial. null = ainda não lidos ou indisponíveis (a chave do backend está desligada).
@@ -57,6 +62,7 @@ export function PassosEditor({ flowId, nome, grafo, canal = 'instagram', oficial
   const ctx: ContextoEditor = useMemo(() => (whatsapp ? { canal, oficial, modelos, truncado } : CONTEXTO_IG), [whatsapp, canal, oficial, modelos, truncado]);
   const [palavras, setPalavras] = useState(lido.ok ? lido.palavras.join(', ') : '');
   const [passos, setPassos] = useState<Passo[]>(lido.ok ? lido.passos : []);
+  const [posts, setPosts] = useState(() => (whatsapp ? undefined : escolhaDoFluxo({ grafo, gatilho: { midias } })));
   const [novoTipo, setNovoTipo] = useState<TipoPasso>('mensagem');
   const [tentou, setTentou] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -101,12 +107,12 @@ export function PassosEditor({ flowId, nome, grafo, canal = 'instagram', oficial
 
   const salvar = async () => {
     setTentou(true);
-    if (!editorValido(erros)) { setAviso('Há campos com erro. Veja as mensagens em vermelho.'); return; }
+    if (!editorValido(erros) || erroDosPosts(posts)) { setAviso('Há campos com erro. Veja as mensagens em vermelho.'); return; }
     setSalvando(true);
     try {
       await apiFetch(`/api/automations/flows/${encodeURIComponent(flowId)}/publish`, {
         method: 'POST',
-        body: { grafo: montarGrafo(flowId, palavrasParaSalvar(lido.palavras, palavras, palavrasEditadas), passos, ctx) },
+        body: { grafo: montarGrafo(flowId, palavrasParaSalvar(lido.palavras, palavras, palavrasEditadas), passos, ctx, midiasParaEnviar(posts)) },
       });
       toast('Versão nova salva. Simule antes de ligar.', 'success');
       onSaved();
@@ -140,6 +146,7 @@ export function PassosEditor({ flowId, nome, grafo, canal = 'instagram', oficial
           <input className="gfb-input" value={palavras} onChange={(e) => { setPalavras(e.target.value); setPalavrasEditadas(true); }} style={{ minHeight: 44 }} />
         </Field>
       )}
+      {posts && <PostsSelector clientId={clientId} valor={posts} onChange={(v) => { setPosts(v); setServidor({ geral: [], porPasso: {} }); }} erro={tentou ? erroDosPosts(posts) : undefined} />}
       {whatsapp && lerPalavras(palavras).length === 0 && (
         <Field label="Palavra de ativação" hint="O motor exige ao menos uma palavra. Este fluxo é aberto pelo CRM, não por comentário." error={tentou ? erros.palavras : undefined}>
           <input className="gfb-input" value={palavras} onChange={(e) => { setPalavras(e.target.value); setPalavrasEditadas(true); }} style={{ minHeight: 44 }} />

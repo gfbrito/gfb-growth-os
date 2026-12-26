@@ -737,3 +737,43 @@ test("4.12 rev2: modelo só com {{username}} fecha a cobertura com o contato de 
     server.close();
   }
 });
+
+test("IG.poll-ui posts do seletor: só as contas instagram ativas do próprio cliente, papéis e isolamento", { skip }, async () => {
+  const p = await db();
+  f ??= novaFabrica(p as any);
+  const a: any = await f.cliente();
+  const b: any = await f.cliente();
+  const orgA = a.organizationId as string;
+  process.env.AUTOMATIONS_UI_ENABLED = "1";
+  process.env.AUTOMATIONS_SIMULATOR_ENABLED = "1";
+  const conta = async (sufixo: string, cli: any, canal: string, liberada: boolean, app: string) => {
+    const externo = `${f!.prefixo}-ig-${sufixo}`;
+    await p.$executeRaw`
+      INSERT INTO channel_accounts (id, channel, external_id, client_id, organization_id, scope, meta_app_key, login_type, status, released_at)
+      VALUES (${`${f!.prefixo}-ca-${sufixo}`}, ${canal}, ${externo}, ${cli.id}, ${cli.organizationId}, 'CLIENT', ${app}, 'facebook', ${liberada ? "released" : "active"}, ${liberada ? new Date() : null})`;
+    return externo;
+  };
+  const boa = await conta("boa", a, "instagram", false, "instagram");
+  await conta("solta", a, "instagram", true, "instagram");
+  await conta("zap", a, "whatsapp", false, "whatsapp");
+  await conta("alheia", b, "instagram", false, "instagram");
+  const { midiasDepsPadrao } = await import("../modules/instagram/midiasRecentes.js");
+  assert.deepEqual(await midiasDepsPadrao().contas(a.id, orgA), [boa]);
+  assert.deepEqual(await midiasDepsPadrao().contas(a.id, b.organizationId), []);
+
+  const { server, req } = await montarApp();
+  try {
+    const url = `/api/automations/instagram/midias?clientId=${a.id}`;
+    // Sem token do cliente: passa pelas permissões e para antes de chamar a Meta.
+    await p.client.update({ where: { id: a.id }, data: { metaToken: null } });
+    const semToken = await req("GET", url, { role: "GESTOR", orgId: orgA, clientId: a.id });
+    assert.equal(semToken.status, 409, JSON.stringify(semToken.json));
+    assert.equal(semToken.json.code, "IG_TOKEN");
+    for (const role of ["CLIENT", "COLLABORATOR"]) assert.equal((await req("GET", url, { role, orgId: orgA, clientId: a.id })).status, 403);
+    assert.equal((await req("GET", url, { orgId: b.organizationId })).status, 404);
+    delete process.env.AUTOMATIONS_UI_ENABLED;
+    assert.equal((await req("GET", url, { orgId: orgA })).status, 404);
+  } finally {
+    server.close();
+  }
+});

@@ -4,6 +4,8 @@ import { Button } from '../ui/Button';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
 import { PassosEditor } from './PassosEditor';
+import { PostsSelector } from './PostsSelector';
+import { postsDoFluxo, textoPosts } from './posts';
 import { ContatosPanel, ResumoSemanaFaixa } from './ContatosPanel';
 import { igContatosLigados, podeVerContatos } from './contatos';
 import { toast } from '../ui/Toast';
@@ -34,7 +36,7 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
   const [editando, setEditando] = useState<{ id: string | null; form: Formulario } | null>(null);
   const [tentou, setTentou] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown; canal: 'instagram' | 'whatsapp'; oficial: boolean } | null>(null);
+  const [passosDe, setPassosDe] = useState<{ id: string; nome: string; grafo: unknown; midias?: string[]; canal: 'instagram' | 'whatsapp'; oficial: boolean } | null>(null);
   const editorIg = igEditorPassosLigado();
   const editorWa = waEditorPassosLigado();
   // Fluxo do WhatsApp abre no editor só com a chave do WhatsApp; o do Instagram, só com a do Instagram.
@@ -85,7 +87,7 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
       setEditando(null); setTentou(false);
       const lista = await carregar();
       const nova = novoId ? lista?.find((x) => x.id === novoId) : undefined;
-      if (editorLigado && nova && lerGrafo(nova.grafo).ok) setPassosDe({ id: nova.id, nome: nova.nome, grafo: nova.grafo, canal: 'instagram', oficial: false });
+      if (editorLigado && nova && lerGrafo(nova.grafo).ok) setPassosDe({ id: nova.id, nome: nova.nome, grafo: nova.grafo, midias: nova.gatilho.midias, canal: 'instagram', oficial: false });
     });
   };
 
@@ -176,6 +178,8 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
         <PassosEditor
           key={passosDe.id}
           flowId={passosDe.id}
+          clientId={clientId}
+          midias={passosDe.midias}
           nome={passosDe.nome}
           grafo={passosDe.grafo}
           canal={passosDe.canal}
@@ -193,6 +197,9 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
           <Field label="Palavra que a pessoa comenta" hint={`Separe várias por vírgula (até ${PALAVRAS_MAX}). Maiúscula e acento não importam.`} error={mostra('palavras')}>
             <input className="gfb-input" value={editando.form.palavras} onChange={(e) => setEditando({ ...editando, form: { ...editando.form, palavras: e.target.value } })} />
           </Field>
+          {editando.form.posts && (
+            <PostsSelector clientId={clientId} valor={editando.form.posts} onChange={(posts) => setEditando({ ...editando, form: { ...editando.form, posts } })} erro={mostra('posts')} />
+          )}
           <Field label="Resposta no Direct" hint={`Até ${RESPOSTA_MAX} caracteres. Use {{first_name}} para o primeiro nome.`} error={mostra('resposta')}>
             <textarea className="gfb-input" rows={4} value={editando.form.resposta} onChange={(e) => setEditando({ ...editando, form: { ...editando.form, resposta: e.target.value } })} />
           </Field>
@@ -225,13 +232,14 @@ export function AutomationsPanel({ clientId, clientName, role }: { clientId: str
                 <span style={{ color: COR[f.estado], fontWeight: 600 }}>{rotuloEstado(f)}</span>
               </div>
               <p style={mudo}>{linhaDoCartao(f, chaves, textoGatilho(f.gatilho.palavras))}</p>
+              {f.canal !== 'whatsapp' && <p style={mudo}>{textoPosts(postsDoFluxo(f).length)}</p>}
               <p style={mudo}>Última execução: {textoUltimaExecucao(f.ultimaExecucaoEm)}</p>
               {f.resposta && <p style={{ ...mudo, whiteSpace: 'pre-wrap' }}>Resposta: {f.resposta}</p>}
               {f.alteracaoPendente && <p style={mudo}>Há alterações ainda não ativadas. A versão que está no ar continua a anterior.</p>}
               {fraseSemEdicao(f, chaves) && <p style={mudo}>{fraseSemEdicao(f, chaves)}</p>}
               {relato && <p role="status" aria-live="polite" style={{ margin: 0, color: relato.ok ? 'var(--accent-green)' : 'var(--danger, #dc2626)' }}>{relato.titulo}{relato.envios.length > 0 && ` Direct: "${relato.envios.join('" / "')}"`}</p>}
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-                {montar && mostraEditarPassos(f, chaves) && <Button type="button" size="sm" onClick={() => { setEditando(null); setPassosDe({ id: f.id, nome: f.nome, grafo: f.grafo, canal: f.canal === 'whatsapp' ? 'whatsapp' : 'instagram', oficial: f.oficial === true }); }}>Editar passos</Button>}
+                {montar && mostraEditarPassos(f, chaves) && <Button type="button" size="sm" onClick={() => { setEditando(null); setPassosDe({ id: f.id, nome: f.nome, grafo: f.grafo, midias: f.gatilho.midias, canal: f.canal === 'whatsapp' ? 'whatsapp' : 'instagram', oficial: f.oficial === true }); }}>Editar passos</Button>}
                 {montar && mostraEditarFormulario(f, chaves) && <Button type="button" size="sm" onClick={() => { setEditando({ id: f.id, form: formularioDoFluxo(f) }); setTentou(false); }}>Editar</Button>}
                 {montar && f.podeLigar && <Button type="button" size="sm" loading={ocupado === `sim:${f.id}`} onClick={() => void simular(f)}>Simular</Button>}
                 {ligar && f.estado !== 'desligado' && <Button type="button" size="sm" variant="danger" loading={ocupado === `des:${f.id}`} onClick={() => void desligarFluxo(f)}>Desligar</Button>}

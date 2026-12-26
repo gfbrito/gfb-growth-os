@@ -296,7 +296,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
         "GET /api/ai/suggestions", "GET /api/ai/knowledge",
       ]),
       C("/api/automations (alcança outra organização)", "global", F.orgScope, [
-        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts",
+        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends",
       ]),
       C("/api/clients (alcança outra organização)", "global", F.orgScope, [
@@ -503,7 +503,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/agency", "organizacao", F.irrestrito, ["GET /api/agency/portfolio", "GET /api/agency/task-routines"]),
       C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
-        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts",
+        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends", "GET /api/automations/link-domains",
       ]),
       C("/api/clients", "organizacao", F.irrestrito, [
@@ -686,7 +686,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/agency", "organizacao", F.irrestrito, ["GET /api/agency/portfolio", "GET /api/agency/task-routines"]),
       C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
-        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts",
+        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends", "GET /api/automations/link-domains",
       ]),
       C("/api/clients", "organizacao", F.irrestrito, [
@@ -858,7 +858,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
     ler: [
       C("/api/ai", "carteira", F.portao, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "carteira", F.portao, [
-        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts",
+        "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends",
       ]),
       C("/api/clients", "carteira", F.portao, ["GET /api/clients"]),
@@ -1338,7 +1338,7 @@ export const INVENTARIO: readonly string[] = [
   "GET /api/automations/flows", "POST /api/automations/flows", "PUT /api/automations/flows/:id",
   "POST /api/automations/flows/:id/activate", "POST /api/automations/flows/:id/deactivate",
   "POST /api/automations/flows/:id/publish", "POST /api/automations/flows/:id/simulate",
-  "GET /api/automations/flows/:id/whatsapp-templates", "GET /api/automations/link-domains",
+  "GET /api/automations/flows/:id/whatsapp-templates", "GET /api/automations/instagram/midias", "GET /api/automations/link-domains",
   "POST /api/automations/link-domains", "DELETE /api/automations/link-domains/:id", "GET /api/automations/sends",
   "PUT /api/automations/sends/pause", "GET /api/automations/summary", "POST /api/checkout-intent", "GET /api/clients",
   "POST /api/clients", "GET /api/clients/:clientId/task-routines",
