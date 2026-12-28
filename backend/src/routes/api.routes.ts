@@ -407,6 +407,9 @@ import { automationsLinksRoutes } from "./automationsLinks.routes.js";
 router.use(automationsLinksRoutes);
 import { aiSuggestionsRoutes } from "./aiSuggestions.routes.js";
 router.use(aiSuggestionsRoutes);
+// FIX-sending-incerto: envios sem confirmação (chaves AI_SUGGESTIONS_REVIEW_ENABLED e AI_SEND_RESOLVE_ENABLED).
+import { aiSendResolveRoutes } from "./aiSendResolve.routes.js";
+router.use(aiSendResolveRoutes);
 import { aiQualificationRoutes } from "./aiQualification.routes.js";
 router.use(aiQualificationRoutes);
 import { aiKnowledgeRoutes } from "./aiKnowledge.routes.js";

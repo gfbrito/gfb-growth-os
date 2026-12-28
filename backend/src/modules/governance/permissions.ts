@@ -293,7 +293,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   SUPER_ADMIN: {
     ler: [
       C("/api/ai (alcança outra organização)", "global", F.orgScope, [
-        "GET /api/ai/suggestions", "GET /api/ai/knowledge",
+        "GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge",
       ]),
       C("/api/automations (alcança outra organização)", "global", F.orgScope, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
@@ -501,7 +501,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
         "GET /api/admin/lead-notify/clients/:id/forms/:formId/questions",
       ], { forma: "cliente" }),
       C("/api/agency", "organizacao", F.irrestrito, ["GET /api/agency/portfolio", "GET /api/agency/task-routines"]),
-      C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
+      C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends", "GET /api/automations/link-domains", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
@@ -684,7 +684,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   ADMIN: {
     ler: [
       C("/api/agency", "organizacao", F.irrestrito, ["GET /api/agency/portfolio", "GET /api/agency/task-routines"]),
-      C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
+      C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends", "GET /api/automations/link-domains", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
@@ -856,7 +856,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   },
   GESTOR: {
     ler: [
-      C("/api/ai", "carteira", F.portao, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
+      C("/api/ai", "carteira", F.portao, ["GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge"]),
       C("/api/automations", "carteira", F.portao, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
         "GET /api/automations/sends", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
@@ -1332,7 +1332,8 @@ export const INVENTARIO: readonly string[] = [
   "POST /api/ai/comment-replies", "GET /api/ai/knowledge", "POST /api/ai/knowledge", "DELETE /api/ai/knowledge/:id",
   "PATCH /api/ai/knowledge/:id", "POST /api/ai/qualification/batches", "GET /api/ai/qualification/batches/:loteId",
   "GET /api/ai/suggestions", "PATCH /api/ai/suggestions/:id", "POST /api/ai/suggestions/:id/approve",
-  "POST /api/ai/suggestions/:id/reject", "GET /api/ai/whatsapp-replies", "POST /api/ai/whatsapp-replies",
+  "POST /api/ai/suggestions/:id/reject", "GET /api/ai/suggestions/unconfirmed", "POST /api/ai/suggestions/:id/retry-send",
+  "POST /api/ai/suggestions/:id/checked", "GET /api/ai/whatsapp-replies", "POST /api/ai/whatsapp-replies",
   "POST /api/auth/access-link/check", "POST /api/auth/access-link/use", "POST /api/auth/change-password",
   "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me", "POST /api/auth/refresh",
   "GET /api/automations/contact-runs", "GET /api/automations/contacts", "GET /api/automations/contacts/export",
@@ -1543,6 +1544,8 @@ export const INCONCLUSIVOS: Record<string, { papeis: readonly Papel[]; motivo: s
   "POST /api/ai/qualification/batches": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 INVALID_BODY (formato: o corpo/consulta sintéticos não passam na validação)" },
   "POST /api/ai/suggestions/:id/approve": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 MISSING_VERSION (formato: o corpo/consulta sintéticos não passam na validação)" },
   "POST /api/ai/suggestions/:id/reject": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 409 NOT_PENDING (estado do dado falso (conflito/encerrado))" },
+  "POST /api/ai/suggestions/:id/checked": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 INVALID_BODY (formato: o corpo/consulta sintéticos não passam na validação)" },
+  "POST /api/ai/suggestions/:id/retry-send": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 409 SEM_REENVIO (estado do dado falso (conflito/encerrado))" },
   "POST /api/ai/whatsapp-replies": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 INVALID_BODY (formato: o corpo/consulta sintéticos não passam na validação)" },
   "POST /api/automations/flows": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 INVALID_FORM (formato: o corpo/consulta sintéticos não passam na validação)" },
   "POST /api/automations/flows/:id/activate": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 FLOW_NOT_FOUND): o recurso/sessão não é achado pelo banco falso (SQL cru ou campo não modelado)" },

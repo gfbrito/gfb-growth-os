@@ -37,6 +37,9 @@ ENV VITE_AI_QUALIFY_UI_ENABLED=$VITE_AI_QUALIFY_UI_ENABLED
 # ligar com build arg =1 junto com AI_COMMENT_REPLY_ENABLED no backend.
 ARG VITE_AI_COMMENT_REPLY_ENABLED=0
 ENV VITE_AI_COMMENT_REPLY_ENABLED=$VITE_AI_COMMENT_REPLY_ENABLED
+# FIX-sending-incerto: seção "Envios sem confirmação" na tela de aprovação. Padrão 0; ligar com =1 junto com AI_SEND_RESOLVE_ENABLED no backend.
+ARG VITE_AI_SEND_RESOLVE_ENABLED=0
+ENV VITE_AI_SEND_RESOLVE_ENABLED=$VITE_AI_SEND_RESOLVE_ENABLED
 # 6.8/2: sugestão de resposta da IA no WhatsApp (botão na conversa da caixa e aprovação que envia pela fila). Padrão 0;
 # ligar com build arg =1 junto com AI_WHATSAPP_SUGGEST_ENABLED no backend.
 ARG VITE_AI_WHATSAPP_SUGGEST_ENABLED=0

@@ -16,6 +16,7 @@ import {
   COMENTARIO_MAX, LEGENDA_MAX, MAX_TOKENS_SAIDA, SYSTEM_COMENTARIO, TIPO_COMENTARIO,
   mencoesDe, motivoInelegivel, resumoEntradaComentario, validarResposta, type CommentReplyConfig,
 } from "./commentReply.js";
+import { EnvioAssumido, envioResolverEnabled, tomarPosse } from "./envioPosse.js";
 import { readKnowledgeMaxChars } from "./knowledge.js";
 import { carregarBaseParaContexto } from "./knowledge.store.js";
 import type { AiRun } from "./qualify.fila.js";
@@ -209,12 +210,13 @@ export async function conferirComentarioParaAprovar(tx: Tx, s: { id: string; cli
   return null;
 }
 
-export type Enviar = (clientId: string, commentId: string, texto: string) => Promise<{ id: string }>;
+/** `antesDoPost` (FIX-sending-incerto) só vem com AI_SEND_RESOLVE_ENABLED=1 e precisa rodar colado no POST. */
+export type Enviar = (clientId: string, commentId: string, texto: string, antesDoPost?: () => Promise<void>) => Promise<{ id: string }>;
 
 /** Envio padrão: a rota que já existe (organic.graph.ts), uma tentativa. */
-export const enviarPelaGraph: Enviar = async (clientId, commentId, texto) => {
+export const enviarPelaGraph: Enviar = async (clientId, commentId, texto, antesDoPost) => {
   const { replyToComment } = await import("../organic/organic.graph.js");
-  return replyToComment(clientId, commentId, texto, { singleAttempt: true });
+  return replyToComment(clientId, commentId, texto, { singleAttempt: true, ...(antesDoPost ? { antesDoEnvio: antesDoPost } : {}) });
 };
 
 export type ResultadoEnvio =
@@ -239,7 +241,7 @@ export function envioRecusado(e: { kind: string; httpStatus?: number; timedOut?:
  */
 export async function enviarRespostaAprovada(
   db: Db, s: { id: string; clientId: string; igUserId: string; commentId: string; texto: string; usuarioId: string },
-  deps: { enviar?: Enviar; agora?: () => Date; log?: Log } = {},
+  deps: { enviar?: Enviar; agora?: () => Date; log?: Log; origem?: "original" | "reenvio" } = {},
 ): Promise<ResultadoEnvio> {
   const log: Log = deps.log ?? (() => undefined);
   const agora = () => (deps.agora ?? (() => new Date()))();
@@ -253,9 +255,17 @@ export async function enviarRespostaAprovada(
     return falha(409, "CANCELADO", "O cliente foi cancelado: nada saiu para o Instagram.", { envio: { estado: "FAILED", erro } });
   }
   let respostaId: string;
+  const posse = envioResolverEnabled()
+    ? () => tomarPosse(db, { sugestaoId: s.id, clientId: s.clientId, userId: s.usuarioId, origem: deps.origem ?? "original", agora })
+    : undefined;
   try {
-    respostaId = (await (deps.enviar ?? enviarPelaGraph)(s.clientId, s.commentId, s.texto)).id;
+    const enviar = deps.enviar ?? enviarPelaGraph;
+    respostaId = (await (posse ? enviar(s.clientId, s.commentId, s.texto, posse) : enviar(s.clientId, s.commentId, s.texto))).id;
   } catch (e) {
+    if (e instanceof EnvioAssumido) {
+      log("warn", { ai: "comment_reply_envio_assumido", ...ids }, "IA: envio abandonado antes do POST (já resolvido ou assumido)");
+      return falha(409, "ENVIO_INCERTO", "Este envio passou para a conferência de envios; esta tentativa não publicou nada. Veja o estado na lista.", { envio: { estado: "SENDING" } });
+    }
     const { GraphError } = await import("../organic/organic.graph.js");
     const ge = e instanceof GraphError ? e : null;
     if (!ge || !envioRecusado(ge)) {

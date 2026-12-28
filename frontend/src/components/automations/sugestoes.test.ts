@@ -117,3 +117,13 @@ test('6.7: situação do comentário em texto, erros de publicação com a mensa
   assert.match(acoes, /comentarioIaLigada\(\)/);
   assert.match(acoes, /ctx\.userRole === 'MASTER_AGENCY'/);
 });
+
+test('envios sem confirmação: chave desligada por padrão e o que conta como resolvido', async () => {
+  const { envioResolverLigado, envioResolvido } = await import('./sugestoes.ts');
+  for (const v of ['true', '', undefined, null, '0']) assert.equal(envioResolverLigado(v), false);
+  assert.equal(envioResolverLigado('1'), true);
+  for (const r of ['enviada', 'reenviada', 'naoEnviada']) assert.equal(envioResolvido(r), true);
+  for (const r of ['incerto', 'naoReenviada', 'recusada']) assert.equal(envioResolvido(r), false);
+  const painel = readFileSync(new URL('./SugestoesPanel.tsx', import.meta.url), 'utf8');
+  assert.match(painel, /pode && envioResolverLigado\(\) && <EnviosSemConfirmacao/);
+});

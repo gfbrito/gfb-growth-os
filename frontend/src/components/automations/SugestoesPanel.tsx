@@ -10,8 +10,9 @@ import { toast } from '../ui/Toast';
 import { avisoAprovacao } from '../inbox/sugestaoIa';
 import {
   TEXTOS, TEXTO_MAX, TIPO_COMENTARIO, TIPO_WHATSAPP, comentarioIaLigada, whatsappIaLigada, mensagemDaLista, mensagemDoServidor, pedeRecarregar, podeDecidirSugestao, rotuloTipo, situacaoComentario,
-  textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, type Sugestao,
+  textoAtual, sugestoesVisiveis, trocarSugestao, validarEdicao, envioResolverLigado, type Sugestao,
 } from './sugestoes';
+import { EnviosSemConfirmacao } from './EnviosSemConfirmacao';
 
 const cartao = { padding: 'var(--space-4)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' } as const;
 const mudo = { margin: 0, color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', lineHeight: 1.5 } as const;
@@ -119,6 +120,7 @@ export function SugestoesPanel({ clientId, clientName, role }: { clientId: strin
       </header>
 
       {!pode && <p style={mudo}>{TEXTOS.semPermissao}</p>}
+      {pode && envioResolverLigado() && <EnviosSemConfirmacao clientId={clientId} versao={lista} />}
       {pode && erro && (
         <div role="alert" style={{ ...cartao, borderColor: 'var(--accent-rose-border)' }}>
           <p style={{ margin: 0 }}>{erro}</p>

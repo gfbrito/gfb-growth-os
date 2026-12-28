@@ -131,6 +131,7 @@ const STATIC_MATCH_OK: Record<string, string> = {
   "POST /api/whatsapp/instances/refresh-status": "regra de instâncias; nenhum chip tem instanceKey 'refresh-status'",
   "POST /api/crm/leads/import-csv": "regra de leads; id de lead é cuid, nunca 'import-csv'",
   "GET /api/crm/automations/birthday-check": "regra de automações; id é cuid, nunca 'birthday-check'",
+  "GET /api/ai/suggestions/unconfirmed": "regra de sugestões de IA; id é cuid, nunca 'unconfirmed' (o handler confere o cliente da consulta)",
 };
 
 type Route = { router: string; method: string; path: string };

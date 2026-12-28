@@ -153,3 +153,47 @@ export function mensagemDaLista(status: number): string {
 export const sugestoesVisiveis = <T extends Pick<Sugestao, 'tipo'>>(lista: T[], qualificacaoLigada: boolean, comentarioLigada = false, whatsappLigada = false): T[] =>
   lista.filter((s) => (qualificacaoLigada || s.tipo !== 'LEAD_QUALIFICATION') && (comentarioLigada || s.tipo !== TIPO_COMENTARIO)
     && (whatsappLigada || s.tipo !== TIPO_WHATSAPP));
+
+/** VITE_AI_SEND_RESOLVE_ENABLED (FIX-sending-incerto): só "1" mostra os envios sem confirmação. */
+export function envioResolverLigado(env: string | undefined | null = import.meta.env?.VITE_AI_SEND_RESOLVE_ENABLED): boolean {
+  return env === '1';
+}
+
+export interface EnvioPendente {
+  id: string;
+  tipo: string;
+  texto: string;
+  aprovadaEm: string;
+  liberadoEm: string;
+  liberado: boolean;
+  nota: string | null;
+  jaReenviada: boolean;
+  podeTentar: boolean;
+  comentario?: ComentarioDaSugestao | null;
+  conversa?: { id: string; nome: string } | null;
+}
+
+export const TEXTOS_ENVIO = {
+  titulo: 'Envios sem confirmação',
+  explicacao: 'Respostas aprovadas que não tiveram confirmação de envio. Nada é reenviado sozinho.',
+  erro: 'Não foi possível carregar os envios sem confirmação.',
+  conferirInstagram: 'Confira o comentário no Instagram antes de marcar.',
+  conferirCelular: 'Confira a conversa no celular antes de marcar. O WhatsApp não permite consultar daqui.',
+  jaReenviada: 'Já houve um reenvio. Não haverá outro.',
+  tentar: 'Tentar de novo',
+  enviado: 'Conferido, enviado',
+  naoEnviado: 'Conferido, não enviado',
+  tentarTitulo: 'Tentar publicar de novo?',
+  tentarMensagem: 'Primeiro o sistema procura a resposta no Instagram. Se ela já estiver lá, só é marcada como enviada. Ela só é publicada de novo, uma vez, se com certeza não existir.',
+  enviadoTitulo: 'Marcar como enviado?',
+  enviadoMensagem: 'Confirme só se você viu a resposta no Instagram ou no celular. Nada é enviado por aqui.',
+  naoEnviadoTitulo: 'Marcar como não enviado?',
+  naoEnviadoMensagem: 'Confirme só se a resposta não aparece no Instagram ou no celular. Nada será reenviado.',
+  falha: 'Não foi possível concluir. Tente de novo.',
+} as const;
+
+export const avisoEspera = (liberadoEm: string): string =>
+  `Aguarde até ${new Date(liberadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} para agir: o envio ainda pode ser confirmado.`;
+
+/** Resultados do servidor em que o envio ficou resolvido (aviso de sucesso); os demais pedem atenção. */
+export const envioResolvido = (resultado: string): boolean => ['enviada', 'reenviada', 'naoEnviada'].includes(resultado);

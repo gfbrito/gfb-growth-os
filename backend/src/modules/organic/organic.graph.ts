@@ -182,6 +182,8 @@ export interface GraphWriteOpts {
   fetchFn?: typeof fetch;
   /** Recebe a leitura de uso desta chamada sem alterar o throttle global do Orgânico. */
   onUsage?: (usage: { pct: number | null; regainMin: number }) => void;
+  /** Roda depois da espera do limite de chamadas, colado no fetch; se lançar, nada é enviado. */
+  antesDoEnvio?: () => Promise<void>;
 }
 
 async function requestOnce<T>(
@@ -215,6 +217,7 @@ async function requestOnce<T>(
     headers = { "content-type": "application/x-www-form-urlencoded" };
   }
   if (!opts?.skipGlobalThrottle) await waitTurn();
+  if (opts?.antesDoEnvio) await opts.antesDoEnvio();
   let res: Response;
   try {
     const fn = opts?.fetchFn ?? fetch;
@@ -355,15 +358,61 @@ export async function markTokenInvalid(
  * Reads Client.metaToken, POST /{commentId}/replies?message=. Throws GraphError.
  * 6.7: `singleAttempt` faz uma tentativa só, sem nova tentativa nem no limite de chamadas (resposta aprovada por IA).
  */
-export async function replyToComment(clientId: string, commentId: string, message: string, opts?: { singleAttempt?: boolean }): Promise<{ id: string }> {
+export async function replyToComment(
+  clientId: string, commentId: string, message: string, opts?: { singleAttempt?: boolean; antesDoEnvio?: () => Promise<void> },
+): Promise<{ id: string }> {
   const client = await prisma.client.findUnique({ where: { id: clientId }, select: { metaToken: true } });
   const token = client?.metaToken?.trim();
   if (!token) throw new GraphError("Cliente sem token da Meta cadastrado", "token");
   if (!/^\d{5,30}$/.test(commentId)) throw new GraphError("Comentário inválido", "not_found");
   try {
-    const r = await graphWrite<{ id?: string }>("reply_human", `${commentId}/replies`, token, { message }, opts?.singleAttempt ? { singleAttempt: true } : undefined);
+    const r = await graphWrite<{ id?: string }>("reply_human", `${commentId}/replies`, token, { message },
+      opts?.singleAttempt ? { singleAttempt: true, ...(opts.antesDoEnvio ? { antesDoEnvio: opts.antesDoEnvio } : {}) } : undefined);
     if (!r?.id) throw new GraphError("A Meta não confirmou a resposta", "other");
     return { id: String(r.id) };
+  } catch (err) {
+    if (err instanceof GraphError && err.kind === "token") await markTokenInvalid(clientId, err.message);
+    throw err;
+  }
+}
+
+/**
+ * FIX-sending-incerto: todas as respostas de um comentário (GET /{commentId}/replies), para saber se uma resposta já
+ * saiu. Uma tentativa por página, sem espera: uso alto, erro ou lista cortada lançam (quem chama trata como "não sei").
+ */
+export async function listCommentReplies(
+  clientId: string,
+  commentId: string,
+  maxPaginas = 10,
+): Promise<Array<{ id: string; texto: string; autorId: string | null; autorNome: string | null; em: Date | null }>> {
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { metaToken: true } });
+  const token = client?.metaToken?.trim();
+  if (!token) throw new GraphError("Cliente sem token da Meta cadastrado", "token");
+  if (!/^\d{5,30}$/.test(commentId)) throw new GraphError("Comentário inválido", "not_found");
+  if (currentUsagePct() >= 90) throw new GraphError("Uso alto da API da Meta", "rate_limit");
+  const out: Array<{ id: string; texto: string; autorId: string | null; autorNome: string | null; em: Date | null }> = [];
+  try {
+    let caminho: string | undefined = `${commentId}/replies`;
+    let params: Record<string, string | number> = { fields: "id,text,username,timestamp,from{id,username}", limit: 50 };
+    for (let pagina = 0; caminho; pagina++) {
+      if (pagina >= maxPaginas) throw new GraphError("Lista de respostas grande demais para conferir", "other");
+      const r: any = await graphGetOnce(caminho, token, params);
+      if (!Array.isArray(r?.data)) throw new GraphError("Resposta inválida da Meta (sem a lista)", "other");
+      for (const x of r.data) {
+        if (!x?.id) throw new GraphError("Resposta inválida da Meta (item sem id)", "other");
+        const em = x.timestamp ? new Date(x.timestamp) : null;
+        out.push({
+          id: String(x.id),
+          texto: String(x.text ?? ""),
+          autorId: x.from?.id ? String(x.from.id) : null,
+          autorNome: String(x.username || x.from?.username || "") || null,
+          em: em && !Number.isNaN(em.getTime()) ? em : null,
+        });
+      }
+      caminho = r.paging?.next;
+      params = {};
+    }
+    return out;
   } catch (err) {
     if (err instanceof GraphError && err.kind === "token") await markTokenInvalid(clientId, err.message);
     throw err;
