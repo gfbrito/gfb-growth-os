@@ -6,7 +6,7 @@
 import type { TaxRegime } from "./money.js";
 
 const META_COMUNICADO = {
-  kind: "OFICIAL",
+  kind: "IMPRENSA",
   url: "https://www.reformatributaria.com/wp-content/uploads/2025/09/Comunicado-oficial-Meta.pdf",
   seenAt: "2026-12-21",
   note: "comunicado da Meta em cópia de terceiro; URL oficial a confirmar",

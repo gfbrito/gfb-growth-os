@@ -4,6 +4,8 @@ PROVISÓRIO: texto para o dono revisar. Os modelos de aviso e a resposta ao lead
 
 Este documento serve para resolver, sem contexto prévio, qualquer alerta que o Growth OS manda hoje. Cada alerta tem uma página com cinco campos: sintoma, causa provável, primeira ação, quem decide e como desfazer.
 
+Impostos de mídia e virada de 2027: [`docs/RUNBOOK_VIRADA_FISCAL.md`](RUNBOOK_VIRADA_FISCAL.md).
+
 ## Como usar
 
 1. Reconheça o alerta: ache a página pela chave (ex.: `chip-down:`) ou pelo assunto da mensagem (ex.: `Backup da VPS falhou`).
