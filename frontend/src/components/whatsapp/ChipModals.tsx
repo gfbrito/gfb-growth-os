@@ -8,6 +8,8 @@ import { Field } from '../ui/Field';
 interface ChipModalsProps {
   chips: ChipActions;
   activeInstanceKey: string;
+  /** 1C.7: frase de posse do número do QR. null = não mostra. */
+  linhaPosse?: string | null;
 }
 
 // 1.24: aceite de risco antes do QR. Quem não é OWNER só lê o texto e o aviso.
@@ -63,7 +65,7 @@ function QrRiskModal({ chips }: { chips: ChipActions }) {
 }
 
 // Modais da sub-aba Chips (QR Code, risco do QR e novo número). Ficam montados fora da sub-aba.
-export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
+export function ChipModals({ chips, activeInstanceKey, linhaPosse }: ChipModalsProps) {
   return (
     <>
       <QrRiskModal chips={chips} />
@@ -74,6 +76,7 @@ export function ChipModals({ chips, activeInstanceKey }: ChipModalsProps) {
             <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginBottom: '18px' }}>
               Código: <strong>{activeInstanceKey}</strong>. Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar:
             </p>
+            {linhaPosse && <p style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, margin: '0 0 18px' }}>{linhaPosse}</p>}
 
             <div style={{ background: 'var(--white)', padding: 'var(--space-4)', borderRadius: 'var(--radius-lg)', display: 'inline-block', marginBottom: 'var(--space-4)' }}>
               {chips.qrCodeData ? (

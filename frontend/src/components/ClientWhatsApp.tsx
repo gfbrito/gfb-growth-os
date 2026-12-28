@@ -15,6 +15,7 @@ import { useInstances } from './whatsapp/useInstances';
 import { findConversationByPhone } from './whatsapp/helpers';
 import { useChipActions } from './whatsapp/useChipActions';
 import { useSpintaxPreview } from './whatsapp/useSpintaxPreview';
+import { avisoPainel, linhaDoQr } from './whatsapp/posse';
 import { caixa31aLigada, telaAntigaBusca } from './inbox/inboxModo';
 
 // Com VITE_INBOX_31A_ENABLED=1 o InboxPanel busca lista e mensagens; a tela antiga não repete as requisições.
@@ -39,7 +40,7 @@ export function ClientWhatsApp({
   onNavigateToCrmLead,
   clientId = '',
 }: ClientWhatsAppProps = {}) {
-  const { canManage } = useCapabilities();
+  const { canManage, isClientUser } = useCapabilities();
   const [waSubTab, setWaSubTabState] = useState<WhatsAppSubTab>(subTab || 'groups');
 
   useEffect(() => {
@@ -106,11 +107,21 @@ export function ClientWhatsApp({
 
       {/* SUBTAB 3: CHIPS & ANTI-BAN SENDGATE */}
       {waSubTab === 'heater' && (
-        <ChipsTab instances={instances} canManage={canManage} chips={chips} spintax={spintax} />
+        <ChipsTab
+          instances={instances}
+          canManage={canManage}
+          chips={chips}
+          spintax={spintax}
+          posse={avisoPainel({ clientId, leitorCliente: isClientUser, instances })}
+        />
       )}
 
       {/* Modais dos chips (QR Code e nova instância) */}
-      <ChipModals chips={chips} activeInstanceKey={activeInstanceKey} />
+      <ChipModals
+        chips={chips}
+        activeInstanceKey={activeInstanceKey}
+        linhaPosse={linhaDoQr({ clientId, leitorCliente: isClientUser, chipClientId: instances.find((i) => i.instanceKey === activeInstanceKey)?.clientId })}
+      />
     </div>
   );
 }

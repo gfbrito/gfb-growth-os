@@ -4,6 +4,7 @@ import {
   TEXTOS, coletaVazia, conectarUiLigada, corpoConclusao, lerClienteDaUrl, lerCodigoMeta, lerConfigMeta,
   lerEventoSignup, mensagemErroApi, travaEnvio, origemMetaValida, pronta, type Coleta,
 } from './conectar'
+import { linhasConectar } from '../components/whatsapp/posse'
 import { carregarSdk } from './sdk'
 
 type Fase = 'inicio' | 'gerando' | 'codigo' | 'meta' | 'concluindo' | 'ok' | 'erro'
@@ -13,6 +14,7 @@ export function ConectarPage() {
   const ligada = conectarUiLigada()
   const cfg = lerConfigMeta()
   const clientId = lerClienteDaUrl(window.location.search)
+  const posse = linhasConectar()
   const [fase, setFase] = useState<Fase>('inicio')
   const [aviso, setAviso] = useState('')
   const [sdkPronto, setSdkPronto] = useState(false)
@@ -122,6 +124,12 @@ export function ConectarPage() {
         {!bloqueio && (
           <>
             {(fase === 'inicio' || fase === 'gerando') && <p>{TEXTOS.intro}</p>}
+            {(fase === 'inicio' || fase === 'gerando') && posse && (
+              <>
+                <p><strong>{posse.deQuem}</strong></p>
+                <p>{posse.desconexao}</p>
+              </>
+            )}
             {sdkErro && <p className="conectar__erro" role="alert">{TEXTOS.sdkFalhou}</p>}
             {fase === 'codigo' && <p>{TEXTOS.codigoPronto}</p>}
             {fase === 'meta' && <p>{TEXTOS.aguardando}</p>}

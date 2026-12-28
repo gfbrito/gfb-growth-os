@@ -36,6 +36,10 @@ interface ImportMetaEnv {
   readonly VITE_AI_KNOWLEDGE_UI_ENABLED?: string;
   /** 1C.2: só "1" mostra a página /conectar (Cadastro Incorporado do WhatsApp). Precisa de WHATSAPP_CONNECTION_START_ENABLED no backend. */
   readonly VITE_WHATSAPP_CONNECT_UI_ENABLED?: string;
+  /** 1C.7: "1" mostra no painel e em /conectar de quem são o número e as conversas. */
+  readonly VITE_WHATSAPP_POSSE_ENABLED?: string;
+  /** 1C.7: "1" mostra o aviso de limpeza ao desconectar. Manter desligada até a limpeza existir. */
+  readonly VITE_WHATSAPP_LIMPEZA_AVISO_ENABLED?: string;
   /** 1C.2: ID do app da Meta (público). Sem ele a página /conectar mostra o erro e não carrega o SDK. */
   readonly VITE_WHATSAPP_META_APP_ID?: string;
   /** 1C.2: ID da configuração do Cadastro Incorporado (Login do Facebook para Empresas). */

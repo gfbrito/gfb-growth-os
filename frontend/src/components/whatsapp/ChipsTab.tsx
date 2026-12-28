@@ -5,17 +5,20 @@ import type { ChipActions } from './useChipActions';
 import type { SpintaxPreviewState } from './useSpintaxPreview';
 import { Button } from '../ui/Button';
 import { reservasDeHoje } from './chipCota';
+import type { avisoPainel } from './posse';
 
 interface ChipsTabProps {
   instances: WhatsAppInstance[];
   canManage: boolean;
   chips: ChipActions;
   spintax: SpintaxPreviewState;
+  /** 1C.7: de quem são o número e as conversas. null = não mostra. */
+  posse?: ReturnType<typeof avisoPainel>;
 }
 
 // Sub-aba "Chips": instâncias do WhatsApp, "Atualizar status", marcação manual
 // e o simulador de Spintax & Pacing do SendGate.
-export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps) {
+export function ChipsTab({ instances, canManage, chips, spintax, posse }: ChipsTabProps) {
   const agora = new Date();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
@@ -51,6 +54,15 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
         <div role="status" style={{ fontSize: 'var(--fs-md)', color: 'var(--text-muted)' }}>{chips.statusMsg}</div>
       )}
 
+      {posse && (
+        <div role="note" className="glass-panel" style={{ padding: 'var(--space-4)', fontSize: 'var(--fs-md)', lineHeight: 1.6 }}>
+          <h4 style={{ fontSize: 'var(--fs-base)', margin: '0 0 var(--space-1)' }}>{posse.titulo}</h4>
+          <ul style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-muted)' }}>
+            {posse.itens.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </div>
+      )}
+
       {/* Active Chips Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 'var(--space-4)' }}>
         {instances.map((inst) => {
@@ -74,6 +86,9 @@ export function ChipsTab({ instances, canManage, chips, spintax }: ChipsTabProps
               <div style={{ fontSize: 'var(--fs-md)', color: 'var(--text-dim)', marginBottom: 'var(--space-4)' }}>
                 Código: {inst.instanceKey} ({inst.phone || 'telefone não informado'})
               </div>
+              {posse?.chavesProprias.includes(inst.instanceKey) && (
+                <p style={{ fontSize: 'var(--fs-sm)', fontWeight: 700, margin: '0 0 var(--space-4)' }}>{posse.deQuem}</p>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                 <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: 'var(--radius-md)' }}>
