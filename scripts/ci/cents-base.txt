@@ -1,0 +1,16 @@
+# Colunas *Cents anteriores à HUB.4, sem base no nome. Não acrescentar: coluna nova diz a base.
+Client.contractTotalCents
+Client.adBudgetCents
+Client.targetCplCents
+Client.monthlyRevenueGoalCents
+Client.ltvCents
+Client.revenueGoalCents
+Client.currentRevenueCents
+Client.todayRevenueCents
+SubscriptionItem.amountCents
+Product.priceCents
+RecoveryItem.amountCents
+ChatConversation.potentialCents
+ConversionRule.defaultValueCents
+ConversionAuditLog.amountCents
+ConversionReviewQueueItem.proposedValueCents

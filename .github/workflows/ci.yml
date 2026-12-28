@@ -184,6 +184,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # HUB.4: coluna *Cents inteira e com a base declarada.
+      - run: node scripts/ci/cents.mjs
       - if: github.event_name != 'pull_request'
         run: node scripts/ci/migracoes.mjs backend/prisma/migrations
       - if: github.event_name == 'pull_request'

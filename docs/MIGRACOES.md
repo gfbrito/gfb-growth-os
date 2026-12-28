@@ -75,6 +75,10 @@ Preencher ou corrigir linhas que já existem é `scripts/backfill-<id>.mjs`, nun
 - Constraint nova (CHECK, NOT NULL, único, FK) só é validada depois de o código que grava a coluna estar no ar há pelo menos 7 dias. Até lá entra `NOT VALID` quando o Postgres aceita.
 - Tabela nova com `client_id` tem `REFERENCES clients(id) ON DELETE RESTRICT`.
 
+## Colunas de dinheiro
+
+Coluna terminada em `Cents` é `Int` ou `BigInt`. Coluna nova diz a base: `Net` ou `Gross` no nome, ou um campo `*Basis` no mesmo model. Quem confere é `node scripts/ci/cents.mjs` (job `migracoes` do CI); as colunas antigas estão em `scripts/ci/cents-base.txt`, que não cresce.
+
 ## Acrescentar e depois limpar
 
 Apagar ou apertar algo é sempre em dois PRs:

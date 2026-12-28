@@ -1505,6 +1505,10 @@ model AdsAccount {
   spendCap            Decimal?  @map("spend_cap") @db.Decimal(14, 2)
   amountSpent         Decimal?  @map("amount_spent") @db.Decimal(14, 2)
   businessId          String?   @map("business_id")
+  /// HUB.4: FSOB | FOREIGN | UNKNOWN (nulo = ainda não classificada). Ninguém grava até a HUB.3.
+  billingEntity       String?   @map("billing_entity")
+  /// INFERRED_CURRENCY | DOCUMENT | MANUAL
+  billingEntitySource String?   @map("billing_entity_source")
   /// Estado interno do sync (ex.: cursores, pausa por limite de uso)
   syncState           Json      @default("{}") @map("sync_state")
   lastFullSyncAt      DateTime? @map("last_full_sync_at") @db.Timestamptz(3)
@@ -3375,4 +3379,30 @@ model IgCommentPollCursor {
   channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
 
   @@map("ig_comment_poll_cursors")
+}
+
+/// HUB.4: regime fiscal versionado por vigência (hub/money/). Só inserção (gatilho): correção é linha nova com supersedes.
+model HubTaxRegimeVersion {
+  id                 String    @id
+  platform           String
+  billingEntity      String    @map("billing_entity")
+  currency           String
+  payMode            String    @default("ANY") @map("pay_mode")
+  deliveryCountry    String    @default("ANY") @map("delivery_country")
+  /// no fuso da conta; validTo exclusivo
+  validFrom          DateTime  @map("valid_from") @db.Date
+  validTo            DateTime? @map("valid_to") @db.Date
+  mode               String
+  components         Json
+  factorGrossOverNet String    @map("factor_gross_over_net")
+  status             String
+  sources            Json
+  confirmedBy        String?   @map("confirmed_by")
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  evidenceRef        String?   @map("evidence_ref")
+  supersedes         String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([platform, billingEntity, currency, validFrom], map: "hub_tax_regime_versions_vigencia_idx")
+  @@map("hub_tax_regime_versions")
 }

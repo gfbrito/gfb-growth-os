@@ -174,6 +174,17 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | ig_dm_messages | ig_dm_messages_status_chk | CHECK | status só recebida, enviada, falhou ou nao_confirmada | 20261224180000_ig_dm_caixa_direct |
 | ig_dm_messages | ig_dm_messages_via_chk | CHECK | via só webhook, poll ou envio | 20261224180000_ig_dm_caixa_direct |
 | ig_dm_messages | ig_dm_messages_text_chk | CHECK | texto da mensagem com até 2.000 caracteres | 20261224180000_ig_dm_caixa_direct |
+| ads_accounts | ads_accounts_billing_entity_chk | CHECK | `billing_entity` nulo ou FSOB, FOREIGN, UNKNOWN (`NOT VALID`) | 20261228120000_hub_4_regime_fiscal |
+| ads_accounts | ads_accounts_billing_entity_source_chk | CHECK | `billing_entity_source` nulo ou INFERRED_CURRENCY, DOCUMENT, MANUAL (`NOT VALID`) | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_platform_chk | CHECK | `platform` só META ou GOOGLE | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_entity_chk | CHECK | `billing_entity` só FSOB, GOOGLE_BR, FOREIGN ou ANY | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_mode_chk | CHECK | `mode` só NONE, IN, OUT ou MIX | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_status_chk | CHECK | `status` só CONFIRMED, PROVISIONAL ou UNKNOWN | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_factor_chk | CHECK | fator é texto decimal com ponto | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_vigencia_chk | CHECK | `valid_to` nulo ou depois de `valid_from` | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_supersedes_chk | CHECK | linha não substitui a si mesma | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_no_update_delete | gatilho | só inserção: recusa UPDATE e DELETE (função `hub_tax_regime_somente_insercao`) | 20261228120000_hub_4_regime_fiscal |
+| hub_tax_regime_versions | hub_tax_regime_versions_no_truncate | gatilho | só inserção: recusa TRUNCATE (mesma função) | 20261228120000_hub_4_regime_fiscal |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -699,3 +710,22 @@ Feita nas 36 pastas (até `20261122180000_web_push`) com `grep -niE 'WHERE|CHECK
 - Fora da tabela: as FKs `leads_client_id_fkey` e `orders_client_id_fkey` (`20261120173400_sales_crm_lgpd`) entraram `NOT VALID`. Também `whatsapp_instances_organization_id_fkey`, `whatsapp_instances_channel_account_id_fkey` e `whatsapp_outbox_channel_account_id_fkey` (`20261215140000_v3_2_canal_do_chip`). Elas estão no `schema.prisma`; o que só o SQL sabe é que ainda falta o `VALIDATE CONSTRAINT`.
 
 As FKs `tasks_organization_id_fkey` e `task_routines_organization_id_fkey` da migração S-org4 são representadas no Prisma, mas entram `NOT VALID`. Validá-las somente em migração posterior, após o código de escrita estar em produção por pelo menos sete dias e o preenchimento ter sido conferido. Os índices `tasks_organization_id_idx` e `task_routines_organization_id_idx` são criados concorrentemente em migrações separadas; conferir `pg_index.indisvalid` após a aplicação. O preenchimento de `organization_id` é feito pelo script `backend/scripts/backfill-s-org4.mjs` (sem objeto só de SQL); rodar o modo contagem antes e depois de `--aplicar`.
+
+## HUB.4: `hub_tax_regime_versions`, `ads_accounts.billing_entity` e volta
+
+A migração `20261228120000_hub_4_regime_fiscal` cria a tabela vazia `hub_tax_regime_versions` (sem `client_id`: regra fiscal é
+global) e duas colunas nulas em `ads_accounts`. Nada lê nem grava até a HUB.3. A carga dos regimes é o script idempotente
+`backend/scripts/hub-regimes-carga.mjs` (em produção exige `HUB_REGIMES_CARGA_ENABLED=1`). A tabela é só de inserção: corrigir é
+linha nova com `supersedes`.
+
+Down manual transacional (antes, voltar as instâncias do backend para a versão anterior):
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE "ads_accounts" DROP COLUMN IF EXISTS "billing_entity", DROP COLUMN IF EXISTS "billing_entity_source";
+DROP TABLE IF EXISTS "hub_tax_regime_versions";
+DROP FUNCTION IF EXISTS "hub_tax_regime_somente_insercao"();
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228120000_hub_4_regime_fiscal';
+COMMIT;
+```
