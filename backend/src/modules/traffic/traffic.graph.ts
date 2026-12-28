@@ -16,9 +16,12 @@ import { prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { env } from "../../config/env.js";
 import { alertMetaTokenInvalid } from "../ops/alertOps.js";
+import { callStatEnabled, classifyEndpoint, configureCallStat, laneFor, recordCall, usageByType } from "../hub/collector/callStat.js";
 import { isRateLimitCode, parseUsageHeaders, redactToken, type UsageInfo } from "./graph.usage.js";
 
 export { isRateLimitCode, parseUsageHeaders, redactToken, type UsageInfo };
+
+configureCallStat({ db: prisma, log: logger });
 
 /** Versão única da Graph API no sistema: META_GRAPH_API_VERSION (config/env.ts; a mesma do orgânico). */
 export const ADS_GRAPH_VERSION: string = env.META_GRAPH_API_VERSION;
@@ -279,7 +282,28 @@ function isStatusWrite(pathname: string, params: Params): boolean {
   return STATUS_POST.test(pathname) && keys.length === 1 && keys[0] === "status" && (params.status === "ACTIVE" || params.status === "PAUSED");
 }
 
-async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: string, token: string, params: Params, queueKey: string, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
+/** HUB.7: o que requestOnce conta de uma chamada; `start` fica 0 quando ela não chegou a sair. */
+interface CallProbe { start: number; end: number; endpoint: string; headers?: Headers }
+
+/** HUB.7: depois da resposta, só soma em memória (hub/collector/callStat.ts); nunca muda o resultado. */
+function countCall(method: "GET" | "POST", probe: CallProbe, interactive: boolean, error?: unknown): void {
+  if (!probe.start) return;
+  try {
+    const e = error as AdsGraphError | undefined;
+    recordCall({
+      lane: laneFor(method, probe.endpoint, interactive),
+      endpoint: probe.endpoint,
+      ms: (probe.end || Date.now()) - probe.start,
+      error: !!e,
+      throttled: !!e?.isRateLimit,
+      usage: probe.headers ? usageByType(probe.headers) : null,
+    });
+  } catch (err) {
+    logger.warn({ err: redactToken(String((err as Error)?.message || err)) }, "MetaCallStat: falha ao contar chamada");
+  }
+}
+
+async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: string, token: string, params: Params, queueKey: string, timeoutMs = CALL_TIMEOUT_MS, probe?: CallProbe): Promise<T> {
   const url = buildUrl(path);
   if (method === "POST" && !ALLOWED_POST.test(url.pathname) && !isStatusWrite(url.pathname, params)) throw new AdsGraphError("POST não permitido para a Meta (só relatório assíncrono de insights e ligar/desligar)");
   let body: URLSearchParams | undefined;
@@ -297,6 +321,10 @@ async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: st
   const wait = (lastCallAt.get(queueKey) ?? 0) + gap - Date.now();
   if (wait > 0) await sleep(wait);
   lastCallAt.set(queueKey, Date.now());
+  if (probe) {
+    probe.endpoint = classifyEndpoint(method, url.pathname, body ?? url.searchParams);
+    probe.start = Date.now();
+  }
   let res: Response;
   try {
     res = await fetch(url, {
@@ -310,8 +338,10 @@ async function requestOnce<T>(clientId: string, method: "GET" | "POST", path: st
     const msg = e?.name === "TimeoutError" ? "Tempo esgotado ao chamar a Meta" : `Falha de rede ao chamar a Meta: ${e?.message || String(err)}`;
     throw new AdsGraphError(msg, { status: 599, code: 2 });
   }
+  if (probe) probe.headers = res.headers;
   applyUsage(clientId, queueKey, res.headers);
   const text = await res.text().catch(() => "");
+  if (probe) probe.end = Date.now();
   let json: any = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -346,10 +376,14 @@ async function request<T>(clientId: string, method: "GET" | "POST", path: string
       await sleep(pause);
     }
     if (!(await acquire(queueKey, interactive ? INTERACTIVE_QUEUE_WAIT_MS : Infinity))) throw busyError();
+    const probe: CallProbe | undefined = callStatEnabled() ? { start: 0, end: 0, endpoint: "other" } : undefined;
     try {
-      return await requestOnce<T>(clientId, method, path, token, params, queueKey, interactive ? INTERACTIVE_TIMEOUT_MS : CALL_TIMEOUT_MS);
+      const out = await requestOnce<T>(clientId, method, path, token, params, queueKey, interactive ? INTERACTIVE_TIMEOUT_MS : CALL_TIMEOUT_MS, probe);
+      if (probe) countCall(method, probe, interactive);
+      return out;
     } catch (err) {
       const e = err instanceof AdsGraphError ? err : new AdsGraphError(String((err as Error)?.message || err));
+      if (probe) countCall(method, probe, interactive, e);
       if (e.isTokenError && !tokenOverride) {
         await markTokenInvalid(clientId);
         throw e;

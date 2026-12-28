@@ -701,6 +701,19 @@ ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_mot
 ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_kind_chk";
 ```
 
+## HUB.7: `meta_call_stat` e volta
+
+A migração `20261228210000_hub_7_meta_call_stat` cria uma tabela nova, sem FK, sem objeto só de SQL e sem dado de cliente.
+Volta manual (antes, desligar `META_CALL_STAT_ENABLED` e voltar o backend que grava nela; a medição guardada se perde):
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DROP TABLE IF EXISTS "meta_call_stat";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228210000_hub_7_meta_call_stat';
+COMMIT;
+```
+
 ## Varredura
 
 Feita nas 36 pastas (até `20261122180000_web_push`) com `grep -niE 'WHERE|CHECK|TRIGGER|FUNCTION|CONCURRENTLY|EXTENSION'`:

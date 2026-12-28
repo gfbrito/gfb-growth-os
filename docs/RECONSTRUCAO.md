@@ -154,6 +154,7 @@ Outras variáveis lidas direto do ambiente:
 | `DATA_RETENTION_DELETE` | não | "1" deixa a limpeza diária apagar as entregas de webhook com mais de 30 dias |
 | `DIRECT_SEND_BRAKE_ENABLED` | não | "1" liga o freio nos envios diretos à EvoGo (aviso de lead, relatório, alerta e teste) |
 | `HUB_BACKFILL_ENABLED` | não | "1" (HUB.6) libera a gravação do `backend/scripts/hub-backfill.mjs` (Insights por hora da Meta, só GET, para a 50% de uso); ausente, o script só aceita `--dry-run`. Rodar só com o ok do dono |
+| `META_CALL_STAT_ENABLED` | não | "1" (HUB.7) conta por minuto as chamadas à Graph API do tráfego e a duração do sync em `meta_call_stat` (14 dias por minuto, depois por hora); ausente, nada é contado nem gravado |
 | `HEALTH_TOKEN` | sim | token do `/health/ready` (a conferência e o deploy usam) |
 | `INBOUND_MEDIA_QUEUE_ENABLED` | não | "1" liga a fila de mídia recebida (1.12), uma por vez por cliente; só com a migração 1.12-e aplicada |
 | `INBOUND_MEDIA_HOSTS` | não | Hosts de onde a EvoGo e a Evolution servem mídia (vírgula, `*.dominio` aceito); vazio = nenhum |

@@ -12,6 +12,7 @@ import { downloadThumb, thumbExists } from "./traffic.media.js";
 import { pushSyncError } from "../push/push.events.js";
 import { kickLeadNotify } from "../notifications/leadNotify.js";
 import { ERASED_NAME } from "../crm/privacy.service.js";
+import { timeSync } from "../hub/collector/callStat.js";
 import { LeadRouter, leadOwnerGuardOn, logLeadRouting, stateOf, type LeadRefs, type LeadRoute } from "./leadRouting.js";
 import { NOT_OWNER_TEXT, QUARANTINE_TEXT, formsWithOpenPendency, isLockFailure, readEpoch, recordPendency, routingLock, STRUCTURE_BATCH, upsertFormRouted, withStructureInvalidation, type PendencyOrigin, type StructureItem, type StructureTable } from "./leadRouting.estado.js";
 
@@ -1336,7 +1337,7 @@ export async function syncAdAccount(
       async (tx) => {
         const r = await tx.$queryRaw<Array<{ locked: boolean }>>`SELECT pg_try_advisory_xact_lock(hashtext(${clientId} || '|' || ${adAccountId})) AS locked`;
         if (!r[0]?.locked) return null;
-        return runJobs(clientId, adAccountId, opts);
+        return timeSync(isLeadsOnlyRun(opts.jobs), () => runJobs(clientId, adAccountId, opts));
       },
       { timeout: LOCK_TX_MS, maxWait: 15_000 }
     );

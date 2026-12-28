@@ -3406,3 +3406,26 @@ model HubTaxRegimeVersion {
   @@index([platform, billingEntity, currency, validFrom], map: "hub_tax_regime_versions_vigencia_idx")
   @@map("hub_tax_regime_versions")
 }
+
+/// HUB.7: chamadas à Graph API da Meta somadas por minuto (hub/collector/callStat.ts). Sem cliente nem id.
+/// 14 dias por minuto (windowS = 60), depois uma linha por hora (windowS = 3600).
+model MetaCallStat {
+  minute    DateTime @db.Timestamptz(0)
+  process   String
+  /// SYNC | LEADS | INTERACTIVE | EXEC
+  lane      String
+  /// classe do endpoint (classifyEndpoint) ou sync_full | sync_leads (duração da rodada)
+  endpoint  String
+  calls     Int
+  errors    Int
+  throttled Int
+  p50Ms     Int      @map("p50_ms")
+  p95Ms     Int      @map("p95_ms")
+  maxMs     Int      @map("max_ms")
+  /// { "<tipo de balde>": maior % visto }
+  usagePct  Json?    @map("usage_pct")
+  windowS   Int      @default(60) @map("window_s")
+
+  @@id([minute, process, lane, endpoint])
+  @@map("meta_call_stat")
+}
