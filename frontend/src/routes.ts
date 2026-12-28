@@ -1,6 +1,7 @@
 import type { EnableableTab } from './config/tabs.ts';
 import { igAutomacoesUiLigada } from './components/automations/automacoes.ts';
 import { sugestoesIaLigada } from './components/automations/sugestoes.ts';
+import { igDmInboxUiLigada } from './components/direct/direct.ts';
 
 /** Uma linha por aba. `tela: null` = ainda sem tela: a aba não aparece nem abre por link. */
 export interface RotaAba {
@@ -20,7 +21,8 @@ export const ROTAS: Rotas = {
   crm: { tela: 'CrmPanel' },
   // IG.9a: a tela só existe com VITE_IG_AUTOMATIONS_UI_ENABLED=1; sem a chave, a aba continua escondida.
   // 6.11: a seção Sugestões da IA mora na mesma aba e também a libera (VITE_AI_SUGGESTIONS_REVIEW_ENABLED).
-  automacoes: { tela: igAutomacoesUiLigada() ? 'AutomationsPanel' : sugestoesIaLigada() ? 'SugestoesPanel' : null, historico: true },
+  // IG.dm-ui: a caixa de Direct também a libera (VITE_IG_DM_INBOX_UI_ENABLED).
+  automacoes: { tela: igAutomacoesUiLigada() ? 'AutomationsPanel' : sugestoesIaLigada() ? 'SugestoesPanel' : igDmInboxUiLigada() ? 'DirectInbox' : null, historico: true },
   whatsapp: { tela: 'WhatsAppPanel' },
   media: { tela: 'MediaPanel' },
 };

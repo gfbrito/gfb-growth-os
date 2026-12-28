@@ -10,6 +10,7 @@ import {
   DollarSign,
   RotateCcw,
   Zap,
+  MessageCircle,
   MessageSquare,
   Megaphone,
   Upload,
@@ -40,6 +41,13 @@ function InstagramIcon({ size = 16, color = '#E1306C' }: { size?: number; color?
   );
 }
 
+export type AutomacoesSubTab = 'fluxos' | 'direct';
+
+export const AUTOMACOES_SUB_ITEMS: { id: AutomacoesSubTab; label: string; icon: React.ComponentType<{ size?: number; color?: string; className?: string }> }[] = [
+  { id: 'fluxos', label: 'Fluxos', icon: Zap },
+  { id: 'direct', label: 'Direct do Instagram', icon: MessageCircle },
+];
+
 export type ClientNavTab = 'dashboard' | 'reports' | 'organic' | 'traffic' | 'crm' | 'automacoes' | 'whatsapp' | 'media' | 'tasks' | 'conhecimento';
 
 interface ClientSidebarProps {
@@ -49,6 +57,10 @@ interface ClientSidebarProps {
   onSelectCrmSubTab?: (subTab: CrmSubTab) => void;
   whatsappSubTab?: WhatsAppSubTab;
   onSelectWhatsAppSubTab?: (subTab: WhatsAppSubTab) => void;
+  /** IG.dm-ui: "Direct do Instagram" sob AUTOMAÇÕES. Só com a chave ligada e o servidor liberando (App decide). */
+  directDisponivel?: boolean;
+  automacoesSub?: AutomacoesSubTab;
+  onSelectAutomacoesSub?: (sub: AutomacoesSubTab) => void;
   onSwitchToAgency?: () => void;
   userRole?: 'MASTER_AGENCY' | 'CLIENT_OWNER' | 'CLIENT_ATTENDANT';
   totalLeadsCount?: number;
@@ -100,6 +112,9 @@ export function ClientSidebar({
   onSelectCrmSubTab,
   whatsappSubTab = 'groups',
   onSelectWhatsAppSubTab,
+  directDisponivel = false,
+  automacoesSub = 'fluxos',
+  onSelectAutomacoesSub,
   onSwitchToAgency,
   userRole = 'MASTER_AGENCY',
   totalLeadsCount,
@@ -462,6 +477,57 @@ export function ClientSidebar({
                             {displayBadge}
                           </span>
                         )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* IG.dm-ui: submenu de AUTOMAÇÕES (Fluxos e Direct do Instagram), só com a chave ligada e o servidor liberando */}
+              {item.id === 'automacoes' && directDisponivel && activeTab === 'automacoes' && (
+                <div
+                  id="automacoes-submenu"
+                  role="region"
+                  aria-label="Submenu de Automações"
+                  style={{
+                    margin: '4px 0 8px 14px',
+                    paddingLeft: '10px',
+                    borderLeft: '2px solid rgba(6, 182, 212, 0.25)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                  }}
+                >
+                  {AUTOMACOES_SUB_ITEMS.map((sub) => {
+                    const SubIcon = sub.icon;
+                    const isSubActive = automacoesSub === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        aria-current={isSubActive ? 'page' : undefined}
+                        onClick={() => {
+                          onSelectAutomacoesSub?.(sub.id);
+                          onNavigate?.();
+                        }}
+                        style={{
+                          width: '100%',
+                          background: isSubActive ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                          border: isSubActive ? '1px solid rgba(6, 182, 212, 0.35)' : '1px solid transparent',
+                          borderRadius: 'var(--radius-md)',
+                          padding: '7px 10px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 'var(--space-2)',
+                          cursor: 'pointer',
+                          color: isSubActive ? 'var(--white)' : 'var(--text-muted)',
+                          textAlign: 'left',
+                          fontSize: 'var(--fs-sm)',
+                          fontWeight: isSubActive ? 700 : 500,
+                        }}
+                      >
+                        <SubIcon size={14} color={isSubActive ? 'var(--accent-cyan)' : 'currentColor'} />
+                        <span>{sub.label}</span>
                       </button>
                     );
                   })}

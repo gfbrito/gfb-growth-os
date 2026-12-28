@@ -18,7 +18,7 @@ import {
 import { ClientList } from './components/ClientList';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AjudaPapel } from './components/ui/AjudaPapel';
-import { ClientSidebar, type ClientNavTab } from './components/ClientSidebar';
+import { ClientSidebar, type ClientNavTab, type AutomacoesSubTab } from './components/ClientSidebar';
 import type { TaskScope } from './components/tasks/taskTypes';
 import type { CrmSubTab, WhatsAppSubTab } from './types/crm';
 import { ENABLED_TABS } from './config/tabs';
@@ -45,6 +45,7 @@ import { InstallBanner } from './pwa/InstallBanner';
 import { apiFetch } from './api';
 import { igAutomacoesUiLigada } from './components/automations/automacoes';
 import { sugestoesIaLigada } from './components/automations/sugestoes';
+import { igDmInboxUiLigada, criarDirectApi, chaveDesligada } from './components/direct/direct';
 import { janelaLigada, precisaAceitar, type TermsStatus } from './legal/termsAccept';
 import { TermsAcceptModal } from './components/legal/TermsAcceptModal';
 
@@ -71,6 +72,7 @@ function lazyWithReload<T extends React.ComponentType<any>>(load: () => Promise<
 const OrganicPanel = lazyWithReload(() => import('./components/organic/OrganicPanel').then(m => ({ default: m.OrganicPanel })));
 const ConhecimentoPanel = lazyWithReload(() => import('./components/conhecimento/ConhecimentoPanel').then(m => ({ default: m.ConhecimentoPanel })));
 const SugestoesPanel = lazyWithReload(() => import('./components/automations/SugestoesPanel').then(m => ({ default: m.SugestoesPanel })));
+const DirectInbox = lazyWithReload(() => import('./components/direct/DirectInbox').then(m => ({ default: m.DirectInbox })));
 const AutomationsPanel = lazyWithReload(() => import('./components/automations/AutomationsPanel').then(m => ({ default: m.AutomationsPanel })));
 const TrafficPanel = lazyWithReload(() => import('./components/traffic/TrafficPanel').then(m => ({ default: m.TrafficPanel })));
 
@@ -248,6 +250,9 @@ export function App({ user }: { user: AuthUser }) {
     else if (activeClient) setAgencyView('client-portal');
   };
 
+  // IG.dm-ui: sub-item "Direct do Instagram" sob Automações. directOk = chave do build ligada e servidor sem 404 IG_DM_OFF.
+  const [automacoesSub, setAutomacoesSub] = useState<AutomacoesSubTab>('fluxos');
+  const [directOk, setDirectOk] = useState(false);
   // Client Portal Tabs
   const [clientTab, setClientTab] = useState<ClientNavTab>('traffic');
 
@@ -259,6 +264,20 @@ export function App({ user }: { user: AuthUser }) {
     ...(abaConhecimentoVisivel(conhecimentoUiLigada(), user.role, allowedTabs) ? (['conhecimento'] as ClientNavTab[]) : []),
   ];
   const visibleTabsKey = visibleTabs.join(',');
+  const directClienteId: string | null = activeClient?.id ?? null;
+  const podeAutomacoes = visibleTabs.includes('automacoes');
+  useEffect(() => {
+    setDirectOk(false);
+    if (!igDmInboxUiLigada() || !directClienteId || !podeAutomacoes) return;
+    let vivo = true;
+    criarDirectApi(directClienteId).status()
+      .then(() => { if (vivo) setDirectOk(true); })
+      .catch((e) => { if (vivo) setDirectOk(!chaveDesligada(e) && !(e && (e as { status?: number }).status === 404)); });
+    return () => { vivo = false; };
+  }, [directClienteId, podeAutomacoes]);
+  const fluxosDisponiveis = igAutomacoesUiLigada() || sugestoesIaLigada();
+  // Sem a tela de Fluxos no build, a aba Automações abre direto na caixa de Direct.
+  const automacoesSubAtiva: AutomacoesSubTab = directOk && (automacoesSub === 'direct' || !fluxosDisponiveis) ? 'direct' : 'fluxos';
   // Nunca renderiza (nem dispara chamadas de) uma aba não liberada, nem por um quadro
   const shownTab: ClientNavTab | null = visibleTabs.includes(clientTab) ? clientTab : null;
 
@@ -300,6 +319,7 @@ export function App({ user }: { user: AuthUser }) {
       if (subTab && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(subTab)) {
         setWhatsappSubTab(subTab as WhatsAppSubTab);
       }
+      if (subTab && tab === 'automacoes') setAutomacoesSub(subTab === 'direct' ? 'direct' : 'fluxos');
       if (subTab && tab === 'traffic') setTrafficInitialTab(subTab);
       return true;
     },
@@ -493,6 +513,7 @@ export function App({ user }: { user: AuthUser }) {
     const tab = entry.tab && (ALL_CLIENT_TABS as string[]).includes(entry.tab) ? (entry.tab as ClientNavTab) : undefined;
     if (entry.sub && tab === 'crm' && (CRM_SUB_TABS as string[]).includes(entry.sub)) setCrmSubTab(entry.sub as CrmSubTab);
     if (entry.sub && tab === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(entry.sub)) setWhatsappSubTab(entry.sub as WhatsAppSubTab);
+    if (entry.sub && tab === 'automacoes') setAutomacoesSub(entry.sub === 'direct' ? 'direct' : 'fluxos');
     if (entry.sub && tab === 'traffic') setTrafficInitialTab(entry.sub);
     const clienteId = clientUser ? user.clientId : entry.clientId;
     if (entry.conversa && tab === 'whatsapp' && clienteId) {
@@ -520,7 +541,7 @@ export function App({ user }: { user: AuthUser }) {
     ? {
         cliente: clientUser ? undefined : activeClient.id,
         aba: shownTab ?? undefined,
-        sub: shownTab === 'crm' ? crmSubTab : shownTab === 'whatsapp' ? whatsappSubTab : undefined,
+        sub: shownTab === 'crm' ? crmSubTab : shownTab === 'whatsapp' ? whatsappSubTab : shownTab === 'automacoes' && automacoesSubAtiva === 'direct' && fluxosDisponiveis ? 'direct' : undefined,
       }
     : {};
   const navUrl = montarNav(navAtual);
@@ -563,6 +584,7 @@ export function App({ user }: { user: AuthUser }) {
     }
     if (nav.sub && aba === 'crm' && (CRM_SUB_TABS as string[]).includes(nav.sub)) setCrmSubTab(nav.sub as CrmSubTab);
     if (nav.sub && aba === 'whatsapp' && (WHATSAPP_SUB_TABS as string[]).includes(nav.sub)) setWhatsappSubTab(nav.sub as WhatsAppSubTab);
+    if (nav.sub && aba === 'automacoes') setAutomacoesSub(nav.sub === 'direct' ? 'direct' : 'fluxos');
     handleOpenClientPortal({ id: nav.cliente, name: '' }, aba);
   };
   useEffect(() => {
@@ -886,6 +908,9 @@ export function App({ user }: { user: AuthUser }) {
             onSelectCrmSubTab={setCrmSubTab}
             whatsappSubTab={whatsappSubTab}
             onSelectWhatsAppSubTab={setWhatsappSubTab}
+            directDisponivel={directOk && fluxosDisponiveis}
+            automacoesSub={automacoesSubAtiva}
+            onSelectAutomacoesSub={setAutomacoesSub}
             clientName={activeClient.tradeName || activeClient.name}
             onSwitchToAgency={goToAgency}
             userRole={userRole}
@@ -964,10 +989,13 @@ export function App({ user }: { user: AuthUser }) {
                   onOpenChat={handleOpenChat}
                 />
               )}
-              {shownTab === 'automacoes' && igAutomacoesUiLigada() && (
+              {shownTab === 'automacoes' && automacoesSubAtiva === 'direct' && (
+                <DirectInbox key={`dm-${activeClient.id}`} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} />
+              )}
+              {shownTab === 'automacoes' && automacoesSubAtiva === 'fluxos' && igAutomacoesUiLigada() && (
                 <AutomationsPanel key={activeClient.id} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
               )}
-              {shownTab === 'automacoes' && sugestoesIaLigada() && (
+              {shownTab === 'automacoes' && automacoesSubAtiva === 'fluxos' && sugestoesIaLigada() && (
                 <SugestoesPanel key={`sug-${activeClient.id}`} clientId={activeClient.id} clientName={activeClient.tradeName || activeClient.name} role={user.role} />
               )}
               {shownTab === 'conhecimento' && (
