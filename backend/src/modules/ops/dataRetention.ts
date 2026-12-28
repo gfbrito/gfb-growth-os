@@ -59,7 +59,7 @@ export interface RetentionDeps {
   batchSize?: number;
   maxBatches?: number;
   /** Retenção da entrada do WhatsApp (1.9/3). Padrão: purgarEntradaWhatsapp, só com a chave ligada. */
-  whatsappEntrada?: (now: Date) => Promise<RetencaoResultado>;
+  whatsappEntrada?: (now: Date) => Promise<RetencaoResultado>; /** IG.dm: retencaoDoCiclo (só com IG_DM_INBOX_ENABLED; independe da busca). */ caixaDirect?: (now: Date) => Promise<{ mensagens: number; previas: number } | undefined>;
 }
 
 export interface RetentionStats {
@@ -69,7 +69,7 @@ export interface RetentionStats {
   webhookBatches: number;
   outboxFinalOld: number; masterCountsDeleted?: number;
   /** Só com WHATSAPP_INBOUND_RETENTION_ENABLED=1. */
-  whatsappEntrada?: RetencaoResultado;
+  whatsappEntrada?: RetencaoResultado; caixaDirect?: { mensagens: number; previas: number };
 }
 
 export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<RetentionStats> {
@@ -101,7 +101,7 @@ export async function runRetentionOnce(deps: RetentionDeps = {}): Promise<Retent
   const stats: RetentionStats = { deleteEnabled, webhookDeliveriesOld, webhookDeliveriesDeleted, webhookBatches, outboxFinalOld, ...(await cleanMasterCountsIfEnabled(db, deps.now ?? new Date(), batchSize, maxBatches, deps.masterCapEnabled)) };
   if (entradaRetencaoLigada()) {
     stats.whatsappEntrada = await (deps.whatsappEntrada ?? ((agora: Date) => purgarEntradaWhatsapp({ agora })))(now);
-  }
+  } const dm = await (deps.caixaDirect ?? (async (agora: Date) => (await import("../instagram/dmProjecao.js")).retencaoDoCiclo(agora)))(now); if (dm) stats.caixaDirect = dm; // IG.dm
   return stats;
 }
 

@@ -164,6 +164,15 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | ibge_municipios | ibge_municipios_lat_chk | CHECK | `latitude` válida no intervalo `-90` a `90` | 20261224170000_hub_12_ibge_lite |
 | ibge_municipios | ibge_municipios_lng_chk | CHECK | `longitude` válida no intervalo `-180` a `180` | 20261224170000_hub_12_ibge_lite |
 | ibge_municipio_aliases | ibge_municipio_aliases_metodo_chk | CHECK | `metodo` do alias só `ALIAS` ou `MANUAL` | 20261224170000_hub_12_ibge_lite |
+| ig_dm_conversations | ig_dm_conversations_unread_chk | CHECK | contagem de não lidas maior ou igual a 0 | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_conversations | ig_dm_conversations_preview_chk | CHECK | prévia da última mensagem com até 140 caracteres | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_conversations | ig_dm_conversations_direction_chk | CHECK | direção da última mensagem só `in` ou `out` | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_direction_chk | CHECK | direção só `in` ou `out` | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_origin_chk | CHECK | origem só contato, equipe, automacao ou instagram | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_kind_chk | CHECK | tipo só texto, resposta_story, mencao_story, anexo ou nao_suportada | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_status_chk | CHECK | status só recebida, enviada, falhou ou nao_confirmada | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_via_chk | CHECK | via só webhook, poll ou envio | 20261224180000_ig_dm_caixa_direct |
+| ig_dm_messages | ig_dm_messages_text_chk | CHECK | texto da mensagem com até 2.000 caracteres | 20261224180000_ig_dm_caixa_direct |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -513,6 +522,47 @@ DROP TABLE IF EXISTS "ibge_municipio_aliases";
 DROP TABLE IF EXISTS "ibge_municipios";
 DROP TABLE IF EXISTS "ibge_ufs";
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261224170000_hub_12_ibge_lite';
+## IG.dm: caixa de Direct do Instagram e volta
+
+A migração `20261224180000_ig_dm_caixa_direct` cria três tabelas novas e vazias: `ig_dm_conversations` (uma por contato do
+Instagram), `ig_dm_messages` (o texto das mensagens: dado pessoal, sai na exclusão do cliente e do titular pelo `channelsPrivacy` e
+na guarda de `IG_DM_RETENTION_DAYS`, padrão 90 dias, no ciclo diário `data-retention` e na rodada da busca) e `ig_dm_sync` (estado
+da busca pela Graph, sem dado de pessoa). Nada é copiado de tabela antiga. As duas tabelas com `client_id` têm a FK direta
+`client_id -> clients(id) ON DELETE RESTRICT` (docs/MIGRACOES.md) além das compostas. Todas as FKs e os 9 CHECKs entram `NOT VALID`.
+
+Validar depois de 7 dias de escrita em produção (passo manual, fora de migração):
+
+```sql
+SET lock_timeout = '3s';
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_organization_id_fkey";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_client_id_fkey";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_channel_account_id_client_id_fkey";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_channel_contact_id_channel_account_id_fkey";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_conversation_id_client_id_fkey";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_client_id_fkey";
+ALTER TABLE "ig_dm_sync" VALIDATE CONSTRAINT "ig_dm_sync_channel_account_id_fkey";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_unread_chk";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_preview_chk";
+ALTER TABLE "ig_dm_conversations" VALIDATE CONSTRAINT "ig_dm_conversations_direction_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_direction_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_origin_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_kind_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_status_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_via_chk";
+ALTER TABLE "ig_dm_messages" VALIDATE CONSTRAINT "ig_dm_messages_text_chk";
+```
+
+Volta manual. Antes: desligar `IG_DM_INBOX_ENABLED` e voltar as instâncias do backend para a versão anterior à IG.dm (o cliente
+Prisma novo conhece as tabelas). As mensagens não existem em outro lugar: se precisar delas, exportar antes
+(`COPY (SELECT ...) TO STDOUT`). A volta é uma transação só (o DROP leva junto as FKs e os CHECKs das três tabelas, inclusive as FKs para `clients`); se qualquer passo falhar, nada muda:
+
+```sql
+SET lock_timeout = '3s';
+BEGIN;
+DROP TABLE "ig_dm_messages";
+DROP TABLE "ig_dm_conversations";
+DROP TABLE "ig_dm_sync";
+DELETE FROM "_prisma_migrations" WHERE migration_name = '20261224180000_ig_dm_caixa_direct';
 COMMIT;
 ```
 

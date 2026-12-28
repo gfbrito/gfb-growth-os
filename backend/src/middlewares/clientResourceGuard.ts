@@ -50,6 +50,11 @@ const RULES: Array<{ pattern: RegExp; resolve: Resolver; allowShared?: boolean }
     resolve: async (id, db) => (await db.automationFlow.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },
   {
+    // IG.dm: conversa da caixa de Direct
+    pattern: /^\/api\/automations\/direct\/conversations\/([^/]+)/i,
+    resolve: async (id, db) => (await db.$queryRaw<Array<{ client_id: string }>>`SELECT client_id FROM ig_dm_conversations WHERE id = ${id} LIMIT 1`)[0]?.client_id,
+  },
+  {
     pattern: /^\/api\/ai\/suggestions\/([^/]+)/i,
     resolve: async (id, db) => (await db.aiSuggestion.findUnique({ where: { id }, select: { clientId: true } }))?.clientId,
   },

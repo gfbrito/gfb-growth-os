@@ -7,7 +7,7 @@ import type { Evento } from "./engine.js";
 import { modoValido, type ModoExecucao } from "./efeito.js";
 import { gravarEvento, type EstadoGravado, type Sql } from "./executor.js";
 
-export { runAutomationsOnce, type Contagens, type ResultadoCiclo } from "./executor.js";
+export { registrarAntesDoCiclo, runAutomationsOnce, type Contagens, type ResultadoCiclo } from "./executor.js";
 export { alvosCobertura, hashGrafo, normalizarGrafo, type AlvosCobertura } from "./hash.js";
 export {
   AVISO_DESCADASTRO_NAO_CONFERIDO,

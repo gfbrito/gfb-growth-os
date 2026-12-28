@@ -588,6 +588,16 @@ export async function descartarRespostasParadas(db: Db, agora: Date, lote = 500)
       LIMIT ${lote})`;
 }
 
+/**
+ * Passos registrados por outros módulos para rodar no começo de cada ciclo, antes de alugar (sem o motor importar
+ * esses módulos). IG.dm: a rede de segurança das retomadas da caixa de Direct (instagram/dmRetomada.ts).
+ */
+type AntesDoCiclo = (db: Db, agora: Date) => Promise<unknown>;
+const antesDoCiclo: AntesDoCiclo[] = [];
+export function registrarAntesDoCiclo(fn: AntesDoCiclo): void {
+  if (!antesDoCiclo.includes(fn)) antesDoCiclo.push(fn);
+}
+
 export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo> {
   const db = o.db ?? prisma;
   const { agora } = o;
@@ -616,6 +626,13 @@ export async function runAutomationsOnce(o: OpcoesCiclo): Promise<ResultadoCiclo
     if (n > 0) logger.info({ n }, "Motor: respostas pendentes de execuções encerradas descartadas (texto apagado)");
   } catch (err) {
     logger.warn({ erro: erroCurto(err) }, "Motor: limpeza de respostas pendentes falhou; tenta no próximo ciclo");
+  }
+  for (const passo of antesDoCiclo) {
+    try {
+      await passo(db, agora);
+    } catch (err) {
+      logger.warn({ erro: erroCurto(err) }, "Motor: passo de antes do ciclo falhou; tenta no próximo ciclo");
+    }
   }
   const dono = o.dono ?? `motor:${randomUUID()}`;
   const runs = await alugar(db, agora, dono, o.lote ?? LOTE, o.canais ?? null);

@@ -33,6 +33,8 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   leads: "leads",
   channel_contacts: "channels.contacts",
   instagram_outbox: "channels.outbox",
+  ig_dm_conversations: "channels.dmConversations",
+  ig_dm_messages: "channels.dmMessages",
   automation_runs: "automations.runs",
   automation_run_steps: "automations.steps",
   automation_run_replies: "automations.replies",
@@ -234,6 +236,11 @@ async function semearCliente(p: Prisma, cid: string) {
         organizationId: ORG, channel: "instagram", externalId: "17841400000009",
       } });
     },
+    // IG.dm: conversa e mensagem da caixa de Direct (o texto é dado do titular).
+    ig_dm_conversations: () => p.$executeRaw`INSERT INTO ig_dm_conversations (id, organization_id, client_id, channel_account_id, channel_contact_id, last_message_preview)
+      VALUES (${`${cid}-igc`}, ${ORG}, ${cid}, ${`${cid}-ca`}, ${`${cid}-cc`}, 'Oi, quero saber o horário')`,
+    ig_dm_messages: () => p.$executeRaw`INSERT INTO ig_dm_messages (id, conversation_id, client_id, channel_account_id, mid, direction, origin, kind, text, status, via, provider_at)
+      VALUES (${`${cid}-igm`}, ${`${cid}-igc`}, ${cid}, ${`${cid}-ca`}, ${`${cid}-mid`}, 'in', 'contato', 'texto', 'Oi, quero saber o horário', 'recebida', 'webhook', now())`,
     instagram_outbox: () => p.$executeRaw`INSERT INTO instagram_outbox (id, client_id, channel_account_id, channel_contact_id, source_type, source_id, comment_id, text, expires_at)
       VALUES (${`${cid}-igo`}, ${cid}, ${`${cid}-ca`}, ${`${cid}-cc`}, 'AUTOMATION', ${`${cid}:r:n:1`}, '1789000001', 'oi', ${agora})`,
     automation_runs: async () => {
@@ -300,7 +307,7 @@ async function limpar(p: Prisma): Promise<void> {
   await p.launchInboxMessage.deleteMany({ where: { launchId: { in: launches } } });
   await p.dispatchedRule.deleteMany({ where: { leadId: { startsWith: RUN } } });
   // Filhas antes das mães (FK RESTRICT): execução, fila IG, fluxo, contato, item, conta.
-  for (const t of ["inbound_media_jobs", "automation_link_clicks", "automation_links", "automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "channel_contacts", "inbound_items", "channel_accounts"]) {
+  for (const t of ["inbound_media_jobs", "automation_link_clicks", "automation_links", "automation_runs", "instagram_outbox", "automation_flow_versions", "automation_flows", "ig_dm_messages", "ig_dm_conversations", "channel_contacts", "inbound_items", "channel_accounts"]) {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
   await p.$executeRaw`DELETE FROM inbound_events WHERE id = ANY(${eventos}::bigint[])`;

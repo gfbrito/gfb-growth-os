@@ -399,6 +399,9 @@ router.use(automationsUiRoutes);
 // IG.9d: controle de envios (AUTOMATIONS_SENDS_UI_ENABLED=1)
 import { automationsSendsRoutes } from "./automationsSends.routes.js";
 router.use(automationsSendsRoutes);
+// IG.dm: caixa de Direct do Instagram (desligada sem IG_DM_INBOX_ENABLED=1: 404 IG_DM_OFF)
+import { automationsDirectRoutes } from "./automationsDirect.routes.js";
+router.use(automationsDirectRoutes);
 // IG.7b/2: link rastreado /r/:token/:ref e lista de domínios liberados (IG_FLOW_STEPS_V1B_ENABLED=1)
 import { automationsLinksRoutes } from "./automationsLinks.routes.js";
 router.use(automationsLinksRoutes);

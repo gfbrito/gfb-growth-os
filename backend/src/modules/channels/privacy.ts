@@ -1,6 +1,7 @@
 /**
  * LGPD do canal (IG.4a-l, L902): apaga channel_contacts e inbound_items do contato ou do cliente e
  * limpa o corpo dos inbound_events desses itens (D90). contact_suppressions nunca sai (L1020).
+ * IG.dm: a caixa de Direct (ig_dm_messages, com o texto das mensagens, e ig_dm_conversations) sai antes do contato.
  * A exclusão integral de channel_contacts remove também whatsapp_opt_in_at/source/text_version/category
  * (1.21), tanto por titular quanto por cliente; não se retém prova de permissão.
  * Roda depois de automations (execução tem FK RESTRICT para o contato). Tabela ausente (migração
@@ -13,13 +14,39 @@ export interface ChannelCounts {
   items: number;
   eventBodies: number;
   outbox: number;
+  dmConversations: number;
+  dmMessages: number;
+}
+
+/** IG.dm: mensagens e conversas da caixa de Direct dos contatos (ids null = todas do cliente). */
+async function apagarCaixaDm(tx: PrivacyTx, clientId: string, ids: string[] | null): Promise<{ dmConversations: number; dmMessages: number }> {
+  if (!(await tableExists(tx, "ig_dm_conversations"))) return { dmConversations: 0, dmMessages: 0 };
+  // Mesma ordem dos escritores da caixa (dmProjecao.travarClienteEConversa): conversas (FOR UPDATE, em ordem
+  // de id) antes das mensagens. O cliente e o contato já vêm travados pelo chamador.
+  await tx.$queryRaw`
+    SELECT id FROM ig_dm_conversations WHERE client_id = ${clientId}
+      AND (${ids}::text[] IS NULL OR channel_contact_id = ANY(${ids}::text[]))
+    ORDER BY id FOR UPDATE`;
+  const [m] = await tx.$queryRaw<Array<{ n: number }>>`
+    WITH d AS (
+      DELETE FROM ig_dm_messages WHERE client_id = ${clientId}
+        AND (${ids}::text[] IS NULL OR conversation_id IN (
+          SELECT id FROM ig_dm_conversations WHERE client_id = ${clientId} AND channel_contact_id = ANY(${ids}::text[])))
+      RETURNING 1)
+    SELECT count(*)::int AS n FROM d`;
+  const [c] = await tx.$queryRaw<Array<{ n: number }>>`
+    WITH d AS (
+      DELETE FROM ig_dm_conversations WHERE client_id = ${clientId} AND (${ids}::text[] IS NULL OR channel_contact_id = ANY(${ids}::text[]))
+      RETURNING 1)
+    SELECT count(*)::int AS n FROM d`;
+  return { dmConversations: c?.n ?? 0, dmMessages: m?.n ?? 0 };
 }
 
 async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike): Promise<ChannelCounts> {
   const tx = txIn as PrivacyTx;
   if (!clientId) throw new Error("privacy: clientId vazio");
   const f = contactFilters(ref);
-  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0 };
+  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0, dmConversations: 0, dmMessages: 0 };
 
   let contatos: Array<{ id: string; channel_account_id: string; external_id: string }> = [];
   if (await tableExists(tx, "channel_contacts")) {
@@ -61,6 +88,7 @@ async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike
         SELECT count(*)::int AS n FROM d`;
       out.outbox = o?.n ?? 0;
     }
+    Object.assign(out, await apagarCaixaDm(tx, clientId, ids));
     const [d] = await tx.$queryRaw<Array<{ n: number }>>`
       WITH d AS (DELETE FROM channel_contacts WHERE client_id = ${clientId} AND id = ANY(${ids}::text[]) RETURNING 1)
       SELECT count(*)::int AS n FROM d`;
@@ -72,7 +100,7 @@ async function eraseContact(txIn: unknown, clientId: string, ref: ContactRefLike
 async function eraseClient(txIn: unknown, clientId: string): Promise<ChannelCounts> {
   const tx = txIn as PrivacyTx;
   if (!clientId) throw new Error("privacy: clientId vazio");
-  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0 };
+  const out: ChannelCounts = { contacts: 0, items: 0, eventBodies: 0, outbox: 0, dmConversations: 0, dmMessages: 0 };
   if (await tableExists(tx, "instagram_outbox")) {
     const [o] = await tx.$queryRaw<Array<{ n: number }>>`
       WITH d AS (DELETE FROM instagram_outbox WHERE client_id = ${clientId} RETURNING 1)
@@ -92,6 +120,7 @@ async function eraseClient(txIn: unknown, clientId: string): Promise<ChannelCoun
     out.items = r?.items ?? 0;
     out.eventBodies = r?.bodies ?? 0;
   }
+  Object.assign(out, await apagarCaixaDm(tx, clientId, null));
   if (await tableExists(tx, "channel_contacts")) {
     const [d] = await tx.$queryRaw<Array<{ n: number }>>`
       WITH d AS (DELETE FROM channel_contacts WHERE client_id = ${clientId} RETURNING 1)
@@ -104,7 +133,7 @@ async function eraseClient(txIn: unknown, clientId: string): Promise<ChannelCoun
 export const channelsPrivacy = {
   name: "channels",
   privacy: {
-    tables: ["instagram_outbox", "channel_contacts", "inbound_items", "inbound_events"] as const,
+    tables: ["instagram_outbox", "ig_dm_messages", "ig_dm_conversations", "channel_contacts", "inbound_items", "inbound_events"] as const,
     eraseContact,
     eraseClient,
   },

@@ -43,6 +43,7 @@ const ALLOWED: Record<string, number> = {
   "modules/tracking/snippet/snippetBuilder.ts": 1,
   "modules/tracking/tracking.retention.ts": 2,
   "modules/traffic/leadRouting.estado.ts": 2, // FIX-lead-cliente r3: reavaliação do roteamento (1 min, runTick "lead-routing"); PEDE OK DO COORDENADOR
+  "modules/instagram/dmBusca.ts": 2, // IG.dm: busca do Direct do Instagram (1 min, runTick "ig-dm-poll"; só com IG_DM_INBOX_ENABLED e IG_DM_POLL_ENABLED); PEDE OK DO COORDENADOR
   "modules/traffic/leadgen.webhook.ts": 1, // sleep entre tentativas da busca do lead (V2a-b)
   "modules/traffic/traffic.analytics.ts": 1,
   "modules/traffic/traffic.graph.ts": 2,

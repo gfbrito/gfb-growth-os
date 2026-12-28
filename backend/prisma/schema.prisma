@@ -79,6 +79,7 @@ model User {
 }
 
 model Organization {
+  igDmConversations IgDmConversation[]
   id                  String   @id @default(cuid())
   name                String
   slug                String   @unique
@@ -159,6 +160,8 @@ model ClientMember {
 
 model Client {
   id             String @id @default(cuid())
+  igDmConversations IgDmConversation[]
+  igDmMessages   IgDmMessage[]
   inboundMediaJobs InboundMediaJob[]
   hubRetroAccountHours HubRetroAccountHour[]
   hubBackfillProgress HubBackfillProgress[]
@@ -2242,6 +2245,8 @@ model ChannelAccount {
   outboxRows       WhatsAppOutbox[]
   instagramOutbox  InstagramOutbox[]
   commentPollCursor IgCommentPollCursor?
+  igDmConversations IgDmConversation[]
+  igDmSync         IgDmSync?
 
   /// alvo da FK composta de channel_contacts: o contato herda o cliente da conta
   @@unique([id, clientId])
@@ -2451,6 +2456,7 @@ model ChannelContact {
   instagramOutbox InstagramOutbox[]
   linkClicks AutomationLinkClick[]
   aiSuggestions AiSuggestion[]
+  igDmConversations IgDmConversation[]
 
   @@unique([channelAccountId, externalId], map: "channel_contacts_conta_externo_uniq")
   @@unique([id, clientId])
@@ -2906,6 +2912,113 @@ model InstagramOutbox {
   @@index([channelAccountId, sentAt])
   @@index([channelContactId])
   @@map("instagram_outbox")
+}
+
+/// IG.dm: conversa da caixa de Direct do Instagram, uma por contato. Grava a projeção (instagram/dmProjecao.ts).
+/// CHECKs em docs/SQL_MANUAL.md. Dado pessoal: sai no ERASE (channels/privacy.ts) e na retenção.
+model IgDmConversation {
+  id                   String    @id
+  organizationId       String    @map("organization_id")
+  /// sempre o cliente da conta (FK composta)
+  clientId             String    @map("client_id")
+  channelAccountId     String    @map("channel_account_id")
+  channelContactId     String    @unique @map("channel_contact_id")
+  /// id da conversa na Graph (busca periódica)
+  graphConversationId  String?   @map("graph_conversation_id")
+  lastMessageAt        DateTime? @map("last_message_at") @db.Timestamptz(3)
+  /// até 140 caracteres
+  lastMessagePreview   String?   @map("last_message_preview")
+  /// texto | resposta_story | mencao_story | anexo | nao_suportada
+  lastMessageKind      String?   @map("last_message_kind")
+  /// in | out
+  lastMessageDirection String?   @map("last_message_direction")
+  /// última mensagem da pessoa (eco não conta); a janela de 24 h usa GREATEST com channel_contacts.last_inbound_at
+  lastInboundAt        DateTime? @map("last_inbound_at") @db.Timestamptz(3)
+  unreadCount          Int       @default(0) @map("unread_count")
+  lastReadAt           DateTime? @map("last_read_at") @db.Timestamptz(3)
+  /// URL da CDN da Meta (expira); renovada a cada 24 h
+  profilePicUrl        String?   @map("profile_pic_url")
+  profileFetchedAt     DateTime? @map("profile_fetched_at") @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  client         Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  channelAccount ChannelAccount @relation(fields: [channelAccountId, clientId], references: [id, clientId], onDelete: Restrict)
+  channelContact ChannelContact @relation(fields: [channelContactId, channelAccountId], references: [id, channelAccountId], onDelete: Restrict)
+  messages       IgDmMessage[]
+
+  @@unique([id, clientId])
+  @@index([clientId, lastMessageAt(sort: Desc), id])
+  @@index([channelAccountId])
+  @@index([organizationId])
+  @@map("ig_dm_conversations")
+}
+
+/// IG.dm: mensagem da caixa de Direct. Uma por mid e conta (webhook, busca e envio deduplicam aqui).
+model IgDmMessage {
+  id               String    @id
+  conversationId   String    @map("conversation_id")
+  clientId         String    @map("client_id")
+  channelAccountId String    @map("channel_account_id")
+  /// id da mensagem na Meta; "local:<id>" até o envio confirmar
+  mid              String
+  /// in | out
+  direction        String
+  /// contato | equipe | automacao | instagram
+  origin           String
+  /// texto | resposta_story | mencao_story | anexo | nao_suportada
+  kind             String
+  /// até 2000 caracteres
+  text             String?
+  storyId          String?   @map("story_id")
+  /// URL da CDN da Meta (expira)
+  storyUrl         String?   @map("story_url")
+  attachmentType   String?   @map("attachment_type")
+  attachmentUrl    String?   @map("attachment_url")
+  /// recebida | enviada | falhou | nao_confirmada
+  status           String
+  /// motivo curto em português, nunca a mensagem crua da Meta
+  errorReason      String?   @map("error_reason")
+  /// sem FK: sobrevive à saída do usuário
+  sentByUserId     String?   @map("sent_by_user_id")
+  /// pedidoId da tela: o mesmo pedido não envia duas vezes
+  clientRequestId  String?   @map("client_request_id")
+  /// webhook | poll | envio
+  via              String
+  providerAt       DateTime  @map("provider_at") @db.Timestamptz(3)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation IgDmConversation @relation(fields: [conversationId, clientId], references: [id, clientId], onDelete: Cascade)
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@unique([channelAccountId, mid])
+  @@unique([conversationId, clientRequestId])
+  @@index([conversationId, providerAt, id])
+  @@index([conversationId, updatedAt, id])
+  @@index([clientId, providerAt])
+  @@map("ig_dm_messages")
+}
+
+/// IG.dm: estado da busca periódica por conta (sem dado de pessoa).
+model IgDmSync {
+  channelAccountId String    @id @map("channel_account_id")
+  /// @ da própria conta do cliente
+  accountUsername  String?   @map("account_username")
+  lastPollAt       DateTime? @map("last_poll_at") @db.Timestamptz(3)
+  lastOkAt         DateTime? @map("last_ok_at") @db.Timestamptz(3)
+  /// maior updated_time de conversa lido
+  lastUpdatedTime  DateTime? @map("last_updated_time") @db.Timestamptz(3)
+  /// código curto do último erro
+  lastError        String?   @map("last_error")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  channelAccount ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Restrict)
+
+  @@map("ig_dm_sync")
 }
 
 

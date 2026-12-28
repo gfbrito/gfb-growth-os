@@ -297,7 +297,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       ]),
       C("/api/automations (alcança outra organização)", "global", F.orgScope, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
-        "GET /api/automations/sends",
+        "GET /api/automations/sends", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
       ]),
       C("/api/clients (alcança outra organização)", "global", F.orgScope, [
         "GET /api/clients/:id/pixels", "GET /api/clients/:id", "GET /api/clients/:id/instagram-diagnostic",
@@ -504,7 +504,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
-        "GET /api/automations/sends", "GET /api/automations/link-domains",
+        "GET /api/automations/sends", "GET /api/automations/link-domains", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
       ]),
       C("/api/clients", "organizacao", F.irrestrito, [
         "GET /api/clients/:id/pixels", "GET /api/clients", "GET /api/clients/:id",
@@ -687,7 +687,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
-        "GET /api/automations/sends", "GET /api/automations/link-domains",
+        "GET /api/automations/sends", "GET /api/automations/link-domains", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
       ]),
       C("/api/clients", "organizacao", F.irrestrito, [
         "GET /api/clients/:id/pixels", "GET /api/clients", "GET /api/clients/:id",
@@ -859,7 +859,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/ai", "carteira", F.portao, ["GET /api/ai/suggestions", "GET /api/ai/knowledge"]),
       C("/api/automations", "carteira", F.portao, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
-        "GET /api/automations/sends",
+        "GET /api/automations/sends", "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
       ]),
       C("/api/clients", "carteira", F.portao, ["GET /api/clients"]),
       C("/api/crm", "carteira", F.portao, [
@@ -996,6 +996,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
     ler: [
       C("/api/automations", "carteira", F.portao, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/sends",
+        "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
       ]),
       C("/api/clients", "carteira", F.portao, ["GET /api/clients"]),
       C("/api/crm", "carteira", F.portao, [
@@ -1335,6 +1336,11 @@ export const INVENTARIO: readonly string[] = [
   "POST /api/auth/access-link/check", "POST /api/auth/access-link/use", "POST /api/auth/change-password",
   "POST /api/auth/login", "POST /api/auth/logout", "GET /api/auth/me", "POST /api/auth/refresh",
   "GET /api/automations/contact-runs", "GET /api/automations/contacts", "GET /api/automations/contacts/export",
+  "GET /api/automations/direct/status", "GET /api/automations/direct/conversations",
+  "GET /api/automations/direct/conversations/:id", "GET /api/automations/direct/conversations/:id/messages",
+  "POST /api/automations/direct/conversations/:id/messages", "POST /api/automations/direct/conversations/:id/read",
+  "POST /api/automations/direct/conversations/:id/automations/pause",
+  "POST /api/automations/direct/conversations/:id/optout/revoke", "POST /api/automations/direct/sync",
   "GET /api/automations/flows", "POST /api/automations/flows", "PUT /api/automations/flows/:id",
   "POST /api/automations/flows/:id/activate", "POST /api/automations/flows/:id/deactivate",
   "POST /api/automations/flows/:id/publish", "POST /api/automations/flows/:id/simulate",
@@ -1482,6 +1488,13 @@ const CAIXA_EXATA_SET = new Set(CAIXA_EXATA);
  * exatamente o que a medição acha (as de limitador ficam fora da medição).
  */
 export const INCONCLUSIVOS: Record<string, { papeis: readonly Papel[]; motivo: string }> = {
+  "GET /api/automations/direct/conversations/:id": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "GET /api/automations/direct/conversations/:id/messages": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "POST /api/automations/direct/conversations/:id/messages": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "POST /api/automations/direct/conversations/:id/read": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "POST /api/automations/direct/conversations/:id/automations/pause": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "POST /api/automations/direct/conversations/:id/optout/revoke": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): IG.dm, sem conta em IG_DM_ACCOUNTS no teste a conversa não existe (SQL cru)" },
+  "POST /api/automations/direct/sync": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR", "COLLABORATOR"], motivo: "nenhum papel da equipe passa (OWNER: 409 NAO_LIBERADA; CLIENT: 403): IG.dm, sem conta em IG_DM_ACCOUNTS no teste (estado do dado)" },
   "DELETE /api/ai/knowledge/:id": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR: 400 MISSING_VERSION (formato: o corpo/consulta sintéticos não passam na validação)" },
   "DELETE /api/automations/link-domains/:id": { papeis: PAPEIS, motivo: "nenhum papel passa (OWNER: 404 NOT_FOUND): o recurso/sessão não é achado pelo banco falso (SQL cru ou campo não modelado)" },
   "DELETE /api/launches/:id": { papeis: ["SUPER_ADMIN", "OWNER", "ADMIN", "GESTOR", "CLIENT"], motivo: "SUPER_ADMIN/OWNER/ADMIN/GESTOR/CLIENT: 400 (formato: o corpo/consulta sintéticos não passam na validação)" },

@@ -55,7 +55,7 @@ test("importar a lista não sobe timer nem abre conexão", () => {
 });
 
 test("todo agendador tem flag de FLAGS", () => {
-  assert.equal(SCHEDULERS.length, 23);
+  assert.equal(SCHEDULERS.length, 24);
   assert.deepEqual(problems(SCHEDULERS), []);
 });
 
@@ -112,5 +112,6 @@ test("ordem de subida igual à de antes da lista", () => {
     "startEntradaInstagram",
     "startMotorAutomacoes",
     "startFilaInstagram",
+    "startBuscaDm",
   ]);
 });

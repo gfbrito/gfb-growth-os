@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { prisma, genId } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { stopClaiming } from "../../utils/shutdown.js";
+import { redeDeRetomadas } from "./dmRetomada.js";
 import { reportStepOutcome } from "../automations/index.js";
 import { canalInstagram } from "../automations/policy.js";
 import { passosV1On } from "../automations/passosV1.js";
@@ -858,6 +859,12 @@ export async function runInstagramOutboxOnce(opts: RunInstagramOutboxOpts): Prom
   const cont = ZERO();
   if (stopClaiming()) return cont;
 
+  try {
+    // IG.dm: rede de segurança das retomadas da caixa de Direct (envio que ficou no sentinela da pausa).
+    await redeDeRetomadas(db as never, "instagram_outbox", agora);
+  } catch (err) {
+    logger.warn({ err: (err as Error)?.message }, "Fila do Instagram: rede das retomadas do Direct falhou; tenta no próximo ciclo");
+  }
   const dono = opts.dono ?? `ig-outbox:${randomUUID()}`;
   const lote = opts.lote ?? BATCH;
   const porConta = opts.porConta ?? PER_ACCOUNT_PER_CYCLE;

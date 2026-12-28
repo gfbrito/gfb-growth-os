@@ -68,6 +68,8 @@ export interface Descadastro {
 export interface SaveResult {
   novos: number;
   descadastros?: Descadastro[];
+  /** IG.dm: ids dos itens novos (para a projeção da caixa de Direct, depois do commit). */
+  novosIds?: bigint[];
 }
 
 type Parsed = Omit<InboundItemRow, "channelAccountId" | "clientId" | "organizationId" | "scope" | "state">;
@@ -80,6 +82,11 @@ export interface InstagramDeps {
   /** Evento, itens e descadastros numa transação; devolve quantos itens eram novos. */
   save: (ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }) => Promise<SaveResult>;
   log: Pick<typeof logger, "info" | "warn" | "error">;
+  /**
+   * IG.dm: chamado depois do commit com os itens novos (caixa de Direct). Fora da transação e sem await na
+   * resposta: o 200 da Meta nunca depende da caixa. Erro só vai para o log (ids e tipo).
+   */
+  depoisDeGravar?: (novosIds: bigint[]) => Promise<unknown>;
 }
 
 const isObj = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -253,6 +260,11 @@ export function createInstagramRouter(deps: InstagramDeps): Router {
         const r = await deps.save({ body: req.body, bodyBytes: rawLength(req), items });
         novos = r.novos;
         descadastros = r.descadastros ?? [];
+        if (deps.depoisDeGravar && r.novosIds?.length) {
+          deps.depoisDeGravar(r.novosIds).catch((err: unknown) => {
+            deps.log.warn({ tipo: "instagram_dm_projecao_falhou", erro: String((err as Error)?.name ?? "Error").slice(0, 40) }, "Caixa de Direct: projeção depois do webhook falhou");
+          });
+        }
       }
       for (const d of descadastros) {
         deps.log.info(
@@ -333,8 +345,13 @@ async function descadastrar(tx: Prisma.TransactionClient, it: NovoItem, agora: D
   return { itemId: String(it.id), supressaoNova: criada, execucoes: c.execucoes, passos: c.passos };
 }
 
-/** Evento sem item novo é apagado na mesma transação (L898 rodada 3 (4)). */
-async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[] }): Promise<SaveResult> {
+/**
+ * Evento sem item novo é apagado na mesma transação (L898 rodada 3 (4)).
+ * IG.dm: exportado para a busca periódica do Direct (dmBusca.ts) gravar pelo mesmo caminho, com via = 'poll':
+ * mesma dedupe_key (o mid), mesmo SAIR e mesmo cancelamento.
+ */
+export async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRow[]; via?: "webhook" | "poll" }): Promise<SaveResult> {
+  const via = ev.via ?? "webhook";
   return prisma.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<Array<{ id: bigint }>>`
       INSERT INTO inbound_events (channel, meta_app_key, body, body_bytes)
@@ -343,20 +360,22 @@ async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRo
     const agora = new Date();
     let novos = 0;
     const descadastros: Descadastro[] = [];
+    const novosIds: bigint[] = [];
     for (let i = 0; i < ev.items.length; i += INSERT_CHUNK) {
       const values = ev.items.slice(i, i + INSERT_CHUNK).map(
         (it) => Prisma.sql`(${row.id}, 'instagram', ${it.channelAccountId}, ${it.externalAccountId}, ${it.senderExternalId},
           ${it.clientId}, ${it.organizationId}, ${it.scope}, ${it.kind}, ${it.dedupeKey}, ${it.state},
-          ${it.optoutCandidate}, ${META_APP_KEY_INSTAGRAM}, ${it.providerAt})`
+          ${it.optoutCandidate}, ${META_APP_KEY_INSTAGRAM}, ${it.providerAt}, ${via})`
       );
       const inseridos = await tx.$queryRaw<NovoItem[]>`
         INSERT INTO inbound_items (event_id, channel, channel_account_id, external_account_id, sender_external_id,
-          client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, meta_app_key, provider_at)
+          client_id, organization_id, scope, kind, dedupe_key, state, optout_candidate, meta_app_key, provider_at, via)
         VALUES ${Prisma.join(values)}
         ON CONFLICT (channel, external_account_id, dedupe_key) DO NOTHING
         RETURNING id, channel_account_id, sender_external_id, client_id, organization_id, scope, kind, state, optout_candidate`;
       novos += inseridos.length;
       for (const it of inseridos) {
+        novosIds.push(it.id);
         if (it.kind === "message" && it.state === "recebido" && it.channel_account_id && it.sender_external_id) {
           await tx.$executeRaw`
             UPDATE channel_contacts c SET last_inbound_at = GREATEST(c.last_inbound_at, LEAST(i.provider_at, i.created_at))
@@ -367,8 +386,22 @@ async function save(ev: { body: unknown; bodyBytes: number; items: InboundItemRo
       }
     }
     if (novos === 0) await tx.$executeRaw`DELETE FROM inbound_events WHERE id = ${row.id}`;
-    return { novos, descadastros };
+    return { novos, descadastros, novosIds };
   });
+}
+
+/**
+ * IG.dm: o mesmo caminho do POST para um corpo montado no servidor (busca periódica): divide, acha o dono,
+ * grava com via = 'poll'. Sem corpo de evento grande: body_bytes = tamanho do JSON.
+ */
+export async function gravarCorpoInstagram(body: unknown, via: "webhook" | "poll"): Promise<SaveResult & { itens: number }> {
+  const { items: parsed } = splitInstagramBody(body);
+  if (!parsed.length) return { novos: 0, itens: 0 };
+  const ids = [...new Set(parsed.map((i) => i.externalAccountId))];
+  const byExt = new Map((await findAccounts(ids)).map((a) => [a.external_id, a]));
+  const items = parsed.map((it) => withOwner(it, byExt.get(it.externalAccountId)));
+  const r = await save({ body, bodyBytes: Buffer.byteLength(JSON.stringify(body)), items, via });
+  return { ...r, itens: parsed.length };
 }
 
 /** Deps reais: banco e variáveis de ambiente. */
@@ -379,5 +412,6 @@ export function instagramDeps(): InstagramDeps {
     findAccounts,
     save,
     log: logger,
+    depoisDeGravar: async (ids) => (await import("./dmProjecao.js")).projetarDepoisDoWebhook(ids),
   };
 }
