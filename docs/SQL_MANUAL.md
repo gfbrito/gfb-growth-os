@@ -32,8 +32,9 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | tasks | tasks_checklists_array_chk | CHECK | `checklists` é sempre lista JSON | 20261119190340_tasks_integrity |
 | tasks | tasks_attachments_array_chk | CHECK | `attachments` é sempre lista JSON | 20261119190340_tasks_integrity |
 | client_routine_subscriptions | client_routine_subscriptions_schedule_overrides_obj_chk | CHECK | `schedule_overrides` é nulo ou objeto JSON | 20261122150000_routine_weekdays |
-| governance_events | governance_events_kind_chk | CHECK | `kind` só entre switch, teto, fluxo, pausa e aprovacao | 20261213130000_e_gov_governance_events |
-| governance_events | governance_events_motivo_chk | CHECK | `motivo` não pode ser vazio | 20261213130000_e_gov_governance_events |
+| governance_events | governance_events_kind_v2_chk | CHECK | `kind` só entre switch, teto, fluxo, pausa, aprovacao, atribuicao, permissao, meta, campanha_status, exportacao, politica, calendario e hub_cadastro (troca o `governance_events_kind_chk`, que só tinha os 5 primeiros; NOT VALID até a GT.33) | 20261227120000_gt_5_governance_events |
+| governance_events | governance_events_motivo_v2_chk | CHECK | `motivo` obrigatório e não vazio em switch, teto, fluxo, pausa, aprovacao, atribuicao e politica; nos outros kinds, nulo ou não vazio (troca o `governance_events_motivo_chk`; NOT VALID até a GT.33) | 20261227120000_gt_5_governance_events |
+| governance_events | governance_events_result_chk | CHECK | `result` nulo ou ok, falhou, negado, solicitado (NOT VALID até a GT.33) | 20261227120000_gt_5_governance_events |
 | governance_events | governance_events_approval_via_chk | CHECK | `approval_via` é nulo ou cliente_na_tela, atestado_admin, autoaprovado_master | 20261213130000_e_gov_governance_events |
 | governance_events | governance_events_no_update_delete | gatilho | tabela só de inserção: recusa UPDATE e DELETE (função `governance_events_somente_insercao`) | 20261213130000_e_gov_governance_events |
 | governance_events | governance_events_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261213130000_e_gov_governance_events |
@@ -564,6 +565,129 @@ DROP TABLE "ig_dm_conversations";
 DROP TABLE "ig_dm_sync";
 DELETE FROM "_prisma_migrations" WHERE migration_name = '20261224180000_ig_dm_caixa_direct';
 COMMIT;
+```
+
+## GT.5: `governance_events` com `request_id`, `result`, `actor_role`, `motivo` condicional e kinds novos, e volta
+
+A migração `20261227120000_gt_5_governance_events` (05 §4.2.4) acrescenta três colunas texto anuláveis, sem default e sem
+backfill: `request_id` (id da requisição), `result` (ok, falhou, negado ou solicitado) e `actor_role` (papel do ator no
+momento). `motivo` perde o `NOT NULL` (sem marca: `DROP NOT NULL` só afrouxa). Os CHECKs `governance_events_kind_chk` e
+`governance_events_motivo_chk` são trocados pelos `_v2` da tabela acima, no padrão "Acrescentar e depois limpar": o novo
+entra `NOT VALID` e só depois o antigo sai (`-- segunda-versao: 20261213130000_e_gov_governance_events`). A lista de
+`kind` só cresce e o `motivo` continua obrigatório nos 5 kinds antigos, então toda linha que o par antigo aceitava o par
+novo aceita: nenhum escritor nem leitor de hoje muda. O gatilho só-inserção não muda.
+
+Os escritores atuais (whatsapp, canais, automações, clientes) seguem gravando só os 5 kinds antigos com motivo e sem as
+colunas novas. Quem grava os kinds novos e as colunas novas é a GT.6 (`registrarEvento()`, chave
+`GOV_AUDIT_PERSIST_ENABLED`) e, para `hub_cadastro`, a HUB.16. Leitores que filtram por `kind`
+(`qrRiskAcceptance`, `fluxoSimulacao`, `igLimites`) não enxergam os kinds novos. Dois leitores não filtram por `kind`:
+`instagram/igConnection.ts` (último evento por `target` = id do fluxo, `motivo LIKE` prefixo) e
+`whatsapp/descadastroConfirmacao.ts` (`target LIKE 'contact_suppression:%'`). Escritor novo não pode usar esses `target`
+com kind novo, senão a saída deles muda.
+
+Validar depois de 7 dias com o escritor da GT.6 no ar (GT.33, migração própria). Antes, conferir que as consultas
+voltam 0:
+
+```sql
+SELECT count(*) FROM "governance_events" WHERE "kind" NOT IN ('switch', 'teto', 'fluxo', 'pausa', 'aprovacao',
+  'atribuicao', 'permissao', 'meta', 'campanha_status', 'exportacao', 'politica', 'calendario', 'hub_cadastro');
+SELECT count(*) FROM "governance_events" WHERE "motivo" IS NOT NULL AND length(btrim("motivo")) = 0;
+SELECT count(*) FROM "governance_events" WHERE "motivo" IS NULL
+  AND "kind" IN ('switch', 'teto', 'fluxo', 'pausa', 'aprovacao', 'atribuicao', 'politica');
+SELECT count(*) FROM "governance_events" WHERE "result" IS NOT NULL
+  AND "result" NOT IN ('ok', 'falhou', 'negado', 'solicitado');
+```
+
+Down manual, só **enquanto nenhuma linha usar kind novo, motivo nulo ou coluna nova** (a tabela é só-inserção: depois do
+primeiro evento novo não há como apagar a linha, e a volta passa a ser desligar `GOV_AUDIT_PERSIST_ENABLED`). Antes, voltar as
+instâncias do backend para a versão anterior à GT.5 (o cliente Prisma novo lista as colunas novas no `RETURNING` do
+`create`, e a partir da etapa 1 o banco recusa kind novo e motivo nulo).
+
+Em etapas, para não varrer a tabela sob `ACCESS EXCLUSIVE` (`lock_timeout` só limita a espera pela trava, não a duração
+do comando que já a tem). Cada etapa é uma sessão de `psql -v ON_ERROR_STOP=1` própria. As guardas da etapa 1 entram `NOT VALID` (trava curta,
+sem varredura) e passam a recusar, na hora, toda gravação incompatível com o estado antigo. A etapa 2 varre a tabela com
+`VALIDATE CONSTRAINT`, que pega só `SHARE UPDATE EXCLUSIVE` (o app lê e grava normalmente). A etapa 3 é uma transação curta
+com limite de execução: confere no catálogo que as 4 guardas estão validadas (sem varrer), faz `SET NOT NULL` (com o CHECK
+`motivo IS NOT NULL` validado, o Postgres 12+ pula a varredura) e só apaga metadado. O teste
+`backend/src/test/governanceEventsGt5.db.test.ts` roda as etapas num schema descartável.
+
+Antes (opcional, só leitura, sem trava exclusiva): a consulta abaixo deve voltar 0. Se não voltar, não há volta.
+
+```sql
+-- volta GT.5: pré-checagem
+SELECT count(*) FROM "governance_events"
+WHERE "kind" NOT IN ('switch', 'teto', 'fluxo', 'pausa', 'aprovacao') OR "motivo" IS NULL OR length(btrim("motivo")) = 0
+   OR "request_id" IS NOT NULL OR "result" IS NOT NULL OR "actor_role" IS NOT NULL;
+```
+
+Etapa 1, guardas `NOT VALID` (cada `ALTER` é um comando curto; tabela ocupada: falha em 3 s, repetir):
+
+```sql
+-- volta GT.5: etapa 1
+SET lock_timeout = '3s';
+SET statement_timeout = '5s';
+ALTER TABLE "governance_events" ADD CONSTRAINT "governance_events_kind_chk"
+    CHECK ("kind" IN ('switch', 'teto', 'fluxo', 'pausa', 'aprovacao')) NOT VALID;
+ALTER TABLE "governance_events" ADD CONSTRAINT "governance_events_motivo_chk"
+    CHECK (length(btrim("motivo")) > 0) NOT VALID;
+ALTER TABLE "governance_events" ADD CONSTRAINT "governance_events_gt5_volta_motivo_nn_chk"
+    CHECK ("motivo" IS NOT NULL) NOT VALID;
+ALTER TABLE "governance_events" ADD CONSTRAINT "governance_events_gt5_volta_colunas_chk"
+    CHECK ("request_id" IS NULL AND "result" IS NULL AND "actor_role" IS NULL) NOT VALID;
+```
+
+Etapa 2, validação com o app no ar (`SHARE UPDATE EXCLUSIVE`; o `statement_timeout` é o orçamento da varredura). Se algum
+`VALIDATE` falhar, há linha incompatível e a volta acaba aqui: rodar o bloco "desistir".
+
+```sql
+-- volta GT.5: etapa 2
+SET lock_timeout = '3s';
+SET statement_timeout = '10min';
+ALTER TABLE "governance_events" VALIDATE CONSTRAINT "governance_events_kind_chk";
+ALTER TABLE "governance_events" VALIDATE CONSTRAINT "governance_events_motivo_chk";
+ALTER TABLE "governance_events" VALIDATE CONSTRAINT "governance_events_gt5_volta_motivo_nn_chk";
+ALTER TABLE "governance_events" VALIDATE CONSTRAINT "governance_events_gt5_volta_colunas_chk";
+```
+
+Etapa 3, transação curta. A conferência lê só `pg_constraint`: guarda validada cobre as linhas antigas, e as gravações
+depois da etapa 1 já passaram por ela, então não há o que varrer de novo.
+
+```sql
+-- volta GT.5: etapa 3
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '5s';
+LOCK TABLE "governance_events" IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM pg_constraint
+      WHERE conrelid = '"governance_events"'::regclass AND contype = 'c' AND convalidated
+        AND conname IN ('governance_events_kind_chk', 'governance_events_motivo_chk',
+                        'governance_events_gt5_volta_motivo_nn_chk', 'governance_events_gt5_volta_colunas_chk')) <> 4 THEN
+    RAISE EXCEPTION 'GT.5: volta recusada, as 4 guardas das etapas 1 e 2 não estão todas validadas';
+  END IF;
+END $$;
+ALTER TABLE "governance_events" ALTER COLUMN "motivo" SET NOT NULL;
+ALTER TABLE "governance_events" DROP CONSTRAINT "governance_events_gt5_volta_motivo_nn_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT "governance_events_gt5_volta_colunas_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT "governance_events_result_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT "governance_events_motivo_v2_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT "governance_events_kind_v2_chk";
+ALTER TABLE "governance_events" DROP COLUMN "actor_role", DROP COLUMN "request_id", DROP COLUMN "result";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261227120000_gt_5_governance_events';
+COMMIT;
+```
+
+Desistir (etapa 2 falhou ou a volta foi cancelada entre as etapas): tira as guardas e a tabela fica como a GT.5 deixou.
+
+```sql
+-- volta GT.5: desistir
+SET lock_timeout = '3s';
+SET statement_timeout = '5s';
+ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_gt5_volta_colunas_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_gt5_volta_motivo_nn_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_motivo_chk";
+ALTER TABLE "governance_events" DROP CONSTRAINT IF EXISTS "governance_events_kind_chk";
 ```
 
 ## Varredura

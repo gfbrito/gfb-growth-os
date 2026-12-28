@@ -52,8 +52,8 @@ test("aceita approval_via dos 3 valores e recusa motivo vazio, kind e approval_v
   for (const via of ["cliente_na_tela", "atestado_admin", "autoaprovado_master"]) {
     await inserir({ kind: "aprovacao", target: `${PREFIXO}-ok-${via}`, motivo: "ok", approvalVia: via });
   }
-  await assert.rejects(inserir({ kind: "switch", target: `${PREFIXO}-x1`, motivo: "  " }), /governance_events_motivo_chk/);
-  await assert.rejects(inserir({ kind: "outro", target: `${PREFIXO}-x2`, motivo: "teste" }), /governance_events_kind_chk/);
+  await assert.rejects(inserir({ kind: "switch", target: `${PREFIXO}-x1`, motivo: "  " }), /governance_events_motivo_v2_chk/);
+  await assert.rejects(inserir({ kind: "outro", target: `${PREFIXO}-x2`, motivo: "teste" }), /governance_events_kind_v2_chk/);
   await assert.rejects(
     inserir({ kind: "switch", target: `${PREFIXO}-x3`, motivo: "teste", approvalVia: "qualquer" }),
     /governance_events_approval_via_chk/,

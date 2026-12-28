@@ -2176,15 +2176,23 @@ model GovernanceEvent {
   clientId       String?  @map("client_id")
   /// null = sistema
   actorUserId    String?  @map("actor_user_id")
-  /// switch | teto | fluxo | pausa | aprovacao
+  /// switch | teto | fluxo | pausa | aprovacao | atribuicao | permissao | meta | campanha_status | exportacao | politica
+  /// | calendario | hub_cadastro (CHECK só de SQL, docs/SQL_MANUAL.md)
   kind           String
   /// chave, teto ou id do fluxo (ex.: sends.all)
   target         String?
   before         Json?
   after          Json?
-  motivo         String
+  /// obrigatório e não vazio em switch, teto, fluxo, pausa, aprovacao, atribuicao e politica; nos outros kinds, nulo ou não vazio
+  motivo         String?
   /// cliente_na_tela | atestado_admin | autoaprovado_master
   approvalVia    String?  @map("approval_via")
+  /// GT.5: id da requisição (X-Request-Id) que gerou o evento; nulo nos escritores antigos
+  requestId      String?  @map("request_id")
+  /// GT.5: ok | falhou | negado | solicitado; nulo nos escritores antigos
+  result         String?
+  /// GT.5: papel do ator no momento do evento (retrato, não muda depois)
+  actorRole      String?  @map("actor_role")
 
   @@index([clientId, createdAt])
   @@index([kind, createdAt])
