@@ -1,0 +1,318 @@
+{
+  "generatedAt": "2026-11-20T15:00:00.000Z",
+  "clients": [
+    {
+      "id": "erro",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": "2026-11-20T14:48:00.000Z",
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 1,
+      "alerts": [
+        {
+          "code": "SYNC_ERROR",
+          "message": "Última sincronização com erro"
+        }
+      ],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "leads",
+        "objetivoLabel": "Leads",
+        "tipo": "leads",
+        "label": "Leads",
+        "labelSingular": "lead",
+        "custoLabel": "CPL",
+        "auto": false,
+        "targetCost": null,
+        "targetRoas": null,
+        "metaSeguidoresMes": null,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    },
+    {
+      "id": "nunca",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": null,
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 0,
+      "alerts": [],
+      "overdueTasks": 0,
+      "mainMetric": null
+    },
+    {
+      "id": "pausado",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": "2026-11-16T11:00:00.000Z",
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 1,
+      "alerts": [
+        {
+          "code": "SYNC_STALE",
+          "message": "Sem sincronizar há mais de 48 horas"
+        }
+      ],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "leads",
+        "objetivoLabel": "Leads",
+        "tipo": "leads",
+        "label": "Leads",
+        "labelSingular": "lead",
+        "custoLabel": "CPL",
+        "auto": false,
+        "targetCost": null,
+        "targetRoas": null,
+        "metaSeguidoresMes": null,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    },
+    {
+      "id": "saudavel",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": "2026-11-20T14:48:00.000Z",
+      "leads24h": 1,
+      "leads7d": 1,
+      "criticalAlerts": 0,
+      "alerts": [],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "leads",
+        "objetivoLabel": "Leads",
+        "tipo": "leads",
+        "label": "Leads",
+        "labelSingular": "lead",
+        "custoLabel": "CPL",
+        "auto": false,
+        "targetCost": 30,
+        "targetRoas": null,
+        "metaSeguidoresMes": null,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 100,
+          "resultados": 5,
+          "custo": 20,
+          "faturamento": null,
+          "roas": null,
+          "status": "bom"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 100,
+          "resultados": 5,
+          "custo": 20,
+          "faturamento": null,
+          "roas": null,
+          "status": "bom"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    },
+    {
+      "id": "seguidores",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": null,
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 0,
+      "alerts": [],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "seguidores",
+        "objetivoLabel": "Seguidores",
+        "tipo": null,
+        "label": "Seguidores",
+        "labelSingular": "seguidor",
+        "custoLabel": "Custo por seguidor",
+        "auto": false,
+        "targetCost": null,
+        "targetRoas": null,
+        "metaSeguidoresMes": 300,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    },
+    {
+      "id": "vazio",
+      "token": "missing",
+      "tokenDaysLeft": null,
+      "lastSyncAt": null,
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 0,
+      "alerts": [],
+      "overdueTasks": 0,
+      "mainMetric": null
+    },
+    {
+      "id": "velho",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": "2026-11-17T15:00:00.000Z",
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 1,
+      "alerts": [
+        {
+          "code": "SYNC_STALE",
+          "message": "Sem sincronizar há mais de 48 horas"
+        }
+      ],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "leads",
+        "objetivoLabel": "Leads",
+        "tipo": "leads",
+        "label": "Leads",
+        "labelSingular": "lead",
+        "custoLabel": "CPL",
+        "auto": false,
+        "targetCost": 30,
+        "targetRoas": null,
+        "metaSeguidoresMes": null,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 100,
+          "resultados": 5,
+          "custo": 20,
+          "faturamento": null,
+          "roas": null,
+          "status": "bom"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 100,
+          "resultados": 5,
+          "custo": 20,
+          "faturamento": null,
+          "roas": null,
+          "status": "bom"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    },
+    {
+      "id": "zero",
+      "token": "ok",
+      "tokenDaysLeft": null,
+      "lastSyncAt": "2026-11-20T14:48:00.000Z",
+      "leads24h": 0,
+      "leads7d": 0,
+      "criticalAlerts": 0,
+      "alerts": [],
+      "overdueTasks": 0,
+      "mainMetric": {
+        "objetivo": "leads",
+        "objetivoLabel": "Leads",
+        "tipo": "leads",
+        "label": "Leads",
+        "labelSingular": "lead",
+        "custoLabel": "CPL",
+        "auto": false,
+        "targetCost": 30,
+        "targetRoas": null,
+        "metaSeguidoresMes": null,
+        "semana": {
+          "inicio": "2026-11-13",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "mes": {
+          "inicio": "2026-11-01",
+          "fim": "2026-11-19",
+          "investimento": 0,
+          "resultados": 0,
+          "custo": null,
+          "faturamento": null,
+          "roas": null,
+          "status": "sem_dados"
+        },
+        "produtos": [],
+        "outros": null
+      }
+    }
+  ],
+  "totals": {
+    "overdueTasks": 0,
+    "criticalAlerts": 3
+  }
+}

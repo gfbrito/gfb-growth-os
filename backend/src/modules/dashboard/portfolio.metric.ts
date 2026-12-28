@@ -334,7 +334,7 @@ export interface MetricClient {
 }
 
 const ACT_RE = /^act_\d{3,25}$/;
-function normAct(v: unknown): string | null {
+export function normAct(v: unknown): string | null {
   if (typeof v !== "string" && typeof v !== "number") return null;
   const s = String(v).trim();
   const id = /^\d+$/.test(s) ? `act_${s}` : s;
@@ -347,7 +347,16 @@ async function somar(clientId: string, conta: string, j: Janela | null): Promise
   return new Map(rows.map((r) => [r.id, addInto(emptySums(), r)]));
 }
 
-async function carregarConta(clientId: string, conta: string, w: Janelas): Promise<{ conta: ContaMetric; sincronizada: boolean }> {
+/** O que a carteira precisa saber além da métrica para não chamar "ativa sem entrega" de "sem dados" (GT.16). */
+export interface SinaisEntrega {
+  /** Há campanha ativa, com orçamento, iniciada antes de ontem e não encerrada. */
+  entregaEsperada: boolean;
+  /** Gasto de todas as campanhas (não só do tipo da métrica) em cada janela. */
+  gastoSemana: number;
+  gastoMes: number;
+}
+
+async function carregarConta(clientId: string, conta: string, w: Janelas, agoraMs: number): Promise<{ conta: ContaMetric; sincronizada: boolean; entregaEsperada: boolean }> {
   const [account, campaigns, adsets, decisao, semana, mes] = await Promise.all([
     trafficRepo.getAccount(clientId, conta),
     trafficRepo.listCampaigns(clientId, conta),
@@ -359,7 +368,15 @@ async function carregarConta(clientId: string, conta: string, w: Janelas): Promi
   const st: Structure = { campaigns, adsets, ads: [] };
   const dec = decisao ?? new Map<string, Sums>();
   const tipoConta = account?.settings && isResultType(account.settings.tipoResultado) ? account.settings.tipoResultado : null;
+  const ontem = addDays(todayBRT(agoraMs), -1);
+  const entregaEsperada = campaigns.some((c) =>
+    c.effectiveStatus === "ACTIVE" &&
+    !(c.stopTime && Date.parse(c.stopTime) < agoraMs) &&
+    !(c.startTime && c.startTime.slice(0, 10) >= ontem) &&
+    ((c.dailyBudget ?? 0) > 0 || (c.lifetimeBudget ?? 0) > 0 ||
+      adsets.some((a) => a.campaignId === c.id && a.effectiveStatus === "ACTIVE" && ((a.dailyBudget ?? 0) > 0 || (a.lifetimeBudget ?? 0) > 0))));
   return {
+    entregaEsperada,
     sincronizada: Boolean(account) && (campaigns.length > 0 || dec.size > 0),
     conta: {
       campaigns: campaigns.map((c) => ({ id: c.id, name: c.name, effectiveStatus: c.effectiveStatus })),
@@ -372,7 +389,7 @@ async function carregarConta(clientId: string, conta: string, w: Janelas): Promi
   };
 }
 
-function igIds(v: unknown): string[] {
+export function igIds(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
   return [...new Set(v.map((a) => (a && typeof a === "object" ? String((a as { id?: unknown }).id ?? "") : "")).filter((id) => /^\d{5,20}$/.test(id)))];
 }
@@ -381,7 +398,7 @@ function igIds(v: unknown): string[] {
  * Métrica principal de um cliente. null quando não há fonte: sem contas de anúncio vinculadas ou
  * nenhuma conta sincronizada (para "seguidores", sempre devolve; sem dado do orgânico as janelas ficam sem_dados).
  */
-export async function loadMainMetric(c: MetricClient, nowMs: number = Date.now()): Promise<MainMetric | null> {
+export async function loadMainMetric(c: MetricClient, nowMs: number = Date.now(), sinais?: SinaisEntrega): Promise<MainMetric | null> {
   const today = todayBRT(nowMs);
   const janelas = metricWindows(today);
   const inp: MainMetricInput = {
@@ -409,7 +426,13 @@ export async function loadMainMetric(c: MetricClient, nowMs: number = Date.now()
 
   const contasIds = [...new Set((c.selectedAdAccountIds ?? []).map(normAct).filter((x): x is string => !!x))];
   if (!contasIds.length) return null;
-  const carregadas = await Promise.all(contasIds.map((id) => carregarConta(c.id, id, janelas)));
+  const carregadas = await Promise.all(contasIds.map((id) => carregarConta(c.id, id, janelas, nowMs)));
+  if (sinais) {
+    const gasto = (aggs: Array<Agg | null>) => r2(sumWhere(aggs.filter((a): a is Agg => !!a), () => true).spend);
+    sinais.entregaEsperada = carregadas.some((x) => x.entregaEsperada);
+    sinais.gastoSemana = gasto(carregadas.map((x) => x.conta.semana));
+    sinais.gastoMes = gasto(carregadas.map((x) => x.conta.mes));
+  }
   if (!carregadas.some((x) => x.sincronizada)) return null;
   return buildAdsMetric(inp, carregadas.map((x) => x.conta));
 }
