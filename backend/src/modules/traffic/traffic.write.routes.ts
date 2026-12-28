@@ -20,7 +20,7 @@ const ACT_RE = /^act_\d{3,25}$/;
 const NUM_ID_RE = /^\d{1,30}$/;
 const NIVEIS: NivelStatus[] = ["campanha", "conjunto", "anuncio"];
 
-interface TrafficLocals { clientId: string; contas: Array<{ id: string }>; fallback: { metaTokenOk: boolean } }
+interface TrafficLocals { clientId: string; organizationId?: string | null; contas: Array<{ id: string }>; fallback: { metaTokenOk: boolean } }
 
 function fail(res: Response, status: number, code: string, error: string): void {
   res.status(status).json({ error, code });
@@ -63,6 +63,7 @@ export function createTrafficWriteRoutes(deps: StatusDeps = prismaStatusDeps, op
       if (!t.fallback.metaTokenOk) return fail(res, 409, "TOKEN_INVALIDO", "O acesso à Meta deste cliente está ausente ou inválido. Reconecte no cadastro do cliente.");
       const r = await alterarStatus(deps, {
         clientId: t.clientId, conta, userId: req.user?.id ?? null, nivel: b.nivel as NivelStatus, id, status: b.status as StatusAlvo,
+        organizationId: t.organizationId ?? null, actorRole: req.user?.role ?? null, requestId: req.reqId ?? null,
       });
       if (!r.ok) return fail(res, r.http, r.code, r.error);
       res.json(r.body);

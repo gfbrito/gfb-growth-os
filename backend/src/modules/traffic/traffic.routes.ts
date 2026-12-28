@@ -27,6 +27,9 @@ import { LEAD_STAGES, STAGE_LABEL, REASON_LABEL, isLeadStage, isDisqualifyReason
 import { validarEtapa, validarIdsLote, aplicarMudanca, avisarEnvio, podeMover } from "./traffic.pipeline.js";
 import { listDatasets, sendTestEvent, leadsMetaStatus } from "./traffic.leadsMeta.js";
 import { enqueueResend, resendPending, RESEND_GAP_MS } from "../notifications/leadNotify.resend.js";
+import { trilhaPersistenteLigada } from "../governance/eventos.js";
+import { salvarMetasComTrilha } from "./traffic.metasTrilha.js";
+import type { SalvarMetasArgs } from "./traffic.metasTrilha.js";
 import type {
   TrafficPeriodKey, ContaDTO, ContasResponse, LeadAvisoDTO, LeadDTO, LeadsResponse, LeadDetalheResponse, Recorte, SyncResponse, ConfigResponse,
   LeadStage, LeadEtapaEventoDTO, LeadsEtapaLoteResponse, LeadsFunilResponse, LeadsCampanhasResponse, LeadsDatasetResponse, MetaEventName, MetaEnvioStatus,
@@ -55,6 +58,8 @@ function fail(res: Response, status: number, code: string, error: string, extra?
 
 interface ClientLocals {
   clientId: string;
+  /** GT.6a: organização do cliente, para a trilha persistente */
+  organizationId: string | null;
   contas: Array<{ id: string; nome: string | null }>;
   fallback: ClientFallback;
 }
@@ -108,6 +113,7 @@ router.use(
     const ids = [...new Set((client.selectedAdAccountIds ?? []).map(normAct).filter((x): x is string => !!x))];
     const locals: ClientLocals = {
       clientId,
+      organizationId: client.organizationId ?? null,
       contas: ids.map((id) => ({ id, nome: nomes.get(id) ?? null })),
       fallback: {
         targetCplCents: client.targetCplCents,
@@ -734,6 +740,36 @@ function numOrNull(v: unknown, opts: { int?: boolean; max: number }): { ok: true
   return { ok: true, v: opts.int ? n : Math.round(n * 100) / 100 };
 }
 
+/** Texto da recusa quando a trilha está ligada e não pôde gravar a mudança da meta (nada foi alterado). */
+export const ERRO_TRILHA_META = "Não foi possível registrar a mudança no histórico de auditoria. A meta não foi alterada. Tente de novo em instantes.";
+
+/**
+ * GT.6a: com GOV_AUDIT_PERSIST_ENABLED=1, grava as metas e o evento `meta` na mesma transação; se a trilha
+ * falhar, responde 503 e nada muda (devolve false). Desligada, grava como hoje (repo.saveAccountSettings).
+ */
+async function gravarMetas(
+  req: Request, res: Response, ctx: TrafficCtx,
+  antes: Record<string, unknown> | null | undefined, depois: Record<string, unknown>, reset: boolean,
+): Promise<boolean> {
+  if (!trilhaPersistenteLigada()) {
+    await repo.saveAccountSettings(ctx.clientId, ctx.conta, depois);
+    return true;
+  }
+  const args: SalvarMetasArgs = {
+    clientId: ctx.clientId, conta: ctx.conta, organizationId: clientOf(res).organizationId,
+    userId: req.user?.id ?? null, actorRole: req.user?.role ?? null, requestId: req.reqId ?? null,
+    antes, depois, reset,
+  };
+  try {
+    await salvarMetasComTrilha(prisma, args);
+    return true;
+  } catch (e) {
+    logger.error({ clientId: ctx.clientId, conta: ctx.conta, reqId: req.reqId ?? null, err: safeMessage(e) }, "[traffic] trilha indisponível: meta não alterada (fail-closed)");
+    fail(res, 503, "TRILHA_INDISPONIVEL", ERRO_TRILHA_META);
+    return false;
+  }
+}
+
 router.put(`${BASE}/config`, withConta, somenteEditor, asyncHandler(async (req, res) => {
   const ctx = ctxOf(res);
   const b = req.body;
@@ -742,7 +778,7 @@ router.put(`${BASE}/config`, withConta, somenteEditor, asyncHandler(async (req, 
     // Volta às metas do cadastro do cliente: apaga as metas do painel
     const acc = await repo.getAccount(ctx.clientId, ctx.conta);
     if (!acc) return fail(res, 409, "CONTA_NAO_SINCRONIZADA", "A conta ainda não foi sincronizada. Aguarde a primeira sincronização.");
-    await repo.saveAccountSettings(ctx.clientId, ctx.conta, {});
+    if (!(await gravarMetas(req, res, ctx, acc.settings, {}, true))) return;
     const body: ConfigResponse = { metas: resolveMetas({}, ctx.client) };
     return res.json(body);
   }
@@ -757,7 +793,7 @@ router.put(`${BASE}/config`, withConta, somenteEditor, asyncHandler(async (req, 
   const account = await repo.getAccount(ctx.clientId, ctx.conta);
   if (!account) return fail(res, 409, "CONTA_NAO_SINCRONIZADA", "A conta ainda não foi sincronizada. Aguarde a primeira sincronização.");
   const settings = { ...(account.settings ?? {}), tipoResultado: tipo, custoMeta: custo.v, verbaMes: verba.v, metaResultadosMes: meta.v };
-  await repo.saveAccountSettings(ctx.clientId, ctx.conta, settings);
+  if (!(await gravarMetas(req, res, ctx, account.settings, settings, false))) return;
   const body: ConfigResponse = { metas: resolveMetas(settings, ctx.client) };
   res.json(body);
 }));
