@@ -185,6 +185,23 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | hub_tax_regime_versions | hub_tax_regime_versions_supersedes_chk | CHECK | linha não substitui a si mesma | 20261228120000_hub_4_regime_fiscal |
 | hub_tax_regime_versions | hub_tax_regime_versions_no_update_delete | gatilho | só inserção: recusa UPDATE e DELETE (função `hub_tax_regime_somente_insercao`) | 20261228120000_hub_4_regime_fiscal |
 | hub_tax_regime_versions | hub_tax_regime_versions_no_truncate | gatilho | só inserção: recusa TRUNCATE (mesma função) | 20261228120000_hub_4_regime_fiscal |
+| hub_store_units | hub_store_units_alcance_chk | CHECK | `alcance` nulo (desconhecido) ou LOCAL, REGIONAL, ESTADUAL, NACIONAL, ECOMMERCE | 20261228180000_hub_10_cadastro_hub |
+| hub_store_units | hub_store_units_geo_chk | CHECK | precisão do geocódigo na lista; `lat` e `lng` juntos e no intervalo | 20261228180000_hub_10_cadastro_hub |
+| hub_store_units | hub_store_units_raio_chk | CHECK | `max_radius_km` maior que 0 | 20261228180000_hub_10_cadastro_hub |
+| hub_identities | hub_identities_kind_chk | CHECK | `kind` só os tipos de identidade do PLANO_HUB 3.3 | 20261228180000_hub_10_cadastro_hub |
+| hub_identities | hub_identities_telefone_chk | CHECK | WHATSAPP e PHONE só como contactKey, nunca o número digitado | 20261228180000_hub_10_cadastro_hub |
+| hub_identities | hub_identities_trust_chk | CHECK | `trust` de 0 a 90 | 20261228180000_hub_10_cadastro_hub |
+| hub_field_claims | hub_field_claims_source_chk | CHECK | `source` só as origens do PLANO_HUB 2.3 | 20261228180000_hub_10_cadastro_hub |
+| hub_field_claims | hub_field_claims_polarity_chk | CHECK | `polarity` só AFIRMA ou NEGA | 20261228180000_hub_10_cadastro_hub |
+| hub_field_claims | hub_field_claims_status_chk | CHECK | `status` só ATIVA, PENDENTE, SUPERADA, EXPIRADA, REVOGADA ou QUARENTENA | 20261228180000_hub_10_cadastro_hub |
+| hub_field_claims | hub_field_claims_telefone_chk | CHECK | afirmação de telefone só como contactKey | 20261228180000_hub_10_cadastro_hub |
+| hub_field_claims | hub_field_claims_trust_chk | CHECK | `trust` de 0 a 90 | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_platform_chk | CHECK | `platform` só META, GOOGLE ou TOTAL | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_month_chk | CHECK | `month` no formato AAAA-MM | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_basis_chk | CHECK | bases só GROSS, MEDIA_NET ou UNKNOWN | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_valores_chk | CHECK | centavos nunca negativos | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_trust_chk | CHECK | `trust` de 0 a 90 | 20261228180000_hub_10_cadastro_hub |
+| hub_budget_targets | hub_budget_targets_cliente_uq | índice único parcial | uma meta do cliente todo (`unit_id` nulo) por plataforma e mês | 20261228180000_hub_10_cadastro_hub |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -740,5 +757,24 @@ ALTER TABLE "ads_accounts" DROP COLUMN IF EXISTS "billing_entity", DROP COLUMN I
 DROP TABLE IF EXISTS "hub_tax_regime_versions";
 DROP FUNCTION IF EXISTS "hub_tax_regime_somente_insercao"();
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228120000_hub_4_regime_fiscal';
+## HUB.10: cadastro do hub e volta
+
+A migração `20261228180000_hub_10_cadastro_hub` cria `hub_store_units`, `hub_identities`, `hub_field_claims`,
+`hub_economic_groups`, `hub_economic_group_members` e `hub_budget_targets`, todas vazias e sem escritor no app.
+Toda FK de cliente é composta `(client_id, organization_id)`, e as de unidade, afirmação e grupo levam o mesmo par:
+o banco recusa ligação entre clientes ou organizações diferentes. FKs com RESTRICT.
+
+Volta (antes de haver cadastro gravado; depois do `hub.bootstrap`, exportar antes):
+
+```sql
+SET lock_timeout = '3s';
+BEGIN;
+DROP TABLE "hub_budget_targets";
+DROP TABLE "hub_identities";
+DROP TABLE "hub_field_claims";
+DROP TABLE "hub_economic_group_members";
+DROP TABLE "hub_economic_groups";
+DROP TABLE "hub_store_units";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228180000_hub_10_cadastro_hub';
 COMMIT;
 ```

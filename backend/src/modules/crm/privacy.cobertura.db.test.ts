@@ -44,6 +44,11 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   ai_suggestions: "aiSuggestions",
   hub_retro_account_hour: "hubRetroHoras",
   hub_backfill_progress: "hubBackfillProgresso",
+  hub_store_units: "hubLojas",
+  hub_identities: "hubIdentidades",
+  hub_field_claims: "hubAfirmacoes",
+  hub_budget_targets: "hubMetas",
+  hub_economic_group_members: "hubGrupoMembros",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -278,6 +283,20 @@ async function semearCliente(p: Prisma, cid: string) {
     hub_backfill_progress: () => p.hubBackfillProgress.create({
       data: { job: "hub6_teste", adAccountId: `act_${cid}`, clientId: cid, status: "ok", since: new Date("2025-11-10T00:00:00.000Z"), until: new Date("2026-01-10T00:00:00.000Z") },
     }),
+    // HUB.10: cadastro do hub. A ordem das chaves respeita as FKs (unidade, afirmação, meta).
+    hub_store_units: () => p.hubStoreUnit.create({ data: { id: `${cid}-hu`, organizationId: ORG, clientId: cid, name: "Centro" } }),
+    hub_identities: () => p.hubIdentity.create({
+      data: { id: `${cid}-hi`, organizationId: ORG, clientId: cid, unitId: `${cid}-hu`, kind: "WHATSAPP", valueNorm: "M556499990001", displayValue: "+5564999990001", trust: 20, bestSource: "MIGRADO_CLIENT" },
+    }),
+    hub_field_claims: () => p.hubFieldClaim.create({
+      data: { id: `${cid}-hc`, organizationId: ORG, clientId: cid, unitId: `${cid}-hu`, field: "identity.WHATSAPP", valueNorm: "M556499990001", valueHash: "h", source: "MIGRADO_CLIENT", sourceDetail: "client.whatsapp", trust: 20 },
+    }),
+    hub_budget_targets: () => p.hubBudgetTarget.create({
+      data: { id: `${cid}-hb`, organizationId: ORG, clientId: cid, unitId: `${cid}-hu`, platform: "META", month: "2027-01", budgetCents: 450000n, trust: 20, source: "MIGRADO_CLIENT", claimId: `${cid}-hc` },
+    }),
+    hub_economic_group_members: () => p.hubEconomicGroup.create({
+      data: { id: `${cid}-hg`, organizationId: ORG, name: "Grupo", members: { create: { clientId: cid } } },
+    }),
     inbound_media_jobs: () => p.$executeRaw`INSERT INTO inbound_media_jobs (client_id, organization_id, channel_account_id, message_id, provider_message_id, provider, media_ref)
       VALUES (${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-msg`}, ${`${cid}-wamid`}, 'meta', '{"id":"1"}')`,
   };
@@ -315,6 +334,7 @@ async function limpar(p: Prisma): Promise<void> {
     await p.$executeRawUnsafe(`DELETE FROM "${t}" WHERE client_id = ANY($1::text[])`, CLIENTES);
   }
   await p.client.deleteMany({ where: { id: { in: CLIENTES } } });
+  await p.hubEconomicGroup.deleteMany({ where: { organizationId: ORG } }); // HUB.10: sem client_id
   await p.organization.deleteMany({ where: { id: ORG } });
 }
 

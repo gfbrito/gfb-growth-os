@@ -14,6 +14,7 @@ import { prisma } from "../../services/db.js";
 import { identityService } from "../../services/identityService.js";
 import { contactKey, normalizePhoneE164, phoneVariants } from "../../utils/phone.js";
 import { logger } from "../../utils/logger.js";
+import { eraseHubRegistryClient } from "../hub/registry/registry.erase.js";
 import { getPrivacyHandlers, type ContactRef, type PrivacyHandler } from "../registry/index.js";
 import { eraseAiSuggestions, eraseAiSuggestionsClient, exportAiSuggestions } from "./privacyAi.js";
 import { linhaDoPedido, registrarPedido, type KindPedido, type PedidoOpts } from "./privacyRequests.js";
@@ -541,6 +542,7 @@ export async function eraseClientData(clientId: string, db: Db = prisma, pedido?
     // para clients, que aqui só é atualizado. Backfill em curso que já leu o token espera a trava do cliente na FK.
     c.hubRetroHoras = (await tx.hubRetroAccountHour.deleteMany({ where: { clientId } })).count;
     c.hubBackfillProgresso = (await tx.hubBackfillProgress.deleteMany({ where: { clientId } })).count;
+    Object.assign(c, await eraseHubRegistryClient(tx, clientId)); // HUB.10: cadastro do hub (telefones de loja)
     c.aiSuggestions = await eraseAiSuggestionsClient(tx, clientId); // 6.10: antes dos contatos e dos leads (FK RESTRICT); ai_usage fica, sem pessoa
     await runModuleErase(c, (h) => h.eraseClient?.(tx, clientId));
     const leadIds = (await tx.lead.findMany({ where: { clientId }, select: { id: true } })).map((l) => l.id);

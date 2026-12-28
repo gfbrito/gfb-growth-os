@@ -79,6 +79,7 @@ model User {
 }
 
 model Organization {
+  hubEconomicGroups HubEconomicGroup[]
   igDmConversations IgDmConversation[]
   id                  String   @id @default(cuid())
   name                String
@@ -311,6 +312,11 @@ model Client {
   aiUsage AiUsage[]
   aiQualificationJobs AiQualificationJob[]
   govAssignments GovAssignment[]
+  hubStoreUnits HubStoreUnit[]
+  hubIdentities HubIdentity[]
+  hubFieldClaims HubFieldClaim[]
+  hubBudgetTargets HubBudgetTarget[]
+  hubEconomicGroupMembers HubEconomicGroupMember[]
 
   @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
@@ -3428,4 +3434,194 @@ model MetaCallStat {
 
   @@id([minute, process, lane, endpoint])
   @@map("meta_call_stat")
+}
+
+// -----------------------------------------------------------------------------
+// Hub de Saúde das Contas: cadastro da loja (HUB.10, PLANO_HUB 2 e 3.3)
+// -----------------------------------------------------------------------------
+
+/// Unidade (loja física) do cliente. Os campos de praça e operação são CACHE do valor efetivo
+/// calculado de HubFieldClaim (2.3); null = DESCONHECIDO. CHECKs só de SQL: docs/SQL_MANUAL.md.
+model HubStoreUnit {
+  id                   String    @id @default(cuid())
+  organizationId       String    @map("organization_id")
+  clientId             String    @map("client_id")
+  name                 String
+  /// LOCAL, REGIONAL, ESTADUAL, NACIONAL ou ECOMMERCE
+  alcance              String?
+  /// texto: aceita o CNPJ alfanumérico
+  cnpj                 String?
+  lat                  Decimal?  @db.Decimal(9, 6)
+  lng                  Decimal?  @db.Decimal(9, 6)
+  /// ROOFTOP, RANGE, CEP ou CIDADE
+  geoPrecision         String?   @map("geo_precision")
+  /// código IBGE do município (7 dígitos)
+  ibgeCity             String?   @map("ibge_city")
+  uf                   String?
+  maxRadiusKm          Int       @default(15) @map("max_radius_km")
+  extraCities          String[]  @default([]) @map("extra_cities")
+  extraUfs             String[]  @default([]) @map("extra_ufs")
+  hours                Json      @default("{}")
+  closures             Json      @default("[]")
+  protected            Boolean   @default(false)
+  protectedReason      String?   @map("protected_reason")
+  protectedUntil       DateTime? @map("protected_until") @db.Timestamptz(3)
+  pauseAuthorizedAt    DateTime? @map("pause_authorized_at") @db.Timestamptz(3)
+  pauseContractVersion String?   @map("pause_contract_version")
+  fieldTrust           Json      @default("{}") @map("field_trust")
+  version              Int       @default(1)
+  updatedBy            String?   @map("updated_by")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client        Client            @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_store_units_client_org_fkey")
+  identities    HubIdentity[]
+  claims        HubFieldClaim[]
+  budgetTargets HubBudgetTarget[]
+
+  @@unique([id, clientId, organizationId], map: "hub_store_units_id_client_org_key")
+  @@index([organizationId, clientId], map: "hub_store_units_org_cliente_idx")
+  @@map("hub_store_units")
+}
+
+/// Índice de identidades da agência (cache derivado de HubFieldClaim). WHATSAPP e PHONE:
+/// valueNorm = contactKey (utils/phoneBr.ts) e displayValue = E.164. Dado sensível: docs/POLITICA_GUARDA.md.
+model HubIdentity {
+  id                 String    @id @default(cuid())
+  organizationId     String    @map("organization_id")
+  clientId           String    @map("client_id")
+  unitId             String?   @map("unit_id")
+  kind               String
+  valueNorm          String    @map("value_norm")
+  displayValue       String?   @map("display_value")
+  role               String?
+  shared             Boolean   @default(false)
+  economicGroupId    String?   @map("economic_group_id")
+  trust              Int
+  bestSource         String    @map("best_source")
+  independentSources Int       @default(1) @map("independent_sources")
+  /// ids de clientes que negaram o valor (NEGA >= 70)
+  negatedByClientIds String[]  @default([]) @map("negated_by_client_ids")
+  quarantined        Boolean   @default(false)
+  revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastSeenInAdAt     DateTime? @map("last_seen_in_ad_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client        Client            @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_identities_client_org_fkey")
+  unit          HubStoreUnit?     @relation(fields: [unitId, clientId, organizationId], references: [id, clientId, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_identities_unit_fkey")
+  economicGroup HubEconomicGroup? @relation(fields: [economicGroupId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_identities_group_fkey")
+
+  @@unique([organizationId, kind, valueNorm, clientId], map: "hub_identities_valor_cliente_key")
+  @@index([organizationId, clientId], map: "hub_identities_org_cliente_idx")
+  @@map("hub_identities")
+}
+
+/// Afirmação por campo, com origem e nível: a fonte da verdade do cadastro. Nada é sobrescrito
+/// (só o status muda); sai apenas no desligamento do cliente (LGPD).
+model HubFieldClaim {
+  id              String    @id @default(cuid())
+  organizationId  String    @map("organization_id")
+  clientId        String    @map("client_id")
+  unitId          String?   @map("unit_id")
+  /// "unit.alcance", "identity.WHATSAPP", "budget.META.2027-01"...
+  field           String
+  valueNorm       String    @map("value_norm")
+  /// sha256(field|valueNorm)
+  valueHash       String    @map("value_hash")
+  source          String
+  sourceDetail    String    @map("source_detail")
+  trust           Int
+  /// AFIRMA ou NEGA
+  polarity        String    @default("AFIRMA")
+  evidence        Json      @default("{}")
+  actorUserId     String?   @map("actor_user_id")
+  changeRequestId String?   @map("change_request_id")
+  status          String    @default("ATIVA")
+  validUntil      DateTime? @map("valid_until") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client        Client            @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_field_claims_client_org_fkey")
+  unit          HubStoreUnit?     @relation(fields: [unitId, clientId, organizationId], references: [id, clientId, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_field_claims_unit_fkey")
+  budgetTargets HubBudgetTarget[]
+
+  @@unique([id, clientId, organizationId], map: "hub_field_claims_id_client_org_key")
+  @@index([organizationId, field, valueHash, status], map: "hub_field_claims_valor_idx")
+  @@index([clientId, unitId, field, status], map: "hub_field_claims_cliente_idx")
+  @@map("hub_field_claims")
+}
+
+/// Grupo econômico (franquia, mesma raiz de CNPJ). Os clientes ficam em HubEconomicGroupMember.
+model HubEconomicGroup {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  name           String
+  evidence       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  members      HubEconomicGroupMember[]
+  identities   HubIdentity[]
+
+  @@unique([id, organizationId], map: "hub_economic_groups_id_org_key")
+  @@index([organizationId], map: "hub_economic_groups_org_idx")
+  @@map("hub_economic_groups")
+}
+
+/// Um cliente está em no máximo um grupo econômico.
+model HubEconomicGroupMember {
+  clientId       String   @id @map("client_id")
+  organizationId String   @map("organization_id")
+  groupId        String   @map("group_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client Client           @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_economic_group_members_client_org_fkey")
+  group  HubEconomicGroup @relation(fields: [groupId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_economic_group_members_group_fkey")
+
+  @@index([groupId], map: "hub_economic_group_members_group_idx")
+  @@map("hub_economic_group_members")
+}
+
+/// Verba e CPA-alvo por unidade x plataforma x mês (2.9), cada valor com a sua base.
+model HubBudgetTarget {
+  id               String    @id @default(cuid())
+  organizationId   String    @map("organization_id")
+  clientId         String    @map("client_id")
+  /// null = cliente todo
+  unitId           String?   @map("unit_id")
+  /// META, GOOGLE ou TOTAL
+  platform         String
+  /// AAAA-MM
+  month            String
+  budgetCents      BigInt?   @map("budget_cents")
+  /// [{cents, basis, de, ate, motivo}]
+  extraBudget      Json      @default("[]") @map("extra_budget")
+  /// GROSS, MEDIA_NET ou UNKNOWN
+  budgetBasis      String    @default("GROSS") @map("budget_basis")
+  /// ASKED, DEFAULT_MIGRATION, CONTRACT ou INFERRED
+  basisSource      String?   @map("basis_source")
+  basisConfirmedBy String?   @map("basis_confirmed_by")
+  basisConfirmedAt DateTime? @map("basis_confirmed_at") @db.Timestamptz(3)
+  /// derivado de budgetCents pelo regime fiscal (toMediaNet, HUB.4)
+  budgetNetCents   BigInt?   @map("budget_net_cents")
+  regimeVersionId  String?   @map("regime_version_id")
+  targetCpaCents   BigInt?   @map("target_cpa_cents")
+  cpaBasis         String    @default("MEDIA_NET") @map("cpa_basis")
+  resultEvent      String?   @map("result_event")
+  /// legado; o pagador é o HubFundingPayer (HUB.112)
+  payer            String?
+  trust            Int
+  source           String
+  claimId          String    @map("claim_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client        @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_budget_targets_client_org_fkey")
+  unit   HubStoreUnit? @relation(fields: [unitId, clientId, organizationId], references: [id, clientId, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_budget_targets_unit_fkey")
+  claim  HubFieldClaim @relation(fields: [claimId, clientId, organizationId], references: [id, clientId, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_budget_targets_claim_fkey")
+
+  /// Com unitId nulo vale o índice parcial hub_budget_targets_cliente_uq (só de SQL).
+  @@unique([clientId, unitId, platform, month], map: "hub_budget_targets_unidade_mes_key")
+  @@index([organizationId, clientId], map: "hub_budget_targets_org_cliente_idx")
+  @@map("hub_budget_targets")
 }
