@@ -513,6 +513,7 @@ export const CORPO_DA_ROTA: Record<string, Pick<Pedido, "body" | "bruto"> & { ca
   // o pedaço vai como application/octet-stream (JSON dá 415 antes de carregar o envio): o PNG de 8 bytes do envio-base
   "PUT /api/media/uploads/:id/chunks/:index": { bruto: PNG.toString("base64") },
   "POST /api/tasks/:id/comments": { body: { body: "Comentário válido" } },
+  "POST /api/hub/registry/numero": { body: { clientId: "{c}", numero: "(71) 99999-0000" } },
   "POST /api/tasks/:id/request-changes": { body: { comment: "Ajuste pedido" } },
   "POST /api/auth/change-password": { body: { currentPassword: SENHA, newPassword: "SenhaNova12345!" } },
   "POST /api/push/subscriptions": { body: { subscription: { endpoint: "https://fcm.googleapis.com/fcm/gt1-novo", keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } } } },

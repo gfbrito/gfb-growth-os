@@ -459,6 +459,10 @@ router.patch("/api/whatsapp/instances/:instanceKey/cap", setInstanceCap);
 import { revokeWhatsAppSuppression } from "../modules/whatsapp/suppressionRevoke.controller.js";
 router.post("/api/whatsapp/suppressions/revoke", requireRole(UserRole.OWNER, UserRole.ADMIN), revokeWhatsAppSuppression);
 
+// HUB.14: índice de identidade ("de quem é este número?"). HUB_REGISTRY_ENABLED; desligada = 404.
+import { hubRegistryRoutes } from "./hubRegistry.routes.js";
+router.use(hubRegistryRoutes);
+
 export const apiRoutes = router;
 
 

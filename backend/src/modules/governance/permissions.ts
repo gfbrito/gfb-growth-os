@@ -261,6 +261,7 @@ const F = {
   clienteDetalhe: "modules/clients/clients.routes.ts#findScopedClient",
   termos: "modules/terms/terms.routes.ts#termsHandlers",
   uso: "modules/usage/usage.routes.ts#tabOpenHandler",
+  indiceHub: "routes/hubRegistry.routes.ts#escopoDe",
 };
 
 /** Provas com corpo válido (a negação de valor só é provada se o mesmo pedido, sem o valor negado, passa). */
@@ -361,6 +362,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/automations", "organizacao", F.irrestrito, ["GET /api/automations/link-domains"]),
       C("/api/clients", "organizacao", F.irrestrito, ["GET /api/clients", "GET /api/clients/routines"]),
       C("/api/dashboard", "organizacao", F.irrestrito, ["GET /api/dashboard/agency"]),
+      C("/api/hub", "organizacao", F.indiceHub, ["GET /api/hub/registry/conflitos", "POST /api/hub/registry/numero"]),
       C("/api/inbox", "organizacao", F.irrestrito, ["GET /api/inbox/events"]),
       C("/api/push", "organizacao", F.irrestrito, ["GET /api/push/campaigns", "GET /api/push/rules"]),
       C("/api/reports", "organizacao", F.irrestrito, ["GET /api/reports/templates"]),
@@ -521,6 +523,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/dashboard", "organizacao", F.irrestrito, [
         "GET /api/dashboard/agency", "GET /api/dashboard/client/:clientId?",
       ]),
+      C("/api/hub", "organizacao", F.indiceHub, ["GET /api/hub/registry/conflitos", "POST /api/hub/registry/numero"]),
       C("/api/inbox", "organizacao", F.irrestrito, ["GET /api/inbox/events"]),
       C("/api/launches", "organizacao", F.irrestrito, [
         "GET /api/launches", "GET /api/launches/groups", "GET /api/launches/:id", "GET /api/launches/:id/dashboard",
@@ -704,6 +707,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       C("/api/dashboard", "organizacao", F.irrestrito, [
         "GET /api/dashboard/agency", "GET /api/dashboard/client/:clientId?",
       ]),
+      C("/api/hub", "organizacao", F.indiceHub, ["GET /api/hub/registry/conflitos", "POST /api/hub/registry/numero"]),
       C("/api/inbox", "organizacao", F.irrestrito, ["GET /api/inbox/events"]),
       C("/api/launches", "organizacao", F.irrestrito, [
         "GET /api/launches", "GET /api/launches/groups", "GET /api/launches/:id", "GET /api/launches/:id/dashboard",
@@ -870,6 +874,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
         "GET /api/crm/conversions/review-queue",
       ]),
       C("/api/dashboard", "carteira", F.portao, ["GET /api/dashboard/client/:clientId?"]),
+      C("/api/hub", "carteira", F.indiceHub, ["GET /api/hub/registry/conflitos", "POST /api/hub/registry/numero"]),
       C("/api/inbox", "carteira", F.portao, ["GET /api/inbox/events"]),
       C("/api/launches", "carteira", F.portao, [
         "GET /api/launches", "GET /api/launches/groups", "GET /api/launches/:id", "GET /api/launches/:id/dashboard",
@@ -1368,7 +1373,7 @@ export const INVENTARIO: readonly string[] = [
   "GET /api/crm/sales", "POST /api/crm/sales", "GET /api/crm/settings", "PATCH /api/crm/settings",
   "GET /api/crm/subscriptions", "GET /api/crm/webhooks", "PATCH /api/crm/webhooks",
   "POST /api/crm/webhooks/regenerate", "GET /api/dashboard/agency", "GET /api/dashboard/client/:clientId?",
-  "POST /api/events", "GET /api/inbox/events",
+  "POST /api/events", "GET /api/hub/registry/conflitos", "POST /api/hub/registry/numero", "GET /api/inbox/events",
   "PUT /api/instagram/clients/:clientId/accounts/:accountId/ice-breakers", "GET /api/launches", "POST /api/launches",
   "DELETE /api/launches/:id", "GET /api/launches/:id", "PATCH /api/launches/:id", "GET /api/launches/:id/actions",
   "POST /api/launches/:id/actions", "DELETE /api/launches/:id/actions/:actionId", "GET /api/launches/:id/analytics",
@@ -1638,12 +1643,14 @@ export function regra(acao: Acao, papel: Papel): Regra {
 /**
  * Ação de uma rota ("MÉTODO padrão"). GET: ler, exportar (export/CSV) ou auditar (trilhas); POST: criar, aprovar
  * (tarefa, fila de revisão, sugestão de IA) ou alterarCampanha (status de anúncio); PUT/PATCH: editar; DELETE:
- * excluir. Casos à parte: trocar a própria senha = editar; cancelar mensagem push e encerrar cliente = excluir; criar/editar usuário =
+ * excluir. Casos à parte: trocar a própria senha = editar; consultar o dono de um número (POST) = ler; cancelar mensagem push e encerrar cliente = excluir; criar/editar usuário =
  * atribuir. O teste exige que toda concessão esteja na ação da sua rota.
  */
 export function acaoDaRota(chave: string): Acao {
   const ACAO_FIXA: Record<string, Acao> = {
     "POST /api/auth/change-password": "editar",
+    // HUB.14: é leitura; POST só para o telefone não ir na URL
+    "POST /api/hub/registry/numero": "ler",
     "POST /api/push/campaigns/:id/cancel": "excluir",
     "POST /api/clients/:id/encerrar": "excluir",
     "POST /api/admin/users": "atribuir",

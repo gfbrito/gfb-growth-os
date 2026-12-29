@@ -176,6 +176,9 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/usage\/tab-open\/?$/i, methods: ["POST"] },
   // Aceite dos termos: o handler confere papel CLIENT e cliente ativo
   { pattern: /^\/api\/terms(\/|$)/i, methods: ["GET", "POST"] },
+  // HUB.14: índice de identidade entre clientes; o router recusa CLIENT e COLLABORATOR e só dá nome dos clientes do gestor
+  { pattern: /^\/api\/hub\/registry\/numero\/?$/i, methods: ["POST"] },
+  { pattern: /^\/api\/hub\/registry\/conflitos\/?$/i, methods: ["GET"] },
 ];
 
 export function modulesForPath(method: string, path: string): ModuleKey[] | null {

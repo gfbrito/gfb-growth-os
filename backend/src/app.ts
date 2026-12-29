@@ -31,6 +31,7 @@ import { inboxEvents } from "./modules/inbox/sse.js";
 import { conexaoLigada } from "./modules/whatsapp/connectionStart.js";
 import { parseTrustProxy } from "./middlewares/trustProxy.js";
 import { requestIdMiddleware } from "./middlewares/requestId.js";
+import { portaHubRegistry } from "./modules/hub/registry/registry.porta.js";
 import { FORM_WEBHOOK_PATHS, LARGE_JSON_PATHS, META_WEBHOOK_BODY_LIMIT, META_WEBHOOK_PATHS, PUBLIC_INGEST_BODY_PATHS, TRACKING_INGEST_PATHS, keepRawBodyForWebhooks, rejectFormBodies } from "./middlewares/bodyPolicy.js";
 
 // Global BigInt JSON serialization support
@@ -79,6 +80,8 @@ export function buildApp(): express.Express {
     if (process.env.AI_WHATSAPP_SUGGEST_ENABLED === "1") return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
+  // HUB.14: mesma porta para o cadastro do hub (HUB_REGISTRY_ENABLED desligada ou HUB_DISABLED: 404).
+  app.use("/api/hub/registry", portaHubRegistry);
   // Middleware stack
   app.use(
     helmet({
