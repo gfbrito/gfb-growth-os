@@ -7,6 +7,7 @@ import { isScopedUser } from "../../middlewares/access.js";
 import { brtDay, computePace, daysInMonth, healthOf, brtMonthRangeIso, resolveReportMonth, dateRangeFilter } from "./dashboard.metrics.js";
 import { getReportNoteText } from "./reports.notes.js";
 import { getClientRevenue, getRevenueByClient, REVENUE_STATUS } from "./dashboard.revenue.js";
+import { atribuicaoLeituraLigada, titularesVigentes } from "../governance/titular.js";
 
 /** Escapa texto vindo do banco (nomes/e-mails de compradores) antes de montar HTML. */
 function escapeHtml(v: unknown): string {
@@ -50,7 +51,11 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
     _count: { _all: true },
   });
 
-  const gestorIds = [...new Set(dbClients.map((c) => c.assignedGestorId).filter((id): id is string => !!id))];
+  // GT.11: com GOV_ASSIGNMENT_READ_ENABLED=1 o gestor é o titular vigente (sem titular = não atribuído)
+  const titulares = atribuicaoLeituraLigada() ? await titularesVigentes(ids, new Date()) : null;
+  const gestorDe = (c: (typeof dbClients)[number]): string | null =>
+    titulares ? (titulares.get(c.id)?.userId ?? null) : c.assignedGestorId;
+  const gestorIds = [...new Set(dbClients.map(gestorDe).filter((id): id is string => !!id))];
   const gestores = gestorIds.length
     ? await prisma.user.findMany({ where: { id: { in: gestorIds } }, select: { id: true, name: true } })
     : [];
@@ -74,6 +79,7 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
     const rev = revenueByClient.get(c.id) ?? { source: "none" as const, month: 0, today: 0 };
     const revenueGoal = Number(c.revenueGoalCents) / 100;
     const pace = computePace({ revenue: rev.month, goal: revenueGoal, dayOfMonth: b.day, daysInMonth: dim });
+    const gestorId = gestorDe(c);
 
     return {
       id: c.id,
@@ -88,7 +94,7 @@ export async function getAgencyDashboard(req: Request, res: Response): Promise<v
       projectedClosing: pace.projectedClosing,
       pendingTasks,
       healthStatus: healthOf(pace),
-      assignedGestor: (c.assignedGestorId && gestorName.get(c.assignedGestorId)) || "Não atribuído",
+      assignedGestor: (gestorId && gestorName.get(gestorId)) || "Não atribuído",
     };
   });
 

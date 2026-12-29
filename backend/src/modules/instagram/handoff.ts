@@ -7,6 +7,7 @@
 import { genId, prisma } from "../../services/db.js";
 import { logger } from "../../utils/logger.js";
 import { automationsRunOn } from "../channels/sendAllowed.js";
+import { atribuicaoLeituraLigada, titularVigente } from "../governance/titular.js";
 import { notifyEvent } from "../push/push.service.js";
 import { pushUrls } from "../push/push.validation.js";
 
@@ -195,6 +196,16 @@ async function criarTarefa(tx: Tx, r: Linha, managerId: string | null, agora: Da
   return existente.id;
 }
 
+/**
+ * Responsável pelo cliente. Desligada: clients.manager_id. Com GOV_ASSIGNMENT_READ_ENABLED=1 (GT.11): o titular
+ * vigente em `agora`; sem titular é null, sem cair no campo legado.
+ */
+async function responsavel(tx: Tx, clientId: string, agora: Date): Promise<string | null> {
+  if (atribuicaoLeituraLigada()) return (await titularVigente(clientId, agora, tx))?.userId ?? null;
+  const [cli] = await tx.$queryRaw<Array<{ manager_id: string | null }>>`SELECT manager_id FROM clients WHERE id = ${clientId}`;
+  return cli?.manager_id ?? null;
+}
+
 type Passo = { marca: Marca | null; push: PushPendente | null };
 
 /** Uma execução, numa transação curta e sem rede. Devolve o push a mandar depois do commit. */
@@ -221,8 +232,11 @@ async function processar(db: Db, runId: string, o: HandoffOpts): Promise<Passo> 
       if (!marca) return { marca: null, push: null };
     }
 
-    const [cli] = await tx.$queryRaw<Array<{ manager_id: string | null }>>`SELECT manager_id FROM clients WHERE id = ${r.client_id}`;
-    const managerId = cli?.manager_id ?? null;
+    const managerId = await responsavel(tx, r.client_id, o.agora);
+    // O alerta "sem titular" é da GT.23a; até lá fica o registro (só ids).
+    if (marca === "inicial" && !managerId && atribuicaoLeituraLigada()) {
+      logger.warn({ runId: r.id, clientId: r.client_id }, "Handoff: cliente sem titular vigente");
+    }
 
     if (marca === "inicial") {
       h.tarefaId = await criarTarefa(tx, r, managerId, o.agora);

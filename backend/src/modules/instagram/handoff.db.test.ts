@@ -11,6 +11,8 @@ import { novaFabrica } from "../../test/factory.js";
 const enabled = process.env.ALLOW_DB_TESTS === "1";
 const skip = enabled ? false : "sem ALLOW_DB_TESTS=1";
 const f = enabled ? novaFabrica() : null;
+/** GT.11: clientes e usuários com atribuição ficam no banco (gov_assignments não apaga; FK RESTRICT). */
+const g = enabled ? novaFabrica() : null;
 const SYS = "_system";
 let sysCriada = false;
 let seq = 0;
@@ -29,12 +31,13 @@ const at = (ms: number) => new Date(T0.getTime() + ms);
 async function limparDados() {
   if (!f) return;
   const p = await db();
-  const like = `${f.prefixo}%`;
-  await p.$executeRaw`DELETE FROM tasks WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${like}`;
-  const ev = await p.$queryRaw<Array<{ event_id: bigint }>>`SELECT event_id FROM inbound_items WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM inbound_items WHERE client_id LIKE ${like}`;
-  for (const e of ev) await p.$executeRaw`DELETE FROM inbound_events WHERE id = ${e.event_id}`;
+  for (const like of [`${f.prefixo}%`, `${g!.prefixo}%`]) {
+    await p.$executeRaw`DELETE FROM tasks WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM automation_runs WHERE client_id LIKE ${like}`;
+    const ev = await p.$queryRaw<Array<{ event_id: bigint }>>`SELECT event_id FROM inbound_items WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM inbound_items WHERE client_id LIKE ${like}`;
+    for (const e of ev) await p.$executeRaw`DELETE FROM inbound_events WHERE id = ${e.event_id}`;
+  }
   await p.$executeRaw`DELETE FROM app_settings WHERE organization_id = ${SYS} AND key = 'automations.run'`;
 }
 
@@ -46,12 +49,13 @@ after(async () => {
   if (!f) return;
   const p = await db();
   await limparDados();
-  const like = `${f.prefixo}%`;
-  await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL, draft_version_id = NULL WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
-  await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
+  for (const like of [`${f.prefixo}%`, `${g!.prefixo}%`]) {
+    await p.$executeRaw`UPDATE automation_flows SET current_version_id = NULL, draft_version_id = NULL WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM automation_flow_versions WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM automation_flows WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM channel_contacts WHERE client_id LIKE ${like}`;
+    await p.$executeRaw`DELETE FROM channel_accounts WHERE client_id LIKE ${like}`;
+  }
   await f.limpar();
   if (sysCriada) await p.$executeRaw`DELETE FROM organizations WHERE id = ${SYS}`;
   await p.$disconnect();
@@ -74,11 +78,12 @@ async function ligar() {
 type Cen = { cli: string; org: string; conta: string; contaExt: string; contato: string; igsid: string; run: string; gerente: string | null };
 
 /** Cliente, conta, fluxo, contato e uma execução em humano com handoff em T0. */
-async function cenario(o: { gerente?: boolean; igsid?: string; status?: string; ultima?: Date | null; handoff?: Date } = {}): Promise<Cen> {
+async function cenario(o: { gerente?: boolean; igsid?: string; status?: string; ultima?: Date | null; handoff?: Date; fab?: ReturnType<typeof novaFabrica> } = {}): Promise<Cen> {
   const p = await db();
-  const org = await f!.organizacao();
-  const gerente = o.gerente === false ? null : (await f!.usuario({ role: "GESTOR", clientIds: [], organizationId: org.id })).id;
-  const cli = (await f!.cliente(org, gerente ? { managerId: gerente } : {})).id;
+  const fab = o.fab ?? f!;
+  const org = await fab.organizacao();
+  const gerente = o.gerente === false ? null : (await fab.usuario({ role: "GESTOR", clientIds: [], organizationId: org.id })).id;
+  const cli = (await fab.cliente(org, gerente ? { managerId: gerente } : {})).id;
   const n = ++seq;
   const conta = `${f!.prefixo}-ca-${n}`;
   const contaExt = `9${n}${Date.now() % 100000}`;
@@ -304,4 +309,91 @@ test("tarefa apagada às 2 h: avisos encerrados no mesmo ciclo, sem push depois"
   for (const h of [4, 20, 24]) await ciclo(at(h * H), notify);
   assert.equal(meus(chamadas, c).length, 1);
   assert.equal((await run(c)).status, "humano");
+});
+
+// ---------------------------------------------------------------------------
+// GT.11: GOV_ASSIGNMENT_READ_ENABLED (desligada = clients.manager_id; ligada = titular vigente)
+// ---------------------------------------------------------------------------
+const CHAVES_GOV = ["GOV_ASSIGNMENT_READ_ENABLED", "GOV_ASSIGNMENT_WRITE_ENABLED", "GOV_AUDIT_PERSIST_ENABLED"] as const;
+const ORIGINAL_GOV = Object.fromEntries(CHAVES_GOV.map((k) => [k, process.env[k]]));
+afterEach(() => {
+  for (const k of CHAVES_GOV) {
+    if (ORIGINAL_GOV[k] === undefined) delete process.env[k];
+    else process.env[k] = ORIGINAL_GOV[k];
+  }
+});
+function leitura(ligada: boolean): void {
+  if (ligada) process.env.GOV_ASSIGNMENT_READ_ENABLED = "1";
+  else delete process.env.GOV_ASSIGNMENT_READ_ENABLED;
+}
+
+/** Execução de um cliente próprio, com o handoff no futuro (a atribuição criada agora já vale nele). */
+async function cenarioGov(gerente = true) {
+  const quando = new Date(Date.now() + 60_000);
+  const c = await cenario({ fab: g!, gerente, handoff: quando, ultima: quando });
+  const dono = await g!.usuario({ role: "OWNER", clientIds: [], organizationId: c.org });
+  const outro = await g!.usuario({ role: "GESTOR", clientIds: [], organizationId: c.org });
+  process.env.GOV_ASSIGNMENT_WRITE_ENABLED = "1";
+  process.env.GOV_AUDIT_PERSIST_ENABLED = "1";
+  const s = await import("../governance/atribuicao.js");
+  const ator = { userId: dono.id, role: "OWNER", organizationId: c.org, requestId: "req-gt11" };
+  const titular = async (userId: string, expectedTitularId: string | null) =>
+    (await s.trocarTitular(await db(), ator, { clientId: c.cli, userId, expectedTitularId, motivo: "inicio_atendimento" })).atribuicao.id;
+  return { c, s, ator, titular, outro: outro.id as string, em: (ms: number) => new Date(quando.getTime() + ms) };
+}
+
+test("GT.11 paridade: dados batendo, tarefa e push vão à mesma pessoa com a chave desligada e ligada", { skip }, async () => {
+  await ligar();
+  for (const ligada of [false, true]) {
+    const k = await cenarioGov();
+    await k.titular(k.c.gerente!, null); // escrita dupla: manager_id e gov_assignments iguais
+    leitura(ligada);
+    const { chamadas, notify } = notifyFalso();
+    await ciclo(k.em(0), notify);
+    await ciclo(k.em(4 * H), notify);
+    assert.equal((await tarefas(k.c))[0].assigned_user_id, k.c.gerente, `ligada=${ligada}`);
+    assert.deepEqual(meus(chamadas, k.c).map((x) => x.inp.onlyUserIds), [[k.c.gerente], [k.c.gerente]], `ligada=${ligada}`);
+  }
+});
+
+test("GT.11: dados divergentes, desligada lê manager_id e ligada lê o titular vigente", { skip }, async () => {
+  await ligar();
+  for (const ligada of [false, true]) {
+    const k = await cenarioGov();
+    await k.titular(k.outro, null);
+    await (await db()).$executeRaw`UPDATE clients SET manager_id = ${k.c.gerente} WHERE id = ${k.c.cli}`;
+    leitura(ligada);
+    const { chamadas, notify } = notifyFalso();
+    await ciclo(k.em(0), notify);
+    const esperado = ligada ? k.outro : k.c.gerente;
+    assert.equal((await tarefas(k.c))[0].assigned_user_id, esperado, `ligada=${ligada}`);
+    assert.deepEqual(meus(chamadas, k.c)[0].inp.onlyUserIds, [esperado], `ligada=${ligada}`);
+  }
+});
+
+test("GT.11 ligada: cliente sem titular fica com a tarefa sem responsável e não cai no manager_id", { skip }, async () => {
+  await ligar();
+  const k = await cenarioGov(); // manager_id preenchido, sem atribuição
+  leitura(true);
+  const { chamadas, notify } = notifyFalso();
+  await ciclo(k.em(0), notify);
+  assert.equal((await tarefas(k.c))[0].assigned_user_id, null);
+  const [push] = meus(chamadas, k.c);
+  assert.equal(push.inp.onlyUserIds, undefined, "mesma regra de cliente sem gestor");
+  assert.equal(push.inp.clientVisible, false);
+});
+
+test("GT.11 ligada: depois da transferência o push de 4 h vai ao titular novo, não ao substituto (T10 parcial)", { skip }, async () => {
+  await ligar();
+  const k = await cenarioGov();
+  const primeira = await k.titular(k.c.gerente!, null);
+  leitura(true);
+  const { chamadas, notify } = notifyFalso();
+  await ciclo(k.em(0), notify);
+  await k.titular(k.outro, primeira);
+  const sub = await g!.usuario({ role: "GESTOR", clientIds: [], organizationId: k.c.org });
+  await k.s.designarSubstituto(await db(), k.ator, { clientId: k.c.cli, userId: sub.id, validUntil: k.em(30 * H), motivo: "ferias" });
+  await ciclo(k.em(4 * H), notify);
+  assert.deepEqual(meus(chamadas, k.c).map((x) => x.inp.onlyUserIds), [[k.c.gerente], [k.outro]]);
+  assert.equal((await tarefas(k.c))[0].assigned_user_id, k.c.gerente, "a tarefa já criada não muda de responsável (igual a hoje)");
 });
