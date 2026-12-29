@@ -74,6 +74,12 @@ model User {
   govAssignments        GovAssignment[] @relation("GovAssignmentUser")
   createdGovAssignments GovAssignment[] @relation("GovAssignmentCreator")
   endedGovAssignments   GovAssignment[] @relation("GovAssignmentEnder")
+  createdGovPolicies    GovPolicy[]     @relation("GovPolicyCreator")
+  createdGovHolidays    GovHoliday[]    @relation("GovHolidayCreator")
+  canceledGovHolidays   GovHoliday[]    @relation("GovHolidayCanceler")
+  govAbsences           GovAbsence[]    @relation("GovAbsenceUser")
+  createdGovAbsences    GovAbsence[]    @relation("GovAbsenceCreator")
+  canceledGovAbsences   GovAbsence[]    @relation("GovAbsenceCanceler")
 
   @@map("users")
 }
@@ -119,6 +125,9 @@ model Organization {
   automationLinkClicks   AutomationLinkClick[]
   automationRunReplies   AutomationRunReply[]
   automationAllowedDomains AutomationAllowedDomain[]
+  govPolicies            GovPolicy[]
+  govHolidays            GovHoliday[]
+  govAbsences            GovAbsence[]
 
   @@map("organizations")
 }
@@ -3298,6 +3307,78 @@ model GovAssignment {
   @@index([clientId, role, validFrom], map: "gov_assignments_cliente_idx")
   @@index([userId, validFrom], map: "gov_assignments_usuario_idx")
   @@map("gov_assignments")
+}
+
+/// GT.17 (governança, ADR-06): política versionada por organização, só de inserção. A versão vigente numa data é a
+/// maior `version` com `valid_from <= data`. Só de SQL (docs/SQL_MANUAL.md, seção GT.17): CHECKs (chave permitida,
+/// versão >= 1, motivo não vazio) e gatilhos que recusam UPDATE, DELETE e TRUNCATE. Acesso: modules/governance/policies.ts.
+model GovPolicy {
+  id             BigInt   @id @default(autoincrement())
+  organizationId String   @map("organization_id")
+  /// Lista fechada no CHECK gov_policies_key_chk (igual a CHAVES_POLITICA no código).
+  key            String
+  version        Int
+  /// Reservado (equipe/cliente: futuro); NULL no MVP.
+  scope          Json?
+  value          Json
+  validFrom      DateTime @map("valid_from") @db.Timestamptz(3)
+  motivo         String
+  createdBy      String   @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User         @relation("GovPolicyCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([organizationId, key, version], map: "gov_policies_org_key_version_key")
+  @@map("gov_policies")
+}
+
+/// GT.17 (GOV-14): feriado da organização (cadastro manual). Cancelar preenche `canceled_*`.
+/// Só de SQL (docs/SQL_MANUAL.md): CHECKs e um feriado ativo por organização e dia (índice único parcial).
+model GovHoliday {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  day            DateTime  @db.Date
+  nome           String
+  /// 'organizacao' no MVP (cliente/município: futuro).
+  abrangencia    String    @default("organizacao")
+  /// NULL só depois da exclusão LGPD de quem lançou.
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  canceledBy     String?   @map("canceled_by")
+  canceledAt     DateTime? @map("canceled_at") @db.Timestamptz(3)
+  cancelMotivo   String?   @map("cancel_motivo")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?        @relation("GovHolidayCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canceler     User?        @relation("GovHolidayCanceler", fields: [canceledBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gov_holidays")
+}
+
+/// GT.17 (GOV-14): ausência de um usuário interno, intervalo fechado em dias locais. Dado pessoal
+/// (docs/POLITICA_GUARDA.md): só o intervalo, sem motivo (`tipo` só AUSENCIA). O substituto é atribuição SUBSTITUTO.
+/// Só de SQL (docs/SQL_MANUAL.md): CHECKs e índice parcial das ativas.
+model GovAbsence {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  userId         String    @map("user_id")
+  startsOn       DateTime  @map("starts_on") @db.Date
+  endsOn         DateTime  @map("ends_on") @db.Date
+  tipo           String
+  /// NULL só depois da exclusão LGPD de quem lançou.
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  canceledBy     String?   @map("canceled_by")
+  canceledAt     DateTime? @map("canceled_at") @db.Timestamptz(3)
+  cancelMotivo   String?   @map("cancel_motivo")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User         @relation("GovAbsenceUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      User?        @relation("GovAbsenceCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canceler     User?        @relation("GovAbsenceCanceler", fields: [canceledBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gov_absences")
 }
 
 /// HUB.12: UFs oficiais do Brasil (IBGE). Tabela de referência carregada por scripts/ibge-carga.mjs.

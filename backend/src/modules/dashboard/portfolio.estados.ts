@@ -4,7 +4,8 @@
  * Frescor por classe (insights, leads, orgânico), uma fonte por conta de anúncios ou perfil do
  * Instagram vinculado; o pior estado sobe para o cartão. O limiar é política da organização:
  * app_settings `frescor.limiares` = {"insights":{"maxIdadeHoras":N},"leads":{...},"organico":{...}}.
- * Sem política, nada é OK nem ZERO (NAO_AVALIADO:SEM_POLITICA). Passa para gov_policies na GT.17.
+ * Sem política, nada é OK nem ZERO (NAO_AVALIADO:SEM_POLITICA). gov_policies (GT.17) já aceita a chave; a troca da leitura é futura
+ * (docs/SQL_MANUAL.md, seção GT.17).
  */
 import { prisma } from "../../services/db.js";
 import { estadoDado, type ClasseDado, type EstadoDado, type MotivoNaoAvaliado, type PoliticaFrescor } from "../governance/estadoDado.js";

@@ -159,6 +159,18 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | gov_assignments | gov_assignments_no_delete | gatilho | recusa DELETE (função `gov_assignments_sem_apagar`) | 20261224160000_gt_7_gov_assignments |
 | gov_assignments | gov_assignments_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261224160000_gt_7_gov_assignments |
 | gov_assignments | gov_assignments_titular_sem_sobreposicao | gatilho | INSERT de TITULAR recusado se a vigência sobrepõe outro TITULAR do cliente, sob `pg_advisory_xact_lock` do cliente (função de mesmo nome; SQLSTATE 23P01); fora de READ COMMITTED recusa (0A000) | 20261224160000_gt_7_gov_assignments |
+| gov_policies | gov_policies_key_chk | CHECK | `key` só entre calendario.expediente, checkin.unidade, checkin.vencimento, checkin.nota_obrigatoria_fora_de_normal, checkin.normal_com_dado_velho, checkin.quem_cumpre, checkin.graca_atribuicao, frescor.limiares, conta_ativa.definicao, alertas.prazos, substituto.regras, escalada.cadeia, aviso.finalidade (mesma lista de `CHAVES_POLITICA`) | 20261228220000_gt_17_politicas_calendario |
+| gov_policies | gov_policies_version_chk | CHECK | `version` maior ou igual a 1 | 20261228220000_gt_17_politicas_calendario |
+| gov_policies | gov_policies_motivo_chk | CHECK | `motivo` não pode ser vazio nem só espaços | 20261228220000_gt_17_politicas_calendario |
+| gov_policies | gov_policies_no_update_delete | gatilho | tabela só de inserção: recusa UPDATE e DELETE (função `gov_policies_somente_insercao`) | 20261228220000_gt_17_politicas_calendario |
+| gov_policies | gov_policies_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261228220000_gt_17_politicas_calendario |
+| gov_holidays | gov_holidays_nome_chk | CHECK | `nome` não pode ser vazio nem só espaços | 20261228220000_gt_17_politicas_calendario |
+| gov_holidays | gov_holidays_cancel_chk | CHECK | ativo: `canceled_at`, `canceled_by` e `cancel_motivo` nulos; cancelado: `canceled_at` e `cancel_motivo` preenchidos (`canceled_by` nulo só após exclusão LGPD) | 20261228220000_gt_17_politicas_calendario |
+| gov_holidays | gov_holidays_dia_uq | índice único parcial | um feriado ativo (`canceled_at` nulo) por organização e dia | 20261228220000_gt_17_politicas_calendario |
+| gov_absences | gov_absences_intervalo_chk | CHECK | `ends_on` maior ou igual a `starts_on` | 20261228220000_gt_17_politicas_calendario |
+| gov_absences | gov_absences_tipo_chk | CHECK | `tipo` só AUSENCIA (minimização: sem motivo da ausência) | 20261228220000_gt_17_politicas_calendario |
+| gov_absences | gov_absences_cancel_chk | CHECK | ativa: campos de cancelamento nulos; cancelada: `canceled_at` e `cancel_motivo` preenchidos (`canceled_by` nulo só após exclusão LGPD) | 20261228220000_gt_17_politicas_calendario |
+| gov_absences | gov_absences_usuario_idx | índice parcial | ausências ativas por usuário e intervalo | 20261228220000_gt_17_politicas_calendario |
 | ibge_ufs | ibge_ufs_sigla_chk | CHECK | `sigla` da UF com exatamente duas letras maiúsculas ASCII (`^[A-Z]{2}$`) | 20261224170000_hub_12_ibge_lite |
 | ibge_ufs | ibge_ufs_codigo_chk | CHECK | `codigo` IBGE da UF com exatamente dois dígitos (`^[0-9]{2}$`) | 20261224170000_hub_12_ibge_lite |
 | ibge_municipios | ibge_municipios_codigo_chk | CHECK | `codigo` IBGE do município com exatamente sete dígitos (`^[0-9]{7}$`) | 20261224170000_hub_12_ibge_lite |
@@ -749,6 +761,26 @@ global) e duas colunas nulas em `ads_accounts`. Nada lê nem grava até a HUB.3.
 linha nova com `supersedes`.
 
 Down manual transacional (antes, voltar as instâncias do backend para a versão anterior):
+## GT.17: `gov_policies`, `gov_holidays`, `gov_absences` e volta
+
+A migração `20261228220000_gt_17_politicas_calendario` cria as três tabelas vazias (05 §4.2.6 e §4.2.7). Ninguém escreve nelas em produção até a
+GT.18a (funções `diaUtil`/`expediente` e rotas). FKs para `organizations` e `users` com `ON DELETE RESTRICT ON UPDATE
+RESTRICT`, validadas (tabelas novas). `gov_policies` só aceita INSERT: corrigir é publicar a versão seguinte. A versão
+vigente numa data é a maior `version` com `valid_from <= data`. `scope` fica nulo no MVP. Chave nova na lista pede
+troca do `gov_policies_key_chk` (CHECK novo `NOT VALID`, depois `DROP` do antigo, com a marca `-- segunda-versao:`).
+
+`frescor.limiares` (migração futura, ainda não feita): a carteira (GT.16) continua lendo `app_settings`
+(`backend/src/modules/dashboard/portfolio.estados.ts`), e esta migração não copia nada. Na tarefa que trocar a leitura
+(proposta: GT.18a): (1) script idempotente publica em `gov_policies`, por organização com a chave em `app_settings`, a
+versão 1 com o mesmo `value`, `valid_from` = `updated_at` e motivo "migrado de app_settings" (linha sem `updated_by`
+precisa de um usuário OWNER como autor); (2) a leitura passa a usar `politicaVigente()` e cai em `app_settings` quando
+não há versão; (3) depois de conferir as organizações, sai a leitura antiga. O formato do `value` não muda.
+
+Down manual, só **antes** de existir dado de prova (obrigação que cite `policy_version`, GT.20 em diante; depois disso,
+a volta é desligar as chaves). Antes, voltar as instâncias do backend para a versão anterior à GT.17.
+O script recusa rodar se qualquer das três tabelas tiver linha. O `DROP TABLE` pede `ACCESS EXCLUSIVE` em
+`organizations` e `users` por um instante (gatilhos de FK): rodar em janela calma; com `lock_timeout` de 3 s, falha em
+vez de travar. Rodar com `psql -v ON_ERROR_STOP=1`.
 
 ```sql
 BEGIN;
@@ -776,5 +808,19 @@ DROP TABLE "hub_economic_group_members";
 DROP TABLE "hub_economic_groups";
 DROP TABLE "hub_store_units";
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228180000_hub_10_cadastro_hub';
+LOCK TABLE "gov_policies", "gov_holidays", "gov_absences" IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM "gov_policies") OR EXISTS (SELECT 1 FROM "gov_holidays")
+       OR EXISTS (SELECT 1 FROM "gov_absences") THEN
+        RAISE EXCEPTION 'GT.17: há dados nas tabelas; a volta não roda (desligue as chaves)';
+    END IF;
+END;
+$$;
+DROP TABLE IF EXISTS "gov_absences";
+DROP TABLE IF EXISTS "gov_holidays";
+DROP TABLE IF EXISTS "gov_policies";
+DROP FUNCTION IF EXISTS "gov_policies_somente_insercao"();
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228220000_gt_17_politicas_calendario';
 COMMIT;
 ```
