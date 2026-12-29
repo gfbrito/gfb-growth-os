@@ -245,6 +245,18 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | hub_budget_targets | hub_budget_targets_valores_chk | CHECK | centavos nunca negativos | 20261228180000_hub_10_cadastro_hub |
 | hub_budget_targets | hub_budget_targets_trust_chk | CHECK | `trust` de 0 a 90 | 20261228180000_hub_10_cadastro_hub |
 | hub_budget_targets | hub_budget_targets_cliente_uq | índice único parcial | uma meta do cliente todo (`unit_id` nulo) por plataforma e mês | 20261228180000_hub_10_cadastro_hub |
+| hub_episode_ledger | hub_episode_ledger_form_category_chk | CHECK | `form_category` nulo ou uma das 10 opções do formulário | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_category_chk | CHECK | `category` só as categorias do livro (PLANO_HUB 3.3) | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_severity_chk | CHECK | `severity` nulo ou P1 a P4 | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_source_chk | CHECK | `source` só as fontes do livro | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_confidence_chk | CHECK | `confidence` só ALTA, MEDIA ou BAIXA | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_precision_chk | CHECK | precisão na lista; só DESCONHECIDO fica sem `started_at` | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_via_chk | CHECK | `discovered_via` nulo ou na lista | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_money_band_chk | CHECK | `money_band_by_manager` nulo ou uma das faixas do formulário | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_phase_chk | CHECK | `phase` só H0, H1, H2 ou H3P | 20261229120000_hub_20_episodios |
+| hub_episode_ledger | hub_episode_ledger_valores_chk | CHECK | centavos, horas paradas e tempo do formulário nunca negativos | 20261229120000_hub_20_episodios |
+| hub_episode_weekly | hub_episode_weekly_answer_chk | CHECK | `answer` só NADA ou REGISTREI | 20261229120000_hub_20_episodios |
+| hub_episode_weekly | hub_episode_weekly_segunda_chk | CHECK | `week_start` é uma segunda-feira | 20261229120000_hub_20_episodios |
 
 ## Pendência: VALIDATE dos CHECKs da prova de permissão (1.21)
 
@@ -911,5 +923,34 @@ DROP FUNCTION "gov_checkins_calcula_late"();
 DROP FUNCTION "gov_checkin_obligations_sem_apagar"();
 DROP FUNCTION "gov_checkin_obligations_so_dispensa"();
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261229100000_gt_19_checkins';
+COMMIT;
+```
+
+## HUB.20: livro de episódios, confirmação semanal e volta
+
+A migração `20261229120000_hub_20_episodios` cria `hub_episode_ledger` (um episódio por fonte) e `hub_episode_weekly`
+(uma resposta por usuário e semana), vazias. O app só grava com `HUB_BASELINE_ENABLED=1`. A FK do cliente é composta
+`(client_id, organization_id)` e a da organização é simples, ambas com RESTRICT; ids de usuário não têm FK.
+
+Desligar a chave (ou `HUB_DISABLED=1`) já para a escrita, e a versão anterior do backend convive com as tabelas. A volta
+abaixo é só para tirar as tabelas, e **recusa** quando há qualquer linha: o relato do gestor não se reconstrói. Antes,
+exportar e apagar à mão, com o ok do dono.
+
+```sql
+-- volta 20261229120000_hub_20_episodios
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+LOCK TABLE "hub_episode_ledger", "hub_episode_weekly" IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM "hub_episode_ledger")
+     OR EXISTS (SELECT 1 FROM "hub_episode_weekly") THEN
+    RAISE EXCEPTION '20261229120000_hub_20_episodios: volta recusada, há dados da funcionalidade';
+  END IF;
+END $$;
+DROP TABLE "hub_episode_weekly";
+DROP TABLE "hub_episode_ledger";
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261229120000_hub_20_episodios';
 COMMIT;
 ```

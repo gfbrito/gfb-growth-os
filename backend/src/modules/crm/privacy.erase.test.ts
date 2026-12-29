@@ -92,7 +92,7 @@ const MODELS = [
   "whatsAppOutbox", "crmBroadcast", "launchParticipant", "launchInboxMessage", "checkoutIntent", "conversionReviewQueueItem",
   "conversionAuditLog", "dispatchedRule", "operationalNotification", "adsLead", "mediaAsset", "mediaUpload", "clientPixel",
   "chatConversationNote", "aiSuggestion", "hubRetroAccountHour", "hubBackfillProgress",
-  "hubStoreUnit", "hubIdentity", "hubFieldClaim", "hubBudgetTarget", "hubEconomicGroupMember", "hubEconomicGroup",
+  "hubStoreUnit", "hubIdentity", "hubFieldClaim", "hubBudgetTarget", "hubEconomicGroupMember", "hubEconomicGroup", "hubEpisodeLedger",
 ] as const;
 type Model = (typeof MODELS)[number];
 // privacyRequest fica fora de MODELS: os retratos de antes e depois comparam só os dados do titular.
@@ -154,6 +154,7 @@ function seed(): FakeDb {
     data.hubFieldClaim.push({ id: `HC-${cid}`, clientId: cid });
     data.hubBudgetTarget.push({ id: `HB-${cid}`, clientId: cid });
     data.hubEconomicGroupMember.push({ clientId: cid, groupId: `HG-${cid}` });
+    data.hubEpisodeLedger.push({ id: `HE-${cid}`, clientId: cid }); // HUB.20
   }
   const db = Object.fromEntries(MODELS.map((m) => [m, table(data[m])])) as unknown as FakeDb;
   db.privacyRequest = table([]);
@@ -373,6 +374,7 @@ test("IG.4-d caso 4: sem módulo registrado o retorno é o da 0.1", async () => 
     notifications: 1, dispatchedRules: 1, leads: 2, inboundMediaJobs: 0, inboundMedia: 0, aiSuggestions: 0,
     hubRetroHoras: 1, hubBackfillProgresso: 1, // HUB.6: só no offboarding; o titular não as toca
     hubLojas: 1, hubIdentidades: 1, hubAfirmacoes: 1, hubMetas: 1, hubGrupoMembros: 1, // HUB.10: idem
+    hubEpisodios: 1, // HUB.20: idem
   });
 });
 

@@ -62,6 +62,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["<anonymous>", "/^\\/api\\/ai\\/suggestions\\/?(?=\\/|$)/i"], // 6.11: porta da aprovação de sugestões, antes de helmet, CORS e parsers
   ["<anonymous>", "/^\\/api\\/ai\\/qualification\\/?(?=\\/|$)/i"], // 6.5/2: porta do disparo da qualificação por IA
   ["<anonymous>", "/^\\/api\\/ai\\/knowledge\\/?(?=\\/|$)/i"], // 6.6/1: porta da base de conhecimento por cliente
+  ["chaveDoHubEpisodios", "/^\\/api\\/hub\\/episodes\\/?(?=\\/|$)/i"], // HUB.20: porta do registro de episódio do hub
   ["<anonymous>", "/^\\/api\\/ai\\/comment-replies\\/?(?=\\/|$)/i"], // 6.7: porta da sugestão de resposta a comentário
   ["<anonymous>", "/^\\/api\\/whatsapp\\/connection\\/?(?=\\/|$)/i"], // 1C.3: porta do código de uso único da conexão do WhatsApp
   ["<anonymous>", "/^\\/api\\/ai\\/whatsapp-replies\\/?(?=\\/|$)/i"], // 6.8/2: porta da sugestão de resposta no WhatsApp
@@ -102,6 +103,7 @@ const EXPECTED_STACK: Array<[string, string]> = [
   ["router", "/^\\/?(?=\\/|$)/i"],
   ["router", "/^\\/?(?=\\/|$)/i"],
   ["router", "/^\\/?(?=\\/|$)/i"],
+  ["router", "/^\\/?(?=\\/|$)/i"], // HUB.20: hubEpisodesRoutes
   ["<anonymous>", "/^\\/?(?=\\/|$)/i"],
 ];
 

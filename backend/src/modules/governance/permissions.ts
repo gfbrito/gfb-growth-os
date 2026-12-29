@@ -262,6 +262,7 @@ const F = {
   termos: "modules/terms/terms.routes.ts#termsHandlers",
   uso: "modules/usage/usage.routes.ts#tabOpenHandler",
   indiceHub: "routes/hubRegistry.routes.ts#escopoDe",
+  hubSemana: "routes/hubEpisodes.routes.ts#donoDaSemana",
 };
 
 /** Provas com corpo válido (a negação de valor só é provada se o mesmo pedido, sem o valor negado, passa). */
@@ -293,6 +294,7 @@ const EU = "dados do próprio usuário (perfil, senha, aparelhos e preferências
 export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   SUPER_ADMIN: {
     ler: [
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["GET /api/hub/episodes/weekly"]),
       C("/api/ai (alcança outra organização)", "global", F.orgScope, [
         "GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge",
       ]),
@@ -383,6 +385,8 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       ], { base: "global", condicao: { dono: "sessao" } }),
     ],
     criar: [
+      C("/api/hub (alcança outra organização)", "global", F.orgScope, ["POST /api/hub/episodes"]),
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["POST /api/hub/episodes/weekly"]),
       C("/api/crm (alcança outra organização)", "global", F.orgScope, [
         "POST /api/crm/:clientId/broadcasts/preview", "POST /api/crm/webhooks/regenerate",
       ]),
@@ -495,6 +499,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   },
   OWNER: {
     ler: [
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["GET /api/hub/episodes/weekly"]),
       C("/api/admin", "organizacao", F.irrestrito, [
         "GET /api/admin/lead-notify/settings", "GET /api/admin/lead-notify/clients", "GET /api/admin/whatsapp/gateway",
         "GET /api/admin/whatsapp/gateway/chips", "GET /api/admin/whatsapp/entrada",
@@ -579,6 +584,8 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       ], { base: "organizacao", condicao: { dono: "sessao" } }),
     ],
     criar: [
+      C("/api/hub", "organizacao", F.irrestrito, ["POST /api/hub/episodes"]),
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["POST /api/hub/episodes/weekly"]),
       C("/api/admin", "organizacao", F.irrestrito, [
         "POST /api/admin/lead-notify/clients/:id/forms/:formId/preview",
       ], { forma: "cliente" }),
@@ -686,6 +693,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   },
   ADMIN: {
     ler: [
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["GET /api/hub/episodes/weekly"]),
       C("/api/agency", "organizacao", F.irrestrito, ["GET /api/agency/portfolio", "GET /api/agency/task-routines"]),
       C("/api/ai", "organizacao", F.irrestrito, ["GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge"]),
       C("/api/automations", "organizacao", F.irrestrito, [
@@ -763,6 +771,8 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       ], { base: "organizacao", condicao: { dono: "sessao" } }),
     ],
     criar: [
+      C("/api/hub", "organizacao", F.irrestrito, ["POST /api/hub/episodes"]),
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["POST /api/hub/episodes/weekly"]),
       C("/api/crm", "organizacao", F.irrestrito, [
         "POST /api/crm/:clientId/broadcasts/preview", "POST /api/crm/webhooks/regenerate",
       ]),
@@ -860,6 +870,7 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
   },
   GESTOR: {
     ler: [
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["GET /api/hub/episodes/weekly"]),
       C("/api/ai", "carteira", F.portao, ["GET /api/ai/suggestions", "GET /api/ai/suggestions/unconfirmed", "GET /api/ai/knowledge"]),
       C("/api/automations", "carteira", F.portao, [
         "GET /api/automations/flows", "GET /api/automations/summary", "GET /api/automations/contacts", "GET /api/automations/instagram/midias",
@@ -932,6 +943,8 @@ export const CONCESSOES: Record<Papel, Record<Acao, Concessao[]>> = {
       ], { base: "carteira", condicao: { dono: "sessao" } }),
     ],
     criar: [
+      C("/api/hub", "carteira", F.portao, ["POST /api/hub/episodes"]),
+      C("confirmação semanal do hub (a resposta é do usuário)", "proprio", F.hubSemana, ["POST /api/hub/episodes/weekly"]),
       C("/api/crm", "carteira", F.portao, ["POST /api/crm/:clientId/broadcasts/preview"]),
       C("/api/launches", "carteira", F.portao, [
         "POST /api/launches/:id/groups", "POST /api/launches/:id/groups/sync", "POST /api/launches/:id/leads/enrich",
@@ -1320,6 +1333,7 @@ export const DIVERGENCIAS: Array<{ id: string; descricao: string; fonte: string 
  * rota com parâmetro ("PATCH /api/tasks/:id").
  */
 export const INVENTARIO: readonly string[] = [
+  "GET /api/hub/episodes/weekly", "POST /api/hub/episodes", "POST /api/hub/episodes/weekly",
   "GET /api/admin/lead-notify/clients", "PUT /api/admin/lead-notify/clients/:id",
   "PUT /api/admin/lead-notify/clients/:id/forms/:formId",
   "POST /api/admin/lead-notify/clients/:id/forms/:formId/preview",

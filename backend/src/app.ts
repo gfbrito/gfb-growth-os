@@ -18,6 +18,7 @@ import { trafficRoutes } from "./modules/traffic/traffic.routes.js";
 import { trafficWriteRoutes } from "./modules/traffic/traffic.write.routes.js";
 import { apiRoutes } from "./routes/api.routes.js";
 import { userRoutes } from "./modules/users/users.routes.js";
+import { chaveDoHubEpisodios, hubEpisodesRoutes } from "./routes/hubEpisodes.routes.js";
 import { leadNotifyAdminRoutes } from "./modules/notifications/leadNotify.admin.routes.js";
 import { clientResourceGuard } from "./middlewares/clientResourceGuard.js";
 import { authUserMiddleware, requireApiAuth } from "./middlewares/auth.js";
@@ -65,6 +66,8 @@ export function buildApp(): express.Express {
     if (process.env.AI_KNOWLEDGE_ENABLED === "1") return next();
     res.status(404).json({ error: "Não encontrado", code: "NOT_FOUND" });
   });
+  // HUB.20: mesma porta para o registro de episódio do hub (HUB_BASELINE_ENABLED desligada ou HUB_DISABLED=1: 404).
+  app.use("/api/hub/episodes", chaveDoHubEpisodios);
   // 6.7: mesma porta para a sugestão de resposta a comentário do Instagram (AI_COMMENT_REPLY_ENABLED desligada: 404).
   app.use("/api/ai/comment-replies", (req: Request, res: Response, next: NextFunction) => {
     if (process.env.AI_COMMENT_REPLY_ENABLED === "1") return next();
@@ -187,6 +190,7 @@ export function buildApp(): express.Express {
   // Depois de trafficRoutes: depende do middleware de cliente dele (res.locals.traffic)
   app.use(trafficWriteRoutes);
   app.use(userRoutes);
+  app.use(hubEpisodesRoutes);
   app.use(leadNotifyAdminRoutes);
   // Web Push (PWA): aparelhos, preferências, mensagens e regras de alerta
   app.use(pushRoutes);

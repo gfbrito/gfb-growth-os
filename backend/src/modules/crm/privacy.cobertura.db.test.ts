@@ -49,6 +49,7 @@ export const ERASE_COVERED: Readonly<Record<string, string>> = {
   hub_field_claims: "hubAfirmacoes",
   hub_budget_targets: "hubMetas",
   hub_economic_group_members: "hubGrupoMembros",
+  hub_episode_ledger: "hubEpisodios",
 };
 
 /** Fica de propósito: sem dado de titular (contato do cliente). */
@@ -299,6 +300,9 @@ async function semearCliente(p: Prisma, cid: string) {
     }),
     hub_economic_group_members: () => p.hubEconomicGroup.create({
       data: { id: `${cid}-hg`, organizationId: ORG, name: "Grupo", members: { create: { clientId: cid } } },
+    }),
+    hub_episode_ledger: () => p.hubEpisodeLedger.create({
+      data: { organizationId: ORG, clientId: cid, category: "OUTRO", source: "GESTOR", confidence: "MEDIA", startedAtPrecision: "DESCONHECIDO", phase: "H0", note: "teste", reportedBy: "usuario" },
     }),
     inbound_media_jobs: () => p.$executeRaw`INSERT INTO inbound_media_jobs (client_id, organization_id, channel_account_id, message_id, provider_message_id, provider, media_ref)
       VALUES (${cid}, ${ORG}, ${`${cid}-ca`}, ${`${cid}-msg`}, ${`${cid}-wamid`}, 'meta', '{"id":"1"}')`,

@@ -156,6 +156,8 @@ const MODULE_PATHS: Array<{ pattern: RegExp; modules: ModuleKey[]; methods?: str
   { pattern: /^\/api\/ai\/comment-replies(\/|$)/i, modules: ["organic"] },
   // 6.8/2: pedir sugestão de resposta no WhatsApp fica na caixa (módulo whatsapp); aprovar, pela rota de sugestões
   { pattern: /^\/api\/ai\/whatsapp-replies(\/|$)/i, modules: ["whatsapp"] },
+  // HUB.20: registro de episódio das contas de anúncio (a confirmação semanal, sem cliente, está em SHARED_PATHS)
+  { pattern: /^\/api\/hub\/episodes\/?$/i, modules: ["traffic"] },
   // Simulação de venda: só agência irrestrita (nega para restritos; IAM-3)
   { pattern: /^\/api\/webhooks\/simulate(\/|$)/i, modules: [] },
   { pattern: /^\/api\/whatsapp(\/|$)/i, modules: ["whatsapp"] },
@@ -174,6 +176,8 @@ const SHARED_PATHS: Array<{ pattern: RegExp; methods: string[] }> = [
   { pattern: /^\/api\/inbox\/events\/?$/i, methods: ["GET"] },
   // Contagem de abertura de aba: o enforceAccess recusa clientId fora do acesso do usuário
   { pattern: /^\/api\/usage\/tab-open\/?$/i, methods: ["POST"] },
+  // HUB.20: confirmação semanal do próprio usuário; o router confere o papel
+  { pattern: /^\/api\/hub\/episodes\/weekly\/?$/i, methods: ["GET", "POST"] },
   // Aceite dos termos: o handler confere papel CLIENT e cliente ativo
   { pattern: /^\/api\/terms(\/|$)/i, methods: ["GET", "POST"] },
   // HUB.14: índice de identidade entre clientes; o router recusa CLIENT e COLLABORATOR e só dá nome dos clientes do gestor

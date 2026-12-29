@@ -89,6 +89,7 @@ model User {
 
 model Organization {
   hubEconomicGroups HubEconomicGroup[]
+  hubEpisodeWeeklies HubEpisodeWeekly[]
   igDmConversations IgDmConversation[]
   id                  String   @id @default(cuid())
   name                String
@@ -333,6 +334,7 @@ model Client {
   govCheckinObligations GovCheckinObligation[]
   govCheckins    GovCheckin[]
   govNotifications GovNotification[]
+  hubEpisodes HubEpisodeLedger[]
 
   @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
@@ -3830,4 +3832,86 @@ model HubBudgetTarget {
   @@unique([clientId, unitId, platform, month], map: "hub_budget_targets_unidade_mes_key")
   @@index([organizationId, clientId], map: "hub_budget_targets_org_cliente_idx")
   @@map("hub_budget_targets")
+}
+
+// -----------------------------------------------------------------------------
+// Hub de Saúde das Contas: registro rápido de episódio e confirmação semanal (HUB.20, emenda §4)
+// -----------------------------------------------------------------------------
+
+/// Livro único de episódios (PLANO_HUB 3.3 e 14.1; no plano antigo, HubIncidentLedger). Uma linha por fonte.
+/// Dinheiro sempre em MEDIA_NET. CHECKs só de SQL: docs/SQL_MANUAL.md.
+model HubEpisodeLedger {
+  id                   String    @id @default(cuid())
+  organizationId       String    @map("organization_id")
+  clientId             String    @map("client_id")
+  adAccountId          String?   @map("ad_account_id")
+  /// {level, id} quando houver
+  objectRef            Json?     @map("object_ref")
+  /// opção tocada no formulário (só fonte GESTOR)
+  formCategory         String?   @map("form_category")
+  /// SALDO, CARTAO, TETO, GEO_CONFIG, GEO_UF, DST_WA, DST_PAGINA, ORCAMENTO, REPROVACAO, POS ou OUTRO
+  category             String
+  ruleFamily           String?   @map("rule_family")
+  /// P1 a P4 pelo piso da regra, nunca informado pelo gestor
+  severity             String?
+  /// RETRO, GESTOR, GESTOR_HIST, AUDITORIA, MUTIRAO, HUB_SOMBRA, HUB ou CLIENTE
+  source               String
+  /// ALTA, MEDIA ou BAIXA
+  confidence           String
+  startedAt            DateTime? @map("started_at") @db.Timestamptz(3)
+  /// HORA, DIA, SEMANA ou DESCONHECIDO (só este sem startedAt)
+  startedAtPrecision   String    @map("started_at_precision")
+  discoveredAt         DateTime? @map("discovered_at") @db.Timestamptz(3)
+  discoveredVia        String?   @map("discovered_via")
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+  /// só na opção "Outro", com telefone, e-mail e CPF mascarados
+  note                 String?   @db.VarChar(80)
+  /// faixa escolhida no formulário; nunca vira b1
+  moneyBandByManager   String?   @map("money_band_by_manager")
+  b1NetCents           BigInt?   @map("b1_net_cents")
+  b2LbNetCents         BigInt?   @map("b2_lb_net_cents")
+  b2PtNetCents         BigInt?   @map("b2_pt_net_cents")
+  b2UbNetCents         BigInt?   @map("b2_ub_net_cents")
+  b3NetCents           BigInt?   @map("b3_net_cents")
+  idleHours            Decimal?  @map("idle_hours") @db.Decimal(10, 2)
+  idleExpectedNetCents BigInt?   @map("idle_expected_net_cents")
+  /// mesmo episódio visto por fontes diferentes (captura-recaptura)
+  matchGroupId         String?   @map("match_group_id")
+  atypical             Boolean   @default(false)
+  /// H0, H1, H2 ou H3P
+  phase                String
+  algoVersion          String?   @map("algo_version")
+  evidence             Json      @default("{}")
+  /// tempo do formulário, de aberto a enviado
+  formMs               Int?      @map("form_ms")
+  /// userId de quem registrou; nulo = algoritmo
+  reportedBy           String?   @map("reported_by")
+  /// chave do envio: o mesmo toque repetido não vira dois episódios
+  requestKey           String?   @map("request_key")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "hub_episode_ledger_client_org_fkey")
+
+  @@unique([organizationId, reportedBy, requestKey], map: "hub_episode_ledger_envio_key")
+  @@index([organizationId, clientId, startedAt], map: "hub_episode_ledger_cliente_idx")
+  @@index([category, phase], map: "hub_episode_ledger_categoria_idx")
+  @@index([matchGroupId], map: "hub_episode_ledger_grupo_idx")
+  @@map("hub_episode_ledger")
+}
+
+/// Confirmação semanal do livro de episódios (emenda §4; no plano antigo, HubManagerCheckin). Temporária: termina com o G0.
+model HubEpisodeWeekly {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  /// segunda-feira da semana, no fuso de São Paulo
+  weekStart      DateTime @map("week_start") @db.Date
+  /// NADA ou REGISTREI
+  answer         String
+  at             DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([organizationId, userId, weekStart], map: "hub_episode_weekly_semana_key")
+  @@map("hub_episode_weekly")
 }

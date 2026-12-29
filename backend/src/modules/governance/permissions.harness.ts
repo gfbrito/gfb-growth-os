@@ -16,7 +16,7 @@
  *   - usuários u-<PAPEL> (e u-OUTRO) e o vínculo deles com a organização "org" (papel = sufixo; senha SENHA);
  *   - dados por usuário (prova de "proprio"): aparelhos de push e mensagens push de cada u-<PAPEL>, de u-OUTRO e de
  *     outra organização, mais as mensagens r<L>-* do pedido sintético;
- *   - $queryRaw: dono de recurso (select client_id) e aceite de termos; o resto, []. Outra operação: BANCO_FALSO (500).
+ *   - $queryRaw: dono de recurso (select client_id), situação do cliente (HUB.20) e aceite de termos; o resto, []. Outra operação: BANCO_FALSO (500).
  * Rede: fetch para fora do servidor de teste e https.request falham (nada sai do processo).
  * Resultado de um pedido (classificar): "passa" = SÓ 2xx; "recusa" = 401/403/404; "inconclusivo" = o resto (400/415/
  * 422 de formato, 409/410 de estado, 429, 5xx, fluxo sem status). Inconclusivo nunca conta como passagem.
@@ -310,6 +310,11 @@ const queryRaw = (strings: TemplateStringsArray | unknown, ...vals: unknown[]): 
   const sql = Array.isArray(strings) ? strings.join("?") : String(strings);
   const id = vals.find((v): v is string => typeof v === "string" && !!dono(v));
   if (id && /select\s+client_id/i.test(sql)) return Promise.resolve([{ client_id: dono(id) }]);
+  // HUB.20: a trava do cliente antes de gravar o episódio (cliente conhecido e da organização pedida)
+  if (/select\s+status\s+from\s+clients/i.test(sql)) {
+    const [cliente, org] = vals as string[];
+    return Promise.resolve(dono(cliente!) && orgDoCliente(dono(cliente!)) === org ? [{ status: "ATIVO" }] : []);
+  }
   // aceite de termos: a linha gravada/achada
   if (/select\s+accepted_at/i.test(sql)) return Promise.resolve([{ accepted_at: QUANDO }]);
   return Promise.resolve([]);
@@ -519,6 +524,8 @@ export const CORPO_DA_ROTA: Record<string, Pick<Pedido, "body" | "bruto"> & { ca
   "POST /api/push/subscriptions": { body: { subscription: { endpoint: "https://fcm.googleapis.com/fcm/gt1-novo", keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } } } },
   "DELETE /api/push/subscriptions": { body: { endpoint: "https://push.exemplo/u-OUTRO" } },
   "POST /api/usage/tab-open": { body: { tab: "dashboard" } },
+  "POST /api/hub/episodes": { body: { clientId: "{c}", categoria: "SALDO_PAGAMENTO", comoDescobri: "CLIENTE", corrigido: false } },
+  "POST /api/hub/episodes/weekly": { body: { answer: "NADA" } },
   "PUT /api/push/preferences": { body: { events: {} } },
   "POST /api/traffic/:clientId/campanhas/status": { body: { nivel: "campanha", id: "120200000000000", status: "PAUSED" } },
   "POST /api/reports/templates": { body: { nome: "Modelo", layout: { versao: 1, blocos: [{ id: "b1", tipo: "nota", largura: 4, ref: "geral" }] } } },

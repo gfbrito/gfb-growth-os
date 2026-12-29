@@ -38,7 +38,7 @@ const CHAVES = [
   "AUTOMATION_STOPS_ENABLED", "AUTOMATION_WHATSAPP_HISTORY_ENABLED", "AUTOMATION_WHATSAPP_TEMPLATES_ENABLED",
   "CHAT_CURSOR_ENABLED", "CONVERSATION_ASSIGN_ENABLED", "CONVERSATION_SEND_LOCK_ENABLED",
   "CONVERSATION_SITUATION_ENABLED", "COST_RATES_CHECK_ENABLED", "DIRECT_SEND_BRAKE_ENABLED",
-  "GUARDA_AUTOMATICA_ENABLED", "HUB_REGISTRY_ENABLED", "IG_CONNECTION_DIAGNOSTIC_ENABLED", "IG_CONNECTION_PAUSE_ENABLED",
+  "GUARDA_AUTOMATICA_ENABLED", "HUB_BASELINE_ENABLED", "HUB_REGISTRY_ENABLED", "IG_CONNECTION_DIAGNOSTIC_ENABLED", "IG_CONNECTION_PAUSE_ENABLED",
   "IG_DEAUTHORIZE_ENABLED", "IG_DM_INBOX_ENABLED", "IG_DM_POLL_ENABLED", "IG_DM_SEND_ENABLED", "IG_FLOW_STEPS_V1B_ENABLED", "IG_FLOW_STEPS_V1_ENABLED", "IG_ICE_BREAKERS_ENABLED",
   "IG_MESSAGING_TRIGGERS_ENABLED", "IG_PUBLIC_REPLY_ENABLED", "IG_SEND_LIMITS_ENABLED",
   "INBOUND_MEDIA_QUEUE_ENABLED", "INBOX_PRESENCE_ENABLED", "INBOX_SSE_ENABLED", "INBOX_WINDOW_TEMPLATE_ENABLED",
@@ -636,6 +636,8 @@ const PROPRIO_SO_TOKEN: Record<string, string> = {
   "GET /api/terms/status": "situação dos termos do usuário do token",
   "POST /api/terms/accept": "aceite do usuário do token",
   "POST /api/usage/tab-open": "registra uso do usuário do token",
+  "GET /api/hub/episodes/weekly": "lê a semana pela organização e pelo usuário do token",
+  "POST /api/hub/episodes/weekly": "grava a semana com a organização e o usuário do token",
 };
 
 test("R3-4: 'proprio' é provado com o dado de OUTRO usuário (o filtro de dono não pode sair)", async () => {

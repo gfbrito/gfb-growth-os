@@ -35,6 +35,7 @@ const ROUTERS: Record<string, string> = {
   trafficRoutes: "../modules/traffic/traffic.routes.js",
   trafficWriteRoutes: "../modules/traffic/traffic.write.routes.js",
   userRoutes: "../modules/users/users.routes.js",
+  hubEpisodesRoutes: "../routes/hubEpisodes.routes.js",
   leadNotifyAdminRoutes: "../modules/notifications/leadNotify.admin.routes.js",
   publicReportRoutes: "../modules/reports/report.public.js",
   pushRoutes: "../modules/push/push.routes.js",

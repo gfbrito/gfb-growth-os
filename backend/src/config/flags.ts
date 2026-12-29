@@ -3,12 +3,12 @@
  * O ensaio (P4) lê esta lista para desligar tudo. Flag nova entra aqui antes de ser lida.
  */
 export const FLAGS = {
-  HUB_DISABLED: "Freio geral do Hub de Saúde das Contas: rotas do hub respondem 404 mesmo com a chave de cada uma ligada (HUB.14).",
   AI_LEAD_QUALIFY_DISABLED: "Para o agendador da fila de qualificação de lead por IA (6.5/1); os jobs ficam na fila. Sem AI_LEAD_QUALIFY_ENABLED=1 ele já não faz nada.",
   AUTOMATIONS_ENGINE_DISABLED: "Para o agendador do motor de automações (IG.poll); as execuções ficam paradas. Sem AUTOMATIONS_ENGINE_ENABLED=1 ele já não faz nada.",
   CAPI_OUTBOX_DISABLED: "Para o envio de conversões à Meta (CAPI); os eventos ficam PENDING.",
   CHIP_STATUS_JOB_DISABLED: "Para a checagem periódica do status dos chips de WhatsApp.",
   DATA_RETENTION_DISABLED: "Para a limpeza diária de dados velhos (entregas de webhook e contagem da fila de WhatsApp).",
+  HUB_DISABLED: "Freio geral do hub: rotas do hub respondem 404 mesmo com a chave de cada uma ligada (HUB.14: cadastro; HUB.20: episódios em /api/hub/episodes) e param os agendadores e os envios do hub. Sem HUB_REGISTRY_ENABLED=1 ou HUB_BASELINE_ENABLED=1 as rotas respectivas já respondem 404.",
   IG_COMMENTS_POLL_DISABLED: "Para o agendador da consulta de comentários do Instagram pela API (IG.poll). Sem IG_COMMENTS_POLL_ENABLED=1 ele já não faz nada.",
   IG_DM_POLL_DISABLED: "Para a busca periódica do Direct do Instagram (IG.dm, dmBusca.ts). Sem IG_DM_INBOX_ENABLED=1 e IG_DM_POLL_ENABLED=1 ela já não faz nada.",
   IG_INBOUND_PROCESS_DISABLED: "Para o agendador do ciclo de entrada do Instagram (IG.poll); os itens ficam em inbound_items. Sem IG_INBOUND_PROCESS_ENABLED=1 ele já não faz nada.",
@@ -56,6 +56,7 @@ export const OTHER_ENV: Record<string, string> = {
   AI_LEAD_QUALIFY_UI_ENABLED: '"1" (6.5/2) liga o disparo da qualificação por IA pela agência (POST /api/ai/qualification/batches com leadIds ou filtro, só lead de anúncio; GET .../batches/:loteId com a contagem do lote) e a nota aprovada nas respostas do CRM (GET /api/crm/leads e /api/crm/leads/:id/timeline trazem qualificacao e qualificacaoPendente, só para OWNER, ADMIN, GESTOR e SUPER_ADMIN). Desligada por padrão: as rotas respondem 404 e o CRM não muda. O disparo ainda exige AI_LEAD_QUALIFY_ENABLED e as chaves da 6.2 a 6.4. Só a sugestão aprovada vira dado do lead (lida de ai_suggestions, sem campo novo); a pendente aparece só como aguardando aprovação. Lido em routes/aiQualification.routes.ts e ai/qualify.leitura.ts.',
   META_CALL_STAT_ENABLED: '"1" (HUB.7) conta por minuto as chamadas à Graph API do tráfego (classe de endpoint, faixa, erros, limites, p50/p95/máximo e maior % de uso por tipo de balde) e a duração do sync por rodada, em meta_call_stat, gravada em lote por chamada posterior (no máximo a cada 30 s, sem timer); 14 dias por minuto, depois por hora. Sem cliente, conta, URL ou token. Ausente: nada é contado, agendado nem gravado. Lido em hub/collector/callStat.ts.',
   HUB_REGISTRY_ENABLED: '"1" (HUB.14) liga as rotas do cadastro do hub: POST /api/hub/registry/numero (de quem é este número) e GET /api/hub/registry/conflitos, só para OWNER, ADMIN, GESTOR e SUPER_ADMIN, dentro da própria organização; ausente ou diferente, 404. HUB_DISABLED=1 vence.',
+  HUB_BASELINE_ENABLED: '"1" (HUB.20) liga o registro rápido de episódio (POST /api/hub/episodes) e a confirmação semanal (GET e POST /api/hub/episodes/weekly), em hub_episode_ledger e hub_episode_weekly: só OWNER, ADMIN, GESTOR (clientes dele, módulo de tráfego) e SUPER_ADMIN. Freio: HUB_DISABLED=1. Ausente: as rotas respondem 404 antes do login e nada é gravado. Ligar só com a migração 20261229120000_hub_20_episodios aplicada. Lido em app.ts.',
   HUB_BACKFILL_ENABLED: '"1" (HUB.6) libera a gravação do backfill horário da Meta (scripts/hub-backfill.mjs → hub/baseline/retro.ts): só GET, uma conta por vez, para a 50% de uso. Ausente: o script só aceita --dry-run. Rodar só com o ok do dono, de madrugada e fora do sync. Lido em hub/baseline/retro.ts.',
   AI_QUALIFY_MODEL: 'Modelo da qualificação (6.5/1), o barato; precisa de tarifa em AI_MODEL_PRICES_JSON. Ausente: AI_MODEL.',
   AI_QUALIFY_MAX_PER_LEAD_DAY: 'Teto de chamadas à IA por lead nas últimas 24 h, somando todos os jobs do lead (6.5/1); padrão 2, entre 1 e 20. Lido em ai/qualify.ts.',
