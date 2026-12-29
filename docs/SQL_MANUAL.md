@@ -171,6 +171,37 @@ Tipos aceitos pelo teste: `índice único parcial`, `índice parcial`, `CHECK`, 
 | gov_absences | gov_absences_tipo_chk | CHECK | `tipo` só AUSENCIA (minimização: sem motivo da ausência) | 20261228220000_gt_17_politicas_calendario |
 | gov_absences | gov_absences_cancel_chk | CHECK | ativa: campos de cancelamento nulos; cancelada: `canceled_at` e `cancel_motivo` preenchidos (`canceled_by` nulo só após exclusão LGPD) | 20261228220000_gt_17_politicas_calendario |
 | gov_absences | gov_absences_usuario_idx | índice parcial | ausências ativas por usuário e intervalo | 20261228220000_gt_17_politicas_calendario |
+| gov_checkin_obligations | gov_checkin_obligations_kind_chk | CHECK | `kind` só DIARIO | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_subject_chk | CHECK | `subject_key` é `client` ou `ad:<ad_account_id>` (D-01 = C) | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_status_chk | CHECK | `status` só PENDENTE, DISPENSADO_FOLGA, DISPENSADO_FERIADO, DISPENSADO_CLIENTE_PAUSADO, SUBSTITUIDO ou SEM_RESPONSAVEL | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_mode_chk | CHECK | `mode` só SOMBRA ou ATIVO | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_responsavel_chk | CHECK | `responsible_user_id` e `responsible_role` nulos juntos; papel só TITULAR ou SUBSTITUTO | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_status_responsavel_chk | CHECK | PENDENTE tem responsável; SEM_RESPONSAVEL não tem | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_dispensa_chk | CHECK | `dispensed_at` e `dispense_reason` nulos juntos ou preenchidos juntos (motivo não vazio, status DISPENSADO_*) | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_policy_versions_chk | CHECK | `policy_versions` é objeto JSON | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_obl_pendente_idx | índice parcial | obrigações PENDENTE por organização e vencimento | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_so_dispensa | gatilho | UPDATE só PENDENTE -> DISPENSADO_* com `dispensed_at` e motivo, sem mexer no resto, e só sem check-in registrado; UPDATE idêntico passa (função de mesmo nome) | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_no_delete | gatilho | recusa DELETE (função `gov_checkin_obligations_sem_apagar`) | 20261229100000_gt_19_checkins |
+| gov_checkin_obligations | gov_checkin_obligations_no_truncate | gatilho | recusa TRUNCATE (mesma função) | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_resultado_chk | CHECK | `resultado` só NORMAL, PROBLEMA, ACAO_TOMADA, AGUARDANDO_TERCEIRO ou PRECISA_APROVACAO | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_recorded_role_chk | CHECK | `recorded_role` só TITULAR, SUBSTITUTO, APOIO, OWNER ou ADMIN | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_nota_chk | CHECK | `nota` nula ou não vazia | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_ressalva_chk | CHECK | `ressalva` nula ou não vazia | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_retificacao_chk | CHECK | retificação (`supersedes_id` preenchido) tem nota e não aponta para si mesma | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_prefill_chk | CHECK | `prefill_snapshot` é objeto JSON | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_original_uq | índice único parcial | um check-in original (`supersedes_id` nulo) por obrigação (T4) | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_cadeia_uq | índice único parcial | cada linha é retificada no máximo uma vez: cadeia linear, só a cabeça é corrigida | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_calcula_late | gatilho | BEFORE INSERT: retificação só sobre check-in já existente da mesma obrigação e ainda cabeça da cadeia (sem ciclo; toda cadeia chega ao original); `recorded_at` = relógio do servidor (ms) e `late` = `recorded_at > due_at` da obrigação, lida com FOR SHARE; sobrescreve o que a aplicação mandar (função de mesmo nome) | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_no_update_delete | gatilho | tabela só de inserção: recusa UPDATE e DELETE (função `gov_checkins_somente_insercao`) | 20261229100000_gt_19_checkins |
+| gov_checkins | gov_checkins_no_truncate | gatilho | tabela só de inserção: recusa TRUNCATE (mesma função) | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_kind_chk | CHECK | `kind` só CHECKIN_VENCIDO, SEM_TITULAR, FONTE_OBSOLETA ou ESCALADA_OWNER | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_state_chk | CHECK | `state` só pendente, enviado, sombra, descartado ou falhou | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_mode_chk | CHECK | ATIVO nunca fica em `sombra`; SOMBRA só fica em `sombra` ou `descartado` (nunca é enviado, GOV-19) | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_enviado_chk | CHECK | `sent_at` preenchido se e só se `state` = enviado | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_dedupe_chk | CHECK | `dedupe_key` não vazia | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_entrega_chk | CHECK | `deliver_after` não antes de `detected_at` | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_payload_chk | CHECK | `payload` é objeto JSON | 20261229100000_gt_19_checkins |
+| gov_notifications | gov_notifications_fila_idx | índice parcial | fila dos avisos `pendente` por `deliver_after` | 20261229100000_gt_19_checkins |
 | ibge_ufs | ibge_ufs_sigla_chk | CHECK | `sigla` da UF com exatamente duas letras maiúsculas ASCII (`^[A-Z]{2}$`) | 20261224170000_hub_12_ibge_lite |
 | ibge_ufs | ibge_ufs_codigo_chk | CHECK | `codigo` IBGE da UF com exatamente dois dígitos (`^[0-9]{2}$`) | 20261224170000_hub_12_ibge_lite |
 | ibge_municipios | ibge_municipios_codigo_chk | CHECK | `codigo` IBGE do município com exatamente sete dígitos (`^[0-9]{7}$`) | 20261224170000_hub_12_ibge_lite |
@@ -822,5 +853,63 @@ DROP TABLE IF EXISTS "gov_holidays";
 DROP TABLE IF EXISTS "gov_policies";
 DROP FUNCTION IF EXISTS "gov_policies_somente_insercao"();
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261228220000_gt_17_politicas_calendario';
+COMMIT;
+```
+
+## GT.19: `gov_checkin_obligations`, `gov_checkins`, `gov_notifications` e volta
+
+A migração `20261229100000_gt_19_checkins` cria as três tabelas vazias (05 §4.2.8 a §4.2.10). Ninguém escreve nelas em
+produção até a GT.20 (job das obrigações), a GT.21 (API do check-in) e a GT.23 (avisos). FKs com `ON DELETE RESTRICT ON
+UPDATE RESTRICT`, validadas (tabelas novas): cliente composto `(client_id, organization_id) → clients` nas três,
+`users` (responsável, quem registrou, destinatário), `gov_assignments`, `tasks` (RESTRICT, como o 05 recomenda: tarefa
+é soft delete) e `organizations` (avisos).
+
+Regras que só o SQL sabe:
+
+- Obrigação: chave natural `UNIQUE (organization_id, client_id, reference_date, kind, subject_key)` (no Prisma), para o
+  `INSERT ... ON CONFLICT DO NOTHING` sem lock da GT.20. "Cumprida" e "atrasada" não são colunas. O único UPDATE aceito
+  é PENDENTE → DISPENSADO_* com `dispensed_at` e motivo, sem check-in registrado e sem mexer em vencimento, responsável
+  ou chave; DELETE e TRUNCATE são recusados.
+- Check-in: só de inserção (UPDATE, DELETE e TRUNCATE recusados). `recorded_at` e `late` são do gatilho BEFORE INSERT
+  (relógio do servidor; `late = recorded_at > due_at`); o que a aplicação mandar é sobrescrito. Um original por
+  obrigação (`gov_checkins_original_uq`; o segundo INSERT dá 23505, a API devolve 409 `CHECKIN_JA_REGISTRADO`).
+  Retificação é linha nova com `supersedes_id` = cabeça da cadeia: a FK composta `(supersedes_id, obligation_id) →
+  gov_checkins(id, obligation_id)` prende a retificação à mesma obrigação, e `gov_checkins_cadeia_uq` impede corrigir
+  uma linha já corrigida. O gatilho BEFORE INSERT exige que `supersedes_id` aponte para linha que já existe (o
+  BEFORE ROW vê as linhas anteriores do mesmo comando, nunca as seguintes) e que seja a cabeça: duas linhas que se
+  apontam num INSERT só (ciclo) são recusadas, e toda cadeia chega ao original. A retificação tem o próprio `late`; o do original não muda. A FK composta
+  `(obligation_id, organization_id, client_id) → gov_checkin_obligations` impede check-in com cliente diferente do da
+  obrigação.
+- Aviso: `dedupe_key` único (no Prisma); duas réplicas gravam o mesmo aviso com `ON CONFLICT (dedupe_key) DO NOTHING` e
+  o banco fica com uma linha. Sem colunas de lease (A-03). A tabela não é só de inserção (o estado muda na entrega).
+
+Down manual, só **antes** de existir dado de prova (primeira obrigação gerada pela GT.20; depois disso, a volta é
+desligar as chaves, 08 §8.3). Antes, voltar as instâncias do backend para a versão anterior à GT.19. O script tranca as
+três tabelas e recusa se qualquer uma tiver linha. O `DROP TABLE` pede `ACCESS EXCLUSIVE` em `clients`, `users`,
+`tasks`, `organizations` e `gov_assignments` por um instante (gatilhos de FK): rodar em janela calma; com
+`lock_timeout` de 3 s, falha em vez de travar. Rodar com `psql -v ON_ERROR_STOP=1`. O teste
+`backend/src/test/govCheckins.db.test.ts` roda este bloco num schema descartável.
+
+```sql
+-- volta GT.19
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE "gov_checkins", "gov_notifications", "gov_checkin_obligations" IN ACCESS EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM "gov_checkins") OR EXISTS (SELECT 1 FROM "gov_notifications")
+       OR EXISTS (SELECT 1 FROM "gov_checkin_obligations") THEN
+        RAISE EXCEPTION 'GT.19: há dados nas tabelas; a volta não roda (desligue as chaves)';
+    END IF;
+END;
+$$;
+DROP TABLE "gov_checkins";
+DROP TABLE "gov_notifications";
+DROP TABLE "gov_checkin_obligations";
+DROP FUNCTION "gov_checkins_somente_insercao"();
+DROP FUNCTION "gov_checkins_calcula_late"();
+DROP FUNCTION "gov_checkin_obligations_sem_apagar"();
+DROP FUNCTION "gov_checkin_obligations_so_dispensa"();
+DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261229100000_gt_19_checkins';
 COMMIT;
 ```

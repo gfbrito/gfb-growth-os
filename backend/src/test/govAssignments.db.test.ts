@@ -224,9 +224,65 @@ test("gatilho: encurtar passa; alongar, reabrir, ir ao passado e mudar origem fa
   await assert.rejects(upd(`valid_until = valid_until - interval '1 ms'`), /encerrada não muda nem reabre/);
 
   await assert.rejects(p.$executeRawUnsafe(`DELETE FROM gov_assignments WHERE id = $1`, id), /DELETE recusado/);
-  await assert.rejects(p.$executeRawUnsafe(`TRUNCATE gov_assignments`), /TRUNCATE recusado/);
+  // TRUNCATE: o teste abaixo prova o próprio gatilho, sem as FKs que apontam para cá (GT.19).
+  await assert.rejects(p.$executeRawUnsafe(`TRUNCATE gov_assignments`));
   const [{ n }] = await p.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM gov_assignments WHERE id = ${id}`;
   assert.equal(n, 1n);
+});
+
+test("TRUNCATE: o próprio gatilho gov_assignments_no_truncate recusa (sem as FKs de fora) e o teste cai se ele estiver desligado", { skip }, async () => {
+  const p = await db();
+  const c = await cenario();
+  await inserir(p, { org: c.org, cli: c.cli, user: c.a, from: "2020-01-01T00:00:00Z" });
+  const FIM = new Error("rollback de propósito");
+  await assert.rejects(
+    p.$transaction(async (tx) => {
+      const emSavepoint = async (nome: string, fn: () => Promise<void>) => {
+        await tx.$executeRawUnsafe(`SAVEPOINT ${nome}`);
+        try {
+          await fn();
+        } finally {
+          await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${nome}`);
+        }
+      };
+      // A conferência: gatilhos da GT.7 ligados ('O') e o TRUNCATE recusado pela mensagem do gatilho desta tabela.
+      const gatilhoRecusa = async () => {
+        const estados = await tx.$queryRawUnsafe<Array<{ tgname: string; tgenabled: string }>>(
+          `SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid = 'gov_assignments'::regclass AND NOT tgisinternal
+             AND tgname IN ('gov_assignments_no_delete', 'gov_assignments_no_truncate') ORDER BY tgname`,
+        );
+        assert.deepEqual(estados, [
+          { tgname: "gov_assignments_no_delete", tgenabled: "O" },
+          { tgname: "gov_assignments_no_truncate", tgenabled: "O" },
+        ]);
+        await emSavepoint("truncate", async () => {
+          await assert.rejects(tx.$executeRawUnsafe(`TRUNCATE gov_assignments`), /TRUNCATE recusado/);
+        });
+      };
+
+      // Sem as FKs de outras tabelas para gov_assignments (hoje, a da GT.19): só o gatilho pode recusar. Desfeito no fim.
+      const fks = await tx.$queryRawUnsafe<Array<{ tabela: string; nome: string }>>(
+        `SELECT conrelid::regclass::text AS tabela, conname AS nome FROM pg_constraint
+         WHERE contype = 'f' AND confrelid = 'gov_assignments'::regclass AND conrelid <> 'gov_assignments'::regclass`,
+      );
+      for (const fk of fks) await tx.$executeRawUnsafe(`ALTER TABLE ${fk.tabela} DROP CONSTRAINT "${fk.nome}"`);
+
+      await gatilhoRecusa();
+
+      // Prova de que a conferência pega o gatilho desligado: falha na leitura do catálogo e o TRUNCATE passaria.
+      await emSavepoint("desligado", async () => {
+        await tx.$executeRawUnsafe(`ALTER TABLE gov_assignments DISABLE TRIGGER gov_assignments_no_truncate`);
+        await assert.rejects(gatilhoRecusa(), assert.AssertionError);
+        await tx.$executeRawUnsafe(`TRUNCATE gov_assignments`);
+        const [{ n }] = await tx.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM gov_assignments`);
+        assert.equal(n, 0n);
+      });
+      const [{ n }] = await tx.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM gov_assignments`);
+      assert.ok(n > 0n);
+      throw FIM;
+    }, { timeout: 30_000, maxWait: 10_000 }),
+    (e) => e === FIM,
+  );
 });
 
 test("encerrar sem fim é recusado pelo CHECK; troca de titular na mesma transação passa e 'titular em D' responde", { skip }, async () => {

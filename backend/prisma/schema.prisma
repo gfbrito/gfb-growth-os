@@ -80,6 +80,9 @@ model User {
   govAbsences           GovAbsence[]    @relation("GovAbsenceUser")
   createdGovAbsences    GovAbsence[]    @relation("GovAbsenceCreator")
   canceledGovAbsences   GovAbsence[]    @relation("GovAbsenceCanceler")
+  govObligations        GovCheckinObligation[] @relation("GovObligationResponsible")
+  govCheckins           GovCheckin[]           @relation("GovCheckinRecorder")
+  govNotifications      GovNotification[]      @relation("GovNotificationRecipient")
 
   @@map("users")
 }
@@ -128,6 +131,7 @@ model Organization {
   govPolicies            GovPolicy[]
   govHolidays            GovHoliday[]
   govAbsences            GovAbsence[]
+  govNotifications       GovNotification[]
 
   @@map("organizations")
 }
@@ -326,6 +330,9 @@ model Client {
   hubFieldClaims HubFieldClaim[]
   hubBudgetTargets HubBudgetTarget[]
   hubEconomicGroupMembers HubEconomicGroupMember[]
+  govCheckinObligations GovCheckinObligation[]
+  govCheckins    GovCheckin[]
+  govNotifications GovNotification[]
 
   @@unique([id, organizationId], map: "clients_id_organization_id_key")
   @@unique([organizationId, slug])
@@ -378,6 +385,7 @@ model Task {
   assignee User?              @relation("TaskAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   comments TaskComment[]
   history  TaskHistoryEvent[]
+  govCheckins GovCheckin[]
 
   @@index([organizationId])
   @@index([deletedAt, dueDate])
@@ -3303,6 +3311,7 @@ model GovAssignment {
   user    User   @relation("GovAssignmentUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   creator User   @relation("GovAssignmentCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   ender   User?  @relation("GovAssignmentEnder", fields: [endedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  obligations GovCheckinObligation[]
 
   @@index([clientId, role, validFrom], map: "gov_assignments_cliente_idx")
   @@index([userId, validFrom], map: "gov_assignments_usuario_idx")
@@ -3379,6 +3388,122 @@ model GovAbsence {
   canceler     User?        @relation("GovAbsenceCanceler", fields: [canceledBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("gov_absences")
+}
+
+/// GT.19 (05 §4.2.8, GOV-15): obrigação de check-in do dia útil, gerada pelo job da GT.20 (INSERT ... ON CONFLICT DO NOTHING
+/// pela chave natural). "Cumprida" e "atrasada" não são colunas: saem do check-in. Só de SQL (docs/SQL_MANUAL.md, seção
+/// GT.19): CHECKs, índice parcial das pendentes e gatilhos (UPDATE só PENDENTE -> DISPENSADO_*; DELETE e TRUNCATE recusados).
+model GovCheckinObligation {
+  id                String    @id @default(cuid())
+  organizationId    String    @map("organization_id")
+  clientId          String    @map("client_id")
+  /// dia útil local da organização
+  referenceDate     DateTime  @map("reference_date") @db.Date
+  /// DIARIO (CHECK gov_checkin_obligations_kind_chk)
+  kind              String    @default("DIARIO")
+  /// 'client' ou 'ad:<ad_account_id>' (D-01 = C)
+  subjectKey        String    @default("client") @map("subject_key")
+  /// PENDENTE | DISPENSADO_FOLGA | DISPENSADO_FERIADO | DISPENSADO_CLIENTE_PAUSADO | SUBSTITUIDO | SEM_RESPONSAVEL
+  status            String
+  responsibleUserId String?   @map("responsible_user_id")
+  /// TITULAR | SUBSTITUTO; nulo junto com responsible_user_id
+  responsibleRole   String?   @map("responsible_role")
+  assignmentId      String?   @map("assignment_id")
+  /// vencimento calculado na geração; imutável (gatilho)
+  dueAt             DateTime  @map("due_at") @db.Timestamptz(3)
+  /// SOMBRA | ATIVO (GOV-19)
+  mode              String
+  /// versões de política usadas, ex.: {"calendario.expediente": 3}
+  policyVersions    Json      @map("policy_versions")
+  generatedAt       DateTime  @default(now()) @map("generated_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// PENDENTE -> DISPENSADO_* depois da geração (ausência lançada tarde)
+  dispensedAt       DateTime? @map("dispensed_at") @db.Timestamptz(3)
+  dispenseReason    String?   @map("dispense_reason")
+
+  client      Client         @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "gov_checkin_obligations_client_org_fkey")
+  responsible User?          @relation("GovObligationResponsible", fields: [responsibleUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignment  GovAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  checkins    GovCheckin[]
+
+  @@unique([organizationId, clientId, referenceDate, kind, subjectKey], map: "gov_checkin_obligations_chave_uq")
+  @@unique([id, organizationId, clientId], map: "gov_checkin_obligations_id_org_cliente_key")
+  @@index([responsibleUserId, referenceDate], map: "gov_obl_responsavel_idx")
+  @@map("gov_checkin_obligations")
+}
+
+/// GT.19 (05 §4.2.9, GOV-13): check-in, só de inserção. Um original por obrigação; corrigir é linha nova com
+/// `supersedesId` apontando a cabeça da cadeia (mesma obrigação). `recordedAt` e `late` vêm do gatilho BEFORE INSERT
+/// (relógio do servidor e `due_at` da obrigação); o que a aplicação mandar nesses campos é ignorado.
+/// Só de SQL (docs/SQL_MANUAL.md, seção GT.19): CHECKs, índices únicos parciais e gatilhos.
+model GovCheckin {
+  id              String   @id @default(cuid())
+  organizationId  String   @map("organization_id")
+  clientId        String   @map("client_id")
+  obligationId    String   @map("obligation_id")
+  /// retificação: id da linha corrigida (cabeça da cadeia, mesma obrigação)
+  supersedesId    String?  @map("supersedes_id")
+  /// NORMAL | PROBLEMA | ACAO_TOMADA | AGUARDANDO_TERCEIRO | PRECISA_APROVACAO
+  resultado       String
+  /// preenchida pelo servidor (D-10), ex.: DADO_DESATUALIZADO, SEM_DADOS
+  ressalva        String?
+  /// obrigatória na retificação (CHECK)
+  nota            String?
+  /// pré-preenchimento congelado: campo, valor, fonte, as_of, qualidade (§4.4)
+  prefillSnapshot Json     @map("prefill_snapshot")
+  recordedBy      String   @map("recorded_by")
+  /// TITULAR | SUBSTITUTO | APOIO | OWNER | ADMIN
+  recordedRole    String   @map("recorded_role")
+  /// relógio do servidor, gravado pelo gatilho
+  recordedAt      DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  /// recorded_at > due_at da obrigação, gravado pelo gatilho
+  late            Boolean  @default(false)
+  /// tarefa aberta por PROBLEMA (GOV-06)
+  taskId          String?  @map("task_id")
+  requestId       String?  @map("request_id")
+
+  client      Client               @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "gov_checkins_client_org_fkey")
+  obligation  GovCheckinObligation @relation(fields: [obligationId, organizationId, clientId], references: [id, organizationId, clientId], onDelete: Restrict, onUpdate: Restrict, map: "gov_checkins_obrigacao_fkey")
+  supersedes  GovCheckin?          @relation("GovCheckinRetificacao", fields: [supersedesId, obligationId], references: [id, obligationId], onDelete: Restrict, onUpdate: Restrict, map: "gov_checkins_supersedes_fkey")
+  retificacao GovCheckin[]         @relation("GovCheckinRetificacao")
+  recorder    User                 @relation("GovCheckinRecorder", fields: [recordedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  task        Task?                @relation(fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, obligationId], map: "gov_checkins_id_obrigacao_key")
+  @@index([clientId, recordedAt(sort: Desc), id(sort: Desc)], map: "gov_checkins_cliente_idx")
+  @@index([recordedBy, recordedAt(sort: Desc), id(sort: Desc)], map: "gov_checkins_autor_idx")
+  @@map("gov_checkins")
+}
+
+/// GT.19 (05 §4.2.10, GOV-16): caixa de saída dos avisos da governança. `dedupeKey` único: duas réplicas gravam o
+/// mesmo aviso e o banco aceita só uma linha (INSERT ... ON CONFLICT DO NOTHING). Sem colunas de lease (A-03).
+/// Payload só com ids e textos de interface. Só de SQL (docs/SQL_MANUAL.md, seção GT.19): CHECKs e índice parcial da fila.
+model GovNotification {
+  id              BigInt    @id @default(autoincrement())
+  organizationId  String    @map("organization_id")
+  clientId        String?   @map("client_id")
+  recipientUserId String    @map("recipient_user_id")
+  /// CHECKIN_VENCIDO | SEM_TITULAR | FONTE_OBSOLETA | ESCALADA_OWNER
+  kind            String
+  /// ex.: 'gov:checkin_vencido:<obligationId>:<userId>'
+  dedupeKey       String    @unique(map: "gov_notifications_dedupe_key_key") @map("dedupe_key")
+  /// carimbo real da detecção
+  detectedAt      DateTime  @map("detected_at") @db.Timestamptz(3)
+  /// retenção fora do expediente
+  deliverAfter    DateTime  @map("deliver_after") @db.Timestamptz(3)
+  /// SOMBRA | ATIVO
+  mode            String
+  /// pendente | enviado | sombra | descartado | falhou
+  state           String
+  sentAt          DateTime? @map("sent_at") @db.Timestamptz(3)
+  lastError       String?   @map("last_error")
+  payload         Json
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  client       Client?      @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Restrict, map: "gov_notifications_client_org_fkey")
+  recipient    User         @relation("GovNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("gov_notifications")
 }
 
 /// HUB.12: UFs oficiais do Brasil (IBGE). Tabela de referência carregada por scripts/ibge-carga.mjs.
