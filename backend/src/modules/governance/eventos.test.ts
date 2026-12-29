@@ -183,7 +183,7 @@ test("rev1: motivos da lista fechada passam; fora da lista (mesmo parecido) não
   assert.equal(motivoGravavel("meta", "RESET"), null);
   assert.equal(motivoGravavel("meta", null), null);
   assert.equal(motivoGravavel("meta", "   "), null);
-  assert.deepEqual(Object.keys(MOTIVOS).sort(), ["campanha_status", "meta"]);
+  assert.deepEqual(Object.keys(MOTIVOS).sort(), ["atribuicao", "campanha_status", "meta"]);
 });
 
 test("rev1: redigirTexto remove e-mail, telefone BR/E.164, token, Bearer, JWT e URL com query", () => {
@@ -227,4 +227,48 @@ test("rev1: os 5 kinds antigos continuam fora do helper (seus escritores gravam 
     await assert.rejects(registrarEvento(tx, evento({ kind: kind as never, motivo: "motivo antigo" })), TrilhaInvalidaError);
   }
   assert.equal(chamadas.length, 0);
+});
+
+// GT.8: kind atribuicao (motivo em lista fechada, alvo `atribuicao:<cliente>`, allowlist de ids/papel/vigência/módulos)
+test("GT.8: atribuicao grava só ids, papel, vigência e módulos; motivo da lista fechada; alvo próprio", async () => {
+  process.env.GOV_AUDIT_PERSIST_ENABLED = "1";
+  const { alvoAtribuicao } = await import("./eventos.js");
+  const { tx, chamadas } = fakeTx();
+  await registrarEvento(tx, evento({
+    kind: "atribuicao",
+    target: alvoAtribuicao("cli-abc_1"),
+    motivo: "transferencia_carteira",
+    result: "ok",
+    before: { assignmentId: "ga_1", role: "TITULAR", userId: "u-1", validFrom: "2027-01-04T11:00:00.000Z", validUntil: null },
+    after: {
+      operacao: "transferir", assignmentId: "ga_2", encerradaId: "ga_1", role: "TITULAR", userId: "u-2",
+      validFrom: "2027-01-06T11:00:00.000Z", validUntil: null, modules: ["traffic", "organic:reels"],
+      nome: "Maria da Silva", email: "maria@exemplo.com.br", motivoLivre: "ligar 11987654321", role2: "x",
+    },
+  }));
+  const v = chamadas[0].valores;
+  assert.equal(v[3], "atribuicao");
+  assert.equal(v[4], "atribuicao:cli-abc_1");
+  assert.equal(v[7], "transferencia_carteira");
+  assert.deepEqual(JSON.parse(String(v[6])), {
+    operacao: "transferir", assignmentId: "ga_2", encerradaId: "ga_1", role: "TITULAR", userId: "u-2",
+    validFrom: "2027-01-06T11:00:00.000Z", validUntil: null, modules: ["traffic", "organic:reels"],
+  });
+  const gravado = JSON.stringify(v);
+  for (const re of SEGREDOS) assert.doesNotMatch(gravado, re, `vazou ${re}`);
+  assert.doesNotMatch(gravado, /Maria|11987654321/);
+});
+
+test("GT.8: atribuicao recusa motivo fora da lista (obrigatório) e alvo fora do padrão", async () => {
+  process.env.GOV_AUDIT_PERSIST_ENABLED = "1";
+  const { tx, chamadas } = fakeTx();
+  const base = evento({ kind: "atribuicao", target: "atribuicao:cli1", result: "ok", before: null, after: {} });
+  await assert.rejects(registrarEvento(tx, { ...base, motivo: "troquei porque a Maria pediu" }), /motivo obrigatório/);
+  await assert.rejects(registrarEvento(tx, { ...base, motivo: null }), /motivo obrigatório/);
+  await assert.rejects(registrarEvento(tx, { ...base, motivo: "ferias", target: "atribuicao:cli 1" }), /target fora do padrão/);
+  await assert.rejects(registrarEvento(tx, { ...base, motivo: "ferias", target: "trafego_meta:a-b" }), /target fora do padrão/);
+  assert.equal(chamadas.length, 0);
+  assert.equal(motivoGravavel("atribuicao", "ferias"), "ferias");
+  assert.equal(motivoGravavel("atribuicao", "reset"), null);
+  assert.equal(motivoGravavel("meta", "ferias"), null);
 });

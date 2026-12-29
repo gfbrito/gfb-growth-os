@@ -14,6 +14,7 @@ import { requireRole } from "../../middlewares/scope.js";
 import { validarPedido, encerrarCliente } from "./encerrarCliente.js";
 import { contatosCsv, fluxosCsv } from "./exportCsv.js";
 import { diagnosticoConexaoIg, igDiagnosticLigado } from "../instagram/igDiagnostic.js";
+import { recusaTitularLegado } from "../governance/atribuicao.js";
 import { applyLinkChange, kickLeadRouting, linkSnapOf, lockClientLink, ROUTING_LOCK_WAIT_MS, routingLock } from "../traffic/leadRouting.estado.js";
 
 // caseSensitive: "/API/clients" não deve casar com "/api/clients" (o portão de auth olha o prefixo)
@@ -330,6 +331,18 @@ router.post("/api/clients", asyncHandler(async (req: Request, res: Response) => 
   if (igError) return res.status(400).json({ error: igError, code: "IG_ID_INVALIDO" });
   const goals = parseGoalFields(body);
   if ("error" in goals) return res.status(400).json({ error: goals.error, code: "METRICA_PRINCIPAL_INVALIDA" });
+  // GT.8 (GOV_ASSIGNMENT_WRITE_ENABLED=1): cliente novo nasce sem titular legado; "" e null passam.
+  const titularLegado = recusaTitularLegado(
+    { managerId: body.managerId, assignedGestorId: body.assignedGestorId },
+    { managerId: null, assignedGestorId: null },
+  );
+  if (titularLegado.length) {
+    return res.status(422).json({
+      error: "O gestor responsável agora é trocado pela tela de atribuição.",
+      code: "USE_ATRIBUICAO",
+      campos: titularLegado,
+    });
+  }
   const metaToken = newMetaToken(body.metaToken);
 
   const now = new Date();
@@ -464,6 +477,15 @@ router.put("/api/clients/:id", asyncHandler(async (req: Request, res: Response) 
   // Modo simulação das conversões (AUTO-7): só OWNER/ADMIN, modo real só com alvo da Meta
   // resolvido (mesma regra de PATCH /api/conversions/config) e quem mudou fica em conversion_config_audits.
   const updateData: Prisma.ClientUncheckedUpdateInput = { ...buildUpdateData(body), ...goals.data };
+  // GT.8 (GOV_ASSIGNMENT_WRITE_ENABLED=1): o titular muda só pela atribuição; desligada, nada muda aqui.
+  const titularLegado = recusaTitularLegado(updateData as Record<string, unknown>, existing);
+  if (titularLegado.length) {
+    return res.status(422).json({
+      error: "O gestor responsável agora é trocado pela tela de atribuição.",
+      code: "USE_ATRIBUICAO",
+      campos: titularLegado,
+    });
+  }
   const simChange = typeof updateData.simulationMode === "boolean" && updateData.simulationMode !== existing.simulationMode;
   if (typeof updateData.simulationMode === "boolean" && !simChange) delete updateData.simulationMode;
   if (simChange) {

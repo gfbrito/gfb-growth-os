@@ -8,7 +8,7 @@
  * - Redaction por ALLOWLIST (não blocklist): para cada kind, só entram as chaves listadas em `CAMPOS`,
  *   cada uma com um validador de formato; valor que não passa no validador é descartado. Nunca entram
  *   token, segredo, telefone, e-mail, senha nem texto livre (o nome da campanha também fica fora).
- * - `motivo` (rev1): nos kinds desta tarefa (meta, campanha_status) só aceita um valor de `MOTIVOS` (lista
+ * - `motivo` (rev1): nos kinds meta, campanha_status e atribuicao (GT.8) só aceita um valor de `MOTIVOS` (lista
  *   fechada por kind); fora da lista vira null, com log (sem o valor). Kind futuro sem lista fechada passa por
  *   `redigirTexto` (e-mail, telefone, token, JWT e URL com query viram "[removido]"). Os 5 kinds antigos
  *   (switch, teto, fluxo, pausa, aprovacao) não passam por este helper: seus escritores gravam por SQL próprio.
@@ -27,7 +27,7 @@
 import type { Prisma } from "@prisma/client";
 import { logger } from "../../utils/logger.js";
 
-export type KindEvento = "meta" | "campanha_status";
+export type KindEvento = "meta" | "campanha_status" | "atribuicao";
 export type ResultadoEvento = "ok" | "falhou" | "negado" | "solicitado";
 
 /** Quem pode gravar: o `prisma` ou o `tx` de uma transação interativa. */
@@ -74,6 +74,16 @@ const nivel: Validador = (v) => v === "campanha" || v === "conjunto" || v === "a
 const tipoResultado: Validador = (v) => typeof v === "string" && /^[a-z_]{1,20}$/.test(v);
 /** Código de erro nosso (META_INDISPONIVEL, TOKEN_INVALIDO...), nunca a mensagem da Meta. */
 const codigo: Validador = (v) => typeof v === "string" && /^[A-Z_]{1,40}$/.test(v);
+/** Id de linha do banco (cuid e ids de teste com prefixo): só letras, dígitos, hífen e sublinhado. */
+const idLinha: Validador = (v) => v === null || (typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v));
+const papelAtribuicao: Validador = (v) => v === "TITULAR" || v === "SUBSTITUTO" || v === "APOIO";
+const operacaoAtribuicao: Validador = (v) =>
+  v === "atribuir" || v === "transferir" || v === "encerrar" || v === "substituto";
+/** Instante ISO-8601 UTC com ms (Date.toISOString), ou null (vigência sem fim). */
+const instante: Validador = (v) => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v));
+/** Chaves de módulo do AccessMap (minúsculas): lista curta, sem texto livre. */
+const modulos: Validador = (v) =>
+  Array.isArray(v) && v.length <= 40 && v.every((m) => typeof m === "string" && /^[a-z_]{1,30}(:[a-z_]{1,30})?$/.test(m));
 
 const CAMPOS: Record<KindEvento, Record<string, Validador>> = {
   // 05 §8.2: "para meta, os números da meta" (+ reset e a conta, que não é dado pessoal)
@@ -96,6 +106,17 @@ const CAMPOS: Record<KindEvento, Record<string, Validador>> = {
     status: statusMeta,
     code: codigo,
   },
+  // GT.8 (05 §8.2: atribuição): ids, papel, vigência e módulos. Nome, e-mail e texto livre do usuário nunca entram.
+  atribuicao: {
+    operacao: operacaoAtribuicao,
+    assignmentId: idLinha,
+    encerradaId: idLinha,
+    role: papelAtribuicao,
+    userId: idLinha,
+    validFrom: instante,
+    validUntil: instante,
+    modules: modulos,
+  },
 };
 
 /** Só as chaves permitidas para o kind, com valor no formato esperado. Todo o resto é descartado. */
@@ -113,10 +134,31 @@ export function redigir(kind: KindEvento, v: Record<string, unknown> | null | un
 // ---------------------------------------------------------------------------
 // Motivo: lista fechada por kind; texto livre (kinds futuros) com redaction
 // ---------------------------------------------------------------------------
+/**
+ * GT.8: motivos de atribuição (lista fechada; o rótulo para pessoa fica na tela, GT.27b). `backfill` é só do
+ * script da GT.10b.
+ */
+export const MOTIVOS_ATRIBUICAO = [
+  "inicio_atendimento",
+  "transferencia_carteira",
+  "reorganizacao_equipe",
+  "desligamento",
+  "ferias",
+  "licenca",
+  "cobertura_temporaria",
+  "fim_cobertura",
+  "cliente_encerrado",
+  "correcao_cadastro",
+  "backfill",
+] as const;
+export type MotivoAtribuicao = (typeof MOTIVOS_ATRIBUICAO)[number];
+
 /** Motivos aceitos por kind. Kind aqui listado nunca grava texto livre no motivo. */
 export const MOTIVOS: Partial<Record<string, readonly string[]>> = {
   meta: ["ajuste_meta", "reset"],
   campanha_status: ["pausa_manual", "ativacao_manual"],
+  // GT.8: o mesmo código vai para gov_assignments.motivo/end_motivo (o serviço recusa fora da lista: 422).
+  atribuicao: MOTIVOS_ATRIBUICAO,
 };
 
 const REMOVIDO = "[removido]";
@@ -167,7 +209,7 @@ const MOTIVO_OBRIGATORIO = new Set(["switch", "teto", "fluxo", "pausa", "aprovac
 const RESULTADOS = new Set<string>(["ok", "falhou", "negado", "solicitado"]);
 const REQUEST_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const PAPEL_RE = /^[A-Z_]{1,32}(:[A-Z_]{1,32})?$/;
-const TARGET_RE = /^(trafego_meta|trafego_status):[A-Za-z0-9_:]{1,120}$/;
+const TARGET_RE = /^(?:(?:trafego_meta|trafego_status):[A-Za-z0-9_:]{1,120}|atribuicao:[A-Za-z0-9_-]{1,64})$/;
 
 /**
  * Grava o evento (com a chave ligada) e devolve o id; com a chave desligada não grava e devolve null.
@@ -197,3 +239,5 @@ export async function registrarEvento(tx: TrilhaDb, ev: EventoSensivel): Promise
 
 export const alvoMeta = (conta: string): string => `trafego_meta:${conta}`;
 export const alvoStatus = (nivelAlvo: string, id: string): string => `trafego_status:${nivelAlvo}:${id}`;
+/** GT.8: alvo do evento de atribuição = o cliente. */
+export const alvoAtribuicao = (clientId: string): string => `atribuicao:${clientId}`;
